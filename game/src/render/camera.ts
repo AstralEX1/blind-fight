@@ -33,6 +33,11 @@ export const CAM = {
   zoomMax: 0.2, // D
   zoomIn: 0.25, // D
   zoomOut: 0.3, // D
+  // --- light follow (Alex's request 2026-12-10; NOT in ROUNDS / Stick Fight, which keep the camera fixed in a fight) ---
+  followZoomNear: 1.08, // D: zoom when both players are close together
+  followZoomFar: 1.0, // D: zoom when they are far apart (whole arena visible)
+  followSpreadFar: 900, // D: player distance (px) at which the zoom reaches followZoomFar
+  followTau: 0.45, // D: smoothing time constant (s), exponential approach
   // --- map arrival: ROUNDS scrolls the scene vertically, speed rises then falls (bell-shaped) ---
   mapSlideDur: 0.5, // E: measured 0.85 s for ~1326 px (peak 2300 px/s); scaled to one screen height 720 px
 };
@@ -66,6 +71,10 @@ export class CameraRig {
   private focus = { x: WORLD_W / 2, y: WORLD_H / 2 };
   private reduce = reduceShakeEnabled();
   private mapT = 1; // 0..1 progress of the arrival
+  // smoothed follow state
+  private fz = 1;
+  private fcx = WORLD_W / 2;
+  private fcy = WORLD_H / 2;
   // kick spring state
   private px = 0;
   private py = 0;
@@ -81,6 +90,9 @@ export class CameraRig {
     this.timeScale = 1;
     this.slowT = 0;
     this.zoomT = 0;
+    this.fz = 1;
+    this.fcx = WORLD_W / 2;
+    this.fcy = WORLD_H / 2;
     this.hitStop = 0;
     this.px = this.py = this.vx = this.vy = 0;
     this.reduce = reduceShakeEnabled();
@@ -88,6 +100,13 @@ export class CameraRig {
 
   get sliding(): boolean {
     return this.mapT < 1;
+  }
+
+  /** Living players' positions. Read from the scene's `world` so Arena.ts needs no extra call. */
+  private players(): { x: number; y: number }[] {
+    if (this.mapT < 1) return []; // keep the arena framed while the new map scrolls in
+    const w = (this.cam.scene as unknown as { world?: { players?: { x: number; y: number; alive: boolean }[] } }).world;
+    return w?.players ? w.players.filter((p) => p.alive) : [];
   }
 
   /** Move the image by (dx, dy) in one frame; the spring brings it back. Direction is the way the camera jumps. */
@@ -165,16 +184,30 @@ export class CameraRig {
     if (dying) this.zoomT = Math.min(1, this.zoomT + dt / CAM.zoomIn);
     else this.zoomT = Math.max(0, this.zoomT - dt / CAM.zoomOut);
     const e = this.zoomT * this.zoomT * (3 - 2 * this.zoomT);
+    // light follow: zoom in a little when the players are close, drift toward their midpoint (clamped below)
+    const pl = this.players();
+    if (pl.length > 0) {
+      let mx = 0, my = 0;
+      for (const p of pl) { mx += p.x; my += p.y; }
+      mx /= pl.length; my /= pl.length;
+      const spread = pl.length > 1 ? Math.hypot(pl[0].x - pl[1].x, pl[0].y - pl[1].y) : 0;
+      const k = Math.min(1, spread / CAM.followSpreadFar);
+      const tz = CAM.followZoomNear + (CAM.followZoomFar - CAM.followZoomNear) * k;
+      const a = 1 - Math.exp(-dt / CAM.followTau);
+      this.fz += (tz - this.fz) * a;
+      this.fcx += (mx - this.fcx) * a;
+      this.fcy += (my - this.fcy) * a;
+    }
     // The view must never leave the 1280x720 world (no black band at the edges), shake included.
     // At zoom 1 there is no margin, so a kick adds just enough zoom to give the offset room.
     const kz = 1 + 2 * Math.max(Math.abs(this.px) / WORLD_W, Math.abs(this.py) / WORLD_H);
-    const z = Math.max(1 + CAM.zoomMax * e, kz);
+    const z = Math.max(this.fz, 1 + CAM.zoomMax * e, kz);
     this.cam.setZoom(z);
     const hw = WORLD_W / (2 * z);
     const hh = WORLD_H / (2 * z);
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-    const fx = WORLD_W / 2 + (this.focus.x - WORLD_W / 2) * e;
-    const fy = WORLD_H / 2 + (this.focus.y - WORLD_H / 2) * e;
+    const fx = this.fcx + (this.focus.x - this.fcx) * e;
+    const fy = this.fcy + (this.focus.y - this.fcy) * e;
     this.cam.centerOn(clamp(fx + this.px, hw, WORLD_W - hw), clamp(fy + this.py, hh, WORLD_H - hh));
     this.cam.setRotation(0); // M: both games show no camera rotation (< 0.1 deg outside cuts)
   }
