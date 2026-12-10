@@ -1,0 +1,188 @@
+import { MapData, solidAt } from '../../sim/map';
+
+// Active-ragdoll rig: 11 point masses joined by distance constraints (position-based dynamics).
+// Alive: every point is pulled by a damped spring toward a procedural target pose (pose.ts), so the
+// body wobbles, lags and overshoots by itself. Dead: springs off, same points keep their velocity,
+// gravity + tile collision take over (no pop, no second object). Client-only; never touches the sim.
+
+export const PT = {
+  PELVIS: 0, CHEST: 1, HEAD: 2,
+  ELB_A: 3, HAND_A: 4, // gun arm
+  ELB_B: 5, HAND_B: 6, // off arm
+  KNEE_L: 7, FOOT_L: 8, KNEE_R: 9, FOOT_R: 10,
+} as const;
+export const N_PT = 11;
+
+/**
+ * Body dimensions in px. Ratios from research/09 (Stick Fight video, H = total height ~46 px here):
+ * torso 0.39 H, leg 0.43 H (thigh = shin), arm 0.40 H, line 0.06-0.07 H, head disc ~0.2 H, no neck.
+ */
+export const DIM = {
+  head: 5.2, // head radius (0.22 H diameter; slightly larger than the video's 0.19 for phone readability)
+  neck: 4.8, // chest -> head centre (the disc sits on the torso line)
+  torso: 17.5,
+  upper: 9, // upper arm
+  lower: 9,
+  thigh: 9.8,
+  shin: 9.8,
+  line: 3.2, // limb thickness
+  gun: 17, // pistol length from the grip
+};
+export const LEG = DIM.thigh + DIM.shin;
+export const ARM = DIM.upper + DIM.lower;
+
+export interface Pt {
+  x: number; y: number; px: number; py: number; vx: number; vy: number;
+  w: number; // inverse mass for constraint solving
+  r: number; // collision radius (dead mode)
+  tx: number; ty: number; // spring target
+  tvx: number; tvy: number; // velocity of the target frame (the player); damping works on the velocity relative to it
+  k: number; c: number; // spring stiffness (omega^2) and damping (2 zeta omega)
+  g: number; // gravity while alive
+}
+
+interface Bone { a: number; b: number; len: number; }
+
+const BONES: Bone[] = [
+  { a: PT.PELVIS, b: PT.CHEST, len: DIM.torso },
+  { a: PT.CHEST, b: PT.HEAD, len: DIM.neck },
+  { a: PT.CHEST, b: PT.ELB_A, len: DIM.upper }, { a: PT.ELB_A, b: PT.HAND_A, len: DIM.lower },
+  { a: PT.CHEST, b: PT.ELB_B, len: DIM.upper }, { a: PT.ELB_B, b: PT.HAND_B, len: DIM.lower },
+  { a: PT.PELVIS, b: PT.KNEE_L, len: DIM.thigh }, { a: PT.KNEE_L, b: PT.FOOT_L, len: DIM.shin },
+  { a: PT.PELVIS, b: PT.KNEE_R, len: DIM.thigh }, { a: PT.KNEE_R, b: PT.FOOT_R, len: DIM.shin },
+];
+
+const W = [0.22, 0.6, 1.1, 1, 1, 1, 1, 1, 1, 1, 1];
+const R = [3, 2.5, DIM.head, 1.7, 2.2, 1.7, 2.2, 1.7, 2.2, 1.7, 2.2];
+
+export const DEAD = { gravity: 1900, drag: 0.35, iter: 6 };
+
+export class Rig {
+  pts: Pt[] = [];
+  dead = false;
+  /** Substep length (s). 120 Hz keeps the springs stable and cheap for 11 points. */
+  static H = 1 / 120;
+
+  constructor() {
+    for (let i = 0; i < N_PT; i++) {
+      this.pts.push({ x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, w: W[i], r: R[i], tx: 0, ty: 0, tvx: 0, tvy: 0, k: 0, c: 0, g: 0 });
+    }
+  }
+
+  /** Snap every point to its target and zero velocities (spawn / reset). */
+  snap(): void {
+    this.dead = false;
+    for (const p of this.pts) { p.x = p.px = p.tx; p.y = p.py = p.ty; p.vx = p.vy = 0; }
+  }
+
+  impulse(i: number, vx: number, vy: number): void {
+    const p = this.pts[i];
+    p.vx += vx; p.vy += vy;
+  }
+
+  nearest(x: number, y: number): number {
+    let best = 0; let bd = Infinity;
+    for (let i = 0; i < N_PT; i++) {
+      const d = (this.pts[i].x - x) ** 2 + (this.pts[i].y - y) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  /** Motors off: from now on gravity, drag, tile collision. */
+  kill(vx: number, vy: number): void {
+    this.dead = true;
+    const sp = Math.hypot(vx, vy);
+    const cap = sp > 1500 ? 1500 / sp : 1;
+    for (const p of this.pts) {
+      p.k = 0; p.c = 0; p.g = 0;
+      p.vx += vx * cap + (Math.random() - 0.5) * 220;
+      p.vy += vy * cap + (Math.random() - 0.5) * 220;
+    }
+    // Hit body part gets the biggest share: the hips lag, the head and arms whip.
+    this.pts[PT.HEAD].vx += (Math.random() - 0.5) * 300;
+    this.pts[PT.PELVIS].vx *= 0.8;
+    this.pts[PT.PELVIS].vy *= 0.8;
+  }
+
+  /** Advance by dt seconds with fixed substeps. `anchor` (alive only): pelvis may not drift farther than maxDrift. */
+  step(map: MapData, dt: number, anchor?: { x: number; y: number; maxDrift: number }): void {
+    const n = Math.min(8, Math.max(1, Math.round(dt / Rig.H)));
+    const h = dt / n;
+    for (let s = 0; s < n; s++) this.sub(map, h, anchor);
+  }
+
+  private sub(map: MapData, h: number, anchor?: { x: number; y: number; maxDrift: number }): void {
+    const P = this.pts;
+    const dead = this.dead;
+    for (const p of P) {
+      let ax = p.k * (p.tx - p.x) - p.c * (p.vx - p.tvx);
+      let ay = p.k * (p.ty - p.y) - p.c * (p.vy - p.tvy) + p.g;
+      if (dead) { ax -= DEAD.drag * p.vx; ay += DEAD.gravity - DEAD.drag * p.vy; }
+      p.vx += ax * h; p.vy += ay * h;
+      p.px = p.x; p.py = p.y;
+      p.x += p.vx * h; p.y += p.vy * h;
+    }
+    const iter = dead ? DEAD.iter : 3;
+    for (let it = 0; it < iter; it++) {
+      for (const b of BONES) {
+        const a = P[b.a]; const c = P[b.b];
+        const dx = c.x - a.x; const dy = c.y - a.y;
+        const d = Math.hypot(dx, dy) || 1e-6;
+        const wsum = a.w + c.w;
+        const f = (d - b.len) / d / wsum;
+        a.x += dx * f * a.w; a.y += dy * f * a.w;
+        c.x -= dx * f * c.w; c.y -= dy * f * c.w;
+      }
+      if (dead) for (const p of P) collide(map, p);
+    }
+    if (anchor && !dead) {
+      const p = P[PT.PELVIS];
+      const dx = p.x - anchor.x; const dy = p.y - anchor.y;
+      const d = Math.hypot(dx, dy);
+      if (d > anchor.maxDrift) {
+        const f = anchor.maxDrift / d;
+        p.x = anchor.x + dx * f; p.y = anchor.y + dy * f;
+      }
+    }
+    for (const p of P) {
+      p.vx = (p.x - p.px) / h;
+      p.vy = (p.y - p.py) / h;
+    }
+  }
+}
+
+/** Push a disc out of the tile grid and bleed energy: a little bounce, ground friction. Works on px/py (verlet). */
+function collide(map: MapData, p: Pt): void {
+  const T = 40;
+  for (let pass = 0; pass < 2; pass++) {
+    const probes: [number, number][] = [[0, p.r], [0, -p.r], [p.r, 0], [-p.r, 0], [0, 0]];
+    let hit: [number, number] | null = null;
+    for (const [ox, oy] of probes) if (solidAt(map, p.x + ox, p.y + oy)) { hit = [ox, oy]; break; }
+    if (!hit) return;
+    const cx = Math.floor((p.x + hit[0]) / T);
+    const cy = Math.floor((p.y + hit[1]) / T);
+    const vx = p.x - p.px;
+    const vy = p.y - p.py;
+    const opts: { d: number; x: number; y: number; axis: 'x' | 'y' }[] = [];
+    const top = cy * T - p.r - 0.01;
+    const bottom = (cy + 1) * T + p.r + 0.01;
+    const left = cx * T - p.r - 0.01;
+    const right = (cx + 1) * T + p.r + 0.01;
+    if (!solidAt(map, p.x, cy * T - 1)) opts.push({ d: Math.abs(p.y - top), x: p.x, y: top, axis: 'y' });
+    if (!solidAt(map, p.x, (cy + 1) * T + 1)) opts.push({ d: Math.abs(bottom - p.y), x: p.x, y: bottom, axis: 'y' });
+    if (!solidAt(map, cx * T - 1, p.y)) opts.push({ d: Math.abs(p.x - left), x: left, y: p.y, axis: 'x' });
+    if (!solidAt(map, (cx + 1) * T + 1, p.y)) opts.push({ d: Math.abs(right - p.x), x: right, y: p.y, axis: 'x' });
+    if (!opts.length) { p.y = top; p.py = p.y; continue; }
+    opts.sort((a, b) => a.d - b.d);
+    const o = opts[0];
+    p.x = o.x; p.y = o.y;
+    if (o.axis === 'y') {
+      p.py = p.y + vy * 0.3; // restitution
+      p.px = p.x - vx * 0.93; // ground friction
+    } else {
+      p.px = p.x + vx * 0.4;
+      p.py = p.y - vy * 0.9;
+    }
+  }
+}

@@ -2,7 +2,6 @@ import Phaser from 'phaser';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { Fx, Shake } from '../render/fx';
-import { Ragdoll } from '../render/ragdoll';
 import { BOT_PRESETS, Bot } from '../sim/bot';
 import { Card, drawCards } from '../sim/cards';
 import { COLS, DT, GUN, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
@@ -37,7 +36,6 @@ export class Arena extends Phaser.Scene {
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
   private picked: [Card[], Card[]] = [[], []];
   private views!: [FighterView, FighterView];
-  private ragdolls: Ragdoll[] = [];
   private fx!: Fx;
   private shake = new Shake();
   private audio!: Audio;
@@ -139,7 +137,6 @@ export class Arena extends Phaser.Scene {
     this.map = this.randomMap();
     this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])]);
     this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
-    this.ragdolls = [];
     this.fx.clear();
     this.trails.clear();
     this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
@@ -240,7 +237,6 @@ export class Arena extends Phaser.Scene {
 
     const simDt = this.hitStop > 0 ? 0 : realDt * this.timeScale;
     this.fx.update(simDt);
-    for (const r of this.ragdolls) r.update(this.map, simDt);
     this.views[0].update(this.world.players[0], this.map, simDt);
     this.views[1].update(this.world.players[1], this.map, simDt);
     for (const m of this.muzzle) m.t -= realDt;
@@ -275,7 +271,7 @@ export class Arena extends Phaser.Scene {
       switch (e.t) {
         case 'shot': {
           const c = PALETTE.p[e.p].main;
-          this.views[e.p].onShot();
+          this.views[e.p].onShot(e.recoil, e.a);
           this.muzzle.push({ x: e.x, y: e.y, a: e.a, t: 0.05, c });
           this.fx.burst(e.x, e.y, 4, { color: 0xffffff, speed: 260, dir: e.a, spread: 0.7, size: 3, life: 0.12, drag: 10 });
           this.fx.add({ x: e.x, y: e.y, vx: Math.cos(e.a) * 40, vy: -30, size: 7, life: 0.35, color: 0xb9bccc, kind: 'smoke', drag: 3 });
@@ -295,7 +291,7 @@ export class Arena extends Phaser.Scene {
           break;
         case 'hit': {
           const victim = PALETTE.p[e.p];
-          this.views[e.p].onHit();
+          this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.hitStop = Math.max(this.hitStop, 0.05);
           const a = Math.atan2(e.vy, e.vx);
           this.fx.burst(e.x, e.y, 16, { color: victim.main, speed: 520, dir: a, spread: 1.4, size: 5, life: 0.5, grav: 1200, drag: 1.5, paint: true });
@@ -310,7 +306,7 @@ export class Arena extends Phaser.Scene {
         case 'death': {
           const v = PALETTE.p[e.p];
           const pl = this.world.players[e.p];
-          this.ragdolls.push(new Ragdoll(v.main, v.dark, pl.x, pl.y, e.vx * 0.9, e.vy * 0.9));
+          this.views[e.p].die(e.vx * 0.9, e.vy * 0.9);
           this.fx.burst(pl.x, pl.y, 40, { color: v.main, speed: 900, size: 6, life: 0.8, grav: 1200, drag: 1, paint: true });
           this.fx.burst(pl.x, pl.y, 14, { color: 0xffffff, speed: 700, size: 3, life: 0.25, kind: 'spark' });
           this.fx.ring(pl.x, pl.y, 0xffffff, 60, 0.3);
@@ -452,8 +448,7 @@ export class Arena extends Phaser.Scene {
     }
     for (const id of this.trails.keys()) if (!seen.has(id)) this.trails.delete(id);
 
-    for (const r of this.ragdolls) r.draw(g);
-    for (const p of this.world.players) if (p.alive) this.views[p.id].draw(g, p, this.phaseT);
+    for (const p of this.world.players) this.views[p.id].draw(g, p, this.phaseT);
 
     // Particles
     for (const p of this.fx.parts) {
