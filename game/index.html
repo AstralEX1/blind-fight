@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#2b2e3b" />
+    <title>Sealed Rounds · MVP</title>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hurt"></div>
+
+    <div id="hud" hidden>
+      <div class="side left"><div id="score-0" class="pips"></div><div id="battle-0" class="minis"></div></div>
+      <div class="side right"><div id="score-1" class="pips"></div><div id="battle-1" class="minis"></div></div>
+    </div>
+
+    <section id="screen-start" class="screen" hidden>
+      <h1 class="logo">ROUNDS<span>sealed</span></h1>
+      <p class="sub">1v1 · first to 5 rounds · loser picks a card</p>
+      <div class="row">
+        <button id="stake-toggle" class="toggle" aria-pressed="false"><i></i><span id="stake-label">No stake</span></button>
+        <button id="btn-play" class="btn">PLAY VS BOT</button>
+      </div>
+      <p class="keys">A D move · W / Space jump · Mouse aim · Click shoot · Right click / Shift block</p>
+    </section>
+
+    <section id="screen-pick" class="screen dim" hidden>
+      <h2 id="pick-title">PICK A CARD</h2>
+      <div id="pick-row"></div>
+    </section>
+
+    <section id="screen-over" class="screen dim" hidden>
+      <h1 id="over-title" class="big">YOU WIN</h1>
+      <p id="over-cards" class="sub"></p>
+      <button id="btn-rematch" class="btn">REMATCH</button>
+    </section>
+
+    <div id="touch" hidden>
+      <div id="stick-move" class="stick"><div class="knob"></div></div>
+      <div id="stick-aim" class="stick"><div class="knob"></div></div>
+      <button id="btn-jump" class="tbtn">JUMP</button>
+      <button id="btn-block" class="tbtn">BLOCK</button>
+    </div>
+    <div id="rotate">Rotate your phone</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,89 @@
+import Phaser from 'phaser';
+import { PlayerInput } from './sim/world';
+
+// Keyboard + mouse for desktop; two DOM touch sticks + buttons for phones.
+// Left stick: move (push up = jump). Right stick: aim, fires while held past the dead zone.
+
+export class LocalInput {
+  private keys: Record<string, Phaser.Input.Keyboard.Key>;
+  private prevJump = false;
+  private touch = { mx: 0, my: 0, ax: 0, ay: 0, aiming: false, jump: false, block: false };
+  isTouch = false;
+
+  constructor(private scene: Phaser.Scene) {
+    const kb = scene.input.keyboard!;
+    this.keys = kb.addKeys('W,A,S,D,SPACE,UP,LEFT,RIGHT,SHIFT,F,E') as Record<string, Phaser.Input.Keyboard.Key>;
+    scene.input.mouse?.disableContextMenu();
+    this.isTouch = window.matchMedia('(pointer: coarse)').matches;
+    if (this.isTouch) this.mountTouch();
+  }
+
+  read(px: number, py: number): PlayerInput {
+    const k = this.keys;
+    const p = this.scene.input.activePointer;
+    let mx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
+    let jumpHeld = k.W.isDown || k.SPACE.isDown || k.UP.isDown;
+    let block = k.SHIFT.isDown || k.F.isDown || k.E.isDown || p.rightButtonDown();
+    let fire = p.leftButtonDown();
+    const cam = this.scene.cameras.main;
+    const wp = cam.getWorldPoint(p.x, p.y);
+    let aim = Math.atan2(wp.y - py, wp.x - px);
+
+    if (this.isTouch) {
+      const t = this.touch;
+      if (Math.abs(t.mx) > 0.2) mx = t.mx;
+      jumpHeld = jumpHeld || t.jump || t.my < -0.6;
+      block = block || t.block;
+      if (t.aiming) {
+        aim = Math.atan2(t.ay, t.ax);
+        fire = Math.hypot(t.ax, t.ay) > 0.55;
+      } else {
+        fire = false;
+      }
+    }
+    const jumpPressed = jumpHeld && !this.prevJump;
+    this.prevJump = jumpHeld;
+    return { mx, jumpHeld, jumpPressed, aim, fire, block };
+  }
+
+  private mountTouch(): void {
+    const root = document.getElementById('touch')!;
+    root.hidden = false;
+    const stick = (el: HTMLElement, cb: (x: number, y: number, active: boolean) => void) => {
+      const knob = el.querySelector('.knob') as HTMLElement;
+      let id: number | null = null;
+      const move = (e: PointerEvent) => {
+        if (e.pointerId !== id) return;
+        const r = el.getBoundingClientRect();
+        let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+        let y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+        const l = Math.hypot(x, y);
+        if (l > 1) { x /= l; y /= l; }
+        knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+        cb(x, y, true);
+      };
+      el.addEventListener('pointerdown', (e) => { id = e.pointerId; el.setPointerCapture(e.pointerId); move(e); });
+      el.addEventListener('pointermove', move);
+      const end = (e: PointerEvent) => {
+        if (e.pointerId !== id) return;
+        id = null;
+        knob.style.transform = '';
+        cb(0, 0, false);
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    };
+    stick(root.querySelector('#stick-move')!, (x, y) => { this.touch.mx = x; this.touch.my = y; });
+    stick(root.querySelector('#stick-aim')!, (x, y, a) => { this.touch.ax = x; this.touch.ay = y; this.touch.aiming = a; });
+    const btn = (sel: string, key: 'jump' | 'block') => {
+      const el = root.querySelector(sel) as HTMLElement;
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); this.touch[key] = true; });
+      const up = () => { this.touch[key] = false; };
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    };
+    btn('#btn-jump', 'jump');
+    btn('#btn-block', 'block');
+  }
+}
