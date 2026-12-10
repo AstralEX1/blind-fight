@@ -12,7 +12,9 @@ export const DT = 1 / 60;
 // https://rounds.fandom.com/wiki/Moveset , context/10-build/research/05-rounds-source-data.md section 2.
 // Pixel and second values that no source gives are marked `// not in sources: chosen`.
 export const MOVE = {
-  radius: 18, // not in sources: chosen
+  // Hitbox = capsule matching the drawn Stick Fight stickman (research/08 item 1, option a): 24 x 64 px standing.
+  hw: 12, // half width (capsule radius)
+  hh: 32, // half height standing (64 px; the drawn figure is 63-67 px)
   gravity: 2600, // not in sources: chosen
   fallMul: 1.5, // not in sources: chosen
   run: 380, // not in sources: chosen
@@ -28,7 +30,7 @@ export const MOVE = {
   wallStick: 40, // not in sources: chosen (small push into the wall while holding toward it)
   wallPush: 120, // not in sources: chosen (small push away when not holding toward the wall)
   wallRestore: 0.22, // not in sources: chosen (jump returns this long after the last jump; rhythmic taps beat mashing)
-  crouchHalf: 9, // half height of the crouched hitbox: about half of radius*2 ("about half height" in sources)
+  crouchHalf: 18, // half height of the crouched hitbox (36 px: fits a 1-tile = 40 px gap; Stick Fight crouch is -40..-60%)
   crouchFall: 1.8, // not in sources: chosen (gravity multiplier while falling and crouching in the air)
   maxFallCrouch: 1500, // not in sources: chosen
   maxFall: 1100, // not in sources: chosen
@@ -62,7 +64,8 @@ export const GUN = {
   knock: 320, // not in sources: chosen (shots push what they hit)
   recoilAir: 160, // not in sources: chosen
   life: 2.2, // not in sources: chosen
-  muzzle: 30, // not in sources: chosen
+  muzzle: 34, // not in sources: chosen (shoulder to barrel tip of the drawn gun)
+  shoulderY: -20, // not in sources: chosen (drawn shoulder, relative to the hitbox centre)
 };
 
 /** Per-player stats. Cards change these. Hidden numeric cards live here. */

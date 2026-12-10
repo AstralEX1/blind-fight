@@ -2,6 +2,7 @@
 import { Bot, BOT_PRESETS, BotSkill } from '../src/sim/bot';
 import { DT, EDGE, GUN, MOVE, WORLD_H, WORLD_W, baseStats } from '../src/sim/constants';
 import { MAPS, parseMap } from '../src/sim/map';
+import { ROUNDS_MAPS } from '../src/sim/maps-rounds';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../src/sim/world';
 
 let failed = 0;
@@ -10,7 +11,7 @@ function check(name: string, ok: boolean, info = ''): void {
   if (!ok) failed++;
 }
 
-const R = MOVE.radius;
+const R = MOVE.hw;
 const row = (s: string) => s.padEnd(32, '.');
 // Open arena: no border walls, gaps in the floor and sides, so edges can be reached.
 const OPEN = parseMap('Open', [
@@ -72,16 +73,16 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
       '#'.repeat(32), '#'.repeat(32),
     ]), [baseStats(), baseStats()]);
     const p = w.players[0];
-    p.x = 40 + R; p.y = 400; p.vx = 0; p.vy = 0; p.grounded = false; p.jumpsLeft = 0;
+    p.x = 40 + R; p.y = 600; p.vx = 0; p.vy = 0; p.grounded = false; p.jumpsLeft = 0;
     const y0 = p.y;
     let ymin = p.y;
-    run(w, 120, (i) => [inp({ mx: -1, jumpPressed: i % period === 0, jumpHeld: i % period < 3 }), inp()]);
+    run(w, 75, (i) => [inp({ mx: -1, jumpPressed: i % period === 0, jumpHeld: i % period < 3 }), inp()]);
     ymin = Math.min(ymin, p.y);
     return y0 - p.y;
   };
   const rhythm = climb(15); // ~0.25 s
   const mash = climb(4); // ~15 Hz mashing
-  check('wall climb: holding toward the wall + jump climbs', rhythm > 100, `rhythm climbed ${rhythm.toFixed(0)} px in 2 s`);
+  check('wall climb: holding toward the wall + jump climbs', rhythm > 100, `rhythm climbed ${rhythm.toFixed(0)} px in 1.25 s`);
   check('wall climb: rhythmic taps climb faster than mashing', rhythm > mash, `rhythm=${rhythm.toFixed(0)} mash=${mash.toFixed(0)}`);
 }
 
@@ -140,9 +141,9 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   const p = w.players[1];
   const h0 = p.hh;
   run(w, 5, () => [inp(), inp({ crouch: true })]);
-  check('crouch halves the hitbox on the ground', h0 === R && p.crouching && p.hh === MOVE.crouchHalf && p.grounded);
+  check('crouch halves the hitbox on the ground', h0 === MOVE.hh && p.crouching && p.hh === MOVE.crouchHalf && p.grounded);
   run(w, 5, () => [inp(), inp()]);
-  check('standing back up restores the hitbox', !p.crouching && p.hh === R);
+  check('standing back up restores the hitbox', !p.crouching && p.hh === MOVE.hh);
 }
 
 // ---- 6. Bot vs bot --------------------------------------------------------
@@ -183,6 +184,37 @@ function fight(skills: [BotSkill, BotSkill], seed: number, map = MAPS[0]): { win
   check('average fight length < 60 s', tsum / n < 60, `avg=${(tsum / n).toFixed(1)} s over ${n} fights (cap 120 s)`);
   check('easy bot loses more often than normal bot', normalWins > easyWins, `normal ${normalWins} - easy ${easyWins}`);
   console.log(`info  hard beat easy ${hardWins}/40; edge damage events in bot fights: ${edgeHits}`);
+}
+
+// Every arena must stay playable with the 24 x 64 capsule hitbox.
+{
+  const COLS = 32, ROWS = 18, T = 40;
+  const boxFree = (m: (typeof ROUNDS_MAPS)[number]['map'], x: number, y: number, hh: number) => {
+    for (let r = Math.floor((y - hh + 0.01) / T); r <= Math.floor((y + hh - 0.01) / T); r++)
+      for (let c = Math.floor((x - MOVE.hw + 0.01) / T); c <= Math.floor((x + MOVE.hw - 0.01) / T); c++)
+        if (r >= 0 && r < ROWS && c >= 0 && c < COLS && m.solid[r * COLS + c]) return false;
+    return true;
+  };
+  const bad: string[] = [];
+  const slow: string[] = [];
+  let worst = 0;
+  for (const e of ROUNDS_MAPS) {
+    const w0 = makeWorld(e.map, [baseStats(), baseStats()]);
+    for (const p of w0.players) if (!boxFree(e.map, p.x, p.y, MOVE.hh)) bad.push(`${e.map.name}#${p.id}`);
+    // Both bots must find each other: 6 normal-vs-normal fights per map, each must end by a death (not time-out) on most seeds.
+    let ended = 0;
+    for (let s = 0; s < 6; s++) {
+      const w = makeWorld(e.map, [baseStats(), baseStats()]);
+      const bots = [new Bot(0, 900 + s * 2, BOT_PRESETS.normal), new Bot(1, 901 + s * 2, BOT_PRESETS.normal)];
+      let i = 0;
+      for (; i < 60 * 60 && w.players[0].alive && w.players[1].alive; i++) step(w, [bots[0].think(w, DT), bots[1].think(w, DT)]);
+      if (!(w.players[0].alive && w.players[1].alive)) ended++;
+      worst = Math.max(worst, i / 60);
+    }
+    if (ended < 5) slow.push(`${e.map.name} ${ended}/6`);
+  }
+  check('every arena: both spawns fit the standing hitbox', bad.length === 0, bad.join(' '));
+  check('every arena: bot fights end by a death within 60 s', slow.length === 0, slow.length ? slow.join(', ') : `${ROUNDS_MAPS.length} maps, slowest ${worst.toFixed(1)} s`);
 }
 
 console.log(failed === 0 ? 'ALL PASSED' : `${failed} FAILED`);

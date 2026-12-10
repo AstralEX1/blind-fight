@@ -96,7 +96,7 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     id, x, y, vx: 0, vy: 0,
     hp: stats.maxHp, stats,
     grounded: false, wallDir: 0, coyote: 0, buffer: 0,
-    jumpsLeft: 1 + stats.airJumps, hh: MOVE.radius, crouching: false, wallRestoreT: 0, edgeCd: 0, sinceBlock: 99, deadAt: -1, prevJumpHeld: false,
+    jumpsLeft: 1 + stats.airJumps, hh: MOVE.hh, crouching: false, wallRestoreT: 0, edgeCd: 0, sinceBlock: 99, deadAt: -1, prevJumpHeld: false,
     aim: id === 0 ? 0 : Math.PI,
     ammo: stats.ammo, reloadT: 0, cooldown: 0, sinceShot: 99,
     lockT: 0, blockT: 0, blockCd: 0,
@@ -108,8 +108,8 @@ export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
   return {
     map,
     players: [
-      makePlayer(0, map.spawns[0].x, map.spawns[0].y, stats[0]),
-      makePlayer(1, map.spawns[1].x, map.spawns[1].y, stats[1]),
+      makePlayer(0, map.spawns[0].x, spawnY(map.spawns[0].y), stats[0]),
+      makePlayer(1, map.spawns[1].x, spawnY(map.spawns[1].y), stats[1]),
     ],
     bullets: [],
     nextBulletId: 1,
@@ -117,26 +117,36 @@ export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
   };
 }
 
-const R = MOVE.radius;
+const HW = MOVE.hw;
 
-/** Player collision: only the tile grid is solid. The 4 screen edges are not walls (see edge rules). */
-function pSolid(map: MapData, px: number, py: number): boolean {
-  const c = Math.floor(px / TILE);
-  const r = Math.floor(py / TILE);
-  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
-  return map.solid[r * COLS + c] === 1;
+/** Spawn markers sit at the centre of a tile; the fighter stands on the bottom edge of that tile. */
+function spawnY(tileCenterY: number): number {
+  return tileCenterY + TILE / 2 - MOVE.hh;
 }
 
+/** Distance from a point to the vertical axis segment of the capsule (the core of the hitbox). */
+export function capsuleDist(p: Player, x: number, y: number): number {
+  const half = Math.max(0, p.hh - HW);
+  const cy = Math.max(p.y - half, Math.min(p.y + half, y));
+  return Math.hypot(x - p.x, y - cy);
+}
+
+/** Player collision: only the tile grid is solid. The 4 screen edges are not walls (see edge rules). */
+/** Box (2*HW wide, 2*hh tall, centred on x,y) against the tile grid. Cells outside the grid are not solid. */
 function overlapsSolid(map: MapData, x: number, y: number, hh: number): boolean {
   const e = 0.01;
-  return (
-    pSolid(map, x - R + e, y - hh + e) ||
-    pSolid(map, x + R - e, y - hh + e) ||
-    pSolid(map, x - R + e, y + hh - e) ||
-    pSolid(map, x + R - e, y + hh - e) ||
-    pSolid(map, x, y + hh - e) ||
-    pSolid(map, x, y - hh + e)
-  );
+  const c0 = Math.floor((x - HW + e) / TILE);
+  const c1 = Math.floor((x + HW - e) / TILE);
+  const r0 = Math.floor((y - hh + e) / TILE);
+  const r1 = Math.floor((y + hh - e) / TILE);
+  for (let r = r0; r <= r1; r++) {
+    if (r < 0 || r >= ROWS) continue;
+    for (let c = c0; c <= c1; c++) {
+      if (c < 0 || c >= COLS) continue;
+      if (map.solid[r * COLS + c] === 1) return true;
+    }
+  }
+  return false;
 }
 
 /** Moves along one axis in small steps and stops at the first solid contact. */
@@ -181,16 +191,16 @@ function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEve
 function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
   if (p.edgeCd > 0) return;
   let side: EdgeSide | null = null;
-  if (p.x - R < 0) side = 'left';
-  else if (p.x + R > WORLD_W) side = 'right';
+  if (p.x - HW < 0) side = 'left';
+  else if (p.x + HW > WORLD_W) side = 'right';
   else if (p.y + p.hh > WORLD_H) side = 'bottom';
   else if (p.y - p.hh < 0) side = 'top';
   if (!side) return;
   const bounce = p.blockT > 0 || p.sinceBlock < EDGE.blockWindow;
   const table = bounce ? EDGE.bounce : EDGE.push;
   // Put the fighter back inside and launch it.
-  if (side === 'left') { p.x = R; p.vx = table.side; }
-  else if (side === 'right') { p.x = WORLD_W - R; p.vx = -table.side; }
+  if (side === 'left') { p.x = HW; p.vx = table.side; }
+  else if (side === 'right') { p.x = WORLD_W - HW; p.vx = -table.side; }
   else if (side === 'bottom') { p.y = WORLD_H - p.hh; p.vy = -table.bottom; }
   else { p.y = p.hh; p.vy = table.top; }
   p.grounded = false;
@@ -229,15 +239,15 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
 
   // Crouch: half-height hitbox on the ground (feet stay put); stand up only if there is room.
-  const dh = R - MOVE.crouchHalf;
+  const dh = MOVE.hh - MOVE.crouchHalf;
   if (inp.crouch && p.grounded && !p.crouching) {
     p.crouching = true;
     p.hh = MOVE.crouchHalf;
     p.y += dh;
   } else if (p.crouching && !(inp.crouch && p.grounded)) {
-    if (!overlapsSolid(map, p.x, p.y - dh, R)) {
+    if (!overlapsSolid(map, p.x, p.y - dh, MOVE.hh)) {
       p.crouching = false;
-      p.hh = R;
+      p.hh = MOVE.hh;
       p.y -= dh;
     }
   }
@@ -283,9 +293,10 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
       p.buffer = 0;
       p.jumpsLeft--;
       p.wallRestoreT = MOVE.wallRestore;
-      ev.push({ t: 'jump', p: p.id, x: p.x + p.wallDir * R, y: p.y, kind: 'wall' });
-    } else {
+      ev.push({ t: 'jump', p: p.id, x: p.x + p.wallDir * HW, y: p.y, kind: 'wall' });
+    } else if (p.wallDir === 0) {
       // The stored jump used in mid-air (walked off a ledge) or an extra jump from a card.
+      // Not at a wall: there a buffered press waits for a fresh press (else mashing gets the full jump impulse).
       p.vy = -MOVE.jump;
       p.jumpsLeft--;
       p.buffer = 0;
@@ -348,11 +359,12 @@ function fire(w: World, p: Player, ev: SimEvent[]): void {
   const s = p.stats;
   const cx = Math.cos(p.aim);
   const cy = Math.sin(p.aim);
+  const sy = p.y + GUN.shoulderY * (p.hh / MOVE.hh); // the drawn shoulder drops when crouching
   let mx = p.x + cx * GUN.muzzle;
-  let my = p.y + cy * GUN.muzzle;
+  let my = sy + cy * GUN.muzzle;
   if (solidAt(w.map, mx, my)) {
     mx = p.x;
-    my = p.y;
+    my = sy;
   }
   const speed = GUN.bulletSpeed * s.bulletSpeedMul;
   w.bullets.push({
@@ -419,9 +431,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
       for (const p of w.players) {
         if (!p.alive) continue;
         if (p.id === b.owner && !b.bounced) continue;
-        const dx = p.x - b.x;
-        const dy = (p.y - b.y) * (R / p.hh); // crouched hitbox is an ellipse
-        if (dx * dx + dy * dy <= (R + GUN.bulletR) ** 2) {
+        if (capsuleDist(p, b.x, b.y) <= HW + GUN.bulletR) {
           if (p.blockT > 0) {
             reflect(w, p, b, ev);
             break;
@@ -459,8 +469,10 @@ function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   b.bounced = false;
   b.life = Math.max(b.life, 1);
   // Move the bullet just outside the blocker so it does not hit again.
-  const ox = p.x + dx * (R + GUN.bulletR + 2);
-  const oy = p.y + dy * (R + GUN.bulletR + 2);
+  let t = HW;
+  while (t < 80 && capsuleDist(p, p.x + dx * t, p.y + dy * t) <= HW + GUN.bulletR + 2) t += 2;
+  const ox = p.x + dx * t;
+  const oy = p.y + dy * t;
   if (!solidAt(w.map, ox, oy)) {
     b.x = ox;
     b.y = oy;

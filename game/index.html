@@ -11,8 +11,9 @@
     <div id="hurt"></div>
 
     <div id="hud" hidden>
-      <div class="side left"><div id="score-0" class="pips"></div><div id="battle-0" class="minis"></div></div>
-      <div class="side right"><div id="score-1" class="pips"></div><div id="battle-1" class="minis"></div></div>
+      <!-- ROUNDS score (top left): one row per player, a dot per round to win. Picked-card chips (top right). -->
+      <div id="score"><div id="score-0" class="dots p0"></div><div id="score-1" class="dots p1"></div></div>
+      <div id="chips"><div id="chips-0" class="chips p0"></div><div id="chips-1" class="chips p1"></div></div>
     </div>
 
     <section id="screen-start" class="screen" hidden>

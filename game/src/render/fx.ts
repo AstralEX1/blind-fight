@@ -5,7 +5,7 @@ export interface Particle {
   life: number; max: number;
   size: number; color: number;
   drag: number; grav: number;
-  kind: 'dot' | 'spark' | 'ring' | 'smoke';
+  kind: 'dot' | 'spark' | 'ring' | 'smoke' | 'halo';
   /** Paint particles stick to walls and become decals. */
   paint: boolean;
 }
@@ -49,6 +49,11 @@ export class Fx {
 
   ring(x: number, y: number, color: number, size: number, life = 0.25): void {
     this.add({ x, y, color, size, life, kind: 'ring', drag: 0 });
+  }
+
+  /** Flat translucent disc that grows and fades (Stick Fight explosion halo, research/08 item 15). */
+  halo(x: number, y: number, color: number, size: number, life = 0.2): void {
+    this.add({ x, y, color, size, life, kind: 'halo', drag: 0 });
   }
 
   update(dt: number): void {
