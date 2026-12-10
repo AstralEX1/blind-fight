@@ -1,6 +1,7 @@
 import { BLOCK, DT, EDGE, GUN, MOVE, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
 import { COLS, ROWS, TILE } from './constants';
 import { MapData, solidAt } from './map';
+import { KillFact, makeKillFact } from './killfacts';
 
 export interface PlayerInput {
   /** -1..1 horizontal move */
@@ -89,6 +90,10 @@ export interface World {
   bullets: Bullet[];
   nextBulletId: number;
   time: number;
+  /** Round number stamped on kill facts; the match layer sets it. */
+  round: number;
+  /** Public kill facts, one per death, in order (see killfacts.ts). */
+  killFacts: KillFact[];
 }
 
 export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseStats()): Player {
@@ -114,6 +119,8 @@ export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
     bullets: [],
     nextBulletId: 1,
     time: 0,
+    round: 0,
+    killFacts: [],
   };
 }
 
@@ -181,10 +188,11 @@ export function winnerOf(w: World): 0 | 1 {
   return a.deadAt > b.deadAt ? 0 : 1;
 }
 
-function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[]): void {
+function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[], bullet?: Bullet): void {
   p.hp = 0;
   p.alive = false;
   p.deadAt = w.time;
+  w.killFacts.push(makeKillFact(w, by, p.id, bullet));
   ev.push({ t: 'death', p: p.id, by, x: p.x, y: p.y, vx, vy });
 }
 
@@ -492,7 +500,7 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   p.grounded = false;
   ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg: b.damage });
   if (p.hp <= 0) {
-    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev);
+    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev, b);
   }
 }
 
