@@ -1,0 +1,14 @@
+{
+  "name": "zama-s5-netcode-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/web/main.ts --bundle --outfile=dist/client.js --target=es2020 && cp src/web/index.html dist/index.html",
+    "server": "tsx src/server.ts",
+    "harness": "tsx src/harness.ts",
+    "determinism": "tsx src/determinism.ts"
+  },
+  "dependencies": { "ws": "^8.23.2" },
+  "devDependencies": { "@types/node": "^22", "@types/ws": "^8", "esbuild": "^0.25", "tsx": "^4.23.15", "typescript": "^5.9.3" }
+}
