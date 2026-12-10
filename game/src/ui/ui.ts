@@ -14,6 +14,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 
 export class Ui {
   private stake = false;
+  private bannerT = 0;
 
   constructor(private h: Handlers) {
     $('#btn-play').addEventListener('click', () => {
@@ -55,6 +56,28 @@ export class Ui {
       }
     }
     $('#hud').hidden = false;
+  }
+
+  /** World banner (research/13): world number, name and its one new mechanic, shown when a match enters a world. */
+  showWorld(n: number, name: string, line: string, color: string): void {
+    const el = $('#world-banner');
+    $('#wb-tag').textContent = `WORLD ${n}`;
+    $('#wb-name').textContent = name;
+    $('#wb-line').textContent = line;
+    el.style.setProperty('--wc', color);
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth; // restart the CSS animation
+    el.classList.add('show');
+    clearTimeout(this.bannerT);
+    this.bannerT = window.setTimeout(() => { el.hidden = true; }, 2600);
+  }
+
+  /** Small world label in the HUD (top centre). */
+  setWorld(n: number, name: string, color: string): void {
+    const el = $('#world-chip');
+    el.textContent = `${n} · ${name}`;
+    el.style.setProperty('--wc', color);
   }
 
   /** ROUNDS picked-card chips: two-letter code per picked card, one row per player. */

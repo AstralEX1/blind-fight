@@ -1,6 +1,6 @@
-import { BLOCK, DT, EDGE, GUN, MOVE, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
+import { BLOCK, DT, EDGE, GUN, MECH, MOVE, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
 import { COLS, ROWS, TILE } from './constants';
-import { MapData, solidAt } from './map';
+import { K, MapData, cloneMap, kindAt, solidAt } from './map';
 
 export interface PlayerInput {
   /** -1..1 horizontal move */
@@ -49,6 +49,10 @@ export interface Player {
   blockT: number;
   blockCd: number;
   alive: boolean;
+  /** Soft platforms are ignored while > 0 (Down pressed on a soft platform). */
+  dropT: number;
+  /** Launched by a spring: the jump-cut does not apply until the fall starts. */
+  launched: boolean;
 }
 
 export interface Bullet {
@@ -79,16 +83,29 @@ export type SimEvent =
   | { t: 'reflect'; p: 0 | 1; x: number; y: number }
   | { t: 'edge'; p: 0 | 1; side: EdgeSide; x: number; y: number; dmg: number }
   | { t: 'edgeBounce'; p: 0 | 1; side: EdgeSide; x: number; y: number }
+  /** A map cell changed: a crate cracked or broke, or a phase block switched. */
+  | { t: 'tile'; c: number; r: number; k: number; solid: boolean; hp: number }
+  | { t: 'spring'; p: 0 | 1; x: number; y: number }
+  | { t: 'hazard'; p: 0 | 1; x: number; y: number; dmg: number; blocked: boolean }
   | { t: 'empty'; p: 0 | 1 };
 
 export type EdgeSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface World {
+  /** Per-fight copy of the arena (own `solid` array: crates break, phase blocks switch). */
   map: MapData;
   players: [Player, Player];
   bullets: Bullet[];
   nextBulletId: number;
   time: number;
+  /** Hit points of crate cells (index = r * COLS + c). */
+  crateHp: Uint8Array;
+  /** Indices of phase cells (red and green). */
+  phaseCells: number[];
+  /** Active phase set: 0 red, 1 green. */
+  phase: 0 | 1;
+  /** Top of the damaging bottom zone: WORLD_H, or the rising lava surface. */
+  lavaY: number;
 }
 
 export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseStats()): Player {
@@ -101,10 +118,18 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     ammo: stats.ammo, reloadT: 0, cooldown: 0, sinceShot: 99,
     lockT: 0, blockT: 0, blockCd: 0,
     alive: true,
+    dropT: 0, launched: false,
   };
 }
 
-export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
+export function makeWorld(template: MapData, stats: [Stats, Stats]): World {
+  const map = cloneMap(template);
+  const crateHp = new Uint8Array(COLS * ROWS);
+  const phaseCells: number[] = [];
+  for (let i = 0; i < map.kind.length; i++) {
+    if (map.kind[i] === K.CRATE) crateHp[i] = MECH.crateHp;
+    if (map.kind[i] === K.PHASE_R || map.kind[i] === K.PHASE_G) phaseCells.push(i);
+  }
   return {
     map,
     players: [
@@ -114,6 +139,10 @@ export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
     bullets: [],
     nextBulletId: 1,
     time: 0,
+    crateHp,
+    phaseCells,
+    phase: 0,
+    lavaY: WORLD_H,
   };
 }
 
@@ -149,7 +178,42 @@ function overlapsSolid(map: MapData, x: number, y: number, hh: number): boolean 
   return false;
 }
 
-/** Moves along one axis in small steps and stops at the first solid contact. */
+/** Columns under the hitbox. */
+function cols(x: number): [number, number] {
+  return [Math.floor((x - HW + 0.01) / TILE), Math.floor((x + HW - 0.01) / TILE)];
+}
+
+/** Top y of a soft platform that feet moving from `feet` to `nf` (downward) land on, or -1. */
+function softCross(map: MapData, x: number, feet: number, nf: number): number {
+  const r = Math.floor(nf / TILE);
+  const top = r * TILE;
+  if (!(feet <= top + 0.01 && nf > top)) return -1;
+  const [c0, c1] = cols(x);
+  for (let c = c0; c <= c1; c++) if (kindAt(map, c, r) === K.SOFT) return top;
+  return -1;
+}
+
+/** Standing exactly on a soft platform top (and not dropping through). */
+function onSoft(map: MapData, p: Player): boolean {
+  if (p.dropT > 0) return false;
+  const feet = p.y + p.hh;
+  const r = Math.round(feet / TILE);
+  if (Math.abs(feet - r * TILE) > 0.5) return false;
+  const [c0, c1] = cols(p.x);
+  for (let c = c0; c <= c1; c++) if (kindAt(map, c, r) === K.SOFT) return true;
+  return false;
+}
+
+/** Kinds of the solid cells right under the feet. */
+function groundKinds(map: MapData, p: Player): number[] {
+  const r = Math.floor((p.y + p.hh + 1) / TILE);
+  const [c0, c1] = cols(p.x);
+  const out: number[] = [];
+  for (let c = c0; c <= c1; c++) if (r >= 0 && r < ROWS && c >= 0 && c < COLS && map.solid[r * COLS + c]) out.push(map.kind[r * COLS + c]);
+  return out;
+}
+
+/** Moves along one axis in small steps and stops at the first solid contact (or a soft platform top when falling). */
 function moveAxis(map: MapData, p: Player, dx: number, dy: number): boolean {
   const dist = Math.abs(dx) + Math.abs(dy);
   if (dist === 0) return false;
@@ -157,6 +221,13 @@ function moveAxis(map: MapData, p: Player, dx: number, dy: number): boolean {
   const sx = dx / steps;
   const sy = dy / steps;
   for (let i = 0; i < steps; i++) {
+    if (sy > 0 && p.dropT <= 0) {
+      const top = softCross(map, p.x, p.y + p.hh, p.y + p.hh + sy);
+      if (top >= 0) {
+        p.y = top - p.hh;
+        return true;
+      }
+    }
     if (overlapsSolid(map, p.x + sx, p.y + sy, p.hh)) {
       // Slide to contact with 1 px resolution.
       for (let k = 0; k < 4; k++) {
@@ -193,15 +264,17 @@ function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
   let side: EdgeSide | null = null;
   if (p.x - HW < 0) side = 'left';
   else if (p.x + HW > WORLD_W) side = 'right';
-  else if (p.y + p.hh > WORLD_H) side = 'bottom';
+  else if (p.y + p.hh > w.lavaY) side = 'bottom';
   else if (p.y - p.hh < 0) side = 'top';
   if (!side) return;
   const bounce = p.blockT > 0 || p.sinceBlock < EDGE.blockWindow;
   const table = bounce ? EDGE.bounce : EDGE.push;
-  // Put the fighter back inside and launch it.
+  // Put the fighter back inside and launch it (vertical launches keep their height in low gravity).
+  const g = Math.sqrt(w.map.rules.gravity);
   if (side === 'left') { p.x = HW; p.vx = table.side; }
   else if (side === 'right') { p.x = WORLD_W - HW; p.vx = -table.side; }
-  else if (side === 'bottom') { p.y = WORLD_H - p.hh; p.vy = -table.bottom; }
+  // Bottom: back inside the screen only (risen lava never moves a fighter into a block); the launch lifts it out.
+  else if (side === 'bottom') { p.y = Math.min(p.y, WORLD_H - p.hh); p.vy = -table.bottom * g; }
   else { p.y = p.hh; p.vy = table.top; }
   p.grounded = false;
   p.edgeCd = EDGE.cooldown;
@@ -212,6 +285,39 @@ function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
   }
   p.hp -= EDGE.damage;
   ev.push({ t: 'edge', p: p.id, side, x: p.x, y: p.y, dmg: EDGE.damage });
+  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
+}
+
+/** Spikes: touching the lower part of a spike cell hurts and launches up; a block turns it into a free bounce. */
+function spikeCheck(w: World, p: Player, ev: SimEvent[]): void {
+  if (p.edgeCd > 0) return;
+  const [c0, c1] = cols(p.x);
+  const r0 = Math.floor((p.y - p.hh + 0.01) / TILE);
+  const r1 = Math.floor((p.y + p.hh - 0.01) / TILE);
+  const feet = p.y + p.hh;
+  let hit = false;
+  let sx = 0;
+  for (let r = r0; r <= r1 && !hit; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (kindAt(w.map, c, r) !== K.SPIKES) continue;
+      if (feet > r * TILE + TILE * (1 - MECH.spikeDepth) && p.y - p.hh < (r + 1) * TILE) {
+        hit = true;
+        sx = p.x - (c * TILE + TILE / 2);
+        break;
+      }
+    }
+  }
+  if (!hit) return;
+  const blocked = p.blockT > 0 || p.sinceBlock < EDGE.blockWindow;
+  const g = Math.sqrt(w.map.rules.gravity);
+  p.vy = -MECH.spikeLaunch * g * (blocked ? 1.25 : 1);
+  p.vx += (Math.sign(sx) || (p.id === 0 ? 1 : -1)) * 120;
+  p.grounded = false;
+  p.edgeCd = EDGE.cooldown;
+  p.lockT = EDGE.lock * 0.5;
+  const dmg = blocked ? 0 : MECH.spikeDamage;
+  p.hp -= dmg;
+  ev.push({ t: 'hazard', p: p.id, x: p.x, y: feet, dmg, blocked });
   if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
 }
 
@@ -231,6 +337,8 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.blockCd = Math.max(0, p.blockCd - DT);
   p.wallRestoreT = Math.max(0, p.wallRestoreT - DT);
   p.edgeCd = Math.max(0, p.edgeCd - DT);
+  p.dropT = Math.max(0, p.dropT - DT);
+  const gm = map.rules.gravity;
   if (inp.block && p.blockCd <= 0) {
     p.blockT = BLOCK.duration;
     p.blockCd = BLOCK.cooldown;
@@ -238,6 +346,12 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   }
   p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
 
+  // Down on a soft platform (and no solid ground under the feet): drop through it instead of crouching.
+  if (inp.crouch && p.grounded && !p.crouching && onSoft(map, p) && groundKinds(map, p).length === 0) {
+    p.dropT = MECH.softDrop;
+    p.grounded = false;
+    p.coyote = 0;
+  }
   // Crouch: half-height hitbox on the ground (feet stay put); stand up only if there is room.
   const dh = MOVE.hh - MOVE.crouchHalf;
   if (inp.crouch && p.grounded && !p.crouching) {
@@ -254,14 +368,17 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
 
   // Horizontal
   const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul;
-  const acc = p.grounded ? MOVE.accGround : MOVE.accAir;
+  // Ice: low grip when every solid cell under the feet is ice.
+  const under = p.grounded ? groundKinds(map, p) : [];
+  const ice = under.length > 0 && under.every((k) => k === K.ICE);
+  const acc = p.grounded ? MOVE.accGround * (ice ? MECH.iceAccMul : 1) : MOVE.accAir;
   if (p.lockT > 0) {
     // Right after an edge bounce the input is ignored briefly.
   } else if (Math.abs(inp.mx) > 0.05) {
     const d = target - p.vx;
     p.vx += Math.sign(d) * Math.min(Math.abs(d), acc * DT);
   } else if (p.grounded) {
-    p.vx -= Math.sign(p.vx) * Math.min(Math.abs(p.vx), MOVE.friction * DT);
+    p.vx -= Math.sign(p.vx) * Math.min(Math.abs(p.vx), MOVE.friction * (ice ? MECH.iceFrictionMul : 1) * DT);
   } else {
     p.vx *= 0.995;
   }
@@ -305,12 +422,13 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     }
   }
   // Variable jump height: releasing the button cuts the rise (not while climbing a wall).
-  if (p.prevJumpHeld && !inp.jumpHeld && p.vy < 0 && p.wallDir === 0) p.vy *= MOVE.jumpCut;
+  if (p.vy >= 0) p.launched = false;
+  if (p.prevJumpHeld && !inp.jumpHeld && p.vy < 0 && p.wallDir === 0 && !p.launched) p.vy *= MOVE.jumpCut;
   p.prevJumpHeld = inp.jumpHeld;
 
   // Gravity, wall stick, air crouch
   const fastFall = !p.grounded && inp.crouch && p.vy > 0;
-  p.vy += MOVE.gravity * (p.vy > 0 ? MOVE.fallMul : 1) * (fastFall ? MOVE.crouchFall : 1) * DT;
+  p.vy += MOVE.gravity * gm * (p.vy > 0 ? MOVE.fallMul : 1) * (fastFall ? MOVE.crouchFall : 1) * DT;
   const pushingWall = !p.grounded && p.wallDir !== 0 && Math.sign(inp.mx) === p.wallDir;
   if (pushingWall && p.vy > MOVE.wallSlide) p.vy = MOVE.wallSlide;
   const maxFall = fastFall ? MOVE.maxFallCrouch : MOVE.maxFall;
@@ -321,17 +439,28 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   if (moveAxis(map, p, p.vx * DT, 0)) p.vx = 0;
   const wasGrounded = p.grounded;
   if (moveAxis(map, p, 0, p.vy * DT)) {
-    if (p.vy > 0) {
-      p.grounded = true;
-      if (!wasGrounded) ev.push({ t: 'land', p: p.id, x: p.x, y: p.y + p.hh, speed: fallSpeed });
-    }
+    const landed = p.vy > 0;
     p.vy = 0;
+    if (landed) {
+      p.grounded = true;
+      if (groundKinds(map, p).includes(K.SPRING)) {
+        // Spring: launch up (same height in any gravity), the stored jump comes back.
+        p.vy = -MECH.spring * Math.sqrt(gm);
+        p.grounded = false;
+        p.coyote = 0;
+        p.launched = true;
+        p.jumpsLeft = maxJumps;
+        ev.push({ t: 'spring', p: p.id, x: p.x, y: p.y + p.hh });
+      } else if (!wasGrounded) ev.push({ t: 'land', p: p.id, x: p.x, y: p.y + p.hh, speed: fallSpeed });
+    }
   } else {
-    p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh);
+    p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh) || onSoft(map, p);
   }
 
-  // Screen edges: damage + push back (or bounce with a block). No instant death.
+  // Screen edges and lava: damage + push back (or bounce with a block). No instant death.
   edgeCheck(w, p, ev);
+  if (!p.alive) return;
+  spikeCheck(w, p, ev);
   if (!p.alive) return;
 
   // Reload: only when the magazine is empty.
@@ -394,7 +523,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
   const keep: Bullet[] = [];
   for (const b of w.bullets) {
     b.life -= DT;
-    b.vy += GUN.bulletGravity * DT;
+    b.vy += GUN.bulletGravity * map.rules.gravity * DT;
     const speed = Math.hypot(b.vx, b.vy);
     const steps = Math.max(1, Math.ceil((speed * DT) / 6));
     let dead = b.life <= 0;
@@ -402,9 +531,10 @@ function stepBullets(w: World, ev: SimEvent[]): void {
       const nx = b.x + (b.vx * DT) / steps;
       const ny = b.y + (b.vy * DT) / steps;
       if (solidAt(map, nx, ny)) {
-        // Which axis did we cross?
+        // Which axis did we cross? (before a crate can break)
         const hitX = solidAt(map, nx, b.y);
         const hitY = solidAt(map, b.x, ny);
+        damageCrate(w, nx, ny, ev);
         let nX = 0;
         let nY = 0;
         if (hitX) nX = -Math.sign(b.vx);
@@ -458,7 +588,7 @@ function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
     // Aim at the shooter, lifted a little to cancel the drop over the flight time.
     const t = Math.hypot(shooter.x - p.x, shooter.y - p.y) / speed;
     dx = shooter.x - p.x;
-    dy = shooter.y - 0.5 * GUN.bulletGravity * t * t - p.y;
+    dy = shooter.y - 0.5 * GUN.bulletGravity * w.map.rules.gravity * t * t - p.y;
   }
   const d = Math.hypot(dx, dy) || 1;
   dx /= d;
@@ -496,9 +626,54 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   }
 }
 
+/** A bullet hit the solid cell at (x, y): a crate there loses one hit point and breaks at zero. */
+function damageCrate(w: World, x: number, y: number, ev: SimEvent[]): void {
+  const c = Math.floor(x / TILE);
+  const r = Math.floor(y / TILE);
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+  const i = r * COLS + c;
+  if (w.map.kind[i] !== K.CRATE || !w.map.solid[i] || w.crateHp[i] === 0) return;
+  w.crateHp[i]--;
+  if (w.crateHp[i] === 0) w.map.solid[i] = 0;
+  ev.push({ t: 'tile', c, r, k: K.CRATE, solid: w.crateHp[i] > 0, hp: w.crateHp[i] });
+}
+
+/** Does a player's hitbox overlap cell i? */
+function playerInCell(w: World, i: number): boolean {
+  const c = i % COLS;
+  const r = (i - c) / COLS;
+  for (const p of w.players) {
+    if (!p.alive) continue;
+    if (p.x + HW > c * TILE && p.x - HW < (c + 1) * TILE && p.y + p.hh > r * TILE && p.y - p.hh < (r + 1) * TILE) return true;
+  }
+  return false;
+}
+
+/** Phase blocks and rising lava: everything here is a function of World.time (deterministic). */
+function stepMap(w: World, ev: SimEvent[]): void {
+  const rules = w.map.rules;
+  if (w.phaseCells.length) {
+    w.phase = (Math.floor(w.time / rules.phasePeriod) % 2) as 0 | 1;
+    for (const i of w.phaseCells) {
+      const k = w.map.kind[i];
+      const want = (k === K.PHASE_R) === (w.phase === 0);
+      const has = w.map.solid[i] === 1;
+      // A block turns solid only when no fighter stands in it (it waits instead of trapping anyone).
+      if (want === has || (want && playerInCell(w, i))) continue;
+      w.map.solid[i] = want ? 1 : 0;
+      const c = i % COLS;
+      ev.push({ t: 'tile', c, r: (i - c) / COLS, k, solid: want, hp: 0 });
+    }
+  }
+  if (rules.lava && w.time > rules.lava.delay) {
+    w.lavaY = Math.max(rules.lava.topRow * TILE, WORLD_H - (w.time - rules.lava.delay) * rules.lava.speed);
+  }
+}
+
 /** Advances the world by one fixed step (DT) and returns the events of that step. */
 export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
   const ev: SimEvent[] = [];
+  stepMap(w, ev);
   stepPlayer(w, w.players[0], inputs[0], ev);
   stepPlayer(w, w.players[1], inputs[1], ev);
   stepBullets(w, ev);

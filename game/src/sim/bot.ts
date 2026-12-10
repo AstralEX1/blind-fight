@@ -1,5 +1,5 @@
 import { COLS, GUN, MOVE, ROWS, WORLD_H, WORLD_W, TILE } from './constants';
-import { MapData, lineOfSight, solidAt, tileSolid } from './map';
+import { K, MapData, kindAt, lineOfSight, solidAt, tileSolid } from './map';
 import { PlayerInput, World } from './world';
 
 /** Small seeded RNG (mulberry32) so bot behaviour is reproducible per round. */
@@ -34,10 +34,19 @@ export const BOT_PRESETS: Record<Difficulty, BotSkill> = {
 export const BOT_NORMAL = BOT_PRESETS.normal;
 
 // ---- navigation: BFS over standable tiles, used only when the foe is out of sight ----
-// A cell (c, r) is standable when it and the cell above are empty (64 px headroom) and the cell below is solid.
+/** Rows one jump climbs and columns it crosses, for the map's gravity (3 and 4 at normal gravity). */
+export function jumpRows(m: MapData): number {
+  return Math.floor((MOVE.jump * MOVE.jump) / (2 * MOVE.gravity * m.rules.gravity) / TILE);
+}
+function reachCols(m: MapData): number {
+  return Math.round(4 / Math.sqrt(m.rules.gravity));
+}
+// A cell (c, r) is standable when it and the cell above are empty (64 px headroom), it has no spikes,
+// and the cell below is solid or a soft platform.
 function standable(m: MapData, c: number, r: number): boolean {
   if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
-  return !tileSolid(m, c, r) && !tileSolid(m, c, r - 1) && tileSolid(m, c, r + 1);
+  if (kindAt(m, c, r) === K.SPIKES) return false;
+  return !tileSolid(m, c, r) && !tileSolid(m, c, r - 1) && (tileSolid(m, c, r + 1) || kindAt(m, c, r + 1) === K.SOFT);
 }
 /** First standable cell at or below (c, r): where something falling in that column lands. */
 function landing(m: MapData, c: number, r: number): number {
@@ -50,7 +59,7 @@ const cellFeet = (r: number) => (r + 1) * TILE;
 function canReach(m: MapData, c0: number, r0: number, c1: number, r1: number): boolean {
   const dc = c1 - c0;
   const dr = r1 - r0;
-  if (dr < -3 || Math.abs(dc) > 4) return false;
+  if (dr < -jumpRows(m) || Math.abs(dc) > reachCols(m)) return false;
   const apex = Math.min(r0, r1) - (dr < 0 ? 1 : 0);
   for (let r = apex - 1; r <= r0; r++) if (tileSolid(m, c0, r)) return false; // headroom over the take-off
   for (let r = apex - 1; r <= r1; r++) if (tileSolid(m, c1, r)) return false; // drop shaft over the landing
@@ -71,11 +80,13 @@ function bfs(m: MapData, c0: number, r0: number, c1: number, r1: number): { c: n
       for (let x = k; ; x = prev[x]) { path.unshift({ c: x % COLS, r: Math.floor(x / COLS) }); if (prev[x] === x) break; }
       return path;
     }
-    for (let dc = -4; dc <= 4; dc++) {
+    const up = jumpRows(m);
+    const reach = reachCols(m);
+    for (let dc = -reach; dc <= reach; dc++) {
       const nc = c + dc;
       if (nc < 0 || nc >= COLS) continue;
       const cand = new Set<number>();
-      for (let dr = -3; dr <= 0; dr++) cand.add(r + dr);
+      for (let dr = -up; dr <= 0; dr++) cand.add(r + dr);
       const low = landing(m, nc, r + 1);
       if (low >= 0) cand.add(low);
       for (const nr of cand) {
@@ -156,6 +167,8 @@ export class Bot {
         const tx = cellX(wp.c);
         mx = Math.abs(tx - me.x) > 6 ? Math.sign(tx - me.x) : 0;
         if (me.grounded && cellFeet(wp.r) < me.y + me.hh - 8 && Math.abs(tx - me.x) < TILE * 2.2) wantJump = true;
+        // Next cell is below and we stand on a soft platform: drop through it (Down).
+        if (me.grounded && cellFeet(wp.r) > me.y + me.hh + 8 && Math.abs(tx - me.x) < TILE * 0.7 && kindAt(w.map, mc, mr + 1) === K.SOFT) out.crouch = true;
         if (Math.abs(tx - me.x) < 10 && Math.abs(cellFeet(wp.r) - (me.y + me.hh)) < 6) this.path.shift();
       }
     } else this.path = null;
@@ -166,8 +179,14 @@ export class Bot {
       && solidAt(w.map, ahead, feet - MOVE.hh * 2 + 4);
     if (lowAhead || (me.crouching && solidAt(w.map, me.x, feet - MOVE.hh * 2 + 4))) out.crouch = true;
     else if (!nav && (solidAt(w.map, ahead, feet - 6) || solidAt(w.map, ahead, feet - TILE * 0.7) || solidAt(w.map, ahead, feet - TILE * 1.1))) wantJump = true;
+    // Spikes ahead on the walking line: jump over them.
+    const spikeCol = (x: number) => kindAt(w.map, Math.floor(x / TILE), Math.floor((feet - 4) / TILE)) === K.SPIKES;
+    if (me.grounded && mx !== 0 && (spikeCol(me.x + Math.sign(mx) * TILE * 0.9) || spikeCol(me.x + Math.sign(mx) * TILE * 1.6))) wantJump = true;
+    // Rising lava close under the feet: go up.
+    if (w.lavaY < WORLD_H && feet > w.lavaY - TILE * 1.5 && me.grounded) wantJump = true;
     if (dy < -90 && this.r() < 0.04) wantJump = true;
-    if (!nav && !solidAt(w.map, ahead, feet + 30) && me.grounded && this.r() < 0.5) wantJump = true; // ledge
+    const groundAhead = solidAt(w.map, ahead, feet + 30) || kindAt(w.map, Math.floor(ahead / TILE), Math.floor((feet + 30) / TILE)) === K.SOFT;
+    if (!nav && !groundAhead && me.grounded && this.r() < 0.5) wantJump = true; // ledge
     // Wall climb: the foe is above and we touch a wall: hold toward it and tap in rhythm.
     let climbing = false;
     this.climbT -= dt;
@@ -195,7 +214,7 @@ export class Bot {
     // Edge bounce: block just before touching a screen edge (instead of taking damage).
     if (me.blockCd <= 0 && this.r() < this.skill.block * 0.5) {
       const t = 0.12;
-      const hitsBottom = me.vy > 200 && me.y + me.hh + me.vy * t > WORLD_H;
+      const hitsBottom = me.vy > 200 && me.y + me.hh + me.vy * t > w.lavaY;
       const hitsSide = Math.abs(me.vx) > 300 && (me.x - MOVE.hw + me.vx * t < 0 || me.x + MOVE.hw + me.vx * t > WORLD_W);
       const hitsTop = me.vy < -200 && me.y - me.hh + me.vy * t < 0;
       if (hitsBottom || hitsSide || hitsTop) out.block = true;
@@ -217,7 +236,7 @@ export class Bot {
     }
     const t = (dist / GUN.bulletSpeed) * this.skill.lead;
     const tx = foe.x + foe.vx * t;
-    const ty = foe.y + foe.vy * t * 0.5 - dist * 0.08; // aim a bit high against bullet drop
+    const ty = foe.y + foe.vy * t * 0.5 - dist * 0.08 * w.map.rules.gravity; // aim a bit high against bullet drop
     out.aim = Math.atan2(ty - me.y, tx - me.x) + this.err;
 
     // Fire after a reaction delay with line of sight.
