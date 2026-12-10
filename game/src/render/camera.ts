@@ -165,10 +165,17 @@ export class CameraRig {
     if (dying) this.zoomT = Math.min(1, this.zoomT + dt / CAM.zoomIn);
     else this.zoomT = Math.max(0, this.zoomT - dt / CAM.zoomOut);
     const e = this.zoomT * this.zoomT * (3 - 2 * this.zoomT);
-    this.cam.setZoom(1 + CAM.zoomMax * e);
+    // The view must never leave the 1280x720 world (no black band at the edges), shake included.
+    // At zoom 1 there is no margin, so a kick adds just enough zoom to give the offset room.
+    const kz = 1 + 2 * Math.max(Math.abs(this.px) / WORLD_W, Math.abs(this.py) / WORLD_H);
+    const z = Math.max(1 + CAM.zoomMax * e, kz);
+    this.cam.setZoom(z);
+    const hw = WORLD_W / (2 * z);
+    const hh = WORLD_H / (2 * z);
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     const fx = WORLD_W / 2 + (this.focus.x - WORLD_W / 2) * e;
     const fy = WORLD_H / 2 + (this.focus.y - WORLD_H / 2) * e;
-    this.cam.centerOn(fx + this.px, fy + this.py);
+    this.cam.centerOn(clamp(fx + this.px, hw, WORLD_W - hw), clamp(fy + this.py, hh, WORLD_H - hh));
     this.cam.setRotation(0); // M: both games show no camera rotation (< 0.1 deg outside cuts)
   }
 }
