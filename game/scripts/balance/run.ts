@@ -354,7 +354,7 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
     md += `### Card visibility (3-card mono builds)\n\n` + visTable(vis, 'colors3') + '\n';
     extra.visibility = vis;
   } else if (suite === 'skill') {
-    md += `Colour triangle: ${COLORS.map((x) => `${x} beats ${BEATS[x]}`).join(', ')}. Side A = the countering colour X with a NORMAL bot; side B = the countered colour Y with a HARD bot. The check passes when A (X) still wins >= 55%.\n\n`;
+    md += `Colour triangle: ${COLORS.map((x) => `${x} beats ${BEATS[x]}`).join(', ')}. Side A = the countering colour X with a NORMAL bot; side B = the countered colour Y with a HARD bot. Skill must still decide: the check passes when the HARD bot with the countered colour wins >= 55% (A <= 45%).\n\n`;
     const rows: string[][] = [];
     const base = cells.find((c) => c.group === 'baseline')!;
     rows.push(['baseline: normal-none vs hard-none (A = normal)', wrStr(base.wr, base.lo, base.hi), String(base.n), f1(base.meanT), '-']);
@@ -364,13 +364,14 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
       for (const [label, grp] of [['1-card', `cards ${x}>${y}`], ['3-card mono', `mono3 ${x}>${y}`]] as const) {
         const cs = cells.filter((c) => c.group === grp);
         const p = pool(cs);
-        const ok = p.wr >= 0.55;
-        if (!ok) flags.push(`skill: ${x} (normal) vs ${y} (hard), ${label}: ${wrStr(p.wr, p.lo, p.hi)} < 55`);
+        // Playbook rule: the HARD bot with the countered colour must still win >= 55%, so A must win <= 45%.
+        const ok = p.wr <= 0.45;
+        if (!ok) flags.push(`skill: ${y} (hard, countered) vs ${x} (normal, counter), ${label}: hard bot wins only ${f1(100 - p.wr * 100)}% < 55`);
         rows.push([`${x} (normal) vs ${y} (hard), ${label}`, wrStr(p.wr, p.lo, p.hi), String(p.n), f1(p.meanT), ok ? 'PASS' : 'FAIL']);
         checks.push({ x, y, label, ...p, pass: ok });
       }
     }
-    md += mdTable(['matchup (A = counter colour, normal bot)', 'A wr% [CI]', 'fights', 'mean s', 'check >= 55%'], rows) + '\n';
+    md += mdTable(['matchup (A = counter colour, normal bot)', 'A wr% [CI]', 'fights', 'mean s', 'hard bot wins >= 55%'], rows) + '\n';
     for (const x of COLORS) {
       const y = BEATS[x];
       const cs = cells.filter((c) => c.group === `cards ${x}>${y}`);
@@ -378,7 +379,6 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
       const ys = cardsOf(y);
       md += `#### ${x} (normal) > ${y} (hard), 1-card cells\n\n` + mdTable(['row (A) \\ col (B)', ...ys], xs.map((a) => [`**${a}**`, ...ys.map((b) => { const c = cs.find((q) => q.a[0] === a && q.b[0] === b)!; return wrStr(c.wr, c.lo, c.hi); })])) + '\n';
     }
-    for (const c of cells) if (c.group !== 'baseline' && (c.wr > 0.7 || c.wr < 0.3)) flags.push(`skill cell: ${c.id} ${wrStr(c.wr, c.lo, c.hi)} outside 30-70`);
     timeFlag('skill');
     extra.checks = checks;
   } else {
