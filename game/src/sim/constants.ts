@@ -68,6 +68,8 @@ export const GUN = {
   shoulderY: -20, // not in sources: chosen (drawn shoulder, relative to the hitbox centre)
 };
 
+export type FxKind = 'bigshot' | 'rail' | 'boom' | 'buckshot' | 'bouncy' | 'minigun' | 'armor' | 'flicker' | 'regen';
+
 /** Per-player stats. Cards change these. Hidden numeric cards live here. */
 export interface Stats {
   damageMul: number;
@@ -79,6 +81,27 @@ export interface Stats {
   bulletSpeedMul: number;
   knockMul: number;
   airJumps: number;
+  /** Bullets per trigger pull (one ammo). */
+  shots: number;
+  /** Total fan angle in degrees across all `shots` bullets. */
+  spreadDeg: number;
+  /** Bullet radius multiplier. */
+  bulletScale: number;
+  /** Bullet gravity multiplier (0 = straight). */
+  bulletGravityMul: number;
+  /** Fire cooldown multiplier. */
+  cooldownMul: number;
+  /** Explosion radius in px when a bullet ends (0 = none). */
+  explodeR: number;
+  explodeDmg: number;
+  /** Flat damage reduction per bullet/explosion hit (min 1 damage). */
+  armor: number;
+  /** Seconds of invulnerability after a bullet/explosion hit. */
+  iframes: number;
+  /** HP per second. */
+  regen: number;
+  /** Ids of the cards held (filled by Card.apply; used for card fx events). */
+  cards: string[];
 }
 
 export function baseStats(): Stats {
@@ -92,5 +115,16 @@ export function baseStats(): Stats {
     bulletSpeedMul: 1,
     knockMul: 1,
     airJumps: 0, // extra jumps from cards; base game has one stored jump
+    shots: 1,
+    spreadDeg: 0,
+    bulletScale: 1,
+    bulletGravityMul: 1,
+    cooldownMul: 1,
+    explodeR: 0,
+    explodeDmg: 0,
+    armor: 0,
+    iframes: 0,
+    regen: 0,
+    cards: [],
   };
 }
