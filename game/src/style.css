@@ -25,9 +25,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 /* HUD (ROUNDS, research/08 2.2-2.3, measured on a 1280x720 frame) */
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #score { position: absolute; left: 7px; top: 13px; display: grid; gap: 8px; }
+/* Not in sources: chosen. Kenney backdrops are bright, so the score sits on a dark ROUNDS-navy pill to stay readable. */
+#score { left: 4px; top: 8px; padding: 5px 3px; border-radius: 10px; background: rgba(0, 1, 20, .55); }
 .dots { display: flex; height: 12px; align-items: center; }
 .dot { width: 20px; height: 12px; display: grid; place-items: center; }
-.dot::before { content: ''; width: 3px; height: 3px; border-radius: 50%; background: #768159; transition: width .2s, height .2s; }
+.dot::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: #a9b58a; transition: width .2s, height .2s; }
 .dot.won::before { width: 11px; height: 11px; background: var(--pc); box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
 /* Not in sources: chosen. A fight won inside the current round shows the next dot half grown. */
 .dot.half::before { width: 7px; height: 7px; background: var(--pc); opacity: .7; }
