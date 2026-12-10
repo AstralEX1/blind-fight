@@ -1,12 +1,20 @@
-import { FxKind, GUN, Stats } from './constants';
+import { FxKind, Stats } from './constants';
 
 export type { FxKind };
 
-// 9 cards in 3 colours (balance pass v1): red = heavy, yellow = spray, blue = guard.
+// 9 element cards (balance pass v2): 3 Fire, 3 Water, 3 Plant.
+// Counter rule: Water beats Fire, Fire beats Plant, Plant beats Water. Your element in a fight is the
+// element of the LAST card you picked; if your element beats theirs, ALL their damage is x rule.counterMul.
 // Every number lives in CARD_TUNING so a balance run can override it without code edits (see setCardTuning).
 
 export type CardCategory = 'damage' | 'defense' | 'utility';
-export type CardColor = 'red' | 'yellow' | 'blue';
+export type Element = 'fire' | 'water' | 'plant';
+/** Display colour of an element (UI border). */
+export type CardColor = 'red' | 'blue' | 'green';
+export const ELEMENTS: Element[] = ['fire', 'water', 'plant'];
+export const ELEMENT_COLOR: Record<Element, CardColor> = { fire: 'red', water: 'blue', plant: 'green' };
+/** key beats value */
+export const BEATS: Record<Element, Element> = { water: 'fire', fire: 'plant', plant: 'water' };
 
 export interface CardLine { text: string; good: boolean; }
 
@@ -18,26 +26,28 @@ export interface Card {
   category: CardCategory;
   icon: string; // file in /icons
   lines: CardLine[];
+  element: Element;
   color: CardColor;
   fx: FxKind;
   apply(s: Stats): void;
 }
 
 export const CARD_TUNING = {
-  big_shot: { damageMul: 2, bulletScale: 2, ammo: -1, knockMul: 1.5 },
-  railgun: { bulletSpeedMul: 2, damageMul: 1.5, reloadAdd: 0.5 },
-  boom: { explodeR: 70, explodeDmg: 30, reloadAdd: 0.5 },
-  buckshot: { extraShots: 2, spreadDeg: 18, damageMul: 0.5 },
-  bouncy: { bounces: 3, damageMul: 0.75 },
-  minigun: { ammo: 3, cooldownMul: 0.5, damageMul: 0.6 },
-  armor: { armor: 20 },
-  flicker: { iframes: 0.5 },
-  regen: { regen: 10 },
+  boom: { explodeR: 70, explodeDmg: 30 },
+  fireball: { bulletScale: 2.5, bulletSpeedMul: 0.8 },
+  burn: { burnDps: 10, burnTime: 3 },
+  bounce: { bounces: 3 },
+  wave: { knockMul: 3 },
+  freeze: { slowMul: 0.5, slowTime: 1.5 },
+  seeds: { extraShots: 2, spreadDeg: 14 },
+  grow: { growRate: 1, growCap: 2.5 },
+  leech: { leech: 0.5 },
+  rule: { counterMul: 0.7 },
 };
 export type CardTuning = typeof CARD_TUNING;
 const DEFAULT_TUNING: CardTuning = JSON.parse(JSON.stringify(CARD_TUNING));
 
-/** Overrides tuning numbers in place (shallow-merge per card). Pass null/undefined to restore the defaults. */
+/** Overrides tuning numbers in place (shallow-merge per key). Pass null/undefined to restore the defaults. */
 export function setCardTuning(over?: { [K in keyof CardTuning]?: Partial<CardTuning[K]> } | null): void {
   for (const k of Object.keys(DEFAULT_TUNING) as (keyof CardTuning)[]) {
     Object.assign(CARD_TUNING[k], DEFAULT_TUNING[k], over?.[k] ?? {});
@@ -45,109 +55,88 @@ export function setCardTuning(over?: { [K in keyof CardTuning]?: Partial<CardTun
 }
 
 const T = CARD_TUNING;
-const pct = (m: number) => `${m >= 1 ? '+' : '-'}${Math.round(Math.abs(m - 1) * 100)}%`;
-const hold = (s: Stats, id: string) => { s.cards.push(id); };
+
+function card(id: string, name: string, description: string, element: Element, category: CardCategory, icon: string, fx: FxKind, effect: (s: Stats) => void): Card {
+  return {
+    id, name, description, rarity: 'Common', category, icon: `icons/${icon}.svg`, element, color: ELEMENT_COLOR[element], fx,
+    lines: [{ text: description, good: true }],
+    apply(s) {
+      s.cards.push(id);
+      effect(s);
+    },
+  };
+}
 
 export const CARDS: Card[] = [
-  {
-    id: 'big_shot', name: 'Big Shot', description: 'Huge bullets deal double damage.',
-    rarity: 'Common', category: 'damage', icon: 'icons/bullet_heavy.svg', color: 'red', fx: 'bigshot',
-    lines: [{ text: `${pct(T.big_shot.damageMul)} Damage, Bigger bullets`, good: true }, { text: `${T.big_shot.ammo} Ammo`, good: false }],
-    apply(s) {
-      hold(s, 'big_shot');
-      s.damageMul *= T.big_shot.damageMul;
-      s.bulletScale *= T.big_shot.bulletScale;
-      s.ammo = Math.max(1, s.ammo + T.big_shot.ammo);
-      s.knockMul *= T.big_shot.knockMul;
-    },
-  },
-  {
-    id: 'railgun', name: 'Railgun', description: 'Fast straight bullets, more damage.',
-    rarity: 'Common', category: 'damage', icon: 'icons/sniper.svg', color: 'red', fx: 'rail',
-    lines: [{ text: `Bullets ${T.railgun.bulletSpeedMul}x faster, no drop; ${pct(T.railgun.damageMul)} Damage`, good: true }, { text: `+${T.railgun.reloadAdd}s Reload`, good: false }],
-    apply(s) {
-      hold(s, 'railgun');
-      s.bulletSpeedMul *= T.railgun.bulletSpeedMul;
-      s.bulletGravityMul = 0;
-      s.damageMul *= T.railgun.damageMul;
-      s.reloadMul += T.railgun.reloadAdd / GUN.reload;
-    },
-  },
-  {
-    id: 'boom', name: 'Boom', description: 'Bullets explode on impact.',
-    rarity: 'Common', category: 'damage', icon: 'icons/explosion.svg', color: 'red', fx: 'boom',
-    lines: [{ text: `Explosion: ${T.boom.explodeDmg} damage around impact`, good: true }, { text: `+${T.boom.reloadAdd}s Reload`, good: false }],
-    apply(s) {
-      hold(s, 'boom');
-      s.explodeR = Math.max(s.explodeR, T.boom.explodeR);
-      s.explodeDmg += T.boom.explodeDmg;
-      s.reloadMul += T.boom.reloadAdd / GUN.reload;
-    },
-  },
-  {
-    id: 'buckshot', name: 'Buckshot', description: 'Fire 3 bullets in a fan.',
-    rarity: 'Common', category: 'damage', icon: 'icons/shotgun.svg', color: 'yellow', fx: 'buckshot',
-    lines: [{ text: `${1 + T.buckshot.extraShots} bullets per shot`, good: true }, { text: `${pct(T.buckshot.damageMul)} Damage`, good: false }],
-    apply(s) {
-      hold(s, 'buckshot');
-      s.shots += T.buckshot.extraShots;
-      if (s.shots > 1) s.spreadDeg += T.buckshot.spreadDeg;
-      s.damageMul *= T.buckshot.damageMul;
-    },
-  },
-  {
-    id: 'bouncy', name: 'Bouncy', description: 'Bullets bounce off walls 3 times.',
-    rarity: 'Common', category: 'damage', icon: 'icons/ricochet.svg', color: 'yellow', fx: 'bouncy',
-    lines: [{ text: `+${T.bouncy.bounces} Bounces`, good: true }, { text: `${pct(T.bouncy.damageMul)} Damage`, good: false }],
-    apply(s) {
-      hold(s, 'bouncy');
-      s.bounces += T.bouncy.bounces;
-      s.damageMul *= T.bouncy.damageMul;
-    },
-  },
-  {
-    id: 'minigun', name: 'Minigun', description: 'Double ammo, double fire rate.',
-    rarity: 'Common', category: 'damage', icon: 'icons/minigun.svg', color: 'yellow', fx: 'minigun',
-    lines: [{ text: `+${T.minigun.ammo} Ammo, ${Math.round(1 / T.minigun.cooldownMul)}x fire rate`, good: true }, { text: `${pct(T.minigun.damageMul)} Damage`, good: false }],
-    apply(s) {
-      hold(s, 'minigun');
-      s.ammo += T.minigun.ammo;
-      s.cooldownMul *= T.minigun.cooldownMul;
-      s.damageMul *= T.minigun.damageMul;
-    },
-  },
-  {
-    id: 'armor', name: 'Armor', description: 'Every hit deals 20 less damage.',
-    rarity: 'Common', category: 'defense', icon: 'icons/armor.svg', color: 'blue', fx: 'armor',
-    lines: [{ text: `-${T.armor.armor} damage per hit`, good: true }],
-    apply(s) {
-      hold(s, 'armor');
-      s.armor += T.armor.armor;
-    },
-  },
-  {
-    id: 'flicker', name: 'Flicker', description: 'Untouchable for 0.5 s after a hit.',
-    rarity: 'Common', category: 'defense', icon: 'icons/ghost_phase.svg', color: 'blue', fx: 'flicker',
-    lines: [{ text: `${T.flicker.iframes}s invulnerable after a hit`, good: true }],
-    apply(s) {
-      hold(s, 'flicker');
-      s.iframes += T.flicker.iframes;
-    },
-  },
-  {
-    id: 'regen', name: 'Regen', description: 'Heal 10 HP every second.',
-    rarity: 'Common', category: 'utility', icon: 'icons/heart.svg', color: 'blue', fx: 'regen',
-    lines: [{ text: `+${T.regen.regen} HP per second`, good: true }],
-    apply(s) {
-      hold(s, 'regen');
-      s.regen += T.regen.regen;
-    },
-  },
+  // FIRE: burst and area
+  card('boom', 'Boom', 'Bullets explode.', 'fire', 'damage', 'explosion', 'boom', (s) => {
+    s.explodeR = Math.max(s.explodeR, T.boom.explodeR);
+    s.explodeDmg += T.boom.explodeDmg;
+  }),
+  card('fireball', 'Fireball', 'Huge bullets.', 'fire', 'damage', 'flame', 'fireball', (s) => {
+    s.bulletScale *= T.fireball.bulletScale;
+    s.bulletSpeedMul *= T.fireball.bulletSpeedMul;
+  }),
+  card('burn', 'Burn', 'Hits set them on fire.', 'fire', 'damage', 'crit_burst', 'burn', (s) => {
+    s.burnDps += T.burn.burnDps;
+    s.burnTime = Math.max(s.burnTime, T.burn.burnTime);
+  }),
+  // WATER: flow and control
+  card('bounce', 'Bounce', 'Bullets bounce 3 times.', 'water', 'utility', 'bouncing_bullet', 'bounce', (s) => {
+    s.bounces += T.bounce.bounces;
+  }),
+  card('wave', 'Wave', 'Hits push them far.', 'water', 'utility', 'spring', 'wave', (s) => {
+    s.knockMul *= T.wave.knockMul;
+  }),
+  card('freeze', 'Freeze', 'Hits slow them down.', 'water', 'utility', 'frost', 'freeze', (s) => {
+    s.slowMul = s.slowTime > 0 ? s.slowMul * T.freeze.slowMul : T.freeze.slowMul;
+    s.slowTime = Math.max(s.slowTime, T.freeze.slowTime);
+  }),
+  // PLANT: growth and spread
+  card('seeds', 'Seeds', 'Shoot 3 bullets in a fan.', 'plant', 'damage', 'shotgun', 'seeds', (s) => {
+    s.shots += T.seeds.extraShots;
+    s.spreadDeg += T.seeds.spreadDeg;
+  }),
+  card('grow', 'Grow', 'Bullets grow as they fly.', 'plant', 'damage', 'magnet_homing', 'grow', (s) => {
+    s.growRate += T.grow.growRate;
+    s.growCap = Math.max(s.growCap, T.grow.growCap);
+  }),
+  card('leech', 'Leech', 'Hits heal you.', 'plant', 'defense', 'lifesteal_fangs', 'leech', (s) => {
+    s.leech += T.leech.leech;
+  }),
 ];
 
 export const CARD_BY_ID: Record<string, Card> = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 
-/** The cards shown on a pick screen: min(5, pool size) different cards, in random order. */
+/** A player's element in a fight: the element of the last card picked (null with no cards). */
+export function elementOf(build: string[]): Element | null {
+  for (let i = build.length - 1; i >= 0; i--) {
+    const c = CARD_BY_ID[build[i]];
+    if (c) return c.element;
+  }
+  return null;
+}
+
+/**
+ * Counter rule. Call after the cards are applied and before makeWorld.
+ * Sets outMul on the beaten side: all its damage to the opponent is x rule.counterMul.
+ * Returns the index of the beaten player, or null.
+ */
+export function applyCounter(sa: Stats, sb: Stats, buildA: string[], buildB: string[]): 0 | 1 | null {
+  sa.outMul = 1;
+  sb.outMul = 1;
+  const ea = elementOf(buildA);
+  const eb = elementOf(buildB);
+  if (!ea || !eb || ea === eb) return null;
+  if (BEATS[ea] === eb) {
+    sb.outMul = T.rule.counterMul;
+    return 1;
+  }
+  sa.outMul = T.rule.counterMul;
+  return 0;
+}
+
+/** The cards shown on a pick screen: min(count, pool size) different cards, in random order. */
 export function drawCards(rand: () => number = Math.random, count = 5): Card[] {
   const pool = [...CARDS];
   for (let i = pool.length - 1; i > 0; i--) {
@@ -157,10 +146,10 @@ export function drawCards(rand: () => number = Math.random, count = 5): Card[] {
   return pool.slice(0, Math.min(count, pool.length));
 }
 
-/** A 3-card row: one random red, one random yellow, one random blue (in that order). */
+/** The shared row: one random card of each element, in the order fire, water, plant. */
 export function drawRow(rand: () => number = Math.random): Card[] {
-  return (['red', 'yellow', 'blue'] as CardColor[]).map((color) => {
-    const pool = CARDS.filter((c) => c.color === color);
+  return ELEMENTS.map((el) => {
+    const pool = CARDS.filter((c) => c.element === el);
     return pool[Math.floor(rand() * pool.length)];
   });
 }

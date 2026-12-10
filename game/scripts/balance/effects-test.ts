@@ -1,7 +1,7 @@
-// Unit checks for the 9 cards: each effect does what its text says. Run: npx tsx scripts/balance/effects-test.ts
+// Unit checks for the 9 element cards and the counter rule. Run: npx tsx scripts/balance/effects-test.ts
 import assert from 'node:assert/strict';
-import { CARD_BY_ID, CARD_TUNING, drawRow, setCardTuning } from '../../src/sim/cards';
-import { DT, GUN, baseStats } from '../../src/sim/constants';
+import { CARD_BY_ID, CARD_TUNING, applyCounter, drawRow, elementOf, setCardTuning } from '../../src/sim/cards';
+import { GUN, baseStats } from '../../src/sim/constants';
 import { parseMap } from '../../src/sim/map';
 import { Bullet, IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step } from '../../src/sim/world';
 import { runFight, buildStats } from './fight';
@@ -20,8 +20,12 @@ const FLAT = parseMap('Flat', [
   '#'.repeat(32), '#'.repeat(32),
 ]);
 const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...o });
+/** World with builds a and b; the counter rule is applied like in a real fight. */
 const world = (a: string[], b: string[] = []): World => {
-  const w = makeWorld(FLAT, [buildStats(a), buildStats(b)]);
+  const sa = buildStats(a);
+  const sb = buildStats(b);
+  applyCounter(sa, sb, a, b);
+  const w = makeWorld(FLAT, [sa, sb]);
   for (let i = 0; i < 20; i++) step(w, [inp(), inp()]); // settle on the floor
   return w;
 };
@@ -30,7 +34,8 @@ const mkBullet = (w: World, owner: 0 | 1, x: number, y: number, vx: number, vy: 
   const b: Bullet = {
     id: w.nextBulletId++, owner, x, y, vx, vy, bounces: s.bounces, bounced: false, life: GUN.life,
     damage: GUN.damage * s.damageMul, knock: 0, radius: GUN.bulletR * s.bulletScale, gravMul: s.bulletGravityMul,
-    explodeR: s.explodeR, explodeDmg: s.explodeDmg, passed: 0, ...extra,
+    explodeR: s.explodeR, explodeDmg: s.explodeDmg, age: 0, growRate: s.growRate, growCap: s.growCap,
+    burnDps: s.burnDps, burnTime: s.burnTime, slowMul: s.slowMul, slowTime: s.slowTime, ...extra,
   };
   w.bullets.push(b);
   return b;
@@ -41,65 +46,27 @@ const evs = (w: World, n: number, f: (i: number) => [PlayerInput, PlayerInput] =
   return out;
 };
 const approx = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
+const fxOf = (e: SimEvent[], kind: string, p?: 0 | 1) => e.filter((x) => x.t === 'fx' && x.kind === kind && (p === undefined || x.p === p)).length;
+/** A straight bullet from `owner` into the other player, from 40 px away. */
+const shootAt = (w: World, owner: 0 | 1, extra: Partial<Bullet> = {}) => {
+  const t = w.players[1 - owner];
+  return mkBullet(w, owner, t.x + (owner === 0 ? -40 : 40), t.y, owner === 0 ? 900 : -900, 0, { gravMul: 0, ...extra });
+};
 
-test('no cards = base stats (nothing changed)', () => {
+test('no cards = base game (one bullet, base radius, base damage, no counter)', () => {
   const s = baseStats();
-  assert.deepEqual({ ...s }, { damageMul: 1, bounces: 0, ammo: 3, reloadMul: 1, speedMul: 1, maxHp: 100, bulletSpeedMul: 1, knockMul: 1, airJumps: 0, shots: 1, spreadDeg: 0, bulletScale: 1, bulletGravityMul: 1, cooldownMul: 1, explodeR: 0, explodeDmg: 0, armor: 0, iframes: 0, regen: 0, cards: [] });
+  assert.equal(s.outMul, 1);
+  assert.equal(s.leech, 0);
   const w = world([]);
   evs(w, 1, () => [inp({ fire: true }), inp()]);
   assert.equal(w.bullets.length, 1);
   assert.equal(w.bullets[0].radius, GUN.bulletR);
   assert.equal(w.bullets[0].damage, GUN.damage);
   approx(w.players[0].cooldown, GUN.cooldown, 1e-9);
-});
-
-test('buckshot: 3 bullets per trigger pull, 1 ammo, 18 deg fan, half damage', () => {
-  const w = world(['buckshot']);
-  const e = evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
-  assert.equal(w.bullets.length, 3);
-  assert.equal(w.players[0].ammo, GUN.ammo - 1);
-  const angles = w.bullets.map((b) => Math.atan2(b.vy, b.vx) * (180 / Math.PI)).sort((a, b) => a - b);
-  assert.ok(Math.abs(angles[2] - angles[0] - 18) < 1.5, `fan ${angles}`); // gravity bends the step slightly
-  assert.ok(Math.abs(angles[1] - (angles[0] + angles[2]) / 2) < 1.5);
-  approx(w.bullets[0].damage, 27.5);
-  assert.equal(e.filter((x) => x.t === 'shot').length, 1);
-  assert.ok(e.some((x) => x.t === 'fx' && x.kind === 'buckshot' && x.p === 0));
-});
-
-test('big_shot: radius x2, damage x2, ammo 2, knock x1.5', () => {
-  const w = world(['big_shot']);
-  assert.equal(w.players[0].ammo, 2);
-  evs(w, 1, () => [inp({ fire: true }), inp()]);
-  assert.equal(w.bullets[0].radius, GUN.bulletR * 2);
-  approx(w.bullets[0].damage, 110);
-  approx(w.bullets[0].knock, GUN.knock * 1.5);
-});
-
-test('big_shot: bigger bullet hits where a normal bullet misses', () => {
-  const hitAt = (cards: string[]) => {
-    const w = world(cards, []);
-    const p = w.players[1];
-    const b = mkBullet(w, 0, p.x - 80, p.y - 20 - 19, 600, 0, { gravMul: 0 }); // passes 19 px above the capsule core top: inside radius 22, outside radius 17
-    void b;
-    evs(w, 40);
-    return w.players[1].hp < 100;
-  };
-  assert.equal(hitAt([]), false);
-  assert.equal(hitAt(['big_shot']), true);
-});
-
-test('railgun: speed x2, no drop, damage x1.5, +0.5 s reload', () => {
-  const w = world(['railgun']);
-  evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
-  const b = w.bullets[0];
-  approx(Math.hypot(b.vx, b.vy), GUN.bulletSpeed * 2, 1e-6);
-  const vy0 = b.vy;
-  evs(w, 10);
-  const bb = w.bullets[0];
-  if (bb) approx(bb.vy, vy0, 1e-9);
-  assert.equal(b.gravMul, 0);
-  approx(b.damage, 82.5);
-  approx(buildStats(['railgun']).reloadMul * GUN.reload, GUN.reload + 0.5);
+  const w2 = world([]);
+  shootAt(w2, 0);
+  evs(w2, 10);
+  assert.equal(w2.players[1].hp, 45);
 });
 
 test('boom: explosion at a wall impact damages a player nearby (30), not the owner', () => {
@@ -107,128 +74,181 @@ test('boom: explosion at a wall impact damages a player nearby (30), not the own
   const p1 = w.players[1];
   p1.x = 440;
   const hp0 = w.players[0].hp;
-  mkBullet(w, 0, 420, 560, 0, 900, { gravMul: 0 }); // flies down into the floor at y=640, 20 px from p1's axis
+  mkBullet(w, 0, 420, 560, 0, 900, { gravMul: 0 });
   const e = evs(w, 20);
   assert.ok(e.some((x) => x.t === 'impact'));
-  assert.ok(e.some((x) => x.t === 'fx' && x.kind === 'boom' && x.p === 0));
+  assert.equal(fxOf(e, 'boom', 0), 1);
   assert.equal(p1.hp, 70);
   assert.equal(w.players[0].hp, hp0);
 });
 
 test('boom: direct hit = bullet damage + explosion damage', () => {
   const w = world(['boom'], []);
-  const p1 = w.players[1];
-  mkBullet(w, 0, p1.x - 60, p1.y, 900, 0, { gravMul: 0, damage: 40 });
+  shootAt(w, 0, { damage: 40 });
   evs(w, 20);
-  assert.equal(p1.hp, 100 - 40 - 30);
+  assert.equal(w.players[1].hp, 100 - 40 - 30);
 });
 
-test('boom: far player takes nothing', () => {
-  const w = world(['boom'], []);
-  const p1 = w.players[1];
-  p1.x = 700;
-  mkBullet(w, 0, 420, 560, 0, 900, { gravMul: 0 });
-  evs(w, 20);
-  assert.equal(p1.hp, 100);
+test('fireball: bullet radius x2.5, speed x0.8, fx per shot', () => {
+  const w = world(['fireball']);
+  const e = evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
+  approx(w.bullets[0].radius, GUN.bulletR * 2.5);
+  approx(Math.hypot(w.bullets[0].vx, w.bullets[0].vy), GUN.bulletSpeed * 0.8, 15);
+  assert.equal(fxOf(e, 'fireball', 0), 1);
 });
 
-test('bouncy: +3 bounces, x0.75 damage, fx on each bounce', () => {
-  const w = world(['bouncy']);
+test('burn: 30 damage over 3 s after the hit; a new hit refreshes the timer, dps does not stack', () => {
+  const w = world(['burn'], []);
+  const p1 = w.players[1];
+  shootAt(w, 0, { damage: 10 });
+  const e = evs(w, 220); // > 3 s
+  assert.equal(fxOf(e, 'burn', 0), 1);
+  approx(100 - 10 - p1.hp, 30, 0.6);
+  assert.equal(p1.burnT, 0);
+  const w2 = world(['burn'], []);
+  shootAt(w2, 0, { damage: 1 });
+  evs(w2, 60);
+  shootAt(w2, 0, { damage: 1 });
+  evs(w2, 10);
+  assert.equal(w2.players[1].burnDps, 10);
+  assert.ok(w2.players[1].burnT > 2.5);
+});
+
+test('bounce: +3 bounces, fx on each bounce', () => {
+  const w = world(['bounce']);
   assert.equal(w.players[0].stats.bounces, 3);
-  const b = mkBullet(w, 0, 420, 560, 0, 600, { gravMul: 8 }); // heavy gravity: hops on the floor quickly
+  mkBullet(w, 0, 420, 560, 0, 600, { gravMul: 8 });
   const e = evs(w, 120);
   const bounces = e.filter((x) => x.t === 'bounce').length;
   assert.ok(bounces >= 2, `bounces ${bounces}`);
-  assert.equal(e.filter((x) => x.t === 'fx' && x.kind === 'bouncy').length, bounces);
-  approx(GUN.damage * w.players[0].stats.damageMul, 41.25);
-  void b;
+  assert.equal(fxOf(e, 'bounce', 0), bounces);
 });
 
-test('minigun: +3 ammo, cooldown halved, damage x0.6', () => {
-  const w = world(['minigun']);
-  assert.equal(w.players[0].ammo, 6);
-  evs(w, 1, () => [inp({ fire: true }), inp()]);
-  approx(w.players[0].cooldown, 0.15, 1e-9);
-  approx(w.bullets[0].damage, 33);
-  const w2 = world(['minigun']);
-  const shots = evs(w2, 60, () => [inp({ fire: true }), inp()]).filter((x) => x.t === 'shot' && x.p === 0).length;
-  assert.ok(shots >= 5, `shots in 1 s ${shots}`);
-});
-
-test('armor: a 55 hit deals 35; min damage 1', () => {
-  const w = world([], ['armor']);
-  const p1 = w.players[1];
-  mkBullet(w, 0, p1.x - 40, p1.y, 900, 0, { gravMul: 0 });
+test('wave: knockback x3, fx on hit', () => {
+  assert.equal(buildStats(['wave']).knockMul, 3);
+  const w = world(['wave'], []);
+  shootAt(w, 0, { knock: GUN.knock * 3 });
   const e = evs(w, 10);
-  assert.equal(p1.hp, 65);
-  assert.ok(e.some((x) => x.t === 'fx' && x.kind === 'armor' && x.p === 1));
-  const w2 = world([], ['armor']);
-  mkBullet(w2, 0, w2.players[1].x - 40, w2.players[1].y, 900, 0, { gravMul: 0, damage: 5 });
+  assert.equal(fxOf(e, 'wave', 0), 1);
+  assert.ok(w.players[1].vx > GUN.knock * 1.5, `vx ${w.players[1].vx}`);
+});
+
+test('freeze: hit target runs at half speed for 1.5 s', () => {
+  const w = world(['freeze'], []);
+  shootAt(w, 0, { damage: 1 });
+  const e = evs(w, 5);
+  assert.equal(fxOf(e, 'freeze', 0), 1);
+  const p1 = w.players[1];
+  assert.ok(p1.slowT > 1.3);
+  evs(w, 40, () => [inp(), inp({ mx: 1 })]);
+  assert.ok(Math.abs(p1.vx) <= 380 * 0.5 + 1, `slow vx ${p1.vx}`);
+  evs(w, 90, () => [inp(), inp({ mx: -1 })]);
+  assert.equal(p1.slowT, 0);
+  assert.ok(Math.abs(p1.vx) > 300, `free vx ${p1.vx}`);
+});
+
+test('seeds: 3 bullets per trigger pull, 1 ammo, 14 deg fan, full damage each', () => {
+  const w = world(['seeds']);
+  const e = evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
+  assert.equal(w.bullets.length, 3);
+  assert.equal(w.players[0].ammo, GUN.ammo - 1);
+  const angles = w.bullets.map((b) => Math.atan2(b.vy, b.vx) * (180 / Math.PI)).sort((a, b) => a - b);
+  assert.ok(Math.abs(angles[2] - angles[0] - 14) < 1.5, `fan ${angles}`);
+  assert.equal(w.bullets[0].damage, GUN.damage);
+  assert.equal(fxOf(e, 'seeds', 0), 1);
+});
+
+test('grow: damage grows with flight time (about x1 at once, x1.5 after 0.5 s, cap x2.5)', () => {
+  const near = world(['grow'], []);
+  shootAt(near, 0, { damage: 20 });
+  evs(near, 5);
+  assert.ok(100 - near.players[1].hp < 23, `near dmg ${100 - near.players[1].hp}`);
+  const far = world(['grow'], []);
+  shootAt(far, 0, { damage: 20, age: 0.5 });
+  evs(far, 5);
+  approx(100 - far.players[1].hp, 30, 2);
+  const cap = world(['grow'], []);
+  shootAt(cap, 0, { damage: 20, age: 5 });
+  evs(cap, 5);
+  approx(100 - cap.players[1].hp, 50);
+});
+
+test('leech: heals 50% of damage dealt, capped at max HP', () => {
+  const w = world(['leech'], []);
+  w.players[0].hp = 50;
+  shootAt(w, 0);
+  const e = evs(w, 10);
+  approx(w.players[0].hp, 50 + 27.5);
+  assert.equal(fxOf(e, 'leech', 0), 1);
+  const w2 = world(['leech'], []);
+  shootAt(w2, 0);
   evs(w2, 10);
-  assert.equal(w2.players[1].hp, 99);
+  assert.equal(w2.players[0].hp, 100);
 });
 
-test('flicker: second bullet within 0.5 s passes through (not consumed), later bullet hits', () => {
-  const w = world([], ['flicker']);
-  const p1 = w.players[1];
-  mkBullet(w, 0, p1.x - 40, p1.y, 900, 0, { gravMul: 0 });
-  evs(w, 10);
-  assert.equal(p1.hp, 45);
-  assert.ok(p1.invulnT > 0);
-  const b2 = mkBullet(w, 0, p1.x - 40, p1.y, 900, 0, { gravMul: 0 });
-  const e = evs(w, 8);
-  assert.equal(p1.hp, 45);
-  assert.ok(w.bullets.includes(b2), 'bullet must not be consumed');
-  assert.equal(e.filter((x) => x.t === 'fx' && x.kind === 'flicker').length, 1);
-  evs(w, 40); // > 0.5 s
-  assert.equal(p1.invulnT, 0);
-  mkBullet(w, 0, p1.x - 40, p1.y, 900, 0, { gravMul: 0, damage: 10 });
-  evs(w, 10);
-  assert.equal(p1.hp, 35);
+test('elements: the last card decides; triangle water > fire > plant > water', () => {
+  assert.equal(elementOf([]), null);
+  assert.equal(elementOf(['boom', 'seeds']), 'plant');
+  const pair = () => [baseStats(), baseStats()] as const;
+  let [a, b] = pair();
+  assert.equal(applyCounter(a, b, ['bounce'], ['boom']), 1);
+  assert.equal(b.outMul, 0.7);
+  assert.equal(a.outMul, 1);
+  [a, b] = pair();
+  assert.equal(applyCounter(a, b, ['boom'], ['seeds']), 1);
+  [a, b] = pair();
+  assert.equal(applyCounter(a, b, ['seeds'], ['wave']), 1);
+  [a, b] = pair();
+  assert.equal(applyCounter(a, b, ['boom'], ['wave']), 0);
+  assert.equal(a.outMul, 0.7);
+  [a, b] = pair();
+  assert.equal(applyCounter(a, b, ['boom'], ['burn']), null);
+  [a, b] = pair();
+  assert.equal(applyCounter(a, b, ['boom'], []), null);
 });
 
-test('regen: heals 10 HP per second, capped at max HP, fx at most once per second', () => {
-  const w = world(['regen']);
-  const p = w.players[0];
-  p.hp = 50;
-  const e = evs(w, 60);
-  approx(p.hp, 60, 0.2);
-  assert.ok(e.filter((x) => x.t === 'fx' && x.kind === 'regen').length <= 2);
-  p.hp = 98;
-  evs(w, 60);
-  assert.equal(p.hp, 100);
-  p.hp = 50; p.alive = false;
-  evs(w, 60);
-  assert.equal(p.hp, 50);
+test('counter rule: the beaten side deals x0.7 on bullets, explosions and burn; one countered fx', () => {
+  const w = world(['bounce'], ['boom']); // water beats fire: player 1 is beaten
+  assert.equal(w.players[1].stats.outMul, 0.7);
+  shootAt(w, 1);
+  const e = evs(w, 12);
+  approx(100 - w.players[0].hp, (55 + 30) * 0.7);
+  assert.equal(fxOf(e, 'countered', 1), 1);
+  const w3 = world(['wave'], ['burn']); // water beats fire: player 1 (burn) is beaten
+  shootAt(w3, 1, { damage: 10 });
+  evs(w3, 220);
+  approx(100 - w3.players[0].hp, (10 + 30) * 0.7, 0.5);
 });
 
-test('edge damage ignores armor and iframes', () => {
-  const w = world([], ['armor', 'flicker']);
-  const p1 = w.players[1];
-  p1.invulnT = 1;
-  p1.x = -20;
+test('counter rule: edge damage is never changed', () => {
+  const w = world(['boom'], ['bounce']); // player 0 is beaten
+  const p0 = w.players[0];
+  p0.x = -20;
   evs(w, 2);
-  assert.equal(p1.hp, 50);
+  assert.equal(p0.hp, 50);
 });
 
-test('tuning table overrides numbers without code edits', () => {
-  setCardTuning({ armor: { armor: 30 } });
-  assert.equal(buildStats(['armor']).armor, 30);
+test('tuning table overrides numbers without code edits (incl. counterMul)', () => {
+  setCardTuning({ leech: { leech: 0.25 }, rule: { counterMul: 0.5 } });
+  assert.equal(buildStats(['leech']).leech, 0.25);
+  const a = baseStats();
+  const b = baseStats();
+  applyCounter(a, b, ['bounce'], ['boom']);
+  assert.equal(b.outMul, 0.5);
   setCardTuning(null);
-  assert.equal(buildStats(['armor']).armor, CARD_TUNING.armor.armor);
-  assert.equal(buildStats(['armor']).armor, 20);
+  assert.equal(CARD_TUNING.rule.counterMul, 0.7);
+  assert.equal(buildStats(['leech']).leech, 0.5);
 });
 
-test('drawRow: one red, one yellow, one blue', () => {
-  for (let i = 0; i < 50; i++) assert.deepEqual(drawRow().map((c) => c.color), ['red', 'yellow', 'blue']);
-  for (const c of Object.values(CARD_BY_ID)) assert.ok(c.fx && c.color && c.icon.startsWith('icons/'));
+test('drawRow: one fire, one water, one plant; every card has an icon, fx and a short text', () => {
+  for (let i = 0; i < 50; i++) assert.deepEqual(drawRow().map((c) => c.element), ['fire', 'water', 'plant']);
+  for (const c of Object.values(CARD_BY_ID)) assert.ok(c.fx && c.element && c.icon.startsWith('icons/') && c.description.split(' ').length <= 8);
 });
 
 test('runFight is deterministic for a seed', () => {
-  const o = { map: ROUNDS_MAPS[3].map, builds: [['boom'], ['buckshot']] as [string[], string[]], skills: [BOT_PRESETS.normal, BOT_PRESETS.normal] as [typeof BOT_PRESETS.normal, typeof BOT_PRESETS.normal], seed: 7 };
+  const o = { map: ROUNDS_MAPS[3].map, builds: [['boom'], ['seeds']] as [string[], string[]], skills: [BOT_PRESETS.normal, BOT_PRESETS.normal] as [typeof BOT_PRESETS.normal, typeof BOT_PRESETS.normal], seed: 7 };
   assert.deepEqual(runFight(o), runFight(o));
 });
 
-void DT;
 console.log(failed === 0 ? 'ALL PASSED' : `${failed} FAILED`);
 if (failed) process.exit(1);

@@ -1,11 +1,11 @@
 // Headless bot-vs-bot fight with card builds. Deterministic for a given seed.
 import { Bot, BotSkill } from '../../src/sim/bot';
-import { CARD_BY_ID, CARD_TUNING, CardTuning, setCardTuning } from '../../src/sim/cards';
+import { CARD_BY_ID, CARD_TUNING, CardTuning, applyCounter, setCardTuning } from '../../src/sim/cards';
 import { DT, FxKind, baseStats } from '../../src/sim/constants';
 import { MapData } from '../../src/sim/map';
 import { makeWorld, step, winnerOf } from '../../src/sim/world';
 
-export const FX_KINDS: FxKind[] = ['bigshot', 'rail', 'boom', 'buckshot', 'bouncy', 'minigun', 'armor', 'flicker', 'regen'];
+export const FX_KINDS: FxKind[] = ['boom', 'fireball', 'burn', 'bounce', 'wave', 'freeze', 'seeds', 'grow', 'leech', 'countered'];
 
 export interface FightOpts {
   map: MapData;
@@ -45,6 +45,7 @@ export function runFight(o: FightOpts): FightResult {
   if (o.tuning) setCardTuning(o.tuning);
   try {
     const stats: [ReturnType<typeof baseStats>, ReturnType<typeof baseStats>] = [buildStats(o.builds[0]), buildStats(o.builds[1])];
+    applyCounter(stats[0], stats[1], o.builds[0].filter((x) => x !== 'none'), o.builds[1].filter((x) => x !== 'none'));
     const w = makeWorld(o.map, stats);
     const bots = [new Bot(0, (o.seed * 2 + 1) >>> 0, o.skills[0]), new Bot(1, (o.seed * 2 + 2) >>> 0, o.skills[1])];
     const fx: FightResult['fx'] = [{}, {}];

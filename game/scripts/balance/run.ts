@@ -6,26 +6,31 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOT_PRESETS, BotSkill, rng } from '../../src/sim/bot';
-import { CARDS, CARD_BY_ID, CARD_TUNING, CardColor, drawRow, setCardTuning } from '../../src/sim/cards';
+import { BEATS, CARDS, CARD_BY_ID, CARD_TUNING, ELEMENTS, Element, drawRow, setCardTuning } from '../../src/sim/cards';
 import { FxKind } from '../../src/sim/constants';
 import { ROUNDS_MAPS } from '../../src/sim/maps-rounds';
 import { FightResult, runFight } from './fight';
 
 // ---------- configuration ----------
-const COLORS: CardColor[] = ['red', 'yellow', 'blue'];
-/** Colour triangle used by the skill and draft suites: key beats value (heavy > guard > spray > heavy). */
-export const BEATS: Record<CardColor, CardColor> = { red: 'blue', blue: 'yellow', yellow: 'red' };
-const MONO3: Record<CardColor, string[]> = {
-  red: ['big_shot', 'railgun', 'boom'],
-  yellow: ['buckshot', 'bouncy', 'minigun'],
-  blue: ['armor', 'flicker', 'regen'],
+// "Colour" in tables below = element (fire / water / plant). Triangle: water > fire > plant > water.
+type CardColor = Element;
+const COLORS: Element[] = ELEMENTS;
+// Mono builds: the last card decides the element; all three cards share it.
+const MONO3: Record<Element, string[]> = {
+  fire: ['boom', 'fireball', 'burn'],
+  water: ['bounce', 'wave', 'freeze'],
+  plant: ['seeds', 'grow', 'leech'],
 };
-const cardsOf = (c: CardColor) => CARDS.filter((x) => x.color === c).map((x) => x.id);
+const cardsOf = (c: Element) => CARDS.filter((x) => x.element === c).map((x) => x.id);
 const ALL_IDS = CARDS.map((c) => c.id);
-const SUITES = ['colors1', 'colors3', 'skill', 'draft'] as const;
+// colors1 = 9x9 single cards with the counter rule; neutral1 = the same with the rule off (counterMul 1);
+// colors3 = 3-card mono builds; skill = hard bot with the beaten element vs normal bot with the winning element; draft = matches.
+const SUITES = ['colors1', 'neutral1', 'colors3', 'skill', 'draft'] as const;
 type Suite = (typeof SUITES)[number];
+/** Draft: fights per round (a round is won by the first to this many fight wins). Set by --fpr. */
+const FPR = Number(process.argv.includes('--fpr') ? process.argv[process.argv.indexOf('--fpr') + 1] : '1');
 
-type Picker = 'random' | 'counter' | `lock:${CardColor}`;
+type Picker = 'random' | 'counter' | `lock:${Element}`;
 interface Matchup {
   id: string;
   group: string; // sub-table the matchup belongs to
@@ -42,7 +47,7 @@ function buildMatchups(suite: Suite, n: number): Matchup[] {
   const out: Matchup[] = [];
   const fight = (id: string, group: string, a: string[], b: string[], skillA: 'normal' | 'hard' = 'normal', skillB: 'normal' | 'hard' = 'normal', nn = n) =>
     out.push({ id, group, a, b, skillA, skillB, n: nn });
-  if (suite === 'colors1') {
+  if (suite === 'colors1' || suite === 'neutral1') {
     for (const a of ALL_IDS) for (const b of ALL_IDS) fight(`${a}|${b}`, 'cards', [a], [b]);
     for (const b of ALL_IDS) fight(`${b}|none`, 'none', [b], ['none']);
   } else if (suite === 'colors3') {
@@ -55,7 +60,7 @@ function buildMatchups(suite: Suite, n: number): Matchup[] {
       fight(`${x}>${y}:mono3`, `mono3 ${x}>${y}`, MONO3[x], MONO3[y], 'normal', 'hard');
     }
   } else {
-    const pairs: [Picker, Picker][] = [['counter', 'random'], ['random', 'random'], ['lock:red', 'random'], ['lock:yellow', 'random'], ['lock:blue', 'random']];
+    const pairs: [Picker, Picker][] = [['counter', 'random'], ['random', 'random'], ['lock:fire', 'random'], ['lock:water', 'random'], ['lock:plant', 'random']];
     for (const [pa, pb] of pairs) {
       const m: Matchup = { id: `${pa} vs ${pb}`, group: 'draft', a: [], b: [], skillA: 'normal', skillB: 'normal', n: Math.max(n, 400), pickA: pa, pickB: pb };
       out.push(m);
@@ -114,10 +119,10 @@ function pickIdx(kind: Picker, row: ReturnType<typeof drawRow>, opp: number | nu
   if (kind === 'random') return Math.floor(r() * row.length);
   if (kind === 'counter') {
     if (opp === null) return Math.floor(r() * row.length);
-    const c = COLORS.find((col) => BEATS[col] === row[opp].color)!;
-    return row.findIndex((x) => x.color === c);
+    const c = COLORS.find((col) => BEATS[col] === row[opp].element)!;
+    return row.findIndex((x) => x.element === c);
   }
-  return row.findIndex((x) => x.color === kind.slice(5));
+  return row.findIndex((x) => x.element === kind.slice(5));
 }
 
 /** Best of 3: before each round both get the same row and pick secretly; the build grows by 1 card per round. */
@@ -146,12 +151,19 @@ function runDraft(m: Matchup, mi: number, idx: number, seed: number): Rec {
     }
     ba.push(row[ia].id);
     bb.push(row[ib].id);
-    const map = mapFor(Math.floor(r() * ROUNDS_MAPS.length));
-    const f = oneFight(ba, bb, BOT_PRESETS.normal, BOT_PRESETS.normal, map, Math.floor(r() * 2147483647), (idx + round) % 2 === 1);
-    t += f.t;
+    // A round = fights until one side has FPR fight wins.
+    let fa = 0;
+    let fb = 0;
+    let k = 0;
+    while (fa < FPR && fb < FPR) {
+      const map = mapFor(Math.floor(r() * ROUNDS_MAPS.length));
+      const f = oneFight(ba, bb, BOT_PRESETS.normal, BOT_PRESETS.normal, map, Math.floor(r() * 2147483647), (idx + round + k++) % 2 === 1);
+      t += f.t;
+      const won = f.w === 1 || (f.w === 0.5 && r() < 0.5);
+      if (won) fa++; else fb++;
+    }
     rounds++;
-    const aWon = f.w === 1 || (f.w === 0.5 && r() < 0.5);
-    if (aWon) wa++; else wb++;
+    if (fa > fb) wa++; else wb++;
   }
   return { mi, w: wa > wb ? 1 : 0, t, to: 0, hp: [0, 0], fx, sh: [0, 0], hit: [0, 0], picks: [ba, bb], rounds };
 }
@@ -219,8 +231,8 @@ function cellOf(m: Matchup, recs: Rec[]): Cell {
   if (m.pickA) {
     c.meanRounds = mean(recs.map((r) => r.rounds ?? 0));
     c.picks = [0, 1].map((side) => {
-      const cnt: Record<string, number> = { red: 0, yellow: 0, blue: 0 };
-      for (const r of recs) for (const id of r.picks![side]) cnt[CARD_BY_ID[id].color]++;
+      const cnt: Record<string, number> = { fire: 0, water: 0, plant: 0 };
+      for (const r of recs) for (const id of r.picks![side]) cnt[CARD_BY_ID[id].element]++;
       return cnt;
     });
   }
@@ -298,7 +310,8 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
     return mdTable(['card', 'fx', 'fights holding', 'visibility (fx fired >=1x)', 'mean fx / fight'], rows);
   };
 
-  if (suite === 'colors1') {
+  if (suite === 'colors1' || suite === 'neutral1') {
+    if (suite === 'neutral1') md += `Counter rule OFF (counterMul = 1): raw card power only. Target: every cell 40-60, every card average 45-55.\n\n`;
     const cardCells = cells.filter((c) => c.group === 'cards');
     const mat = (id: string, j: string) => byId.get(`${id}|${j}`)!;
     // 9x9 card matrix
@@ -313,7 +326,7 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
     // colour matrix: mean of card cells
     const colorPool: Record<string, ReturnType<typeof pool>> = {};
     for (const x of COLORS) for (const y of COLORS) {
-      colorPool[`${x}|${y}`] = pool(cardCells.filter((c) => CARD_BY_ID[c.a[0]].color === x && CARD_BY_ID[c.b[0]].color === y));
+      colorPool[`${x}|${y}`] = pool(cardCells.filter((c) => CARD_BY_ID[c.a[0]].element === x && CARD_BY_ID[c.b[0]].element === y));
     }
     md += `### Colour matrix 3x3 (mean of the 9 card cells per entry)\n\n` + mdTable(['row \\ col', ...COLORS], COLORS.map((x) => [`**${x}**`, ...COLORS.map((y) => { const p = colorPool[`${x}|${y}`]; return wrStr(p.wr, p.lo, p.hi); })])) + '\n';
     csv['colors1-color-matrix.csv'] = toCsv([['row\\col', ...COLORS], ...COLORS.map((x) => [x, ...COLORS.map((y) => colorPool[`${x}|${y}`].wr)])]);
@@ -340,7 +353,7 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
     extra.colorMatrix = colorPool;
   } else if (suite === 'colors3') {
     const g = (x: string, y: string) => byId.get(`${x}|${y}`)!;
-    md += `Mono builds: red = ${MONO3.red.join('+')}, yellow = ${MONO3.yellow.join('+')}, blue = ${MONO3.blue.join('+')}.\n\n`;
+    md += `Mono builds: ${COLORS.map((x) => `${x} = ${MONO3[x].join('+')}`).join(', ')}.\n\n`;
     md += mdTable(['row \\ col', ...COLORS], COLORS.map((x) => [`**${x}**`, ...COLORS.map((y) => { const c = g(x, y); return wrStr(c.wr, c.lo, c.hi); })])) + '\n';
     csv['colors3-matrix.csv'] = toCsv([['row\\col', ...COLORS], ...COLORS.map((x) => [x, ...COLORS.map((y) => g(x, y).wr)])]);
     for (const x of COLORS) for (const y of COLORS) {
@@ -382,8 +395,8 @@ function report(suite: Suite, matchups: Matchup[], recs: Rec[][], meta: any): Su
     timeFlag('skill');
     extra.checks = checks;
   } else {
-    md += `Best of 3 (stops at 2 wins). Before each round both players see the SAME row (1 red, 1 yellow, 1 blue, random cards) and pick secretly; the build grows by 1 card per round; every round is one normal-vs-normal fight on a random map, sides alternate. Win rate = share of matches won by the first-listed picker. 'counter' knows the opponent's pick of the round and takes the colour that beats it (${COLORS.map((x) => `${x}>${BEATS[x]}`).join(', ')}).\n\n`;
-    md += mdTable(['picker A vs picker B', 'matches', 'A match wr% [CI]', 'mean rounds', 'A colour picks R/Y/B', 'B colour picks R/Y/B'],
+    md += `Fights per round: ${FPR} (a round is won by the first to ${FPR} fight wins). Best of 3 rounds (stops at 2 wins). Before each round both players see the SAME row (1 fire, 1 water, 1 plant, random cards) and pick secretly; the build grows by 1 card per round; every round is one normal-vs-normal fight on a random map, sides alternate. Win rate = share of matches won by the first-listed picker. 'counter' knows the opponent's pick of the round and takes the colour that beats it (${COLORS.map((x) => `${x}>${BEATS[x]}`).join(', ')}).\n\n`;
+    md += mdTable(['picker A vs picker B', 'matches', 'A match wr% [CI]', 'mean rounds', 'A picks F/W/P', 'B picks F/W/P'],
       cells.map((c) => [c.id, String(c.n), wrStr(c.wr, c.lo, c.hi), c.meanRounds!.toFixed(2), COLORS.map((k) => c.picks![0][k]).join('/'), COLORS.map((k) => c.picks![1][k]).join('/')])) + '\n';
     for (const c of cells) {
       if (c.id.startsWith('random vs random') && (c.wr < 0.47 || c.wr > 0.53)) flags.push(`draft: random vs random ${wrStr(c.wr, c.lo, c.hi)} outside 47-53`);
@@ -413,7 +426,8 @@ async function main() {
   const n = Number(arg('n', '400'));
   const suiteArg = arg('suite', 'all')!;
   const workers = Number(arg('workers', '8'));
-  const tuning = loadTuning();
+  let tuning = loadTuning();
+  if (suiteArg === 'neutral1') tuning = { ...(tuning ?? {}), rule: { counterMul: 1 } };
   if (tuning) setCardTuning(tuning);
 
   const wk = arg('worker');
@@ -459,6 +473,7 @@ async function main() {
     await Promise.all(shardFiles.map((f, k) => new Promise<void>((res, rej) => {
       const args = ['tsx', self, '--worker', String(k), '--workers', String(workers), '--suite', suite, '--n', String(n), '--suiteN', String(sn), '--seed', String(seed), '--shardOut', f];
       if (arg('tuning')) args.push('--tuning', resolve(arg('tuning')!));
+      args.push('--fpr', String(FPR));
       const ch = spawn('npx', args, { stdio: ['ignore', 'inherit', 'inherit'] });
       ch.on('exit', (c) => (c === 0 ? res() : rej(new Error(`worker ${k} exited ${c}`))));
     })));

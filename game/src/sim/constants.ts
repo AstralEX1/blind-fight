@@ -68,7 +68,7 @@ export const GUN = {
   shoulderY: -20, // not in sources: chosen (drawn shoulder, relative to the hitbox centre)
 };
 
-export type FxKind = 'bigshot' | 'rail' | 'boom' | 'buckshot' | 'bouncy' | 'minigun' | 'armor' | 'flicker' | 'regen';
+export type FxKind = 'boom' | 'fireball' | 'burn' | 'bounce' | 'wave' | 'freeze' | 'seeds' | 'grow' | 'leech' | 'countered';
 
 /** Per-player stats. Cards change these. Hidden numeric cards live here. */
 export interface Stats {
@@ -94,12 +94,19 @@ export interface Stats {
   /** Explosion radius in px when a bullet ends (0 = none). */
   explodeR: number;
   explodeDmg: number;
-  /** Flat damage reduction per bullet/explosion hit (min 1 damage). */
-  armor: number;
-  /** Seconds of invulnerability after a bullet/explosion hit. */
-  iframes: number;
-  /** HP per second. */
-  regen: number;
+  /** Burn on bullet hit: damage per second and seconds (refresh, no stacking per hit). */
+  burnDps: number;
+  burnTime: number;
+  /** Freeze on bullet hit: target move speed multiplier and seconds (refresh). */
+  slowMul: number;
+  slowTime: number;
+  /** Grow: bullet size and damage x min(growCap, 1 + growRate * seconds of flight). growRate 0 = off. */
+  growRate: number;
+  growCap: number;
+  /** Leech: heal this share of the damage you deal. */
+  leech: number;
+  /** Counter rule: multiplier on ALL damage this player deals to the opponent (set by applyCounter). */
+  outMul: number;
   /** Ids of the cards held (filled by Card.apply; used for card fx events). */
   cards: string[];
 }
@@ -122,9 +129,14 @@ export function baseStats(): Stats {
     cooldownMul: 1,
     explodeR: 0,
     explodeDmg: 0,
-    armor: 0,
-    iframes: 0,
-    regen: 0,
+    burnDps: 0,
+    burnTime: 0,
+    slowMul: 1,
+    slowTime: 0,
+    growRate: 0,
+    growCap: 1,
+    leech: 0,
+    outMul: 1,
     cards: [],
   };
 }
