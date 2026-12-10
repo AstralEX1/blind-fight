@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
-import { Fx, Shake } from '../render/fx';
+import { Fx } from '../render/fx';
+import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot } from '../sim/bot';
 import { Card, drawCards } from '../sim/cards';
 import { COLS, DT, GUN, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
@@ -37,7 +38,7 @@ export class Arena extends Phaser.Scene {
   private picked: [Card[], Card[]] = [[], []];
   private views!: [FighterView, FighterView];
   private fx!: Fx;
-  private shake = new Shake();
+  private camRig!: CameraRig;
   private audio!: Audio;
   private input2!: LocalInput;
   private bot!: Bot;
@@ -50,26 +51,21 @@ export class Arena extends Phaser.Scene {
   private gTop!: Phaser.GameObjects.Graphics;
 
   private acc = 0;
-  private timeScale = 1;
-  private hitStop = 0;
-  private slowT = 0;
   private phase: Phase = 'intro';
   private phaseT = 0;
   private battle = [0, 0];
   private rounds = [0, 0];
   private trails = new Map<number, { x: number; y: number }[]>();
   private muzzle: { x: number; y: number; a: number; t: number; c: number }[] = [];
-  private mapOffset = 0;
   private lastInput: PlayerInput = IDLE_INPUT;
   private battleN = 0;
-  private zoomT = 0;
-  private zoomFocus = { x: WORLD_W / 2, y: WORLD_H / 2 };
 
   constructor() {
     super('arena');
   }
 
   create(): void {
+    this.camRig = new CameraRig(this.cameras.main);
     // Audio loads in the background; the game never waits for it.
     preloadSfx(this);
     this.load.start();
@@ -144,9 +140,7 @@ export class Arena extends Phaser.Scene {
     this.drawMap();
     this.phase = 'intro';
     this.phaseT = 0;
-    this.mapOffset = WORLD_W; // ROUNDS-style map slide-in
-    this.timeScale = 1;
-    this.zoomT = 0;
+    this.camRig.startBattle(); // new map scrolls in vertically (ROUNDS, measured)
   }
 
   private endBattle(winner: 0 | 1): void {
@@ -199,17 +193,11 @@ export class Arena extends Phaser.Scene {
     const realDt = Math.min(0.05, deltaMs / 1000);
     this.phaseT += realDt;
 
-    // Slow motion recovers over time.
-    if (this.slowT > 0) {
-      this.slowT -= realDt;
-      this.timeScale = this.slowT > 0.2 ? 0.25 : 0.25 + (1 - 0.25) * (1 - this.slowT / 0.2);
-      if (this.slowT <= 0) this.timeScale = 1;
-    }
+    // Camera rig: slow motion, hit-stop, map arrival, shake and kill zoom (src/render/camera.ts).
+    this.camRig.update(realDt, this.phase === 'dying');
 
     if (this.phase === 'intro') {
-      this.mapOffset = WORLD_W * Math.pow(Math.max(0, 1 - this.phaseT / 0.45), 3);
       if (this.phaseT > 0.55) {
-        this.mapOffset = 0;
         this.phase = 'fight';
         this.phaseT = 0;
         this.audio.play('countdown_go', { volume: 0.35, jitter: 0 });
@@ -220,10 +208,10 @@ export class Arena extends Phaser.Scene {
     const inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y) : IDLE_INPUT;
     this.lastInput = inp;
 
-    if (this.hitStop > 0) {
-      this.hitStop -= realDt;
+    if (this.camRig.hitStop > 0) {
+      // sim frozen (hit-stop)
     } else if (this.phase === 'fight' || this.phase === 'dying') {
-      this.acc += realDt * this.timeScale;
+      this.acc += realDt * this.camRig.timeScale;
       let jp = inp.jumpPressed;
       while (this.acc >= DT) {
         this.acc -= DT;
@@ -235,39 +223,25 @@ export class Arena extends Phaser.Scene {
       }
     }
 
-    const simDt = this.hitStop > 0 ? 0 : realDt * this.timeScale;
+    const simDt = this.camRig.hitStop > 0 ? 0 : realDt * this.camRig.timeScale;
     this.fx.update(simDt);
     this.views[0].update(this.world.players[0], this.map, simDt);
     this.views[1].update(this.world.players[1], this.map, simDt);
     for (const m of this.muzzle) m.t -= realDt;
     this.muzzle = this.muzzle.filter((m) => m.t > 0);
-    this.shake.update(realDt);
 
     if (this.phase === 'dying' && this.phaseT > 1.25) {
       this.endBattle(winnerOf(this.world));
     }
 
-    this.updateCamera(realDt);
     this.render();
-  }
-
-  private updateCamera(dt: number): void {
-    const cam = this.cameras.main;
-    if (this.phase === 'dying') this.zoomT = Math.min(1, this.zoomT + dt / 0.25);
-    else this.zoomT = Math.max(0, this.zoomT - dt / 0.3);
-    const e = this.zoomT * this.zoomT * (3 - 2 * this.zoomT);
-    const zoom = 1 + 0.25 * e;
-    cam.setZoom(zoom);
-    const fx = WORLD_W / 2 + (this.zoomFocus.x - WORLD_W / 2) * e;
-    const fy = WORLD_H / 2 + (this.zoomFocus.y - WORLD_H / 2) * e;
-    cam.centerOn(fx + this.shake.x, fy + this.shake.y);
-    cam.setRotation(this.shake.rot);
   }
 
   // ---------- events → juice ----------
 
   private handleEvents(events: SimEvent[]): void {
     for (const e of events) {
+      this.camRig.event(e); // shake, hit-stop, slow motion, kill zoom focus
       switch (e.t) {
         case 'shot': {
           const c = PALETTE.p[e.p].main;
@@ -276,7 +250,6 @@ export class Arena extends Phaser.Scene {
           this.fx.burst(e.x, e.y, 4, { color: 0xffffff, speed: 260, dir: e.a, spread: 0.7, size: 3, life: 0.12, drag: 10 });
           this.fx.add({ x: e.x, y: e.y, vx: Math.cos(e.a) * 40, vy: -30, size: 7, life: 0.35, color: 0xb9bccc, kind: 'smoke', drag: 3 });
           this.audio.play('shot_light', { volume: 0.32 });
-          if (e.p === 0) this.shake.add(0.1);
           break;
         }
         case 'bounce':
@@ -287,18 +260,15 @@ export class Arena extends Phaser.Scene {
           this.fx.burst(e.x, e.y, 8, { color: 0xffffff, speed: 380, dir: Math.atan2(e.ny, e.nx), spread: 2, size: 2.5, life: 0.2, kind: 'spark' });
           this.fx.ring(e.x, e.y, PALETTE.p[e.owner].main, 18, 0.18);
           this.audio.play('hit_wall', { volume: 0.25 });
-          this.shake.add(0.03);
           break;
         case 'hit': {
           const victim = PALETTE.p[e.p];
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
-          this.hitStop = Math.max(this.hitStop, 0.05);
           const a = Math.atan2(e.vy, e.vx);
           this.fx.burst(e.x, e.y, 16, { color: victim.main, speed: 520, dir: a, spread: 1.4, size: 5, life: 0.5, grav: 1200, drag: 1.5, paint: true });
           this.fx.burst(e.x, e.y, 6, { color: 0xffffff, speed: 420, dir: a, spread: 1, size: 3, life: 0.15, kind: 'spark' });
           this.fx.ring(e.x, e.y, 0xffffff, 26, 0.2);
           this.audio.play('hit_body', { volume: 0.5 });
-          this.shake.add(e.p === 0 ? 0.35 : 0.22);
           if (e.p === 0) this.ui.hurtFlash();
           if (e.p === 0 && navigator.vibrate) navigator.vibrate(30);
           break;
@@ -310,12 +280,8 @@ export class Arena extends Phaser.Scene {
           this.fx.burst(pl.x, pl.y, 40, { color: v.main, speed: 900, size: 6, life: 0.8, grav: 1200, drag: 1, paint: true });
           this.fx.burst(pl.x, pl.y, 14, { color: 0xffffff, speed: 700, size: 3, life: 0.25, kind: 'spark' });
           this.fx.ring(pl.x, pl.y, 0xffffff, 60, 0.3);
-          this.hitStop = 0.12;
-          this.slowT = 0.9;
-          this.shake.add(0.7);
           this.audio.play('death', { volume: 0.6 });
           this.audio.play('hit_body_heavy', { volume: 0.6 });
-          this.zoomFocus = { x: pl.x, y: pl.y };
           if (this.phase === 'fight') {
             this.phase = 'dying';
             this.phaseT = 0;
@@ -345,20 +311,17 @@ export class Arena extends Phaser.Scene {
           break;
         case 'blocked':
           this.fx.burst(e.x, e.y, 10, { color: 0xffffff, speed: 400, size: 3, life: 0.2, kind: 'spark' });
-          this.shake.add(0.12);
           break;
         case 'edge':
           this.fx.burst(e.x, e.y, 14, { color: PALETTE.p[e.p].main, speed: 520, size: 4, life: 0.4, grav: 800, drag: 1.5 });
           this.fx.ring(e.x, e.y, 0xffffff, 40, 0.25);
           this.audio.play('hit_body_heavy', { volume: 0.5 });
-          this.shake.add(0.4);
           if (e.p === 0) this.ui.hurtFlash();
           break;
         case 'edgeBounce':
           this.fx.ring(e.x, e.y, 0xffffff, 60, 0.3);
           this.fx.burst(e.x, e.y, 10, { color: 0xffffff, speed: 600, size: 3, life: 0.25, kind: 'spark' });
           this.audio.play('block', { volume: 0.35, pitch: 1.4 });
-          this.shake.add(0.2);
           break;
         case 'reload':
           if (e.p === 0) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
@@ -410,11 +373,11 @@ export class Arena extends Phaser.Scene {
   }
 
   private render(): void {
-    const off = this.mapOffset;
-    this.gMap.x = off;
-    this.gDecal.x = off;
-    this.g.x = off;
-    this.gTop.x = off;
+    const off = this.camRig.mapOffsetY;
+    this.gMap.y = off;
+    this.gDecal.y = off;
+    this.g.y = off;
+    this.gTop.y = off;
 
     // Decals (paint that stuck to walls)
     const d = this.gDecal;
