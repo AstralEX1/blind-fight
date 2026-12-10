@@ -215,7 +215,7 @@ export class Bot {
       this.err = (this.r() * 2 - 1) * this.skill.aimError;
       this.errT = 0.25 + this.r() * 0.3;
     }
-    const t = (dist / GUN.bulletSpeed) * this.skill.lead;
+    const t = (dist / (GUN.bulletSpeed * me.stats.bulletSpeedMul)) * this.skill.lead;
     const tx = foe.x + foe.vx * t;
     const ty = foe.y + foe.vy * t * 0.5 - dist * 0.08; // aim a bit high against bullet drop
     out.aim = Math.atan2(ty - me.y, tx - me.x) + this.err;

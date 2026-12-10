@@ -4,7 +4,7 @@ import { FighterView } from '../render/fighter';
 import { Fx } from '../render/fx';
 import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot } from '../sim/bot';
-import { Card, drawCards } from '../sim/cards';
+import { Card, applyCounter, drawCards } from '../sim/cards';
 import { COLS, DT, GUN, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
 import { MapData, tileSolid } from '../sim/map';
 import { ROUNDS_MAPS, RoundsMapEntry } from '../sim/maps-rounds';
@@ -131,7 +131,9 @@ export class Arena extends Phaser.Scene {
   private startBattle(): void {
     this.battleN++;
     this.map = this.randomMap();
-    this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])]);
+    const fightStats: [Stats, Stats] = [cloneStats(this.stats[0]), cloneStats(this.stats[1])];
+    applyCounter(fightStats[0], fightStats[1], this.picked[0].map((c) => c.id), this.picked[1].map((c) => c.id));
+    this.world = makeWorld(this.map, fightStats);
     this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
     this.fx.clear();
     this.trails.clear();

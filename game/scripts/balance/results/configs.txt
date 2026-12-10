@@ -1,0 +1,13 @@
+rr-N4M3 --pa random --pb random --N 4 --M 3
+rr-N3M3 --pa random --pb random --N 3 --M 3
+rr-N5M3 --pa random --pb random --N 5 --M 3
+rr-N4M2 --pa random --pb random --N 4 --M 2
+rr-N4M4 --pa random --pb random --N 4 --M 4
+gg-N4M3 --pa greedy --pb greedy --N 4 --M 3
+gg-N3M3 --pa greedy --pb greedy --N 3 --M 3
+gg-N5M3 --pa greedy --pb greedy --N 5 --M 3
+gg-N4M2 --pa greedy --pb greedy --N 4 --M 2
+gg-N4M4 --pa greedy --pb greedy --N 4 --M 4
+gr-N4M3 --pa greedy --pb random --N 4 --M 3
+xr-N4M3 --pa xray --pb random --N 4 --M 3
+xg-N4M3 --pa xray --pb greedy --N 4 --M 3

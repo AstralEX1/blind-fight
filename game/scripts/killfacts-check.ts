@@ -1,7 +1,7 @@
 // Kill-fact checks: scripted predicate tests + bot-vs-bot hit-rate histogram. Run: npx tsx scripts/killfacts-check.ts (from game/)
 import { Bot, BOT_PRESETS } from '../src/sim/bot';
 import { DT, GUN, TILE, WORLD_H, WORLD_W, baseStats } from '../src/sim/constants';
-import { AFTER_BLOCK_WINDOW, CLOSE_RANGE, OBJECTIVES, computeKillMask } from '../src/sim/killfacts';
+import { AFTER_BLOCK_WINDOW, CLOSE_RANGE, LONG_RANGE, OBJECTIVES, computeKillMask } from '../src/sim/killfacts';
 import { MAPS, parseMap } from '../src/sim/map';
 import { ROUNDS_MAPS } from '../src/sim/maps-rounds';
 import { Bullet, IDLE_INPUT, PlayerInput, World, makeWorld, step } from '../src/sim/world';
@@ -20,7 +20,11 @@ const FLAT = parseMap('Flat', [
   '#'.repeat(32), '#'.repeat(32),
 ]);
 const bit = (id: number) => 1 << id;
-const fakeBullet = (owner: 0 | 1, bounced: boolean): Bullet => ({ id: 1, owner, x: 0, y: 0, vx: 0, vy: 0, bounces: 0, bounced, life: 1, damage: 55, knock: 0 });
+const fakeBullet = (owner: 0 | 1, bounced: boolean, lastInMag = false): Bullet => ({
+  id: 1, owner, x: 0, y: 0, vx: 0, vy: 0, bounces: 0, bounced, life: 1, damage: 55, knock: 0,
+  radius: 5, gravMul: 1, explodeR: 0, explodeDmg: 0, age: 0, growRate: 0, growCap: 1, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0,
+  lastInMag, drill: false, bounceDmgMul: 1,
+});
 
 /** World with both players placed, grounded, killer = 0, victim = 1. */
 function scene(kx: number, ky: number, vx: number, vy: number): World {
@@ -32,7 +36,7 @@ function scene(kx: number, ky: number, vx: number, vy: number): World {
 const mask = (w: World, b = fakeBullet(0, false)) => computeKillMask(w, 0, 1, b);
 
 // ---- 1. Table shape ------------------------------------------------------
-check('8 objectives, ids 0..7 in order', OBJECTIVES.length === 8 && OBJECTIVES.every((o, i) => o.id === i));
+check('12 objectives, ids 0..11 in order', OBJECTIVES.length === 12 && OBJECTIVES.every((o, i) => o.id === i));
 
 // ---- 2. Quadrants (victim position), exactly one bit ----------------------
 {
@@ -86,7 +90,28 @@ check('8 objectives, ids 0..7 in order', OBJECTIVES.length === 8 && OBJECTIVES.e
   const w = scene(200, 500, 200, 500);
   w.players[0].grounded = false;
   check('own-bullet suicide: mask 0', computeKillMask(w, 0, 0, fakeBullet(0, true)) === 0);
-  check('no bullet (edge death): mask 0', computeKillMask(w, 0, 1) === 0);
+  check('burn kill (cause bullet, no bullet): mask 0', computeKillMask(w, 0, 1, undefined, 'bullet') === 0);
+  check('edge death by the opponent: only bit 8', computeKillMask(w, 0, 1) === bit(8) && computeKillMask(w, 0, 1, undefined, 'edge') === bit(8));
+  check('edge death never sets bullet bits (zone, airborne, ...)', (computeKillMask(scene(200, 500, 200, 500), 0, 1, undefined, 'edge') & ~bit(8)) === 0);
+  check('bullet kill never sets bit 8', (mask(scene(200, 500, 800, 500)) & bit(8)) === 0);
+}
+
+// ---- 7b. New objectives 9-11 -----------------------------------------------
+{
+  const w = scene(200, 500, 800, 500);
+  check('last bullet: a bullet fired mid-magazine does not set bit 9', (mask(w, fakeBullet(0, false, false)) & bit(9)) === 0);
+  check('last bullet: the last bullet of the magazine sets bit 9', (mask(w, fakeBullet(0, false, true)) & bit(9)) !== 0);
+  const near = scene(500, 500, 500 + LONG_RANGE - 1, 500);
+  const far = scene(500, 500, 500 + LONG_RANGE, 500);
+  check(`long shot: ${LONG_RANGE - 1} px does not set bit 10`, (mask(near) & bit(10)) === 0);
+  check(`long shot: ${LONG_RANGE} px sets bit 10`, (mask(far) & bit(10)) !== 0);
+  check('long shot and close range are never both set', [near, far, scene(500, 500, 700, 500)].every((s) => { const m = mask(s); return !((m & bit(5)) && (m & bit(10))); }));
+  const u = scene(200, 500, 800, 500);
+  u.players[0].hp = u.players[0].stats.maxHp;
+  check('untouched: killer at full HP sets bit 11', (mask(u) & bit(11)) !== 0);
+  u.players[0].hp = u.players[0].stats.maxHp - 1;
+  check('untouched: killer 1 HP down does not set bit 11', (mask(u) & bit(11)) === 0);
+  check('victim hp does not matter for untouched', (() => { const s = scene(200, 500, 800, 500); s.players[1].hp = 3; return (mask(s) & bit(11)) !== 0; })());
 }
 
 // ---- 8. End to end through step(): the fact is recorded by the sim ---------
@@ -110,13 +135,15 @@ check('8 objectives, ids 0..7 in order', OBJECTIVES.length === 8 && OBJECTIVES.e
   if (f) {
     check('fact: round, killer, victim, tick are stamped', f.round === 3 && f.killer === 0 && f.victim === 1 && f.tick === Math.round(w.time / DT) - 1, JSON.stringify(f));
     check('fact: airborne bit set, bounced/block bits clear', (f.mask & bit(4)) !== 0 && (f.mask & (bit(6) | bit(7))) === 0, `mask=0b${f.mask.toString(2).padStart(8, '0')}`);
-    check('fact: mask fits in 8 bits', f.mask >= 0 && f.mask <= 255);
+    check('fact: mask fits in 12 bits', f.mask >= 0 && f.mask <= 4095);
+    check('fact: cause bullet, killerHp recorded (full health, untouched bit set)', f.cause === 'bullet' && f.killerHp === 100 && (f.mask & bit(11)) !== 0, JSON.stringify(f));
+    check('fact: 6 tiles apart is not a long shot (bit 10 clear)', (f.mask & bit(10)) === 0);
   }
   // Edge death: a fact with mask 0.
   const e = makeWorld(parseMap('Open', [...Array.from({ length: 16 }, () => row('')), row('A.......................B'), row('')]), [baseStats(), baseStats()]);
   e.players[0].hp = 10; e.players[0].x = 12 + 2; e.players[0].y = 300; e.players[0].vx = -700; e.players[0].grounded = false;
   for (let i = 0; i < 5 && e.killFacts.length === 0; i++) step(e, [inp(), inp()]);
-  check('edge death records a fact with mask 0, killer = opponent', e.killFacts.length === 1 && e.killFacts[0].mask === 0 && e.killFacts[0].killer === 1 && e.killFacts[0].victim === 0);
+  check('edge death records a fact: bit 8 only, cause edge, killer = opponent', e.killFacts.length === 1 && e.killFacts[0].mask === bit(8) && e.killFacts[0].cause === 'edge' && e.killFacts[0].killer === 1 && e.killFacts[0].victim === 0, JSON.stringify(e.killFacts[0]));
 }
 
 // ---- 9. Determinism: same seeds -> identical facts ------------------------
@@ -137,7 +164,7 @@ function fightFacts(map: (typeof MAPS)[number], seed: number, bounces = 0): { fa
 // ---- 10. Bot-vs-bot histogram ----------------------------------------------
 function histogram(label: string, bounces: number, fights: number): void {
   const maps = [...MAPS, ...ROUNDS_MAPS.map((m) => m.map)];
-  const hits = new Array(8).fill(0);
+  const hits = new Array(OBJECTIVES.length).fill(0);
   let kills = 0, scoring = 0, ticks = 0, multi = 0, zero = 0, timeouts = 0;
   for (let i = 0; i < fights; i++) {
     const r = fightFacts(maps[i % maps.length], 100 + i, bounces);
@@ -147,7 +174,7 @@ function histogram(label: string, bounces: number, fights: number): void {
       kills++;
       if (f.mask === 0) zero++;
       let n = 0;
-      for (let k = 0; k < 8; k++) if (f.mask & (1 << k)) { hits[k]++; n++; }
+      for (let k = 0; k < OBJECTIVES.length; k++) if (f.mask & (1 << k)) { hits[k]++; n++; }
       if (n > 0) scoring++;
       if (n > 1) multi++;
     }

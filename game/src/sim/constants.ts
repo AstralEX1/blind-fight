@@ -68,6 +68,12 @@ export const GUN = {
   shoulderY: -20, // not in sources: chosen (drawn shoulder, relative to the hitbox centre)
 };
 
+export type FxKind =
+  | 'boom' | 'fireball' | 'burn' | 'bounce' | 'wave' | 'freeze' | 'seeds' | 'grow' | 'leech' | 'countered'
+  // draft pool v1 (cards.ts BUILD_CARDS / REWARD_CARDS)
+  | 'big_shot' | 'railgun' | 'buckshot' | 'spray' | 'bouncy' | 'huge' | 'shockwave' | 'double_jump'
+  | 'phoenix' | 'homing' | 'barrage' | 'drill' | 'trickster' | 'teleport';
+
 /** Per-player stats. Cards change these. Hidden numeric cards live here. */
 export interface Stats {
   damageMul: number;
@@ -79,6 +85,53 @@ export interface Stats {
   bulletSpeedMul: number;
   knockMul: number;
   airJumps: number;
+  /** Bullets per trigger pull (one ammo). */
+  shots: number;
+  /** Total fan angle in degrees across all `shots` bullets. */
+  spreadDeg: number;
+  /** Bullet radius multiplier. */
+  bulletScale: number;
+  /** Bullet gravity multiplier (0 = straight). */
+  bulletGravityMul: number;
+  /** Fire cooldown multiplier. */
+  cooldownMul: number;
+  /** Explosion radius in px when a bullet ends (0 = none). */
+  explodeR: number;
+  explodeDmg: number;
+  /** Burn on bullet hit: damage per second and seconds (refresh, no stacking per hit). */
+  burnDps: number;
+  burnTime: number;
+  /** Freeze on bullet hit: target move speed multiplier and seconds (refresh). */
+  slowMul: number;
+  slowTime: number;
+  /** Grow: bullet size and damage x min(growCap, 1 + growRate * seconds of flight). growRate 0 = off. */
+  growRate: number;
+  growCap: number;
+  /** Leech: heal this share of the damage you deal. */
+  leech: number;
+  /** Counter rule: multiplier on ALL damage this player deals to the opponent (set by applyCounter). */
+  outMul: number;
+  /** Ids of the cards held (filled by Card.apply; used for card fx events). */
+  cards: string[];
+  // ---- draft pool v1 hooks (all neutral by default) ----
+  /** Hitbox radius multiplier for bullet hits only (Huge: bigger target). Map collision is unchanged. */
+  bodyScale: number;
+  /** Homing: max bullet turn rate toward the foe, rad/s (0 = off). */
+  homing: number;
+  /** Drill: bullets pass through walls. */
+  drill: boolean;
+  /** Trickster: damage multiplier per bounce (1 = off). */
+  bounceDmgMul: number;
+  /** Phoenix: lives restored per fight, share of max HP after the revive, and invulnerable seconds. */
+  revive: number;
+  reviveHp: number;
+  reviveInvuln: number;
+  /** Teleport: a block jumps this many px forward (0 = off). */
+  teleport: number;
+  /** Shockwave: a block pushes a foe within shockR px away (0 = off). */
+  shockR: number;
+  shockPushX: number;
+  shockPushY: number;
 }
 
 export function baseStats(): Stats {
@@ -92,5 +145,32 @@ export function baseStats(): Stats {
     bulletSpeedMul: 1,
     knockMul: 1,
     airJumps: 0, // extra jumps from cards; base game has one stored jump
+    shots: 1,
+    spreadDeg: 0,
+    bulletScale: 1,
+    bulletGravityMul: 1,
+    cooldownMul: 1,
+    explodeR: 0,
+    explodeDmg: 0,
+    burnDps: 0,
+    burnTime: 0,
+    slowMul: 1,
+    slowTime: 0,
+    growRate: 0,
+    growCap: 1,
+    leech: 0,
+    outMul: 1,
+    cards: [],
+    bodyScale: 1,
+    homing: 0,
+    drill: false,
+    bounceDmgMul: 1,
+    revive: 0,
+    reviveHp: 0,
+    reviveInvuln: 0,
+    teleport: 0,
+    shockR: 0,
+    shockPushX: 0,
+    shockPushY: 0,
   };
 }

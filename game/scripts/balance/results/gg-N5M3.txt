@@ -1,0 +1,35 @@
+
+== gg-N5M3: N=5 M=3 K=3 q20=nothing q21=gone firstTo=3 kills/round=2 reward=round A=greedy B=greedy n=800 seed=1 (373 s, sha a4e75c8)
+A match win rate 50.9% [47.4%, 54.3%] n=800
+collision: build 57.0% [55.3%, 58.7%] n=3289 | objective 90.5% [89.4%, 91.4%] n=3289 | any 95.9% [95.2%, 96.5%] n=3289
+objective completion (given one carried) 27.4% [24.0%, 31.0%] n=628
+rounds/match 4.11 +-0.06; round fight time 33.9 s; match fight time 140 s; modelled with 28 s drafts mean 255 s p90 349 s
+snowball P(win match | won R1) 66.8% [63.4%, 69.9%] n=800; P(win next round | obj met) 66.7% [58.3%, 74.1%] n=132; (| obj not met) 43.6% [38.4%, 48.9%] n=342
+fights 8162, timeouts 3.3% [3.0%, 3.7%] n=8162, draws 0.4% [0.3%, 0.5%] n=8162
+card          pick rate (offered)         round win rate when held        visibility
+big_shot       22.1% ( 2530)    46.2% [43.1%, 49.4%] n=  930   90.2%
+railgun         0.3% ( 3196)    22.2% [9.0%, 45.2%] n=   18   87.0%
+boom           51.7% ( 2270)    56.8% [54.0%, 59.5%] n= 1247   85.1%
+buckshot       12.8% ( 2744)    44.7% [41.0%, 48.5%] n=  664   91.4%
+spray           0.0% ( 3242)      n/a [n/a, n/a] n=    0   n/a
+bouncy         28.3% ( 2374)    47.8% [44.9%, 50.7%] n= 1138   78.1%
+huge           84.9% ( 2594)    59.8% [56.4%, 63.1%] n=  836   58.9%
+leech          32.4% ( 2392)    47.2% [44.3%, 50.2%] n= 1084   54.5%
+shockwave       2.9% ( 3102)    48.1% [40.5%, 55.8%] n=  160   87.8%
+wave            4.6% ( 2948)    51.9% [45.9%, 57.7%] n=  270   56.2%
+freeze         18.7% ( 2558)    46.7% [43.5%, 50.0%] n=  918   46.8%
+double_jump     4.3% ( 2924)    46.7% [40.7%, 52.8%] n=  257   87.3%
+phoenix       100.0% (   72)    77.8% [66.9%, 85.8%] n=   72   49.2%
+homing         59.6% (   57)    55.9% [39.5%, 71.1%] n=   34   97.7%
+barrage         0.0% (   66)      n/a [n/a, n/a] n=    0   n/a
+drill          31.9% (   69)    45.5% [26.9%, 65.3%] n=   22   78.2%
+trickster       6.8% (   59)    75.0% [30.1%, 95.4%] n=    4   77.8%
+teleport        0.0% (   73)      n/a [n/a, n/a] n=    0   n/a
+flags:
+  - card railgun: DEAD pick rate 0.3%
+  - card spray: DEAD pick rate 0.0%
+  - card huge: DOMINANT pick rate 84.9%
+  - card shockwave: DEAD pick rate 2.9%
+  - card wave: DEAD pick rate 4.6%
+  - card double_jump: DEAD pick rate 4.3%
+  - reward phoenix: round win rate 77.8% when held (delta 27.8 pts, CI excludes 50%)

@@ -1,0 +1,50 @@
+
+== xr-N4M3: N=4 M=3 K=3 q20=nothing q21=gone firstTo=3 kills/round=2 reward=round A=xray B=random n=800 seed=1 (353 s, sha a4e75c8)
+A match win rate 87.3% [84.8%, 89.4%] n=800
+collision: build 25.0% [23.5%, 26.5%] n=3052 | objective 33.4% [31.7%, 35.1%] n=3052 | any 49.9% [48.1%, 51.6%] n=3052
+objective completion (given one carried) 25.1% [23.8%, 26.4%] n=4066
+rounds/match 3.81 +-0.05; round fight time 35.4 s; match fight time 135 s; modelled with 28 s drafts mean 242 s p90 330 s
+snowball P(win match | won R1) 67.5% [64.2%, 70.7%] n=800; P(win next round | obj met) 75.1% [71.9%, 78.1%] n=735; (| obj not met) 41.8% [39.8%, 43.8%] n=2247
+fights 7438, timeouts 3.7% [3.3%, 4.2%] n=7438, draws 0.2% [0.2%, 0.4%] n=7438
+card          pick rate (offered)         round win rate when held        visibility
+big_shot       28.4% ( 1980)    54.2% [51.0%, 57.4%] n=  941   90.2%
+railgun        11.7% ( 2224)    24.4% [21.2%, 27.9%] n=  624   90.3%
+boom           53.0% ( 1686)    75.1% [72.8%, 77.3%] n= 1394   85.3%
+buckshot       16.8% ( 2214)    33.4% [30.3%, 36.7%] n=  820   90.4%
+spray          12.0% ( 2256)    18.9% [16.1%, 22.1%] n=  656   91.5%
+bouncy         33.9% ( 1972)    56.8% [54.0%, 59.7%] n= 1161   76.4%
+huge           62.4% ( 1606)    79.9% [77.9%, 81.8%] n= 1593   56.3%
+leech          42.0% ( 1802)    65.5% [62.9%, 68.1%] n= 1303   61.3%
+shockwave      12.5% ( 2126)    23.7% [20.6%, 27.2%] n=  649   85.8%
+wave           14.7% ( 2196)    24.7% [21.7%, 28.1%] n=  683   56.0%
+freeze         18.9% ( 2216)    36.2% [33.0%, 39.6%] n=  792   48.1%
+double_jump    14.5% ( 2138)    23.0% [20.1%, 26.2%] n=  726   89.8%
+phoenix        87.0% (  378)    87.5% [83.5%, 90.7%] n=  329   35.5%
+homing         53.6% (  364)    77.9% [71.6%, 83.2%] n=  195   90.2%
+barrage         7.7% (  351)    18.5% [8.2%, 36.7%] n=   27   92.5%
+drill          29.1% (  381)    63.1% [53.8%, 71.5%] n=  111   89.7%
+trickster      14.3% (  356)    62.7% [49.0%, 74.7%] n=   51   83.6%
+teleport        5.9% (  375)    22.7% [10.1%, 43.4%] n=   22   82.7%
+flags:
+  - card railgun: round win rate 24.4% when held (delta -25.6 pts, CI excludes 50%)
+  - card boom: round win rate 75.1% when held (delta 25.1 pts, CI excludes 50%)
+  - card buckshot: round win rate 33.4% when held (delta -16.6 pts, CI excludes 50%)
+  - card spray: round win rate 18.9% when held (delta -31.1 pts, CI excludes 50%)
+  - card huge: round win rate 79.9% when held (delta 29.9 pts, CI excludes 50%)
+  - card leech: round win rate 65.5% when held (delta 15.5 pts, CI excludes 50%)
+  - card shockwave: round win rate 23.7% when held (delta -26.3 pts, CI excludes 50%)
+  - card wave: round win rate 24.7% when held (delta -25.3 pts, CI excludes 50%)
+  - card freeze: round win rate 36.2% when held (delta -13.8 pts, CI excludes 50%)
+  - card double_jump: round win rate 23.0% when held (delta -27.0 pts, CI excludes 50%)
+  - reward phoenix: round win rate 87.5% when held (delta 37.5 pts, CI excludes 50%)
+  - reward homing: round win rate 77.9% when held (delta 27.9 pts, CI excludes 50%)
+  - reward drill: round win rate 63.1% when held (delta 13.1 pts, CI excludes 50%)
+  - reward trickster: round win rate 62.7% when held (delta 12.7 pts, CI includes 50%)
+  - objective 0 Zone NW: completion 7.3% outside 10-40%
+  - objective 1 Zone NE: completion 7.4% outside 10-40%
+  - objective 4 Airborne: completion 49.2% outside 10-40%
+  - objective 6 Bounced bullet: completion 0.4% outside 10-40%
+  - objective 8 Edge kill: completion 44.3% outside 10-40%
+  - objective 10 Long shot: completion 3.3% outside 10-40%
+  - x-ray vs random: x-ray match win rate 87.3% [84.8, 89.4] -> ABOVE 70%
+  - snowball: P(win match | first reward) 82.2% > 70%
