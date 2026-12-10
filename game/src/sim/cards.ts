@@ -38,3 +38,13 @@ export const CARDS: Card[] = [
     },
   },
 ];
+
+/** The cards shown on a pick screen: min(5, pool size) different cards, in random order. */
+export function drawCards(rand: () => number = Math.random, count = 5): Card[] {
+  const pool = [...CARDS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, Math.min(count, pool.length));
+}

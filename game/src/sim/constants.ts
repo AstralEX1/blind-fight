@@ -8,47 +8,61 @@ export const WORLD_W = TILE * COLS;
 export const WORLD_H = TILE * ROWS;
 export const DT = 1 / 60;
 
-// Values: context/10-build/research/04-game-feel-and-cards.md §1.2-1.3 (Celeste x4 + ROUNDS base);
-// ROUNDS base numbers are replaced from research/05 when it lands.
+// Rules come from ROUNDS: https://raw.githubusercontent.com/adamerose/rounds-clone/main/docs/rounds-reference.md ,
+// https://rounds.fandom.com/wiki/Moveset , context/10-build/research/05-rounds-source-data.md section 2.
+// Pixel and second values that no source gives are marked `// not in sources: chosen`.
 export const MOVE = {
-  radius: 18,
-  gravity: 2600,
-  fallMul: 1.5,
-  run: 380,
-  accGround: 6000,
-  accAir: 3900,
-  friction: 4500,
-  jump: 880,
-  airJump: 750,
-  jumpCut: 0.45,
-  coyote: 0.1,
-  buffer: 0.12,
-  wallSlide: 220,
-  wallJumpX: 520,
-  wallJumpY: 800,
-  wallLock: 0.16,
-  maxFall: 1100,
-  hp: 100,
+  radius: 18, // not in sources: chosen
+  gravity: 2600, // not in sources: chosen
+  fallMul: 1.5, // not in sources: chosen
+  run: 380, // not in sources: chosen
+  accGround: 6000, // not in sources: chosen
+  accAir: 3900, // not in sources: chosen
+  friction: 4500, // not in sources: chosen
+  jump: 880, // not in sources: chosen
+  jumpCut: 0.45, // not in sources: chosen
+  coyote: 0.1, // not in sources: chosen
+  buffer: 0.12, // not in sources: chosen
+  wallSlide: 140, // not in sources: chosen (fighters stick to walls)
+  wallClimb: 620, // not in sources: chosen (upward impulse of one wall jump)
+  wallStick: 40, // not in sources: chosen (small push into the wall while holding toward it)
+  wallPush: 120, // not in sources: chosen (small push away when not holding toward the wall)
+  wallRestore: 0.22, // not in sources: chosen (jump returns this long after the last jump; rhythmic taps beat mashing)
+  crouchHalf: 9, // half height of the crouched hitbox: about half of radius*2 ("about half height" in sources)
+  crouchFall: 1.8, // not in sources: chosen (gravity multiplier while falling and crouching in the air)
+  maxFallCrouch: 1500, // not in sources: chosen
+  maxFall: 1100, // not in sources: chosen
+  hp: 100, // sources: 100 HP
 };
 
 export const BLOCK = {
-  cooldown: 4,
-  duration: 0.3,
+  cooldown: 4, // sources: UnboundLib block.cooldown = 4f
+  duration: 0.5, // sources: ~0.5 s
+  extend: 0.5, // sources: a reflected shot extends the block by ~0.5 s
+};
+
+/** Screen edges: heavy damage + push back; an active block turns it into a launch. */
+export const EDGE = {
+  damage: 50, // not in sources: chosen ("heavy damage"; two edge hits kill)
+  cooldown: 0.5, // not in sources: chosen (no repeat damage while pushed back in)
+  blockWindow: 0.15, // not in sources: chosen (block ended this recently still counts)
+  lock: 0.3, // not in sources: chosen (air control off after a bounce)
+  push: { side: 500, bottom: 1100, top: 400 }, // not in sources: chosen
+  bounce: { side: 1100, bottom: 1500, top: 700 }, // not in sources: chosen (bottom: high; sides: far)
 };
 
 export const GUN = {
-  bulletSpeed: 1150,
-  bulletGravity: 520,
-  bulletR: 5,
-  damage: 55,
-  ammo: 3,
-  reload: 1.6,
-  idleReload: 1.4,
-  cooldown: 0.2,
-  knock: 320,
-  recoilAir: 160,
-  life: 2.2,
-  muzzle: 30,
+  bulletSpeed: 1150, // not in sources: chosen
+  bulletGravity: 520, // not in sources: chosen
+  bulletR: 5, // not in sources: chosen
+  damage: 55, // sources: ~55 vs 100 HP, two hits kill
+  ammo: 3, // sources: 3
+  reload: 2, // sources: ~2 s
+  cooldown: 0.3, // sources: ~0.3 s
+  knock: 320, // not in sources: chosen (shots push what they hit)
+  recoilAir: 160, // not in sources: chosen
+  life: 2.2, // not in sources: chosen
+  muzzle: 30, // not in sources: chosen
 };
 
 /** Per-player stats. Cards change these. Hidden numeric cards live here. */
@@ -74,6 +88,6 @@ export function baseStats(): Stats {
     maxHp: MOVE.hp,
     bulletSpeedMul: 1,
     knockMul: 1,
-    airJumps: 1,
+    airJumps: 0, // extra jumps from cards; base game has one stored jump
   };
 }

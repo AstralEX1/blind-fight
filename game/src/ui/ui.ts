@@ -1,3 +1,4 @@
+import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
 
 // DOM overlay: start screen, score pips, card pick, match over. Plain DOM keeps text sharp.
@@ -34,6 +35,11 @@ export class Ui {
     });
   }
 
+  /** Bot difficulty chosen on the start screen (default easy). */
+  difficulty(): Difficulty {
+    return ($('#difficulty') as unknown as HTMLSelectElement).value as Difficulty;
+  }
+
   showStart(): void {
     $('#screen-start').hidden = false;
   }
@@ -58,10 +64,10 @@ export class Ui {
     $('#hud').hidden = false;
   }
 
-  showPick(cards: Card[], color: string): void {
+  showPick(cards: Card[], color: string, title = 'PICK A CARD'): void {
     const root = $('#screen-pick');
     root.style.setProperty('--team', color);
-    $('#pick-title').textContent = 'PICK A CARD';
+    $('#pick-title').textContent = title;
     const row = $('#pick-row');
     row.innerHTML = '';
     cards.forEach((card, i) => {

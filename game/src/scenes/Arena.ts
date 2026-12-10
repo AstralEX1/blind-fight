@@ -3,17 +3,18 @@ import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { Fx, Shake } from '../render/fx';
 import { Ragdoll } from '../render/ragdoll';
-import { Bot } from '../sim/bot';
-import { CARDS, Card } from '../sim/cards';
+import { BOT_PRESETS, Bot } from '../sim/bot';
+import { Card, drawCards } from '../sim/cards';
 import { COLS, DT, GUN, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
-import { MAPS, MapData, tileSolid } from '../sim/map';
-import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step } from '../sim/world';
+import { MapData, tileSolid } from '../sim/map';
+import { ROUNDS_MAPS, RoundsMapEntry } from '../sim/maps-rounds';
+import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 
-// ROUNDS match rules (replace from research/05 if it differs):
-// a battle ends on one death; first to 2 battle wins takes the round; the round loser picks a card;
-// first to 5 rounds wins the match.
+// ROUNDS match rules (rounds-reference.md): both players pick 1 of 5 cards before the first fight;
+// a fight ends on one death; first to 2 fight wins takes the round; the round loser picks 1 of 5 cards;
+// first to 5 rounds wins the match; every fight is on a new random arena; duplicate cards are allowed.
 export const RULES = { battlesPerRound: 2, roundsToWin: 5 };
 
 export const PALETTE = {
@@ -32,6 +33,7 @@ type Phase = 'intro' | 'fight' | 'dying' | 'pick' | 'over';
 export class Arena extends Phaser.Scene {
   private world!: World;
   private map!: MapData;
+  private arena: RoundsMapEntry = ROUNDS_MAPS[0];
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
   private picked: [Card[], Card[]] = [[], []];
   private views!: [FighterView, FighterView];
@@ -87,8 +89,9 @@ export class Arena extends Phaser.Scene {
       onRematch: () => this.startMatch(),
       sound: (n) => this.audio.play(n, { volume: 0.35 }),
     });
+    this.arena = ROUNDS_MAPS[0];
+    this.map = this.arena.map;
     this.drawBg();
-    this.map = MAPS[0];
     this.world = makeWorld(this.map, this.stats);
     this.views = [
       new FighterView(PALETTE.p[0].main, PALETTE.p[0].dark, this.world.players[0].x, this.world.players[0].y),
@@ -108,14 +111,34 @@ export class Arena extends Phaser.Scene {
     this.rounds = [0, 0];
     this.battleN = 0;
     this.ui.setScore(this.rounds, this.battle, RULES);
-    this.startBattle();
+    // Both players pick a starting card before the first fight; the bot picks at random.
+    this.phase = 'pick';
+    this.ui.showPick(drawCards(), PALETTE.p[0].css, 'PICK YOUR STARTING CARD');
+  }
+
+  // Every fight uses a new random arena (ROUNDS rule); each arena carries its own colour theme.
+  private randomMap(): MapData {
+    let e = ROUNDS_MAPS[0];
+    if (ROUNDS_MAPS.length > 1) {
+      do e = ROUNDS_MAPS[Math.floor(Math.random() * ROUNDS_MAPS.length)]; while (e.map === this.map);
+    }
+    this.arena = e;
+    this.drawBg();
+    return e.map;
+  }
+
+  private botPick(): void {
+    const options = drawCards();
+    const card = options[Math.floor(Math.random() * options.length)];
+    card.apply(this.stats[1]);
+    this.picked[1].push(card);
   }
 
   private startBattle(): void {
     this.battleN++;
-    this.map = MAPS[(this.battleN - 1) % MAPS.length];
+    this.map = this.randomMap();
     this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])]);
-    this.bot = new Bot(1, 1000 + this.battleN);
+    this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
     this.ragdolls = [];
     this.fx.clear();
     this.trails.clear();
@@ -146,13 +169,11 @@ export class Arena extends Phaser.Scene {
       const loser = (1 - winner) as 0 | 1;
       this.phase = 'pick';
       if (loser === 0) {
-        this.ui.showPick(CARDS, PALETTE.p[0].css);
+        this.ui.showPick(drawCards(), PALETTE.p[0].css, 'PICK A CARD');
       } else {
         this.ui.showBotPicking(PALETTE.p[1].css);
         this.time.delayedCall(1300, () => {
-          const card = CARDS[Math.floor(Math.random() * CARDS.length)];
-          card.apply(this.stats[1]);
-          this.picked[1].push(card);
+          this.botPick();
           this.ui.hidePick();
           this.startBattle();
         });
@@ -168,6 +189,10 @@ export class Arena extends Phaser.Scene {
     this.picked[0].push(card);
     this.audio.play('card_pick', { volume: 0.5 });
     this.ui.hidePick();
+    if (this.battleN === 0) {
+      // Starting pick: now the bot picks, then the first fight begins.
+      this.botPick();
+    }
     this.startBattle();
   }
 
@@ -223,8 +248,7 @@ export class Arena extends Phaser.Scene {
     this.shake.update(realDt);
 
     if (this.phase === 'dying' && this.phaseT > 1.25) {
-      const winner = this.world.players[0].alive ? 0 : 1;
-      this.endBattle(winner as 0 | 1);
+      this.endBattle(winnerOf(this.world));
     }
 
     this.updateCamera(realDt);
@@ -327,6 +351,19 @@ export class Arena extends Phaser.Scene {
           this.fx.burst(e.x, e.y, 10, { color: 0xffffff, speed: 400, size: 3, life: 0.2, kind: 'spark' });
           this.shake.add(0.12);
           break;
+        case 'edge':
+          this.fx.burst(e.x, e.y, 14, { color: PALETTE.p[e.p].main, speed: 520, size: 4, life: 0.4, grav: 800, drag: 1.5 });
+          this.fx.ring(e.x, e.y, 0xffffff, 40, 0.25);
+          this.audio.play('hit_body_heavy', { volume: 0.5 });
+          this.shake.add(0.4);
+          if (e.p === 0) this.ui.hurtFlash();
+          break;
+        case 'edgeBounce':
+          this.fx.ring(e.x, e.y, 0xffffff, 60, 0.3);
+          this.fx.burst(e.x, e.y, 10, { color: 0xffffff, speed: 600, size: 3, life: 0.25, kind: 'spark' });
+          this.audio.play('block', { volume: 0.35, pitch: 1.4 });
+          this.shake.add(0.2);
+          break;
         case 'reload':
           if (e.p === 0) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
           break;
@@ -342,11 +379,11 @@ export class Arena extends Phaser.Scene {
   private drawBg(): void {
     const g = this.gBg;
     g.clear();
-    g.fillStyle(PALETTE.bg, 1);
+    g.fillStyle(this.arena.bg, 1);
     g.fillRect(-400, -400, WORLD_W + 800, WORLD_H + 800);
     // Soft radial light behind the arena centre.
     for (let i = 10; i > 0; i--) {
-      g.fillStyle(0x3a3e52, 0.035);
+      g.fillStyle(0xffffff, 0.012);
       g.fillCircle(WORLD_W / 2, WORLD_H * 0.42, 90 * i);
     }
   }
@@ -360,16 +397,17 @@ export class Arena extends Phaser.Scene {
         if (!this.map.solid[r * COLS + c]) continue;
         const x = c * TILE;
         const y = r * TILE;
-        g.fillStyle(PALETTE.ground, 1);
+        g.fillStyle(this.arena.ground, 1);
         g.fillRect(x - 0.5, y - 0.5, TILE + 1, TILE + 1);
-        if (!solid(c, r - 1) && r > 0) {
-          g.fillStyle(PALETTE.groundEdge, 1);
-          g.fillRect(x, y, TILE, 3);
+        // Top surface line (moss, snow, planks on Stick Fight levels); ROUNDS maps have accent === ground.
+        if (!solid(c, r - 1) && r > 0 && this.arena.accent !== this.arena.ground) {
+          g.fillStyle(this.arena.accent, 1);
+          g.fillRect(x - 0.5, y - 0.5, TILE + 1, 4);
         }
       }
     }
-    // Side bounds beyond the grid
-    g.fillStyle(PALETTE.ground, 1);
+    // Damaging screen edges (ROUNDS): dark frame outside the grid.
+    g.fillStyle(0x000000, 1);
     g.fillRect(-400, -400, 400, WORLD_H + 800);
     g.fillRect(WORLD_W, -400, 400, WORLD_H + 800);
     g.fillRect(-400, WORLD_H, WORLD_W + 800, 400);

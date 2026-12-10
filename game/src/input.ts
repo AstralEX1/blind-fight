@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { PlayerInput } from './sim/world';
 
 // Keyboard + mouse for desktop; two DOM touch sticks + buttons for phones.
-// Left stick: move (push up = jump). Right stick: aim, fires while held past the dead zone.
+// Left stick: move (push up = jump, pull down = crouch). Keys: S / Down = crouch. Right stick: aim, fires while held past the dead zone.
 
 export class LocalInput {
   private keys: Record<string, Phaser.Input.Keyboard.Key>;
@@ -12,7 +12,7 @@ export class LocalInput {
 
   constructor(private scene: Phaser.Scene) {
     const kb = scene.input.keyboard!;
-    this.keys = kb.addKeys('W,A,S,D,SPACE,UP,LEFT,RIGHT,SHIFT,F,E') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = kb.addKeys('W,A,S,D,SPACE,UP,DOWN,LEFT,RIGHT,SHIFT,F,E') as Record<string, Phaser.Input.Keyboard.Key>;
     scene.input.mouse?.disableContextMenu();
     this.isTouch = window.matchMedia('(pointer: coarse)').matches;
     if (this.isTouch) this.mountTouch();
@@ -24,6 +24,7 @@ export class LocalInput {
     let mx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
     let jumpHeld = k.W.isDown || k.SPACE.isDown || k.UP.isDown;
     let block = k.SHIFT.isDown || k.F.isDown || k.E.isDown || p.rightButtonDown();
+    let crouch = k.S.isDown || k.DOWN.isDown;
     let fire = p.leftButtonDown();
     const cam = this.scene.cameras.main;
     const wp = cam.getWorldPoint(p.x, p.y);
@@ -34,6 +35,7 @@ export class LocalInput {
       if (Math.abs(t.mx) > 0.2) mx = t.mx;
       jumpHeld = jumpHeld || t.jump || t.my < -0.6;
       block = block || t.block;
+      crouch = crouch || t.my > 0.6;
       if (t.aiming) {
         aim = Math.atan2(t.ay, t.ax);
         fire = Math.hypot(t.ax, t.ay) > 0.55;
@@ -43,7 +45,7 @@ export class LocalInput {
     }
     const jumpPressed = jumpHeld && !this.prevJump;
     this.prevJump = jumpHeld;
-    return { mx, jumpHeld, jumpPressed, aim, fire, block };
+    return { mx, jumpHeld, jumpPressed, aim, fire, block, crouch };
   }
 
   private mountTouch(): void {

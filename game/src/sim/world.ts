@@ -1,4 +1,5 @@
-import { BLOCK, DT, GUN, MOVE, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
+import { BLOCK, DT, EDGE, GUN, MOVE, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
+import { COLS, ROWS, TILE } from './constants';
 import { MapData, solidAt } from './map';
 
 export interface PlayerInput {
@@ -9,11 +10,13 @@ export interface PlayerInput {
   /** aim angle in radians */
   aim: number;
   fire: boolean;
-  /** ROUNDS block (shield): destroys bullets for a short window, then a cooldown. */
+  /** ROUNDS block: reflects bullets back at the shooter for ~0.5 s, then a cooldown. */
   block: boolean;
+  /** S / Down: squash the hitbox on the ground, fall faster in the air. */
+  crouch: boolean;
 }
 
-export const IDLE_INPUT: PlayerInput = { mx: 0, jumpHeld: false, jumpPressed: false, aim: 0, fire: false, block: false };
+export const IDLE_INPUT: PlayerInput = { mx: 0, jumpHeld: false, jumpPressed: false, aim: 0, fire: false, block: false, crouch: false };
 
 export interface Player {
   id: 0 | 1;
@@ -27,14 +30,22 @@ export interface Player {
   wallDir: -1 | 0 | 1;
   coyote: number;
   buffer: number;
-  airJumpsLeft: number;
+  /** Stored jumps (ROUNDS: one; restored by floor or wall contact). */
+  jumpsLeft: number;
+  /** Half height of the hitbox (MOVE.radius standing, MOVE.crouchHalf crouched). */
+  hh: number;
+  crouching: boolean;
+  wallRestoreT: number;
+  edgeCd: number;
+  sinceBlock: number;
+  deadAt: number;
   prevJumpHeld: boolean;
   aim: number;
   ammo: number;
   reloadT: number;
   cooldown: number;
   sinceShot: number;
-  wallLockT: number;
+  lockT: number;
   blockT: number;
   blockCd: number;
   alive: boolean;
@@ -55,7 +66,7 @@ export interface Bullet {
 }
 
 export type SimEvent =
-  | { t: 'shot'; p: 0 | 1; x: number; y: number; a: number }
+  | { t: 'shot'; p: 0 | 1; x: number; y: number; a: number; recoil: number }
   | { t: 'hit'; p: 0 | 1; by: 0 | 1; x: number; y: number; vx: number; vy: number; dmg: number }
   | { t: 'bounce'; x: number; y: number; nx: number; ny: number; owner: 0 | 1 }
   | { t: 'impact'; x: number; y: number; nx: number; ny: number; owner: 0 | 1 }
@@ -65,7 +76,12 @@ export type SimEvent =
   | { t: 'reload'; p: 0 | 1 }
   | { t: 'block'; p: 0 | 1; x: number; y: number }
   | { t: 'blocked'; p: 0 | 1; x: number; y: number }
+  | { t: 'reflect'; p: 0 | 1; x: number; y: number }
+  | { t: 'edge'; p: 0 | 1; side: EdgeSide; x: number; y: number; dmg: number }
+  | { t: 'edgeBounce'; p: 0 | 1; side: EdgeSide; x: number; y: number }
   | { t: 'empty'; p: 0 | 1 };
+
+export type EdgeSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface World {
   map: MapData;
@@ -80,10 +96,10 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     id, x, y, vx: 0, vy: 0,
     hp: stats.maxHp, stats,
     grounded: false, wallDir: 0, coyote: 0, buffer: 0,
-    airJumpsLeft: stats.airJumps, prevJumpHeld: false,
+    jumpsLeft: 1 + stats.airJumps, hh: MOVE.radius, crouching: false, wallRestoreT: 0, edgeCd: 0, sinceBlock: 99, deadAt: -1, prevJumpHeld: false,
     aim: id === 0 ? 0 : Math.PI,
     ammo: stats.ammo, reloadT: 0, cooldown: 0, sinceShot: 99,
-    wallLockT: 0, blockT: 0, blockCd: 0,
+    lockT: 0, blockT: 0, blockCd: 0,
     alive: true,
   };
 }
@@ -103,15 +119,23 @@ export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
 
 const R = MOVE.radius;
 
-function overlapsSolid(map: MapData, x: number, y: number): boolean {
+/** Player collision: only the tile grid is solid. The 4 screen edges are not walls (see edge rules). */
+function pSolid(map: MapData, px: number, py: number): boolean {
+  const c = Math.floor(px / TILE);
+  const r = Math.floor(py / TILE);
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
+  return map.solid[r * COLS + c] === 1;
+}
+
+function overlapsSolid(map: MapData, x: number, y: number, hh: number): boolean {
   const e = 0.01;
   return (
-    solidAt(map, x - R + e, y - R + e) ||
-    solidAt(map, x + R - e, y - R + e) ||
-    solidAt(map, x - R + e, y + R - e) ||
-    solidAt(map, x + R - e, y + R - e) ||
-    solidAt(map, x, y + R - e) ||
-    solidAt(map, x, y - R + e)
+    pSolid(map, x - R + e, y - hh + e) ||
+    pSolid(map, x + R - e, y - hh + e) ||
+    pSolid(map, x - R + e, y + hh - e) ||
+    pSolid(map, x + R - e, y + hh - e) ||
+    pSolid(map, x, y + hh - e) ||
+    pSolid(map, x, y - hh + e)
   );
 }
 
@@ -123,12 +147,12 @@ function moveAxis(map: MapData, p: Player, dx: number, dy: number): boolean {
   const sx = dx / steps;
   const sy = dy / steps;
   for (let i = 0; i < steps; i++) {
-    if (overlapsSolid(map, p.x + sx, p.y + sy)) {
+    if (overlapsSolid(map, p.x + sx, p.y + sy, p.hh)) {
       // Slide to contact with 1 px resolution.
       for (let k = 0; k < 4; k++) {
         const fx = Math.sign(sx);
         const fy = Math.sign(sy);
-        if (overlapsSolid(map, p.x + fx, p.y + fy)) break;
+        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh)) break;
         p.x += fx;
         p.y += fy;
       }
@@ -138,6 +162,47 @@ function moveAxis(map: MapData, p: Player, dx: number, dy: number): boolean {
     p.y += sy;
   }
   return false;
+}
+
+/** Who won a fight: the survivor, or the one who died later when both are dead. */
+export function winnerOf(w: World): 0 | 1 {
+  const [a, b] = w.players;
+  if (a.alive !== b.alive) return a.alive ? 0 : 1;
+  return a.deadAt > b.deadAt ? 0 : 1;
+}
+
+function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[]): void {
+  p.hp = 0;
+  p.alive = false;
+  p.deadAt = w.time;
+  ev.push({ t: 'death', p: p.id, by, x: p.x, y: p.y, vx, vy });
+}
+
+function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
+  if (p.edgeCd > 0) return;
+  let side: EdgeSide | null = null;
+  if (p.x - R < 0) side = 'left';
+  else if (p.x + R > WORLD_W) side = 'right';
+  else if (p.y + p.hh > WORLD_H) side = 'bottom';
+  else if (p.y - p.hh < 0) side = 'top';
+  if (!side) return;
+  const bounce = p.blockT > 0 || p.sinceBlock < EDGE.blockWindow;
+  const table = bounce ? EDGE.bounce : EDGE.push;
+  // Put the fighter back inside and launch it.
+  if (side === 'left') { p.x = R; p.vx = table.side; }
+  else if (side === 'right') { p.x = WORLD_W - R; p.vx = -table.side; }
+  else if (side === 'bottom') { p.y = WORLD_H - p.hh; p.vy = -table.bottom; }
+  else { p.y = p.hh; p.vy = table.top; }
+  p.grounded = false;
+  p.edgeCd = EDGE.cooldown;
+  p.lockT = bounce ? EDGE.lock : EDGE.lock * 0.5;
+  if (bounce) {
+    ev.push({ t: 'edgeBounce', p: p.id, side, x: p.x, y: p.y });
+    return;
+  }
+  p.hp -= EDGE.damage;
+  ev.push({ t: 'edge', p: p.id, side, x: p.x, y: p.y, dmg: EDGE.damage });
+  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
 }
 
 function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
@@ -151,20 +216,37 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.coyote = p.grounded ? MOVE.coyote : Math.max(0, p.coyote - DT);
   p.buffer = inp.jumpPressed ? MOVE.buffer : Math.max(0, p.buffer - DT);
   p.aim = inp.aim;
-  p.wallLockT = Math.max(0, p.wallLockT - DT);
+  p.lockT = Math.max(0, p.lockT - DT);
   p.blockT = Math.max(0, p.blockT - DT);
   p.blockCd = Math.max(0, p.blockCd - DT);
+  p.wallRestoreT = Math.max(0, p.wallRestoreT - DT);
+  p.edgeCd = Math.max(0, p.edgeCd - DT);
   if (inp.block && p.blockCd <= 0) {
     p.blockT = BLOCK.duration;
     p.blockCd = BLOCK.cooldown;
     ev.push({ t: 'block', p: p.id, x: p.x, y: p.y });
   }
+  p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
+
+  // Crouch: half-height hitbox on the ground (feet stay put); stand up only if there is room.
+  const dh = R - MOVE.crouchHalf;
+  if (inp.crouch && p.grounded && !p.crouching) {
+    p.crouching = true;
+    p.hh = MOVE.crouchHalf;
+    p.y += dh;
+  } else if (p.crouching && !(inp.crouch && p.grounded)) {
+    if (!overlapsSolid(map, p.x, p.y - dh, R)) {
+      p.crouching = false;
+      p.hh = R;
+      p.y -= dh;
+    }
+  }
 
   // Horizontal
   const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul;
   const acc = p.grounded ? MOVE.accGround : MOVE.accAir;
-  if (p.wallLockT > 0) {
-    // Right after a wall jump the input is ignored briefly (Celeste WallJumpForceTime).
+  if (p.lockT > 0) {
+    // Right after an edge bounce the input is ignored briefly.
   } else if (Math.abs(inp.mx) > 0.05) {
     const d = target - p.vx;
     p.vx += Math.sign(d) * Math.min(Math.abs(d), acc * DT);
@@ -174,43 +256,54 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     p.vx *= 0.995;
   }
 
-  // Wall contact (airborne only)
+  // Wall contact
   p.wallDir = 0;
-  if (!p.grounded) {
-    if (overlapsSolid(map, p.x - 2, p.y)) p.wallDir = -1;
-    else if (overlapsSolid(map, p.x + 2, p.y)) p.wallDir = 1;
-  }
+  if (overlapsSolid(map, p.x - 2, p.y, p.hh)) p.wallDir = -1;
+  else if (overlapsSolid(map, p.x + 2, p.y, p.hh)) p.wallDir = 1;
 
-  // Jumps: ground (with coyote time), wall, air
-  if (p.buffer > 0) {
+  // One stored jump: floor contact restores it; wall contact restores it after a short delay.
+  const maxJumps = 1 + s.airJumps;
+  if (p.grounded) p.jumpsLeft = maxJumps;
+  else if (p.wallDir !== 0 && p.wallRestoreT <= 0) p.jumpsLeft = maxJumps;
+
+  if (p.buffer > 0 && p.jumpsLeft > 0) {
     if (p.coyote > 0) {
       p.vy = -MOVE.jump;
       p.coyote = 0;
       p.buffer = 0;
       p.grounded = false;
-      ev.push({ t: 'jump', p: p.id, x: p.x, y: p.y + R, kind: 'ground' });
-    } else if (p.wallDir !== 0) {
-      p.vy = -MOVE.wallJumpY;
-      p.vx = -p.wallDir * MOVE.wallJumpX;
-      p.wallLockT = MOVE.wallLock;
+      p.jumpsLeft--;
+      p.wallRestoreT = MOVE.wallRestore;
+      ev.push({ t: 'jump', p: p.id, x: p.x, y: p.y + p.hh, kind: 'ground' });
+    } else if (p.wallDir !== 0 && inp.jumpPressed) {
+      // Wall climb: upward impulse, stays on the wall when holding toward it. Needs a fresh press, so rhythmic taps beat mashing.
+      const toward = Math.sign(inp.mx) === p.wallDir;
+      p.vy = -MOVE.wallClimb;
+      p.vx = toward ? p.wallDir * MOVE.wallStick : -p.wallDir * MOVE.wallPush;
       p.buffer = 0;
+      p.jumpsLeft--;
+      p.wallRestoreT = MOVE.wallRestore;
       ev.push({ t: 'jump', p: p.id, x: p.x + p.wallDir * R, y: p.y, kind: 'wall' });
-    } else if (p.airJumpsLeft > 0 && inp.jumpPressed) {
-      p.vy = -MOVE.airJump;
-      p.airJumpsLeft--;
+    } else {
+      // The stored jump used in mid-air (walked off a ledge) or an extra jump from a card.
+      p.vy = -MOVE.jump;
+      p.jumpsLeft--;
       p.buffer = 0;
-      ev.push({ t: 'jump', p: p.id, x: p.x, y: p.y + R, kind: 'air' });
+      p.wallRestoreT = MOVE.wallRestore;
+      ev.push({ t: 'jump', p: p.id, x: p.x, y: p.y + p.hh, kind: 'air' });
     }
   }
-  // Variable jump height: releasing the button cuts the rise.
-  if (p.prevJumpHeld && !inp.jumpHeld && p.vy < 0) p.vy *= MOVE.jumpCut;
+  // Variable jump height: releasing the button cuts the rise (not while climbing a wall).
+  if (p.prevJumpHeld && !inp.jumpHeld && p.vy < 0 && p.wallDir === 0) p.vy *= MOVE.jumpCut;
   p.prevJumpHeld = inp.jumpHeld;
 
-  // Gravity and wall slide
-  p.vy += MOVE.gravity * (p.vy > 0 ? MOVE.fallMul : 1) * DT;
-  const pushingWall = p.wallDir !== 0 && Math.sign(inp.mx) === p.wallDir;
+  // Gravity, wall stick, air crouch
+  const fastFall = !p.grounded && inp.crouch && p.vy > 0;
+  p.vy += MOVE.gravity * (p.vy > 0 ? MOVE.fallMul : 1) * (fastFall ? MOVE.crouchFall : 1) * DT;
+  const pushingWall = !p.grounded && p.wallDir !== 0 && Math.sign(inp.mx) === p.wallDir;
   if (pushingWall && p.vy > MOVE.wallSlide) p.vy = MOVE.wallSlide;
-  if (p.vy > MOVE.maxFall) p.vy = MOVE.maxFall;
+  const maxFall = fastFall ? MOVE.maxFallCrouch : MOVE.maxFall;
+  if (p.vy > maxFall) p.vy = maxFall;
 
   // Integrate with collision
   const fallSpeed = p.vy;
@@ -219,35 +312,24 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   if (moveAxis(map, p, 0, p.vy * DT)) {
     if (p.vy > 0) {
       p.grounded = true;
-      p.airJumpsLeft = s.airJumps;
-      if (!wasGrounded) ev.push({ t: 'land', p: p.id, x: p.x, y: p.y + R, speed: fallSpeed });
+      if (!wasGrounded) ev.push({ t: 'land', p: p.id, x: p.x, y: p.y + p.hh, speed: fallSpeed });
     }
     p.vy = 0;
   } else {
-    p.grounded = overlapsSolid(map, p.x, p.y + 1);
-    if (p.grounded && !wasGrounded) p.airJumpsLeft = s.airJumps;
+    p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh);
   }
 
-  // Fell out of the world (open gaps): instant death below the map.
-  if (p.y > WORLD_H + 80) {
-    p.hp = 0;
-    p.alive = false;
-    ev.push({ t: 'death', p: p.id, by: p.id === 0 ? 1 : 0, x: p.x, y: WORLD_H, vx: 0, vy: -600 });
-    return;
-  }
-  if (p.y < -400) p.y = -400;
-  p.x = Math.max(R, Math.min(WORLD_W - R, p.x));
+  // Screen edges: damage + push back (or bounce with a block). No instant death.
+  edgeCheck(w, p, ev);
+  if (!p.alive) return;
 
-  // Reload
+  // Reload: only when the magazine is empty.
   if (p.reloadT > 0) {
     p.reloadT -= DT;
     if (p.reloadT <= 0) {
       p.ammo = s.ammo;
       ev.push({ t: 'reload', p: p.id });
     }
-  } else if (p.ammo < s.ammo && p.sinceShot > GUN.idleReload * s.reloadMul) {
-    p.ammo = s.ammo;
-    ev.push({ t: 'reload', p: p.id });
   }
 
   // Fire
@@ -292,7 +374,7 @@ function fire(w: World, p: Player, ev: SimEvent[]): void {
   const k = p.grounded ? GUN.recoilAir * 0.35 : GUN.recoilAir;
   p.vx -= cx * k;
   if (!p.grounded) p.vy -= cy * k * 0.6;
-  ev.push({ t: 'shot', p: p.id, x: mx, y: my, a: p.aim });
+  ev.push({ t: 'shot', p: p.id, x: mx, y: my, a: p.aim, recoil: k });
 }
 
 function stepBullets(w: World, ev: SimEvent[]): void {
@@ -338,11 +420,10 @@ function stepBullets(w: World, ev: SimEvent[]): void {
         if (!p.alive) continue;
         if (p.id === b.owner && !b.bounced) continue;
         const dx = p.x - b.x;
-        const dy = p.y - b.y;
+        const dy = (p.y - b.y) * (R / p.hh); // crouched hitbox is an ellipse
         if (dx * dx + dy * dy <= (R + GUN.bulletR) ** 2) {
           if (p.blockT > 0) {
-            ev.push({ t: 'blocked', p: p.id, x: b.x, y: b.y });
-            dead = true;
+            reflect(w, p, b, ev);
             break;
           }
           hitPlayer(w, p, b, ev);
@@ -357,6 +438,38 @@ function stepBullets(w: World, ev: SimEvent[]): void {
   w.bullets = keep;
 }
 
+/** Block: the bullet flies back toward its shooter, now owned by the blocker; the block lasts longer. */
+function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
+  const shooter = w.players[b.owner];
+  const speed = Math.hypot(b.vx, b.vy) || GUN.bulletSpeed;
+  let dx = -b.vx;
+  let dy = -b.vy;
+  if (shooter.alive && shooter.id !== p.id) {
+    // Aim at the shooter, lifted a little to cancel the drop over the flight time.
+    const t = Math.hypot(shooter.x - p.x, shooter.y - p.y) / speed;
+    dx = shooter.x - p.x;
+    dy = shooter.y - 0.5 * GUN.bulletGravity * t * t - p.y;
+  }
+  const d = Math.hypot(dx, dy) || 1;
+  dx /= d;
+  dy /= d;
+  b.owner = p.id;
+  b.vx = dx * speed;
+  b.vy = dy * speed;
+  b.bounced = false;
+  b.life = Math.max(b.life, 1);
+  // Move the bullet just outside the blocker so it does not hit again.
+  const ox = p.x + dx * (R + GUN.bulletR + 2);
+  const oy = p.y + dy * (R + GUN.bulletR + 2);
+  if (!solidAt(w.map, ox, oy)) {
+    b.x = ox;
+    b.y = oy;
+  }
+  p.blockT += BLOCK.extend;
+  ev.push({ t: 'blocked', p: p.id, x: b.x, y: b.y });
+  ev.push({ t: 'reflect', p: p.id, x: b.x, y: b.y });
+}
+
 function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   const sp = Math.hypot(b.vx, b.vy) || 1;
   const dirX = b.vx / sp;
@@ -367,11 +480,8 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   p.grounded = false;
   ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg: b.damage });
   if (p.hp <= 0) {
-    p.hp = 0;
-    p.alive = false;
-    ev.push({ t: 'death', p: p.id, by: b.owner, x: p.x, y: p.y, vx: dirX * 900 + p.vx * 0.3, vy: dirY * 900 - 300 });
+    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev);
   }
-  void w;
 }
 
 /** Advances the world by one fixed step (DT) and returns the events of that step. */

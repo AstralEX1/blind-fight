@@ -99,3 +99,5 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 @keyframes chosen { to { transform: translateY(-40px) scale(1.15); opacity: 0; } }
 @keyframes wobble { 50% { transform: translateY(-6px) rotate(1deg); } }
 @keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+.select { font: inherit; font-weight: 600; padding: 12px 14px; border-radius: 14px; background: #1c1e28; color: inherit; border: 0; box-shadow: 0 5px 0 #14151d; }

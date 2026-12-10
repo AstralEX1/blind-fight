@@ -1,0 +1,6 @@
+context/
+.env
+.env.*
+node_modules/
+# Landfall (Stick Fight / ROUNDS) audio: not committed until the license document is filed in context/legal/
+assets/landfall/
