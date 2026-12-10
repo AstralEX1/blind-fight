@@ -89,11 +89,11 @@ test('boom: direct hit = bullet damage + explosion damage', () => {
   assert.equal(w.players[1].hp, 100 - 40 - 30);
 });
 
-test('fireball: bullet radius x2.5, speed x0.8, fx per shot', () => {
+test('fireball: bullet radius x2.5, base speed, fx per shot', () => {
   const w = world(['fireball']);
   const e = evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
   approx(w.bullets[0].radius, GUN.bulletR * 2.5);
-  approx(Math.hypot(w.bullets[0].vx, w.bullets[0].vy), GUN.bulletSpeed * 0.8, 15);
+  approx(Math.hypot(w.bullets[0].vx, w.bullets[0].vy), GUN.bulletSpeed, 15);
   assert.equal(fxOf(e, 'fireball', 0), 1);
 });
 

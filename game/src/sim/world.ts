@@ -558,11 +558,9 @@ function dealDamage(w: World, p: Player, by: 0 | 1, raw: number, x: number, y: n
   }
   p.hp -= dmg;
   if (by !== p.id && a.alive && a.stats.leech > 0) {
-    const heal = Math.min(a.stats.maxHp - a.hp, dmg * a.stats.leech);
-    if (heal > 0) {
-      a.hp += heal;
-      if (showFx) ev.push({ t: 'fx', p: by, kind: 'leech', x: a.x, y: a.y });
-    }
+    a.hp += Math.max(0, Math.min(a.stats.maxHp - a.hp, dmg * a.stats.leech));
+    // The leech beam shows on every hit, also at full HP (the player always sees the card work).
+    if (showFx) ev.push({ t: 'fx', p: by, kind: 'leech', x: p.x, y: p.y });
   }
   return dmg;
 }

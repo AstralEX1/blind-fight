@@ -34,7 +34,7 @@ export interface Card {
 
 export const CARD_TUNING = {
   boom: { explodeR: 70, explodeDmg: 30 },
-  fireball: { bulletScale: 2.5, bulletSpeedMul: 0.8 },
+  fireball: { bulletScale: 2.5, bulletSpeedMul: 1 },
   burn: { burnDps: 10, burnTime: 3 },
   bounce: { bounces: 3 },
   wave: { knockMul: 3 },
