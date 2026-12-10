@@ -39,10 +39,10 @@ export const CARD_TUNING = {
   bounce: { bounces: 3 },
   wave: { knockMul: 3 },
   freeze: { slowMul: 0.5, slowTime: 1.5 },
-  seeds: { extraShots: 2, spreadDeg: 14 },
+  seeds: { extraShots: 2, spreadDeg: 24 },
   grow: { growRate: 1, growCap: 2.5 },
   leech: { leech: 0.5 },
-  rule: { counterMul: 0.7 },
+  rule: { counterMul: 0.8 },
 };
 export type CardTuning = typeof CARD_TUNING;
 const DEFAULT_TUNING: CardTuning = JSON.parse(JSON.stringify(CARD_TUNING));

@@ -147,13 +147,13 @@ test('freeze: hit target runs at half speed for 1.5 s', () => {
   assert.ok(Math.abs(p1.vx) > 300, `free vx ${p1.vx}`);
 });
 
-test('seeds: 3 bullets per trigger pull, 1 ammo, 14 deg fan, full damage each', () => {
+test('seeds: 3 bullets per trigger pull, 1 ammo, 24 deg fan, full damage each', () => {
   const w = world(['seeds']);
   const e = evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
   assert.equal(w.bullets.length, 3);
   assert.equal(w.players[0].ammo, GUN.ammo - 1);
   const angles = w.bullets.map((b) => Math.atan2(b.vy, b.vx) * (180 / Math.PI)).sort((a, b) => a - b);
-  assert.ok(Math.abs(angles[2] - angles[0] - 14) < 1.5, `fan ${angles}`);
+  assert.ok(Math.abs(angles[2] - angles[0] - 24) < 1.5, `fan ${angles}`);
   assert.equal(w.bullets[0].damage, GUN.damage);
   assert.equal(fxOf(e, 'seeds', 0), 1);
 });
@@ -192,7 +192,7 @@ test('elements: the last card decides; triangle water > fire > plant > water', (
   const pair = () => [baseStats(), baseStats()] as const;
   let [a, b] = pair();
   assert.equal(applyCounter(a, b, ['bounce'], ['boom']), 1);
-  assert.equal(b.outMul, 0.7);
+  assert.equal(b.outMul, 0.8);
   assert.equal(a.outMul, 1);
   [a, b] = pair();
   assert.equal(applyCounter(a, b, ['boom'], ['seeds']), 1);
@@ -200,24 +200,24 @@ test('elements: the last card decides; triangle water > fire > plant > water', (
   assert.equal(applyCounter(a, b, ['seeds'], ['wave']), 1);
   [a, b] = pair();
   assert.equal(applyCounter(a, b, ['boom'], ['wave']), 0);
-  assert.equal(a.outMul, 0.7);
+  assert.equal(a.outMul, 0.8);
   [a, b] = pair();
   assert.equal(applyCounter(a, b, ['boom'], ['burn']), null);
   [a, b] = pair();
   assert.equal(applyCounter(a, b, ['boom'], []), null);
 });
 
-test('counter rule: the beaten side deals x0.7 on bullets, explosions and burn; one countered fx', () => {
+test('counter rule: the beaten side deals x0.8 on bullets, explosions and burn; one countered fx', () => {
   const w = world(['bounce'], ['boom']); // water beats fire: player 1 is beaten
-  assert.equal(w.players[1].stats.outMul, 0.7);
+  assert.equal(w.players[1].stats.outMul, 0.8);
   shootAt(w, 1);
   const e = evs(w, 12);
-  approx(100 - w.players[0].hp, (55 + 30) * 0.7);
+  approx(100 - w.players[0].hp, (55 + 30) * 0.8);
   assert.equal(fxOf(e, 'countered', 1), 1);
   const w3 = world(['wave'], ['burn']); // water beats fire: player 1 (burn) is beaten
   shootAt(w3, 1, { damage: 10 });
   evs(w3, 220);
-  approx(100 - w3.players[0].hp, (10 + 30) * 0.7, 0.5);
+  approx(100 - w3.players[0].hp, (10 + 30) * 0.8, 0.5);
 });
 
 test('counter rule: edge damage is never changed', () => {
@@ -236,7 +236,7 @@ test('tuning table overrides numbers without code edits (incl. counterMul)', () 
   applyCounter(a, b, ['bounce'], ['boom']);
   assert.equal(b.outMul, 0.5);
   setCardTuning(null);
-  assert.equal(CARD_TUNING.rule.counterMul, 0.7);
+  assert.equal(CARD_TUNING.rule.counterMul, 0.8);
   assert.equal(buildStats(['leech']).leech, 0.5);
 });
 
