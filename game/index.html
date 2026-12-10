@@ -14,6 +14,14 @@
       <!-- ROUNDS score (top left): one row per player, a dot per round to win. Picked-card chips (top right). -->
       <div id="score"><div id="score-0" class="dots p0"></div><div id="score-1" class="dots p1"></div></div>
       <div id="chips"><div id="chips-0" class="chips p0"></div><div id="chips-1" class="chips p1"></div></div>
+      <!-- Current world (research/13): number and name. -->
+      <div id="world-chip"></div>
+    </div>
+
+    <div id="world-banner" hidden>
+      <div id="wb-tag" class="wb-tag">WORLD 1</div>
+      <div id="wb-name" class="wb-name">GRASSLANDS</div>
+      <div id="wb-line" class="wb-line"></div>
     </div>
 
     <section id="screen-start" class="screen" hidden>
@@ -22,9 +30,10 @@
       <div class="row">
         <select id="difficulty" class="select" aria-label="Bot difficulty"><option value="easy" selected>Bot: easy</option><option value="normal">Bot: normal</option><option value="hard">Bot: hard</option></select>
         <button id="stake-toggle" class="toggle" aria-pressed="false"><i></i><span id="stake-label">No stake</span></button>
+        <button id="btn-customize" class="btn alt" aria-label="Customize your fighter (optional)">CUSTOMIZE</button>
         <button id="btn-play" class="btn">PLAY VS BOT</button>
       </div>
-      <p class="keys">A D move · W / Space jump (hold toward a wall to climb) · S crouch · Mouse aim · Click shoot · Right click / Shift block</p>
+      <p class="keys">A D move · W / Space jump (hold toward a wall to climb) · S crouch / drop through ledges · Mouse aim · Click shoot · Right click / Shift block</p>
     </section>
 
     <section id="screen-pick" class="screen dim" hidden>

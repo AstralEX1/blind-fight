@@ -53,6 +53,19 @@ export const EDGE = {
   bounce: { side: 1100, bottom: 1500, top: 700 }, // not in sources: chosen (bottom: high; sides: far)
 };
 
+/** World mechanics (research/13). Stick Fight / Bopl Battle / Brawlhalla have these mechanics; no source gives numbers. */
+export const MECH = {
+  iceAccMul: 0.25, // not in sources: chosen (ground acceleration on ice)
+  iceFrictionMul: 0.08, // not in sources: chosen (a full-speed stop slides ~5 tiles)
+  softDrop: 0.25, // not in sources: chosen (s soft platforms are ignored after a Down press)
+  crateHp: 2, // not in sources: chosen (bullet hits to break a crate)
+  spring: 1450, // not in sources: chosen (launch speed: ~10 rows up at normal gravity)
+  spikeDamage: 35, // not in sources: chosen (three touches kill)
+  spikeLaunch: 950, // not in sources: chosen
+  spikeDepth: 0.6, // not in sources: chosen (lower share of the cell that hurts)
+  phaseWarn: 0.7, // not in sources: chosen (s of blinking before a phase swap; render only)
+};
+
 export const GUN = {
   bulletSpeed: 1150, // not in sources: chosen
   bulletGravity: 520, // not in sources: chosen

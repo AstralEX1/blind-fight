@@ -1,7 +1,7 @@
 import { MapData, solidAt } from '../../sim/map';
 
 // Active-ragdoll rig: 11 point masses joined by distance constraints (position-based dynamics).
-// Alive: every point is pulled by a damped spring toward a procedural target pose (pose.ts), so the
+// Alive: every point is pulled by a damped spring toward a procedural target pose (fighter.ts), so the
 // body wobbles, lags and overshoots by itself. Dead: springs off, same points keep their velocity,
 // gravity + tile collision take over (no pop, no second object). Client-only; never touches the sim.
 
@@ -13,23 +13,56 @@ export const PT = {
 } as const;
 export const N_PT = 11;
 
+/** Body plan of a rig, in px. `rPelvis`..`rFoot` are disc radii for the dead-mode tile collision. */
+export interface Dims {
+  head: number; neck: number; torso: number;
+  upper: number; lower: number; thigh: number; shin: number;
+  line: number; gun: number;
+  rPelvis: number; rChest: number; rJoint: number; rEnd: number;
+}
+
 /**
- * Body dimensions in px. Ratios from research/09 (Stick Fight video, H = total height ~46 px here):
- * torso 0.39 H, leg 0.43 H (thigh = shin), arm 0.40 H, line 0.06-0.07 H, head disc ~0.2 H, no neck.
+ * Stickman body dimensions in px. H = 64 px standing (Stick Fight: 63-67 px on a 1280 basis, research/08 1.1),
+ * matching the sim hitbox (MOVE.hh * 2). Ratios from research/09: torso 0.39 H, leg 0.43 H (thigh = shin),
+ * arm 0.40 H, line 4 px (0.06 H), head disc 0.19 H, no neck. Check: 26.8 hip + 25 torso + 6.4 + 6.2 head = 64.4.
  */
-export const DIM = {
-  head: 5.2, // head radius (0.22 H diameter; slightly larger than the video's 0.19 for phone readability)
-  neck: 4.8, // chest -> head centre (the disc sits on the torso line)
-  torso: 17.5,
-  upper: 9, // upper arm
-  lower: 9,
-  thigh: 9.8,
-  shin: 9.8,
-  line: 3.2, // limb thickness
-  gun: 17, // pistol length from the grip
+export const DIM: Dims = {
+  head: 6.2, // head radius (disc 12.4 px = 0.19 H; research/08 measured 12.7)
+  neck: 6.4, // chest (shoulder point) -> head centre: the disc sits right on top of the torso line
+  torso: 25,
+  upper: 12.8, // upper arm
+  lower: 12.8,
+  thigh: 13.8,
+  shin: 13.8,
+  line: 4, // limb thickness (research/08: 4.0 at 1280)
+  gun: 13, // pistol block length (research/08 1.3: 13 x 7 at 1280)
+  rPelvis: 4, rChest: 3.5, rJoint: 2.4, rEnd: 3,
 };
+
+/**
+ * Kenney "Platformer Art Extended" alien body plan (research/11): one bean body, a big glass helmet
+ * around the head, short thick limbs. H = 64 px like the stickman and the sim hitbox:
+ * 17.5 hip + 11 torso + 18.5 neck + 17 helmet radius = 64. Kenney's helmet is ~0.7 H wide; 0.53 H here
+ * keeps it close to the 24 px hitbox. The chest point is the shoulder line just below the helmet; the
+ * head point is the helmet centre (head = helmet radius, used for dead-mode collision).
+ */
+export const ALIEN_DIM: Dims = {
+  head: 17,
+  neck: 18.5,
+  torso: 11,
+  upper: 8,
+  lower: 8.4,
+  thigh: 9,
+  shin: 9,
+  line: 6.4,
+  gun: 13,
+  rPelvis: 10, rChest: 9, rJoint: 3.2, rEnd: 3.6,
+};
+
 export const LEG = DIM.thigh + DIM.shin;
 export const ARM = DIM.upper + DIM.lower;
+export const legOf = (d: Dims) => d.thigh + d.shin;
+export const armOf = (d: Dims) => d.upper + d.lower;
 
 export interface Pt {
   x: number; y: number; px: number; py: number; vx: number; vy: number;
@@ -43,27 +76,32 @@ export interface Pt {
 
 interface Bone { a: number; b: number; len: number; }
 
-const BONES: Bone[] = [
-  { a: PT.PELVIS, b: PT.CHEST, len: DIM.torso },
-  { a: PT.CHEST, b: PT.HEAD, len: DIM.neck },
-  { a: PT.CHEST, b: PT.ELB_A, len: DIM.upper }, { a: PT.ELB_A, b: PT.HAND_A, len: DIM.lower },
-  { a: PT.CHEST, b: PT.ELB_B, len: DIM.upper }, { a: PT.ELB_B, b: PT.HAND_B, len: DIM.lower },
-  { a: PT.PELVIS, b: PT.KNEE_L, len: DIM.thigh }, { a: PT.KNEE_L, b: PT.FOOT_L, len: DIM.shin },
-  { a: PT.PELVIS, b: PT.KNEE_R, len: DIM.thigh }, { a: PT.KNEE_R, b: PT.FOOT_R, len: DIM.shin },
-];
+function bonesOf(d: Dims): Bone[] {
+  return [
+    { a: PT.PELVIS, b: PT.CHEST, len: d.torso },
+    { a: PT.CHEST, b: PT.HEAD, len: d.neck },
+    { a: PT.CHEST, b: PT.ELB_A, len: d.upper }, { a: PT.ELB_A, b: PT.HAND_A, len: d.lower },
+    { a: PT.CHEST, b: PT.ELB_B, len: d.upper }, { a: PT.ELB_B, b: PT.HAND_B, len: d.lower },
+    { a: PT.PELVIS, b: PT.KNEE_L, len: d.thigh }, { a: PT.KNEE_L, b: PT.FOOT_L, len: d.shin },
+    { a: PT.PELVIS, b: PT.KNEE_R, len: d.thigh }, { a: PT.KNEE_R, b: PT.FOOT_R, len: d.shin },
+  ];
+}
 
 const W = [0.22, 0.6, 1.1, 1, 1, 1, 1, 1, 1, 1, 1];
-const R = [3, 2.5, DIM.head, 1.7, 2.2, 1.7, 2.2, 1.7, 2.2, 1.7, 2.2];
+const radiiOf = (d: Dims) => [d.rPelvis, d.rChest, d.head, d.rJoint, d.rEnd, d.rJoint, d.rEnd, d.rJoint, d.rEnd, d.rJoint, d.rEnd];
 
 export const DEAD = { gravity: 1900, drag: 0.35, iter: 6 };
 
 export class Rig {
   pts: Pt[] = [];
   dead = false;
+  private bones: Bone[];
   /** Substep length (s). 120 Hz keeps the springs stable and cheap for 11 points. */
   static H = 1 / 120;
 
-  constructor() {
+  constructor(public dim: Dims = DIM) {
+    this.bones = bonesOf(dim);
+    const R = radiiOf(dim);
     for (let i = 0; i < N_PT; i++) {
       this.pts.push({ x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, w: W[i], r: R[i], tx: 0, ty: 0, tvx: 0, tvy: 0, k: 0, c: 0, g: 0 });
     }
@@ -125,7 +163,7 @@ export class Rig {
     }
     const iter = dead ? DEAD.iter : 3;
     for (let it = 0; it < iter; it++) {
-      for (const b of BONES) {
+      for (const b of this.bones) {
         const a = P[b.a]; const c = P[b.b];
         const dx = c.x - a.x; const dy = c.y - a.y;
         const d = Math.hypot(dx, dy) || 1e-6;

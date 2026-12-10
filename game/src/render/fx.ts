@@ -85,27 +85,3 @@ export class Fx {
     this.decals = [];
   }
 }
-
-/** Trauma-based screen shake (Squirrel Eiserloh, GDC 2016): offset = max * trauma^2 * noise. */
-export class Shake {
-  trauma = 0;
-  x = 0;
-  y = 0;
-  rot = 0;
-  private t = 0;
-  add(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount);
-  }
-  update(dt: number): void {
-    this.t += dt;
-    this.trauma = Math.max(0, this.trauma - dt * 1.6);
-    const s = this.trauma * this.trauma;
-    this.x = 22 * s * noise(this.t * 31, 1);
-    this.y = 22 * s * noise(this.t * 31, 2);
-    this.rot = 0.035 * s * noise(this.t * 31, 3);
-  }
-}
-
-function noise(t: number, seed: number): number {
-  return Math.sin(t * 1.7 + seed * 13.1) * 0.6 + Math.sin(t * 2.9 + seed * 7.3) * 0.4;
-}

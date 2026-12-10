@@ -9,6 +9,8 @@ import { BOT_PRESETS, BotSkill, rng } from '../../src/sim/bot';
 import { BEATS, CARDS, CARD_BY_ID, CARD_TUNING, ELEMENTS, Element, drawRow, setCardTuning } from '../../src/sim/cards';
 import { FxKind } from '../../src/sim/constants';
 import { ROUNDS_MAPS } from '../../src/sim/maps-rounds';
+import { WORLDS } from '../../src/sim/worlds';
+import { MapData } from '../../src/sim/map';
 import { FightResult, runFight } from './fight';
 
 // ---------- configuration ----------
@@ -84,7 +86,10 @@ interface Rec {
   rounds?: number;
 }
 
-const mapFor = (k: number) => ROUNDS_MAPS[((k % ROUNDS_MAPS.length) + ROUNDS_MAPS.length) % ROUNDS_MAPS.length].map;
+/** Map pool: --maps rounds (10 ROUNDS/Stick Fight arenas, default) or --maps worlds (the game's world pool with mechanics). */
+const MAPS_ARG = process.argv.includes('--maps') ? process.argv[process.argv.indexOf('--maps') + 1] : 'rounds';
+const MAPS: MapData[] = MAPS_ARG === 'worlds' ? WORLDS.flatMap((w) => w.maps) : ROUNDS_MAPS.map((e) => e.map);
+const mapFor = (k: number) => MAPS[((k % MAPS.length) + MAPS.length) % MAPS.length];
 
 function oneFight(a: string[], b: string[], sa: BotSkill, sb: BotSkill, map: ReturnType<typeof mapFor>, seed: number, swapped: boolean): Rec {
   // Side A is player 0 unless swapped.
@@ -156,7 +161,7 @@ function runDraft(m: Matchup, mi: number, idx: number, seed: number): Rec {
     let fb = 0;
     let k = 0;
     while (fa < FPR && fb < FPR) {
-      const map = mapFor(Math.floor(r() * ROUNDS_MAPS.length));
+      const map = mapFor(Math.floor(r() * MAPS.length));
       const f = oneFight(ba, bb, BOT_PRESETS.normal, BOT_PRESETS.normal, map, Math.floor(r() * 2147483647), (idx + round + k++) % 2 === 1);
       t += f.t;
       const won = f.w === 1 || (f.w === 0.5 && r() < 0.5);
@@ -473,7 +478,7 @@ async function main() {
     await Promise.all(shardFiles.map((f, k) => new Promise<void>((res, rej) => {
       const args = ['tsx', self, '--worker', String(k), '--workers', String(workers), '--suite', suite, '--n', String(n), '--suiteN', String(sn), '--seed', String(seed), '--shardOut', f];
       if (arg('tuning')) args.push('--tuning', resolve(arg('tuning')!));
-      args.push('--fpr', String(FPR));
+      args.push('--fpr', String(FPR), '--maps', MAPS_ARG);
       const ch = spawn('npx', args, { stdio: ['ignore', 'inherit', 'inherit'] });
       ch.on('exit', (c) => (c === 0 ? res() : rej(new Error(`worker ${k} exited ${c}`))));
     })));
@@ -493,7 +498,7 @@ async function main() {
     console.error(`[${suite}] done in ${timings[suite].toFixed(0)} s, ${rep.flags.length} flags`);
   }
   const wall = (Date.now() - t0) / 1000;
-  const head = `# Balance run\n\n- command: \`${process.argv.slice(1).join(' ')}\`\n- git sha: ${sha}\n- seed: ${seed}, n: ${n}${nOver ? `, colors1 n: ${nOver}` : ''}, workers: ${workers}\n- bots: BOT_PRESETS.normal unless stated; fight cap 60 s (timeout = higher HP fraction wins)\n- tuning: ${tuning ? JSON.stringify(tuning) : 'defaults (CARD_TUNING in src/sim/cards.ts)'}\n- wall time: ${wall.toFixed(0)} s (${Object.entries(timings).map(([k, v]) => `${k} ${v.toFixed(0)} s`).join(', ')})\n- note: with n=400 a win rate has a 95% CI of about +-4.9 pp, so the 47-53 mirror flag fires by chance in roughly 1 of 3 mirrors.\n\n`;
+  const head = `# Balance run\n\n- command: \`${process.argv.slice(1).join(' ')}\`\n- git sha: ${sha}\n- seed: ${seed}, n: ${n}${nOver ? `, colors1 n: ${nOver}` : ''}, workers: ${workers}\n- maps: ${MAPS_ARG} (${MAPS.length})\n- bots: BOT_PRESETS.normal unless stated; fight cap 60 s (timeout = higher HP fraction wins)\n- tuning: ${tuning ? JSON.stringify(tuning) : 'defaults (CARD_TUNING in src/sim/cards.ts)'}\n- wall time: ${wall.toFixed(0)} s (${Object.entries(timings).map(([k, v]) => `${k} ${v.toFixed(0)} s`).join(', ')})\n- note: with n=400 a win rate has a 95% CI of about +-4.9 pp, so the 47-53 mirror flag fires by chance in roughly 1 of 3 mirrors.\n\n`;
   const flagMd = `## Flags (${allFlags.length})\n\nRules: cell > 70% or < 30%; mirror outside 47-53; skill check < 55%; card visibility < 60%; mean fight time outside 4-25 s.\n\n${allFlags.length ? allFlags.map((f) => `- ${f}`).join('\n') : '- none'}\n\n`;
   writeFileSync(join(outDir, 'summary.md'), head + flagMd + summary.join('\n'));
   console.error(`wrote ${join(outDir, 'summary.md')} (wall ${wall.toFixed(0)} s)`);
