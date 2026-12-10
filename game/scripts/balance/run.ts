@@ -18,7 +18,7 @@ const COLORS: Element[] = ELEMENTS;
 // Mono builds: the last card decides the element; all three cards share it.
 const MONO3: Record<Element, string[]> = {
   fire: ['boom', 'fireball', 'burn'],
-  water: ['bounce', 'wave', 'freeze'],
+  water: ['bounce', 'jet', 'freeze'],
   plant: ['seeds', 'grow', 'leech'],
 };
 const cardsOf = (c: Element) => CARDS.filter((x) => x.element === c).map((x) => x.id);

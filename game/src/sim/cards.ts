@@ -37,7 +37,7 @@ export const CARD_TUNING = {
   fireball: { bulletScale: 2.5, bulletSpeedMul: 1 },
   burn: { burnDps: 10, burnTime: 3 },
   bounce: { bounces: 3 },
-  wave: { knockMul: 3 },
+  jet: { bulletSpeedMul: 2 },
   freeze: { slowMul: 0.5, slowTime: 1.5 },
   seeds: { extraShots: 2, spreadDeg: 24 },
   grow: { growRate: 1, growCap: 2.5 },
@@ -85,8 +85,8 @@ export const CARDS: Card[] = [
   card('bounce', 'Bounce', 'Bullets bounce 3 times.', 'water', 'utility', 'bouncing_bullet', 'bounce', (s) => {
     s.bounces += T.bounce.bounces;
   }),
-  card('wave', 'Wave', 'Hits push them far.', 'water', 'utility', 'spring', 'wave', (s) => {
-    s.knockMul *= T.wave.knockMul;
+  card('jet', 'Jet', 'Bullets fly twice as fast.', 'water', 'damage', 'speed', 'jet', (s) => {
+    s.bulletSpeedMul *= T.jet.bulletSpeedMul;
   }),
   card('freeze', 'Freeze', 'Hits slow them down.', 'water', 'utility', 'frost', 'freeze', (s) => {
     s.slowMul = s.slowTime > 0 ? s.slowMul * T.freeze.slowMul : T.freeze.slowMul;

@@ -68,7 +68,7 @@ export const GUN = {
   shoulderY: -20, // not in sources: chosen (drawn shoulder, relative to the hitbox centre)
 };
 
-export type FxKind = 'boom' | 'fireball' | 'burn' | 'bounce' | 'wave' | 'freeze' | 'seeds' | 'grow' | 'leech' | 'countered';
+export type FxKind = 'boom' | 'fireball' | 'burn' | 'bounce' | 'jet' | 'freeze' | 'seeds' | 'grow' | 'leech' | 'countered';
 
 /** Per-player stats. Cards change these. Hidden numeric cards live here. */
 export interface Stats {

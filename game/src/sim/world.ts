@@ -387,7 +387,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   }
 }
 
-const SHOT_FX: [string, FxKind][] = [['fireball', 'fireball'], ['seeds', 'seeds'], ['grow', 'grow']];
+const SHOT_FX: [string, FxKind][] = [['fireball', 'fireball'], ['seeds', 'seeds'], ['grow', 'grow'], ['jet', 'jet']];
 
 function fire(w: World, p: Player, ev: SimEvent[]): void {
   const s = p.stats;
@@ -575,7 +575,9 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   p.grounded = false;
   ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg });
   const foe = b.owner !== p.id;
-  if (foe && w.players[b.owner].stats.cards.includes('wave')) ev.push({ t: 'fx', p: b.owner, kind: 'wave', x: b.x, y: b.y });
+  // The burn and freeze bursts also show on a killing hit (the card is seen even when the hit ends the fight).
+  if (foe && b.burnDps > 0) ev.push({ t: 'fx', p: b.owner, kind: 'burn', x: p.x, y: p.y });
+  if (foe && b.slowTime > 0) ev.push({ t: 'fx', p: b.owner, kind: 'freeze', x: p.x, y: p.y });
   if (p.hp <= 0) {
     kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev);
     return;
@@ -584,12 +586,10 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
     p.burnT = b.burnTime;
     p.burnDps = b.burnDps;
     p.burnBy = b.owner;
-    ev.push({ t: 'fx', p: b.owner, kind: 'burn', x: p.x, y: p.y });
   }
   if (foe && b.slowTime > 0) {
     p.slowT = b.slowTime;
     p.slowMul = b.slowMul;
-    ev.push({ t: 'fx', p: b.owner, kind: 'freeze', x: p.x, y: p.y });
   }
 }
 

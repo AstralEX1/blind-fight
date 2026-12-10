@@ -5,7 +5,7 @@ import { DT, FxKind, baseStats } from '../../src/sim/constants';
 import { MapData } from '../../src/sim/map';
 import { makeWorld, step, winnerOf } from '../../src/sim/world';
 
-export const FX_KINDS: FxKind[] = ['boom', 'fireball', 'burn', 'bounce', 'wave', 'freeze', 'seeds', 'grow', 'leech', 'countered'];
+export const FX_KINDS: FxKind[] = ['boom', 'fireball', 'burn', 'bounce', 'jet', 'freeze', 'seeds', 'grow', 'leech', 'countered'];
 
 export interface FightOpts {
   map: MapData;

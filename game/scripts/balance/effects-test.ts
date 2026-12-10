@@ -124,13 +124,11 @@ test('bounce: +3 bounces, fx on each bounce', () => {
   assert.equal(fxOf(e, 'bounce', 0), bounces);
 });
 
-test('wave: knockback x3, fx on hit', () => {
-  assert.equal(buildStats(['wave']).knockMul, 3);
-  const w = world(['wave'], []);
-  shootAt(w, 0, { knock: GUN.knock * 3 });
-  const e = evs(w, 10);
-  assert.equal(fxOf(e, 'wave', 0), 1);
-  assert.ok(w.players[1].vx > GUN.knock * 1.5, `vx ${w.players[1].vx}`);
+test('jet: bullet speed x2, fx per shot', () => {
+  const w = world(['jet']);
+  const e = evs(w, 1, () => [inp({ fire: true, aim: 0 }), inp()]);
+  approx(Math.hypot(w.bullets[0].vx, w.bullets[0].vy), GUN.bulletSpeed * 2, 30);
+  assert.equal(fxOf(e, 'jet', 0), 1);
 });
 
 test('freeze: hit target runs at half speed for 1.5 s', () => {
@@ -197,9 +195,9 @@ test('elements: the last card decides; triangle water > fire > plant > water', (
   [a, b] = pair();
   assert.equal(applyCounter(a, b, ['boom'], ['seeds']), 1);
   [a, b] = pair();
-  assert.equal(applyCounter(a, b, ['seeds'], ['wave']), 1);
+  assert.equal(applyCounter(a, b, ['seeds'], ['jet']), 1);
   [a, b] = pair();
-  assert.equal(applyCounter(a, b, ['boom'], ['wave']), 0);
+  assert.equal(applyCounter(a, b, ['boom'], ['jet']), 0);
   assert.equal(a.outMul, 0.8);
   [a, b] = pair();
   assert.equal(applyCounter(a, b, ['boom'], ['burn']), null);
@@ -214,7 +212,7 @@ test('counter rule: the beaten side deals x0.8 on bullets, explosions and burn; 
   const e = evs(w, 12);
   approx(100 - w.players[0].hp, (55 + 30) * 0.8);
   assert.equal(fxOf(e, 'countered', 1), 1);
-  const w3 = world(['wave'], ['burn']); // water beats fire: player 1 (burn) is beaten
+  const w3 = world(['jet'], ['burn']); // water beats fire: player 1 (burn) is beaten
   shootAt(w3, 1, { damage: 10 });
   evs(w3, 220);
   approx(100 - w3.players[0].hp, (10 + 30) * 0.8, 0.5);
