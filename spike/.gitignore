@@ -23,3 +23,9 @@ tmp
 coverage.json
 pnpm-lock.yaml
 yarn.lock
+
+# spike artifacts
+web/public/encrypt.worker.js
+bench-results.json
+bench-log.txt
+vite-log.txt

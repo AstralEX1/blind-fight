@@ -1,5 +1,5 @@
 // Minimal browser page for the spike: connect, encrypt, send tx, user-decrypt own value.
-import { createPublicClient, createWalletClient, custom, http } from "viem";
+import { createPublicClient, createWalletClient, custom, http, parseEventLogs } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { ZamaSDK } from "@zama-fhe/sdk";
@@ -22,9 +22,14 @@ const publicClient = createPublicClient({ chain: sepolia, transport: http(RPC) }
 let walletClient, account, sdk;
 window.__spike = { results: [] };
 
+// Vite dev pre-bundling breaks the SDK's built-in worker spawn, so serve the worker
+// file from public/ (copied from @zama-fhe/sdk/dist/esm/encrypt.worker.js).
+// ?inline=1 keeps the old (main-thread fallback) behaviour for comparison.
+const workerOpt = q.get("inline") ? { offloadEncrypt: false } : { offloadWorker: "/encrypt.worker.js" };
+
 function initSdk() {
   const chain = { ...sepoliaFhe, network: RPC };
-  const config = createConfig({ chains: [chain], publicClient, walletClient, relayers: { [chain.id]: web() } });
+  const config = createConfig({ chains: [chain], publicClient, walletClient, relayers: { [chain.id]: web(workerOpt) } });
   sdk = new ZamaSDK(config);
   log("account", account);
 }
@@ -56,7 +61,19 @@ async function sendTx(functionName, args) {
   const hash = await walletClient.writeContract({ address: $("addr").value, abi, functionName, args, account: walletClient.account });
   const rc = await publicClient.waitForTransactionReceipt({ hash, pollingInterval: 1000 });
   if (rc.status !== "success") throw new Error(`${functionName} reverted ${hash}`);
-  return { hash, ms: Math.round(t() - t0), gas: Number(rc.gasUsed) };
+  return { hash, ms: Math.round(t() - t0), gas: Number(rc.gasUsed), rc };
+}
+
+// publicnode is load-balanced; pin reads to the receipt block and retry while a node lags.
+async function readAt(rc, functionName, args = []) {
+  for (let k = 0; ; k++) {
+    try {
+      return await publicClient.readContract({ address: $("addr").value, abi, functionName, args, account, blockNumber: rc.blockNumber });
+    } catch (e) {
+      if (k > 10) throw e;
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+  }
 }
 
 async function runOnce() {
@@ -65,7 +82,7 @@ async function runOnce() {
   const v = Number($("val").value);
   const r = {};
   const c = await sendTx("createSession", []);
-  const id = await publicClient.readContract({ address: addr, abi, functionName: "sessionCount" });
+  const id = parseEventLogs({ abi, logs: c.rc.logs, eventName: "SessionCreated" })[0].args.id;
   log(`session ${id} created in ${c.ms} ms (${c.hash})`);
 
   let t0 = t();
@@ -79,7 +96,7 @@ async function runOnce() {
   r.submitHash = s.hash;
   log(`submit tx: ${s.ms} ms gas=${s.gas} ${s.hash}`);
 
-  const handle = await publicClient.readContract({ address: addr, abi, functionName: "myValue", args: [id], account });
+  const handle = await readAt(s.rc, "myValue", [id]);
   t0 = t();
   let attempts = 0, clear;
   for (;;) {

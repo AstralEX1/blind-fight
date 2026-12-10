@@ -3,7 +3,7 @@
 // Writes results to ../bench-results.json (appends per sample so partial runs survive).
 import fs from "node:fs";
 import path from "node:path";
-import { formatEther } from "viem";
+import { formatEther, parseEventLogs } from "viem";
 import { loadEnv, clients, makeSdk, now, stats, SPIKE } from "./lib.mjs";
 
 const ADDR = process.argv[2];
@@ -22,13 +22,27 @@ const OUT = path.join(SPIKE, "bench-results.json");
 const results = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : { samples: [] };
 const save = () => fs.writeFileSync(OUT, JSON.stringify(results, null, 2));
 
+// publicnode is load-balanced: a node behind the previous receipt can fail gas
+// estimation. Retry the estimate (not counted in confirm time), then send with a fixed gas.
+let lastRc;
 async function send(who, functionName, args = []) {
+  let gas, tries = 0;
+  for (;;) {
+    try {
+      gas = await pc.estimateContractGas({ address: ADDR, abi, functionName, args, account: who.account });
+      break;
+    } catch (e) {
+      if (++tries > 10) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
   const t0 = now();
-  const hash = await who.walletClient.writeContract({ address: ADDR, abi, functionName, args });
+  const hash = await who.walletClient.writeContract({ address: ADDR, abi, functionName, args, gas: (gas * 13n) / 10n });
   const rc = await pc.waitForTransactionReceipt({ hash, pollingInterval: 1000 });
   const ms = now() - t0;
   if (rc.status !== "success") throw new Error(`${functionName} reverted ${hash}`);
-  console.log(`  tx ${functionName}: ${ms.toFixed(0)} ms gas=${rc.gasUsed} ${hash}`);
+  lastRc = rc;
+  console.log(`  tx ${functionName}: ${ms.toFixed(0)} ms gas=${rc.gasUsed} estTries=${tries} ${hash}`);
   return { fn: functionName, hash, gas: Number(rc.gasUsed), confirmMs: Math.round(ms), block: Number(rc.blockNumber) };
 }
 
@@ -50,7 +64,17 @@ async function withRetry(label, fn, maxMs = 120000) {
   throw new Error(`${label} timed out after ${attempts} attempts: ${lastErr?.message ?? lastErr}`);
 }
 
-const read = (fn, args, account) => pc.readContract({ address: ADDR, abi, functionName: fn, args, account });
+// Pin reads to the block of the last receipt; retry while a lagging node lacks it.
+const read = async (fn, args, account) => {
+  for (let k = 0; ; k++) {
+    try {
+      return await pc.readContract({ address: ADDR, abi, functionName: fn, args, account, blockNumber: lastRc?.blockNumber });
+    } catch (e) {
+      if (k > 10) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+};
 
 for (const [n, c] of [["A", A], ["B", B]]) {
   console.log(`player ${n} ${c.account.address} balance ${formatEther(await pc.getBalance({ address: c.account.address }))} ETH`);
@@ -61,7 +85,8 @@ for (let i = 0; i < N; i++) {
   const s = { i: i + 1, txs: [], t: {} };
   const created = await send(A, "createSession");
   s.txs.push(created);
-  const id = await read("sessionCount", []);
+  const ev = parseEventLogs({ abi, logs: lastRc.logs, eventName: "SessionCreated" });
+  const id = ev[0].args.id;
   s.session = Number(id);
 
   const va = 10 + ((i * 37) % 200), vb = 5 + ((i * 53) % 200);
