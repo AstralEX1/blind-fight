@@ -1,0 +1,15 @@
+$ npx hardhat test   (mock mode, exit 0)
+
+SealedBuildRegistry (mock)
+    ✔ submits two builds and exposes players, handles and events (978ms)
+    ✔ each player can user-decrypt their own build (all 5 slots) (1782ms)
+    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger (509ms)
+    ✔ ACL: owner slot decrypts, other player is refused on the same slot (275ms)
+    ✔ rejects an input proof made for another user (349ms)
+    ✔ rejects a double submit, a third player and an unknown match (451ms)
+    ✔ buildHandles reverts for a non-player (157ms)
+
+
+  7 passing (5s)
+
+$ npx tsc --noEmit -p client/tsconfig.json   (exit 0, no output)
