@@ -243,7 +243,9 @@ export class Arena extends Phaser.Scene {
     const invite = (PARAMS.get('lobby') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (invite) { this.lobbyCode = invite; this.ui.showLobbyGuest(''); }
     else this.ui.showStart();
-    if (AUTOPLAY && !invite) window.setTimeout(() => (document.getElementById('btn-play') as HTMLButtonElement).click(), 400);
+    // ?autoplay=1 (tests): the bot match starts by itself; with &pvp=host it opens a PvP room instead.
+    if (AUTOPLAY && !invite) window.setTimeout(() => (document.getElementById(PARAMS.get('pvp') === 'host' ? 'btn-friend' : 'btn-play') as HTMLButtonElement).click(), 400);
+    if (AUTOPLAY && invite) window.setTimeout(() => (document.getElementById('btn-lobby-join') as HTMLButtonElement)?.click(), 600);
     // Dev hook for map previews and screenshots: __showArena('Meadow') swaps the arena behind the start screen.
     if (import.meta.env.DEV) {
       (window as unknown as { __arena: Arena }).__arena = this; // dev: inspect world state (lava, phase) from the console
@@ -462,7 +464,7 @@ export class Arena extends Phaser.Scene {
       match: (key, seed) => this.pvpMatch(key, seed),
       draft: (round, category) => {
         this.oppLock = false;
-        if (this.flow.remote && (this.flow.round !== round || this.flow.model.match?.category !== category)) console.error(`[pvp] draft mismatch: room ${round}/${category}, local ${this.flow.round}/${this.flow.model.match?.category}`);
+        this.roomDraft = { round, category }; // checked against the local Match when its draft opens (pvpDraft)
       },
       locked: (_round, seats) => {
         this.oppLock = seats[1 - this.me];
@@ -484,6 +486,7 @@ export class Arena extends Phaser.Scene {
         if (seat === this.me) return;
         this.netShownRtt = -1;
         this.peerAwayUntil = online ? 0 : performance.now() + grace * 1000;
+        if (!online) this.ui.netStatus(`Opponent disconnected — waiting for them to come back… ${grace} s`, true);
         if (online) this.ui.netStatus('Opponent is back ✓');
         if (online) window.setTimeout(() => { if (!this.peerAwayUntil) this.ui.netStatus(''); }, 1500);
       },
@@ -594,8 +597,11 @@ export class Arena extends Phaser.Scene {
   }
 
   /** One draft of the PvP match; a fight that arrives meanwhile waits in netLater until the draft screen closes. */
+  private roomDraft: { round: number; category: string } | null = null;
   private async pvpDraft(): Promise<void> {
     this.phase = 'draft';
+    const m = this.flow.model.match, rd = this.roomDraft;
+    if (m && rd && rd.round === m.round && rd.category !== m.category) console.error(`[pvp] draft mismatch: room ${rd.round}/${rd.category}, local ${m.category}`);
     this.draftBusy = true;
     this.ui.clearEnd(0);
     try {
@@ -694,6 +700,12 @@ export class Arena extends Phaser.Scene {
     const s = this.net!.session;
     const now = performance.now();
     const el = document.getElementById('net-status')!;
+    // Opponent offline: a live countdown of the 30 s reconnect grace (the room forfeits them after it).
+    if (this.peerAwayUntil) {
+      const left = Math.ceil((this.peerAwayUntil - now) / 1000);
+      if (left !== this.netShownRtt + 100000) { this.netShownRtt = left - 100000; this.ui.netStatus(left > 0 ? `Opponent disconnected — waiting for them to come back… ${left} s` : 'Opponent did not come back…', true); }
+      return;
+    }
     // the ping chip belongs to the fight; warnings (opponent away, reconnecting) show in any phase
     if (s.phase !== 'intro' && s.phase !== 'fight' && s.phase !== 'ending') {
       if (!el.classList.contains('warn') && this.netShownRtt !== -1) { this.ui.netStatus(''); this.netShownRtt = -1; }

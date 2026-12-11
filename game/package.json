@@ -11,7 +11,9 @@
     "test:cards": "tsx scripts/cards-test.ts",
     "test:killfacts": "tsx scripts/killfacts-test.ts",
     "test:match": "tsx scripts/match-test.ts",
-    "test:journey": "tsx scripts/journey.ts"
+    "test:journey": "tsx scripts/journey.ts",
+    "test:journey:pvp": "tsx scripts/journey-pvp.ts",
+    "dev:pvp": "tsx scripts/dev-pvp.ts"
   },
   "dependencies": {
     "@noble/curves": "^2.5.0",

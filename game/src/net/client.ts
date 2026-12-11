@@ -89,6 +89,8 @@ export class NetClient {
 export function inviteLink(code: string): string {
   const u = new URL(location.href);
   u.searchParams.set('lobby', code);
+  u.searchParams.delete('pvp'); // test-only switches of the host page
+  u.searchParams.delete('autoplay');
   u.hash = '';
   return u.toString();
 }

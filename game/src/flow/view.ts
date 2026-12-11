@@ -156,7 +156,7 @@ export class FlowView {
       const extra = jobs.length > 1 ? ` (+${jobs.length - 1})` : '';
       cls += ' busy';
       html = `${spin()}<span>${label}: ${(this.simulated ? LOCAL_STAGE : STAGE_TXT)[j.stage]} · ${(nowS() - j.startedAt).toFixed(1)} s${extra}</span>`;
-    } else html = '<b>✓</b><span>' + (this.simulated ? 'local practice ledger' : 'chain: all sealed') + '</span>';
+    } else html = '<b>✓</b><span>' + (this.simulated ? (this.model.pvp ? 'simulated ledger (PvP practice)' : 'local practice ledger') : 'chain: all sealed') + '</span>';
     if (this.simulated && jobs.length) html = html.replace('<span>', '<span>Local ledger · ');
     if (c.dataset.k !== html || c.className !== cls) { c.className = cls; c.innerHTML = html; c.dataset.k = html; }
     if (jobs.length) c.setAttribute('data-waiting', ''); else c.removeAttribute('data-waiting');
@@ -704,8 +704,8 @@ function pvpWords(root: HTMLElement): void {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
     const t = n.nodeValue ?? '';
-    if (!/bot|Bot|BOT/.test(t)) continue;
-    const r = t.replace(/\bthe bot's\b/g, "your opponent's").replace(/\bThe bot's\b/g, "Your opponent's").replace(/\bthe bot\b/g, 'your opponent').replace(/\bThe bot\b/g, 'Your opponent')
+    if (!/bot|Bot|BOT|local ledger|LOCAL LEDGER|locally/.test(t)) continue;
+    const r = t.replace(/\blocal ledger\b/g, 'simulated ledger').replace(/\bLOCAL LEDGER\b/g, 'SIMULATED LEDGER').replace(/\blocally\b/g, 'in the simulated ledger').replace(/\bthe bot's\b/g, "your opponent's").replace(/\bThe bot's\b/g, "Your opponent's").replace(/\bthe bot\b/g, 'your opponent').replace(/\bThe bot\b/g, 'Your opponent')
       .replace(/\bBOT\b/g, 'OPPONENT').replace(/\bBot\b/g, 'Opponent').replace(/\bbot\b/g, 'opponent');
     if (r !== t) n.nodeValue = r;
   }
