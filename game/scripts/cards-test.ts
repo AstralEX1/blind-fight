@@ -235,7 +235,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
     run(x, 3, () => [inp(), inp()]);
     return x.players[1].hp < x.players[1].stats.maxHp;
   };
-  card('upg_huge', 'max HP x1.5 and a bigger hit body (x1.3)', w.players[0].hp === 150 && ghostHits(1) && !ghostHits(0), `hp ${w.players[0].hp}`);
+  card('upg_huge', 'max HP x1.25, bigger hit body (x1.3), and run speed x0.9', w.players[0].hp === 125 && ghostHits(1) && !ghostHits(0) && near(topSpeed(s), MOVE.run * 0.9, 1), `hp ${w.players[0].hp}`);
 }
 {
   const punchLoss = (s: Stats): number => {
@@ -319,7 +319,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 // ---- Curses --------------------------------------------------------------------------------------------
 {
   const w = duel(buildStats(['cur_glass_bones']));
-  card('cur_glass_bones', 'max HP x0.7', w.players[0].stats.maxHp === 70 && w.players[0].hp === 70);
+  card('cur_glass_bones', 'max HP x0.8', w.players[0].stats.maxHp === 80 && w.players[0].hp === 80);
 }
 {
   const base = jumpApex(baseStats());
@@ -346,7 +346,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 }
 {
   const w = duel(buildStats(['cur_small_mag']));
-  card('cur_small_mag', 'pistol magazine 3 -> 2', magazine('pistol', w.players[0].stats) === 2 && w.players[0].ammo === 2);
+  card('cur_small_mag', 'all magazines halve, rounding up: pistol 2, uzi 12, grenade 2, rocket 1', w.players[0].ammo === 2 && magazine('uzi', w.players[0].stats) === 12 && magazine('grenade', w.players[0].stats) === 2 && magazine('rocket', w.players[0].stats) === 1);
 }
 {
   const w = duel(buildStats(['cur_rusty_shield']));
@@ -355,7 +355,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 }
 {
   const v = topSpeed(buildStats(['cur_sluggish']));
-  card('cur_sluggish', 'run speed x0.8', near(v, MOVE.run * 0.8, 1), `top speed ${v.toFixed(0)}`);
+  card('cur_sluggish', 'run speed x0.7', near(v, MOVE.run * 0.7, 1), `top speed ${v.toFixed(0)}`);
 }
 {
   const base = hitVelocity(baseStats(), baseStats());

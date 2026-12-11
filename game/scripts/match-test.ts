@@ -54,18 +54,21 @@ async function playMatch(seed: number, view: Seat[] = []): Promise<{ m: Match; l
  * Independent recomputation: reads only the public kill log, the public round results and the dealt cards, and scores
  * card by card with its own loops and constants taken straight from the JSON scoring block.
  */
-function recompute(m: Match, cards: Record<Seat, { vulnerability?: string; mission?: string; intrigue?: string }>, jackpot: [number, number]): { total: [number, number]; winner: Seat } {
+function recompute(m: Match, cards: Record<Seat, { vulnerability?: string; mission?: string; intrigue?: string }>, jackpot: [boolean, boolean]): { total: [number, number]; winner: Seat } {
   const bitOf = (f: FactId) => 1 << FACT_BIT[f];
   const matches = (id: string | undefined, mask: number): boolean => !!id && (CARD_BY_ID[id].pattern?.anyOf ?? []).some((f) => (mask & bitOf(f)) !== 0);
   const hitsOn = [0, 0];
   const mKills = [0, 0];
-  let last: Seat = 0;
+  const lastRoundMissions = [0, 0];
+  let last: Seat | undefined;
   for (const { round, record } of m.killLog) {
-    const killer = record.killer === record.victim ? ((1 - record.victim) as Seat) : record.killer;
-    const victim = (1 - killer) as Seat;
-    const mask = record.killer === record.victim ? 0 : record.mask;
+    if (record.selfOut) continue;
+    const { killer, victim, mask } = record;
     if (matches(cards[victim].vulnerability, mask)) hitsOn[victim]++;
-    if (round >= 2 && matches(cards[killer].mission, mask)) mKills[killer]++;
+    if (round >= 2 && matches(cards[killer].mission, mask)) {
+      mKills[killer]++;
+      if (round === 6) lastRoundMissions[killer]++;
+    }
     last = killer;
   }
   const total: [number, number] = [0, 0];
@@ -79,15 +82,15 @@ function recompute(m: Match, cards: Record<Seat, { vulnerability?: string; missi
     // Mission line.
     const cap = cards[q].intrigue === 'int_sabotage' ? SCORING.missionCapSabotaged : SCORING.missionCap;
     let mis = Math.min(mKills[p], cap) * SCORING.missionKill;
-    if (cards[p].intrigue === 'int_all_in') mis *= 2;
+    if (cards[p].intrigue === 'int_all_in' && lastRoundMissions[p]) mis *= 2;
     t += mis;
     // Intrigue bonuses.
     const mine = cards[p].intrigue;
     if (mine === 'int_comeback' && m.wins[p] < m.wins[q]) t += SCORING.comeback;
     if (mine === 'int_final_blow' && last === p) t += SCORING.finalBlow;
-    if (mine === 'int_clean_sheet' && hitsOn[p] === 0) t += SCORING.cleanSheet;
-    if (mine === 'int_jackpot') t += jackpot[p];
-    if (cards[q].intrigue === 'int_all_in' && mKills[q] === 0) t += SCORING.allInFail;
+    if (mine === 'int_clean_sheet' && hitsOn[p] <= 1) t += SCORING.cleanSheet;
+    if (mine === 'int_jackpot' && jackpot[p]) t += SCORING.jackpot;
+    if (cards[q].intrigue === 'int_all_in' && lastRoundMissions[q] === 0) t += SCORING.allInFail;
     total[p] = t;
   }
   let winner: Seat;
@@ -151,13 +154,13 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     const cards = local.peekAllForTests();
     const bit = (f: FactId) => 1 << FACT_BIT[f];
     const hit = (id: string | undefined, mask: number) => !!id && (CARD_BY_ID[id].pattern?.anyOf ?? []).some((f) => (mask & bit(f)) !== 0);
-    let ok = hints.length === m.killLog.length && hints.every((h) => h.seat === 0) && ledger.hintReads === ROUNDS;
+    let ok = hints.length === m.killLog.filter(({ record }) => !record.selfOut).length && hints.every((h) => h.seat === 0) && ledger.hintReads === ROUNDS;
     let bad = '';
     const idxByRound = new Map<number, number>();
     for (const h of hints) {
       const rec = m.killLog.filter((k) => k.round === h.round)[h.hint.kill].record;
-      const killer = rec.killer === rec.victim ? 1 - rec.victim : rec.killer;
-      const mask = rec.killer === rec.victim ? 0 : rec.mask;
+      const { killer, mask } = rec;
+      if (rec.selfOut) ok = false;
       idxByRound.set(h.round, (idxByRound.get(h.round) ?? 0) + 1);
       const want = (h.hint.role === 'killer') === (killer === 0);
       const f: FightHint = h.hint;
@@ -165,7 +168,7 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
       const misOk = f.role !== 'killer' || f.missionPlus === (h.round >= 2 && hit(cards[0].mission, mask));
       if (!want || !vulnOk || !misOk) { ok = false; bad = `round ${h.round} kill ${h.hint.kill}`; }
     }
-    check('hints: seat 0 gets one per kill (killer: ●/○ and Mission +1, victim: "was hit"), all consistent with the kill masks', ok, bad || `${hints.length} hints`);
+    check('hints: seat 0 gets one per credited kill (killer: ●/○ and Mission +1, victim: "was hit"), all consistent with the kill masks', ok, bad || `${hints.length} hints`);
     const mine = await m.mySecrets(0);
     let threw = false;
     try { await m.mySecrets(1); } catch { threw = true; }
@@ -228,10 +231,10 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
       const l = new LocalLedger(3);
       const pools = dealPools(1);
       await l.deal(pools);
-      const peek = l as unknown as { held: Record<Seat, { vulnerability?: string; mission?: string; intrigue?: string }>; jackpot: [number, number] };
+      const peek = l as unknown as { held: Record<Seat, { vulnerability?: string; mission?: string; intrigue?: string }>; jackpot: [boolean, boolean] };
       peek.held[0] = { vulnerability: 'vul_clipped_wings', mission: 'mis_skeet', intrigue: intrigue[0] ?? undefined };
       peek.held[1] = { vulnerability: 'vul_glass_jaw', mission: 'mis_brawler', intrigue: intrigue[1] ?? undefined };
-      peek.jackpot = [5, 6];
+      peek.jackpot = [true, false];
       records.forEach((r, i) => void l.reportFight(i + 2, r));
       const o = await l.settle({ wins, lastRoundWinner: 0 });
       return { w: o.winner, t: o.debug!.total };
@@ -251,19 +254,23 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     r = await T('int_insurance', null);
     check('int_insurance: the first hit on your Vulnerability pays nothing (seat 1 hit once)', (await T(null, 'int_insurance')).t[0] === 14 && r.t[0] === 16 && r.t[1] === 14);
     r = await T('int_all_in', null);
-    check('int_all_in: Mission pays double (Skeet 2 -> 4)', r.t[0] === 18);
-    r = await T(null, 'int_all_in');
-    check('int_all_in: Mission pays double for seat 1 (Brawler 2 -> 4)', r.t[1] === 16);
+    check('int_all_in: earlier Mission kill does not double, foe gets +2', r.t[0] === 16 && r.t[1] === 16);
+    r = await setup(['int_all_in', null], [3, 3], [...recs, [], [], [pack(0, fx('VICTIM_AIR'))]]);
+    check('int_all_in: round six Mission kill doubles both Mission kills', r.t[0] === 22 && r.t[1] === 14);
     r = await T('int_sabotage', null);
     check('int_sabotage: the foe Mission pays for one kill at most (1 kill: no change here)', r.t[1] === 14);
     r = await T('int_final_blow', null);
     check('int_final_blow: +3 for the last kill of the match (seat 0 killed last)', r.t[0] === 19 && (await T(null, 'int_final_blow')).t[1] === 14);
+    for (const tail of [[0], [0, 0xc000]]) {
+      const final = await setup(['int_final_blow', null], [3, 3], [[], [], [], [], tail]);
+      check(`Final Blow: zero-fact credited kill pays +3${tail.length > 1 ? ' even before a self-out' : ''}`, final.t[0] === 15 && final.t[1] === 12);
+    }
     r = await T('int_bounty', null);
     check('int_bounty: +1 per Vulnerability hit (1 hit: 2 -> 3)', r.t[0] === 17);
     r = await T(null, 'int_clean_sheet');
-    check('int_clean_sheet: +4 if your Vulnerability is never hit (seat 1 was hit once: nothing)', r.t[1] === 14 && (await T('int_clean_sheet', null)).t[0] === 20);
+    check('int_clean_sheet: +5 at zero or one hits, nothing at two', r.t[1] === 19 && (await T('int_clean_sheet', null)).t[0] === 21 && (await setup([null, 'int_clean_sheet'], [3, 3], [...recs, [pack(0, fx('CLOSE'))]])).t[1] === 14);
     r = await T('int_jackpot', 'int_jackpot');
-    check('int_jackpot: adds the dealt roll (5 and 6)', r.t[0] === 21 && r.t[1] === 20);
+    check('int_jackpot: adds four or zero from the setup coin', r.t[0] === 20 && r.t[1] === 14);
   }
 
   console.log(failed === 0 ? 'ALL PASSED' : `${failed} FAILED`);

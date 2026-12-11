@@ -7,7 +7,7 @@ import { PROP } from './constants';
 import { fieldsPre, gatePlayer, stepFields } from './fields';
 import { WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
 import { bladeMeets, fireWeapon, projectileBlast, rollWeapon, shoulderY, stepGrenade, tossWeapon } from './weapons';
-import { makeKillRecord, type KillRecord, type KillSrc } from './killfacts';
+import { makeKillRecord, snapshotFacts, type KillRecord, type KillSrc } from './killfacts';
 
 export interface PlayerInput {
   /** -1..1 horizontal move */
@@ -69,8 +69,10 @@ export interface Player {
   punchT: number;
   /** Aim of the swing in progress. */
   punchDir: number;
-  /** Not grounded after this tick's movement (the in-air kill facts read this, not the state after a knock). */
-  airSnap: boolean;
+  airTime: number;
+  wallSliding: boolean;
+  sinceFoeHit: number;
+  factSnap: ReturnType<typeof snapshotFacts>;
   /** Phoenix: revives left this fight, invulnerable seconds left and the HP held during them. */
   revivesLeft: number;
   invulnT: number;
@@ -136,7 +138,7 @@ export type SimEvent =
   | { t: 'impact'; x: number; y: number; nx: number; ny: number; owner: 0 | 1 }
   | { t: 'jump'; p: 0 | 1; x: number; y: number; kind: 'ground' | 'air' | 'wall' }
   | { t: 'land'; p: 0 | 1; x: number; y: number; speed: number }
-  | { t: 'death'; p: 0 | 1; by: 0 | 1; x: number; y: number; vx: number; vy: number }
+  | { t: 'death'; p: 0 | 1; by: 0 | 1; selfOut: boolean; x: number; y: number; vx: number; vy: number }
   | { t: 'reload'; p: 0 | 1 }
   | { t: 'block'; p: 0 | 1; x: number; y: number }
   | { t: 'blocked'; p: 0 | 1; x: number; y: number }
@@ -210,12 +212,13 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     grounded: false, wallDir: 0, coyote: 0, buffer: 0,
     jumpsLeft: 1 + stats.airJumps, hh: MOVE.hh, crouching: false, wallRestoreT: 0, edgeCd: 0, sinceBlock: 99, deadAt: -1, prevJumpHeld: false,
     aim: id === 0 ? 0 : Math.PI,
-    ammo: stats.ammo, reloadT: 0, cooldown: 0, sinceShot: 99,
+    ammo: magazine('pistol', stats), reloadT: 0, cooldown: 0, sinceShot: 99,
     lockT: 0, blockT: 0, blockCd: 0,
     alive: true,
     dropT: 0, launched: false,
     weapon: null, prevFire: false, pickupFire: false, spinT: 0, punchT: 0, punchDir: 0,
-    airSnap: true, revivesLeft: stats.revive, invulnT: 0, invulnHp: 0,
+    airTime: 0, wallSliding: false, sinceFoeHit: Infinity,
+    factSnap: { x, y, air: false, blocked: false, barelyHurt: true }, revivesLeft: stats.revive, invulnT: 0, invulnHp: 0,
     burnDps: 0, burnT: 0, burnBy: id, slowMul: 1, slowT: 0,
   };
 }
@@ -400,7 +403,7 @@ export function winnerOf(w: World): 0 | 1 {
   return a.deadAt > b.deadAt ? 0 : 1;
 }
 
-export function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[], src: KillSrc): void {
+export function kill(w: World, p: Player, by: -1 | 0 | 1, vx: number, vy: number, ev: SimEvent[], src: KillSrc): void {
   if (p.invulnT > 0) { p.hp = p.invulnHp; return; } // Phoenix window: damage cannot kill
   if (p.revivesLeft > 0) {
     // Phoenix: not a death, so no kill record.
@@ -412,11 +415,12 @@ export function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev:
     ev.push({ t: 'revive', p: p.id, x: p.x, y: p.y });
     return;
   }
-  if (p.alive) w.kills.push(makeKillRecord(w, by, p.id, src));
+  const record = makeKillRecord(w, by, p.id, src);
+  if (p.alive) w.kills.push(record);
   p.hp = 0;
   p.alive = false;
   p.deadAt = w.time;
-  ev.push({ t: 'death', p: p.id, by, x: p.x, y: p.y, vx, vy });
+  ev.push({ t: 'death', p: p.id, by: record.killer, selfOut: record.selfOut, x: p.x, y: p.y, vx, vy });
 }
 
 function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
@@ -646,7 +650,8 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh) || onSoft(map, p) || !!groundBody(w, p);
   }
 
-  p.airSnap = !p.grounded;
+  p.wallSliding = pushingWall && !p.grounded && p.vy >= MOVE.wallSlide;
+  p.airTime = p.grounded || p.wallSliding ? 0 : p.airTime + DT;
   // Gates first (research/17): a gate near a screen edge wraps the fighter before the edge can hurt it.
   gatePlayer(w, p, x0, y0, ev);
   // Screen edges and lava: damage + push back (or bounce with a block). No instant death.
@@ -660,6 +665,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     // Burn: damage over time; a burn kill counts as a gunshot (no cause bit) credited to the one who lit it.
     p.burnT = Math.max(0, p.burnT - DT);
     p.hp -= p.burnDps * DT;
+    if (p.burnBy !== p.id) p.sinceFoeHit = 0;
     if (p.hp <= 0) { kill(w, p, p.burnBy, p.vx, p.vy, ev, { cause: 'gun' }); return; }
   }
 
@@ -667,7 +673,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   if (p.reloadT > 0) {
     p.reloadT -= DT;
     if (p.reloadT <= 0) {
-      p.ammo = s.ammo;
+      p.ammo = magazine('pistol', s);
       ev.push({ t: 'reload', p: p.id });
     }
   }
@@ -690,6 +696,7 @@ function onBlockCards(w: World, p: Player, ev: SimEvent[]): void {
     if (foe.alive && Math.hypot(dx, foe.y - p.y) <= s.shockR) {
       foe.vx += (Math.sign(dx) || (p.id === 0 ? 1 : -1)) * s.shockPushX;
       foe.vy -= s.shockPushY;
+      foe.sinceFoeHit = 0;
       foe.grounded = false;
     }
   }
@@ -707,7 +714,7 @@ function onBlockCards(w: World, p: Player, ev: SimEvent[]): void {
     if (p.x !== x0 || p.y !== y0) ev.push({ t: 'ability', p: p.id, kind: 'teleport', x: p.x, y: p.y });
   }
   if (s.onBlockRefill) {
-    p.ammo = p.weapon ? magazine(p.weapon, s) : s.ammo;
+    p.ammo = magazine(p.weapon ?? 'pistol', s);
     p.reloadT = 0;
   }
 }
@@ -791,6 +798,7 @@ function punchLand(w: World, p: Player, ev: SimEvent[]): void {
   const dmg = (sword ? WEAPONS.sword.damage : PUNCH.damage) * p.stats.damageMul * p.stats.meleeDmgMul;
   const knock = (sword ? WEAPONS.sword.knock : PUNCH.knock) * p.stats.knockMul * foe.stats.knockTakenMul;
   foe.hp -= dmg;
+  foe.sinceFoeHit = 0;
   healLeech(w, p.id, foe.id, dmg);
   foe.vx += cx * knock;
   foe.vy = cy * knock * 0.4 - PUNCH.lift;
@@ -1012,7 +1020,7 @@ function homeIn(w: World, b: Bullet, turn: number): void {
 /** Boom: a bullet explodes where it ends (a player, a wall without bounces left, a body). The kill fact is BLAST. */
 function boom(w: World, b: Bullet, ev: SimEvent[]): void {
   if (b.boomR <= 0) return;
-  blastAt(w, b.x, b.y, b.boomR, b.owner, ev, b.boomDmg / PROP.blastMax, 0.3, b.bounced || b.reflected);
+  blastAt(w, b.x, b.y, b.boomR, b.owner, ev, b.boomDmg / PROP.blastMax, 0.3, b.bounced || b.reflected, b.kind === 'bullet' || b.kind === 'pellet');
 }
 
 /** Block: the bullet flies back toward its shooter, now owned by the blocker; the block lasts longer. */
@@ -1064,6 +1072,7 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   const dirY = b.vy / sp;
   const dmg = b.damage * growOf(b);
   p.hp -= dmg;
+  if (b.owner !== p.id) p.sinceFoeHit = 0;
   healLeech(w, b.owner, p.id, dmg);
   const pellets = b.kind === 'pellet' ? WEAPONS.shotgun.pellets! : 1;
   const kx = dirX * b.knock;
@@ -1075,7 +1084,7 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   p.grounded = false;
   ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg });
   if (p.hp <= 0) {
-    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev, { cause: 'gun', rebound: b.bounced || b.reflected });
+    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev, { cause: 'gun', ranged: b.kind !== 'thrown', rebound: b.kind !== 'thrown' && (b.bounced || b.reflected) });
     return;
   }
   if (b.owner !== p.id) {
@@ -1166,6 +1175,10 @@ function stepMap(w: World, ev: SimEvent[]): void {
 /** Advances the world by one fixed step (DT) and returns the events of that step. */
 export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
   const ev: SimEvent[] = [];
+  for (const p of w.players) {
+    p.factSnap = snapshotFacts(p);
+    p.sinceFoeHit += DT;
+  }
   stepMap(w, ev);
   stepProps(w, ev);
   const fpre = fieldsPre(w); // research/17: gates, black holes, wind

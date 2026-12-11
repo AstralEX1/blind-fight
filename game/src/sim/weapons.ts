@@ -102,7 +102,7 @@ export function tossWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
 
 export function projectileBlast(w: World, b: Bullet, ev: SimEvent[]): void {
   const a = WEAPONS[b.kind === 'grenade' ? 'grenade' : 'rocket'];
-  blastAt(w, b.x, b.y, a.blast!, b.owner, ev, b.damage / a.damage, b.knock / a.knock, b.kind !== 'grenade' && (b.bounced || b.reflected));
+  blastAt(w, b.x, b.y, a.blast!, b.owner, ev, b.damage / a.damage, b.knock / a.knock, false, true);
 }
 
 /** Grenades bounce until the same fixed timer expires, even when they meet a body. */

@@ -319,12 +319,9 @@ function bodyHitsPlayer(w: World, b: Body, p: Player, speed: number, dirX: numbe
   p.grounded = false;
   p.lockT = Math.max(p.lockT, 0.12);
   p.hp -= dmg;
+  if (b.by >= 0 && b.by !== p.id) p.sinceFoeHit = 0;
   ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'box' });
-  if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev, { cause: 'world' });
-}
-
-function credit(by: -1 | 0 | 1, victim: 0 | 1): 0 | 1 {
-  return by >= 0 && by !== victim ? (by as 0 | 1) : victim === 0 ? 1 : 0;
+  if (p.hp <= 0) kill(w, p, b.by, p.vx, p.vy, ev, { cause: 'world' });
 }
 
 function stepX(w: World, b: Body, dx: number, ev: SimEvent[]): void {
@@ -774,7 +771,7 @@ export function explode(w: World, b: Body, ev: SimEvent[]): void {
   blastAt(w, b.x, b.y, PROP.blastR, b.by, ev);
 }
 
-export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 1, ev: SimEvent[], damageMul = 1, knockMul = 1, rebound = false): void {
+export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 1, ev: SimEvent[], damageMul = 1, knockMul = 1, rebound = false, ranged = false): void {
   const b = { x, y, by };
   ev.push({ t: 'explode', x: b.x, y: b.y, r: R });
   for (const p of w.players) {
@@ -793,9 +790,10 @@ export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 
     p.lockT = Math.max(p.lockT, 0.15);
     const dmg = blocked ? 0 : Math.round(PROP.blastMin + (PROP.blastMax - PROP.blastMin) * f) * damageMul;
     p.hp -= dmg;
+    if (b.by >= 0 && b.by !== p.id) p.sinceFoeHit = 0;
     healLeech(w, b.by, p.id, dmg);
     ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'blast' });
-    if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev, { cause: 'blast', rebound });
+    if (p.hp <= 0) kill(w, p, b.by, p.vx, p.vy, ev, { cause: b.by === -1 ? 'world' : 'blast', rebound, ranged });
   }
   for (const o of w.props.bodies) {
     if (!o.alive || !o.dyn) continue;

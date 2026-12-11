@@ -16,7 +16,7 @@ export class LocalLedger implements SecretLedger {
   // Rolls dealt at setup, constant work: every seat gets every roll whether or not it is used.
   private coin: Record<'vulnerability' | 'curse', [number, number]> = { vulnerability: [0, 0], curse: [0, 0] };
   private reserveDraw: [number, number] = [0, 0];
-  private jackpot: [number, number] = [0, 0];
+  private jackpot: [boolean, boolean] = [false, false];
   private botRoll: Record<LedgerKind, [number, number]> = { vulnerability: [0, 0], mission: [0, 0], curse: [0, 0], intrigue: [0, 0] };
   private locked: Record<LedgerKind, [Locked, Locked]> = { vulnerability: [{}, {}], mission: [{}, {}], curse: [{}, {}], intrigue: [{}, {}] };
   private held: Record<Seat, SeatSecrets> = { 0: {}, 1: {} };
@@ -38,7 +38,7 @@ export class LocalLedger implements SecretLedger {
     this.coin.vulnerability = [bit(), bit()];
     this.coin.curse = [bit(), bit()];
     this.reserveDraw = [u(4), u(4)];
-    this.jackpot = [u(8), u(8)];
+    this.jackpot = [bit() === 1, bit() === 1];
     for (const k of KINDS) this.botRoll[k] = [u(4), u(4)];
   }
 
@@ -108,7 +108,8 @@ export class LocalLedger implements SecretLedger {
     const mis = (s: Seat) => this.mask('mission', s);
     const h: [FightHint[], FightHint[]] = [[], []];
     records.forEach((u, i) => {
-      const { killer, mask } = unpackRecord(u);
+      const { killer, mask, selfOut } = unpackRecord(u);
+      if (selfOut) return;
       const victim = other(killer);
       const vulnHit = (vul(victim) & mask) !== 0;
       const missionPlus = round >= 2 && (mis(killer) & mask) !== 0;
@@ -133,16 +134,21 @@ export class LocalLedger implements SecretLedger {
 
   async settle(input: SettleInput): Promise<SettleOutcome> {
     const S = SCORING;
-    // 5.1 counters, per kill record. A self-kill record has mask 0, so it matches nothing.
+    // 5.1 counters, per credited kill.
     const hitsOn: [number, number] = [0, 0];
     const missionKills: [number, number] = [0, 0];
+    const r6Kills = [0, 0];
     let lastKiller: Seat | null = null;
     for (const f of this.fights) {
       for (const u of f.records) {
-        const { killer, mask } = unpackRecord(u);
+        const { killer, mask, selfOut } = unpackRecord(u);
+        if (selfOut) continue;
         const victim = other(killer);
         if ((this.mask('vulnerability', victim) & mask) !== 0) hitsOn[victim]++;
-        if (f.round >= 2 && (this.mask('mission', killer) & mask) !== 0) missionKills[killer]++;
+        if (f.round >= 2 && (this.mask('mission', killer) & mask) !== 0) {
+          missionKills[killer]++;
+          if (f.round === S.rounds) r6Kills[killer]++;
+        }
         lastKiller = killer;
       }
     }
@@ -159,13 +165,13 @@ export class LocalLedger implements SecretLedger {
       vuln[p] = paidHits * sel(this.holds(p, 'int_bounty'), S.vulnHit + S.bountyBonus, S.vulnHit);
       const cap = sel(this.holds(q, 'int_sabotage'), S.missionCapSabotaged, S.missionCap);
       const paid = Math.min(missionKills[p], cap);
-      mission[p] = paid * S.missionKill * sel(this.holds(p, 'int_all_in'), 2, 1);
+      mission[p] = paid * S.missionKill * sel(this.holds(p, 'int_all_in') && r6Kills[p] > 0, 2, 1);
       bonus[p] =
         sel(this.holds(p, 'int_comeback') && input.wins[p] < input.wins[q], S.comeback) +
         sel(this.holds(p, 'int_final_blow') && lastKiller === p, S.finalBlow) +
-        sel(this.holds(p, 'int_clean_sheet') && hitsOn[p] === 0, S.cleanSheet) +
-        sel(this.holds(p, 'int_jackpot'), this.jackpot[p]) +
-        sel(this.holds(q, 'int_all_in') && missionKills[q] === 0, S.allInFail);
+        sel(this.holds(p, 'int_clean_sheet') && hitsOn[p] <= S.cleanSheetMaxHits, S.cleanSheet) +
+        sel(this.holds(p, 'int_jackpot') && this.jackpot[p], S.jackpot) +
+        sel(this.holds(q, 'int_all_in') && r6Kills[q] === 0, S.allInFail);
       roundPts[p] = S.roundWin * input.wins[p];
       total[p] = roundPts[p] + vuln[p] + mission[p] + bonus[p];
     }
@@ -178,7 +184,7 @@ export class LocalLedger implements SecretLedger {
   }
 
   /** Test helper: the cards the settlement will use. Not part of SecretLedger. */
-  peekAllForTests(): Record<Seat, SeatSecrets> & { jackpot: [number, number] } {
-    return { 0: { ...this.held[0] }, 1: { ...this.held[1] }, jackpot: [...this.jackpot] as [number, number] };
+  peekAllForTests(): Record<Seat, SeatSecrets> & { jackpot: [boolean, boolean] } {
+    return { 0: { ...this.held[0] }, 1: { ...this.held[1] }, jackpot: [...this.jackpot] };
   }
 }

@@ -53,7 +53,6 @@ export interface MatchOptions {
 
 export type Picks = [number | null | undefined, number | null | undefined];
 
-const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
 
 export class Match {
   readonly seed: number;
@@ -203,8 +202,7 @@ export class Match {
 
   private async endRound(winner: Seat): Promise<void> {
     const round = this.round;
-    // Self-kills are reported as a record of the foe with mask 0 (the contract ignores them; the foe is credited).
-    const packed = this.roundRecords.map((r) => packRecord(r.killer === r.victim ? { killer: other(r.victim), mask: 0 } : r));
+    const packed = this.roundRecords.map(packRecord);
     await this.ledger.reportFight(round, packed);
     for (const s of this.view) {
       for (const h of await this.ledger.hintsOf(s, round)) {

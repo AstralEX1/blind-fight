@@ -52,10 +52,10 @@ function lethal(w: World, owner: 0 | 1, o: Partial<Bullet> = {}): KillRecord[] {
 const one = (rs: KillRecord[]): KillRecord => { if (rs.length !== 1) throw new Error(`expected 1 record, got ${rs.length}`); return rs[0]; };
 const has = (r: KillRecord, f: FactId): boolean => (r.mask & bit(f)) !== 0;
 
-/** Baseline: pistol hit at 200 px, both grounded, killer at full HP: exactly CLOSE and FLAWLESS. */
+/** Baseline: pistol hit at 200 px, both grounded, killer at full HP: exactly LONG and FLAWLESS. */
 {
   const r = one(lethal(duel(), 0));
-  check('baseline: a gun kill at 200 px, both grounded, full HP = CLOSE | FLAWLESS only', r.mask === (bit('CLOSE') | bit('FLAWLESS')) && r.killer === 0 && r.victim === 1 && r.cause === 'gun', `mask 0x${r.mask.toString(16)}`);
+  check('baseline: a gun kill at 200 px, both grounded, full HP = LONG | FLAWLESS only', r.mask === (bit('LONG') | bit('FLAWLESS')) && r.killer === 0 && r.victim === 1 && r.cause === 'gun', `mask 0x${r.mask.toString(16)}`);
 }
 {
   const bits = FACTS.map((f) => f.bit).join(',');
@@ -100,6 +100,8 @@ fact('BLAST', () => {
 // 2 WORLD
 fact('WORLD', () => {
   const w = duel();
+  ghost(w, 0, 1, { damage: 1 });
+  idle(w, 1);
   w.players[1].hp = 1; w.players[1].x = 3; w.players[1].vx = -100;
   idle(w, 10);
   return one(w.kills);
@@ -108,16 +110,29 @@ fact('WORLD', () => {
   const w = duel();
   w.players[1].hp = 1; w.players[1].x = 3;
   idle(w, 10);
-  check('WORLD: credited to the opponent (killer = seat 0, victim = seat 1)', w.kills.length === 1 && w.kills[0].killer === 0 && w.kills[0].victim === 1 && w.kills[0].cause === 'world');
+  check('WORLD: unassisted fall is a self-out, not a fact', w.kills.length === 1 && w.kills[0].killer === 0 && w.kills[0].selfOut && w.kills[0].mask === 0);
 }
-// 3 CLOSE (<= 240 px) and 4 LONG (>= 640 px), centre to centre
-fact('CLOSE', () => one(lethal(duel(noG, baseStats(), 240), 0)), () => one(lethal(duel(noG, baseStats(), 241), 0)), 'at 240 px yes, at 241 px no');
-fact('LONG', () => one(lethal(duel(noG, baseStats(), 640), 0)), () => one(lethal(duel(noG, baseStats(), 639), 0)), 'at 640 px yes, at 639 px no');
+{
+  const w = duel(buildStats(['upg_shockwave']), baseStats(), 150);
+  idle(w, 1, () => [inp({ block: true }), inp()]);
+  w.players[1].hp = 1; w.players[1].x = 3; w.players[1].vx = -100;
+  idle(w, 1);
+  check('WORLD: Shockwave knockback without damage earns arena credit', w.kills.length === 1 && has(w.kills[0], 'WORLD'));
+}
+{
+  const w = duel(baseStats(), baseStats(), 50);
+  for (const p of w.players) { p.hp = 1; p.punchT = 0.001; p.punchDir = p.id === 0 ? 0 : Math.PI; }
+  idle(w, 1);
+  check('simultaneous lethal melee swings resolve seat 0 first', one(w.kills).killer === 0);
+}
+// 3 CLOSE (<= 64 px) and 4 LONG (>= 120 px), centre to centre
+fact('CLOSE', () => one(lethal(duel(noG, baseStats(), 64), 0)), () => one(lethal(duel(noG, baseStats(), 65), 0)), 'at 64 px yes, at 65 px no');
+fact('LONG', () => one(lethal(duel(noG, baseStats(), 120), 0)), () => one(lethal(duel(noG, baseStats(), 119), 0)), 'at 120 px yes, at 119 px no');
 // 5 VICTIM_AIR and 6 KILLER_AIR
 const airRecord = (seat: 0 | 1, air: boolean): KillRecord => {
   const w = duel();
-  if (air) { w.players[seat].y -= 120; w.players[seat].grounded = false; }
-  idle(w, 3);
+  if (air) { w.players[seat].y -= 250; w.players[seat].grounded = false; }
+  idle(w, 16);
   return one(lethal(w, 0));
 };
 fact('VICTIM_AIR', () => airRecord(1, true), () => airRecord(1, false), 'victim falling yes, victim on the floor no');
@@ -125,8 +140,8 @@ fact('KILLER_AIR', () => airRecord(0, true), () => airRecord(0, false), 'killer 
 {
   // Trade: the killer dies in the same tick; the fact still reads the killer's air state.
   const w = duel();
-  w.players[0].y -= 120; w.players[0].grounded = false;
-  idle(w, 3);
+  w.players[0].y -= 250; w.players[0].grounded = false;
+  idle(w, 16);
   ghost(w, 0, 1); ghost(w, 1, 0);
   idle(w, 1);
   check('KILLER_AIR: still set when the killer dies in the same tick (two records)', w.kills.length === 2 && has(w.kills.find((k) => k.killer === 0)!, 'KILLER_AIR'), `records ${w.kills.length}`);
@@ -136,6 +151,14 @@ fact('KILLER_AIR', () => airRecord(0, true), () => airRecord(0, false), 'killer 
   const w = duel(baseStats(), baseStats(), 200);
   const r = one(lethal(w, 0));
   check('VICTIM_AIR: reads the state before the killing hit (the knock-back sets grounded false, the fact stays clear)', !has(r, 'VICTIM_AIR') && w.players[1].grounded === false);
+}
+{
+  const w = duel();
+  const p = w.players[1];
+  // Start airborne, land during movement, then get hit by the waiting projectile.
+  p.y -= 1; p.vy = 140; p.grounded = false;
+  p.airTime = 0.3;
+  check('VICTIM_AIR: a victim landing during the kill step was airborne at its start', has(one(lethal(w, 0)), 'VICTIM_AIR'));
 }
 // 7 REBOUND
 fact('REBOUND', () => {
@@ -177,20 +200,20 @@ fact('REBOUND', () => {
   idle(w, 2);
   check("REBOUND: a grenade's normal bounce does not count (BLAST only)", w.kills.length === 1 && has(w.kills[0], 'BLAST') && !has(w.kills[0], 'REBOUND'));
 }
-// 8 BLOCK (killer's block active or ended <= 1.0 s before)
+// 8 BLOCK (killer's block active or ended <= 3.0 s before)
 const blockRecord = (n: number): KillRecord => {
   const w = duel();
   idle(w, n, (i) => [inp({ block: i === 0 }), inp()]);
   return one(lethal(w, 0));
 };
-fact('BLOCK', () => blockRecord(85), () => blockRecord(100), 'kill 0.9 s after the block ended yes, 1.2 s after no');
+fact('BLOCK', () => blockRecord(190), () => blockRecord(230), 'kill inside 3 s yes, outside no');
 // 9 FLAWLESS
-fact('FLAWLESS', () => one(lethal(duel(), 0)), () => { const w = duel(); w.players[0].hp = 99; return one(lethal(w, 0)); }, 'killer at full HP yes, at 99 no');
+fact('FLAWLESS', () => { const w = duel(); w.players[0].hp = 65; return one(lethal(w, 0)); }, () => { const w = duel(); w.players[0].hp = 64; return one(lethal(w, 0)); }, '35 HP lost yes, 36 no');
 {
   const w = duel(buildStats(['upg_huge']), baseStats());
-  w.players[0].hp = 100; // 100 of 150
+  w.players[0].hp = 89; // 36 HP lost
   const r = one(lethal(w, 0));
-  check('FLAWLESS: compares to the real max HP (Huge at 100/150 is not flawless)', !has(r, 'FLAWLESS'));
+  check('FLAWLESS: compares to the real max HP (Huge at 89/125 is not flawless)', !has(r, 'FLAWLESS'));
 }
 
 // ---- Reporting rules -------------------------------------------------------------------------------------
@@ -199,7 +222,7 @@ fact('FLAWLESS', () => one(lethal(duel(), 0)), () => { const w = duel(); w.playe
   ghost(w2, 1, 1, { bounced: true });
   idle(w2, 1);
   const r = w2.kills[0];
-  check('self-kill: own bounced bullet gives killer == victim and mask 0', w2.kills.length === 1 && r.killer === 1 && r.victim === 1 && r.mask === 0);
+  check('self-kill: own bounced bullet gives the foe a point and no facts', w2.kills.length === 1 && r.killer === 0 && r.victim === 1 && r.selfOut && r.mask === 0 && packRecord(r) === 0x4000);
 }
 {
   const w = duel();
@@ -219,7 +242,7 @@ fact('FLAWLESS', () => one(lethal(duel(), 0)), () => { const w = duel(); w.playe
   const u = packRecord(r);
   const back = unpackRecord(u);
   const r1 = one(lethal(duel(), 1));
-  check('wire format: uint16 = mask | killerSeat << 15, bits 10-14 zero', back.killer === 0 && back.mask === r.mask && (packRecord(r1) >> 15) === 1 && (u & 0x7c00) === 0 && u <= 0xffff);
+  check('wire format: credited kill uses bits 0-9 and 15 only', back.killer === 0 && back.mask === r.mask && (packRecord(r1) >> 15) === 1 && (u & 0x7c00) === 0 && u <= 0xffff);
 }
 {
   const run = (): string => {

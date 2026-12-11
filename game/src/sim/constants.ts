@@ -164,7 +164,8 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
 
 export function magazine(kind: WeaponId, stats: Stats): number {
   const ammo = WEAPONS[kind].ammo;
-  return Math.min(Math.ceil(ammo * stats.ammo / GUN.ammo), kind === 'pistol' ? Infinity : Math.floor(ammo * 1.5));
+  const adjusted = Math.min(ammo * stats.ammo / GUN.ammo, kind === 'pistol' ? Infinity : Math.floor(ammo * 1.5));
+  return Math.max(stats.ammoMin, Math.ceil(adjusted * stats.ammoMul));
 }
 
 /** Gun items that fall into the arena. */
@@ -186,6 +187,8 @@ export interface Stats {
   damageMul: number;
   bounces: number;
   ammo: number;
+  ammoMul: number;
+  ammoMin: number;
   reloadMul: number;
   speedMul: number;
   maxHp: number;
@@ -243,6 +246,8 @@ export function baseStats(): Stats {
     damageMul: 1,
     bounces: 0,
     ammo: GUN.ammo,
+    ammoMul: 1,
+    ammoMin: 1,
     reloadMul: 1,
     speedMul: 1,
     maxHp: MOVE.hp,

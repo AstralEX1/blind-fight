@@ -25,7 +25,7 @@ export interface DraftRow { round: number; catalogue: number; shown: number; res
 
 export interface ScoringRow {
   rounds: number; roundWin: number; vulnHit: number; missionKill: number; missionCap: number; missionCapSabotaged: number;
-  bountyBonus: number; allInFail: number; comeback: number; finalBlow: number; cleanSheet: number; jackpotMax: number;
+  bountyBonus: number; allInFail: number; comeback: number; finalBlow: number; cleanSheet: number; cleanSheetMaxHits: number; jackpot: number;
 }
 
 interface CardsJson {
