@@ -9,7 +9,7 @@ import { initBuilder } from '../ui/builder';
 import { Fx } from '../render/fx';
 import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
-import { Card, drawCards } from '../sim/cards';
+import { Flow } from '../flow/flow';
 import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
@@ -23,10 +23,10 @@ import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } f
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 
-// ROUNDS match rules (rounds-reference.md): both players pick 1 of 5 cards before the first fight;
-// a fight ends on one death; first to 2 fight wins takes the round; the round loser picks 1 of 5 cards;
-// first to 5 rounds wins the match; every fight is on a new random arena; duplicate cards are allowed.
-export const RULES = { battlesPerRound: 2, roundsToWin: 5 };
+// BLIND FIGHT match rules: 6 rounds, each a first-to-2 of single-kill battles on a new random arena. Between rounds the
+// players draft cards (flow/flow.ts, sim/match.ts); the match is decided by the ledger at settlement, not by round count.
+// `roundsToWin` is only the number of score pips (one per round).
+export const RULES = { battlesPerRound: 2, roundsToWin: 6 };
 
 export const PALETTE = {
   bg: 0x2b2e3b,
@@ -40,7 +40,7 @@ export const PALETTE = {
   ],
 };
 
-type Phase = 'intro' | 'fight' | 'dying' | 'pick' | 'over';
+type Phase = 'intro' | 'fight' | 'dying' | 'pick' | 'over' | 'draft' | 'between';
 
 /** Flat colours per world theme (used only with ?skin=flat). */
 const FLAT_THEME: Record<ThemeId, { bg: number; ground: number; accent: number }> = {
@@ -67,6 +67,11 @@ const FILTERED: WorldDef[] = WORLDS.filter((w) => !ONLY_WORLDS.length || ONLY_WO
   .filter((w) => w.maps.length > 0);
 const PLAY_WORLDS = FILTERED.length ? FILTERED : WORLDS;
 const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
+/** Dev flags: ?autoplay=1 the human fighter is bot-controlled and drafts pick by themselves; ?speed=N runs the sim N times faster. */
+const AUTOPLAY = PARAMS.get('autoplay') === '1';
+const SPEED = Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1));
+/** A battle with no kill after this many seconds goes to the fighter with more health (a tie is replayed). */
+const BATTLE_TIMEOUT = 45;
 /** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
 const END_DIM_AT = 0.45;
 
@@ -92,7 +97,9 @@ export class Arena extends Phaser.Scene {
   private ambient!: AmbientFx;
   private light!: Lighting;
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
-  private picked: [Card[], Card[]] = [[], []];
+  private flow!: Flow;
+  private bot0: Bot | null = null;
+  private holdBanners = false;
   private views!: [FighterView, FighterView];
   private fx!: Fx;
   private camRig!: CameraRig;
@@ -161,9 +168,11 @@ export class Arena extends Phaser.Scene {
     this.fx.onLight = (x, y, r, c, i, life) => this.light.light(x, y, r, c, i, life);
     this.fx.onShock = (x, y, s) => { this.light.shock(x, y, s); this.light.pulse(s); };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
+    this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY }, location.search);
+    (window as unknown as { __bf: unknown }).__bf = { round: () => this.flow.round, phase: () => this.phase, wins: () => this.flow.wins };
     this.ui = new Ui({
       onStart: () => this.startMatch(),
-      onPick: (card) => this.onPlayerPick(card),
+      onPick: () => undefined,
       onRematch: () => this.startMatch(),
       sound: (n) => this.audio.play(n, { volume: 0.35 }),
     });
@@ -188,6 +197,7 @@ export class Arena extends Phaser.Scene {
     this.drawMap();
     this.phase = 'over';
     this.ui.showStart();
+    if (AUTOPLAY) window.setTimeout(() => (document.getElementById('btn-play') as HTMLButtonElement).click(), 400);
     // Dev hook for map previews and screenshots: __showArena('Meadow') swaps the arena behind the start screen.
     if (import.meta.env.DEV) {
       (window as unknown as { __arena: Arena }).__arena = this; // dev: inspect world state (lava, phase) from the console
@@ -224,28 +234,33 @@ export class Arena extends Phaser.Scene {
 
   private startMatch(): void {
     this.applyLooks(true); // a new random bot look every match
+    this.flow.newMatch();
     this.stats = [baseStats(), baseStats()];
-    this.picked = [[], []];
     this.battle = [0, 0];
     this.rounds = [0, 0];
     this.battleN = 0;
     // Worlds: tier 1 first, then a random world of the next tier after each round. One seed per match drives the
     // world and map order through pure sub-streams (worlds.ts subSeed); an online match will take the seed from the
-    // lobby so both clients agree.
-    this.matchSeed = (Math.random() * 2 ** 32) >>> 0;
+    // lobby so both clients agree. Here it is the match seed of the card deal.
+    this.matchSeed = this.flow.seed;
     this.visited = new Set();
     this.worldN = 0;
     this.enterWorld(nextWorld(null, this.visited, rng(subSeed(this.matchSeed, 1, 0)), PLAY_WORLDS));
     this.ui.setScore(this.rounds, this.battle, RULES);
-    // Starting cards are dealt at random, no click: Play goes straight into the first fight (Alex, 2026-12-10:
-    // "minimum clicks"). The map is random too (world pool).
-    for (const p of [0, 1] as const) {
-      const options = drawCards();
-      const card = options[Math.floor(Math.random() * options.length)];
-      card.apply(this.stats[p]);
-      this.picked[p].push(card);
+    void this.runDraft();
+  }
+
+  /** The draft of the current round (FLOW.md), then the next fight. The draft never blocks on the chain after the first deal. */
+  private async runDraft(): Promise<void> {
+    this.phase = 'draft';
+    this.ui.clearEnd(0);
+    try {
+      await this.flow.draft();
+    } catch (err) {
+      console.error('draft failed', err);
     }
-    this.ui.setChips(this.picked);
+    this.flow.closeScreens();
+    this.stats = [this.flow.statsOf(0), this.flow.statsOf(1)];
     this.startBattle();
   }
 
@@ -264,19 +279,12 @@ export class Arena extends Phaser.Scene {
     return m;
   }
 
-  private botPick(): void {
-    const options = drawCards();
-    const card = options[Math.floor(Math.random() * options.length)];
-    card.apply(this.stats[1]);
-    this.picked[1].push(card);
-    this.ui.setChips(this.picked);
-  }
-
   private startBattle(): void {
     this.battleN++;
     this.map = this.randomMap();
     this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN));
     this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
+    this.bot0 = AUTOPLAY ? new Bot(0, 2000 + this.battleN, BOT_PRESETS.normal) : null;
     this.fx.clear();
     this.pendingEnd = null;
     this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
@@ -302,37 +310,32 @@ export class Arena extends Phaser.Scene {
     this.ui.setWorld(this.worldN, this.cur.name, THEMES[this.cur.theme].css);
   }
 
-  private endBattle(winner: 0 | 1): void {
-    this.battle[winner]++;
+  private endBattle(winner: 0 | 1, draw = false): void {
+    const w = this.world;
+    const points: [number, number] = draw ? [0, 0] : !w.players[0].alive && !w.players[1].alive ? [1, 1] : winner === 0 ? [1, 0] : [0, 1];
     this.audio.play('round_win', { volume: 0.4, jitter: 0 });
-    if (this.battle[winner] >= RULES.battlesPerRound) {
-      this.rounds[winner]++;
-      this.battle = [0, 0];
-      this.ui.setScore(this.rounds, this.battle, RULES);
-      if (this.rounds[winner] >= RULES.roundsToWin) {
-        this.phase = 'over';
-        this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
-        this.ui.showMatchOver(winner, PALETTE.p[winner].name, PALETTE.p[winner].css, this.picked);
+    this.phase = 'between';
+    void this.flow.battle({ records: [...w.kills], points }).then(async (roundWinner) => {
+      this.battle[0] += points[0];
+      this.battle[1] += points[1];
+      if (roundWinner === null) {
+        this.ui.setScore(this.rounds, this.battle, RULES);
+        this.startBattle();
         return;
       }
-      // Next world (research/13), then the round loser picks a card (ROUNDS rule).
-      this.enterWorld(nextWorld(this.cur, this.visited, rng(subSeed(this.matchSeed, 1, this.worldN)), PLAY_WORLDS));
-      const loser = (1 - winner) as 0 | 1;
-      this.phase = 'pick';
-      if (loser === 0) {
-        this.ui.showPick(drawCards(), PALETTE.p[0].css, 'PICK A CARD');
-      } else {
-        this.ui.showBotPicking(PALETTE.p[1].css);
-        this.time.delayedCall(1300, () => {
-          this.botPick();
-          this.ui.hidePick();
-          this.startBattle();
-        });
+      this.rounds = this.flow.wins;
+      this.battle = [0, 0];
+      this.ui.setScore(this.rounds, this.battle, RULES);
+      if (this.flow.phase === 'settle') {
+        this.phase = 'over';
+        this.ui.clearEnd(220);
+        this.flow.settlement(() => this.startMatch());
+        return;
       }
-      return;
-    }
-    this.ui.setScore(this.rounds, this.battle, RULES);
-    this.startBattle();
+      // Next world (research/13), then the draft of the next round.
+      this.enterWorld(nextWorld(this.cur, this.visited, rng(subSeed(this.matchSeed, 1, this.worldN)), PLAY_WORLDS));
+      await this.runDraft();
+    }).catch((err) => console.error('round end failed', err));
   }
 
   /** Skin name (the fighter's name in the score text); 'YOU' only as a last resort. */
@@ -346,7 +349,7 @@ export class Arena extends Phaser.Scene {
     const w = winnerOf(this.world);
     const n = this.battle[w] + 1;
     const full = n >= RULES.battlesPerRound;
-    const match = full && this.rounds[w] + 1 >= RULES.roundsToWin;
+    const match = full && this.flow.round >= this.flow.rounds;
     const frac = (v: number) => Math.min(1, v / RULES.battlesPerRound);
     const before: [number, number] = [frac(this.battle[0]), frac(this.battle[1])];
     const after: [number, number] = [...before];
@@ -360,15 +363,6 @@ export class Arena extends Phaser.Scene {
       before, after,
       label: match ? 'MATCH' : full ? 'ROUND' : RULES.battlesPerRound === 2 ? 'HALF' : 'POINT',
     };
-  }
-
-  private onPlayerPick(card: Card): void {
-    card.apply(this.stats[0]);
-    this.picked[0].push(card);
-    this.ui.setChips(this.picked);
-    this.audio.play('card_pick', { volume: 0.5 });
-    this.ui.hidePick();
-    this.startBattle();
   }
 
   // ---------- loop ----------
@@ -397,16 +391,18 @@ export class Arena extends Phaser.Scene {
 
     const p0 = this.world.players[0];
     const inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y) : IDLE_INPUT;
+    const hold = this.phase === 'dying' || this.phase === 'intro';
+    if (hold !== this.holdBanners) { this.holdBanners = hold; this.flow.setHold(hold); }
     this.lastInput = inp;
 
     if (this.camRig.hitStop > 0) {
       // sim frozen (hit-stop)
     } else if (this.phase === 'fight' || this.phase === 'dying') {
-      this.acc += realDt * this.camRig.timeScale;
+      this.acc += realDt * this.camRig.timeScale * SPEED;
       let jp = inp.jumpPressed;
       while (this.acc >= DT) {
         this.acc -= DT;
-        const i0 = { ...inp, jumpPressed: jp };
+        const i0 = this.bot0 ? this.bot0.think(this.world, DT) : { ...inp, jumpPressed: jp };
         jp = false;
         const i1 = this.bot.think(this.world, DT);
         const events = step(this.world, [i0, i1]);
@@ -426,6 +422,7 @@ export class Arena extends Phaser.Scene {
     this.light.update(realDt, this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
     this.light.propShadows(this.world.props, this.camRig.mapOffsetY); // moving parts cast wedges from the same light
 
+    if (this.phase === 'fight' && this.phaseT > BATTLE_TIMEOUT) this.timeoutBattle();
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;
@@ -435,6 +432,26 @@ export class Arena extends Phaser.Scene {
     }
 
     this.render();
+  }
+
+  /** No kill within BATTLE_TIMEOUT: the fighter with more health wins; a tie is replayed with no point. */
+  private timeoutBattle(): void {
+    const [a, b] = this.world.players;
+    if (a.hp === b.hp) {
+      this.phase = 'dying';
+      this.phaseT = 10; // skip the dying delay: nothing exploded
+      this.pendingEnd = null;
+      this.endBattle(0, true);
+      return;
+    }
+    const loser = a.hp > b.hp ? b : a;
+    loser.hp = 0;
+    loser.alive = false;
+    loser.deadAt = this.world.time;
+    this.views[loser.id].die(0, 0);
+    this.phase = 'dying';
+    this.phaseT = 0;
+    this.beginEnd();
   }
 
   // ---------- events → juice ----------
