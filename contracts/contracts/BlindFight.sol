@@ -280,6 +280,8 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         if (m.mode != Mode.PvP) revert BadMode();
         _checkDraftOpen(m, round);
         if (block.timestamp <= m.openedAt + LOCK_WINDOW) revert DeadlineNotPassed();
+        // R2-6: after the report window only abort is valid; a forced draft must not revive a stalled match.
+        if (block.timestamp > m.openedAt + REPORT_WINDOW) revert DeadlinePassed();
         _resolvePvP(m, id, round, true);
     }
 
@@ -432,7 +434,8 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     function lockCurseBan(uint256 id, uint8 ban) external {
         Match storage m = _match(id);
         if (m.phase != Phase.Active) revert BadPhase();
-        if (m.reportsDone > 3) revert BadRound();
+        // Owner decision D-A1-1: the ban is made on the round-4 screen (after report 3, before report 4).
+        if (m.reportsDone != 3) revert BadRound();
         if (ban > 2) revert BadValue();
         uint8 seat = _seatOf(m, msg.sender);
         _curse(m, id, seat, ban, FHE.asEuint8(ban));

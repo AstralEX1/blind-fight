@@ -176,7 +176,7 @@ describe("BlindFight (mock)", function () {
         await send("draft r6", c.connect(alice).draft(id, 6, maskPick(0, p[2])));
         await send("prepareScore", c.prepareScore(id));
       }
-      if (round === 3) await send("lockCurseBan", c.connect(alice).lockCurseBan(id, 2));
+      if (round === 4) await send("lockCurseBan", c.connect(alice).lockCurseBan(id, 2)); // round-4 screen (D-A1-1)
       const kills = randomKills(r, MAX_KILLS);
       const winner = round % 3 === 0 ? 2 : round % 2;
       if (winner < 2) wins[winner]++;
@@ -430,7 +430,11 @@ describe("BlindFight (mock)", function () {
     const e2 = await pads(alice, [4, 5, 6]);
     await expectRejected(c.connect(bob).createBotMatch(e2.handles, e2.proof));
 
-    // Curse ban: one per seat, value range, before fight 4.
+    // Curse ban: only on the round-4 screen (after report 3, before report 4), one per seat, value range.
+    await expect(c.connect(alice).lockCurseBan(id, 0)).to.be.revertedWithCustomError(c, "BadRound");
+    await (await c.connect(alice).draft(id, 2, maskPick(0, p[1]))).wait();
+    await (await c.connect(alice).report(id, 2, 1, [], "0x", "0x")).wait();
+    await (await c.connect(alice).report(id, 3, 0, [], "0x", "0x")).wait();
     await expect(c.connect(alice).lockCurseBan(id, 3)).to.be.revertedWithCustomError(c, "BadValue");
     await (await c.connect(alice).lockCurseBan(id, 0)).wait();
     await expect(c.connect(alice).lockCurseBan(id, 0)).to.be.revertedWithCustomError(c, "AlreadyDone");
@@ -526,6 +530,13 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(carol).abort(id)).to.emit(c, "MatchAborted");
     await expect(c.abort(id)).to.be.revertedWithCustomError(c, "BadPhase");
     await expect(c.report(id, 1, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadPhase");
+
+    // R2-6: after the report window a forced draft cannot revive a stalled match; only abort is valid.
+    const { id: stalled } = await newPvP();
+    await network.provider.send("evm_increaseTime", [601]);
+    await network.provider.send("evm_mine");
+    await expect(c.forceLock(stalled, 1)).to.be.revertedWithCustomError(c, "DeadlinePassed");
+    await expect(c.connect(carol).abort(stalled)).to.emit(c, "MatchAborted");
 
     const { id: botId } = await newBotMatch(carol, [1, 1, 1]);
     await expect(c.abort(botId)).to.be.revertedWithCustomError(c, "NotSeat"); // bot: only seat A (S8)
