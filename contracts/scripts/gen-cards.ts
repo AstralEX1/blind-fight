@@ -23,9 +23,8 @@ export const KINDS = {
 export type KindName = keyof typeof KINDS;
 
 export const SIZES = { vulnerability: 8, mission: 8, intrigue: 8, upgrade: 16, curse: 8 } as const;
-export const MAX_KILLS_PER_FIGHT = 8; // = BlindFight.MAX_KILLS (test/BlindFight.ts checks both); the game sends at most 4
 export const ROUNDS = 6;
-export const KILLER_BIT = 15; // kill word: uint16 = mask | killerSeat << 15
+export const KILLER_BIT = 15; // kill word (docs/WIRE.md): facts bits 0-9 | selfOut << 14 | killerSeat << 15
 
 type Category = keyof typeof SIZES;
 type Fact = { id: string; bit: number };
@@ -135,17 +134,24 @@ export function packTable(j: CardsJson) {
     safetyNet: num(j, "safetyNet", 0, 100),
     allInRound6Only: allInWindow(j),
   };
+  // Record cap per fight report (S5): one number for the sim, the contract and the client.
+  const enc = String((j as unknown as { killFactEncoding?: string }).killFactEncoding ?? "");
+  const cap = /Max (\d+) kill records per round report/.exec(enc);
+  if (!cap) fail('killFactEncoding must state "Max N kill records per round report"');
+  const maxKillsPerFight = Number(cap![1]);
+  if (maxKillsPerFight < 1 || maxKillsPerFight > 8) fail(`kill record cap ${maxKillsPerFight} outside 1..8 (hint is a uint8 bit mask)`);
+  if (fb.all & ~0x3ff) fail("kill facts must fit bits 0-9 of the kill word (docs/WIRE.md)");
   const rounds = j.scoring.rounds;
   if (rounds !== undefined && rounds !== ROUNDS) fail(`scoring.rounds must be ${ROUNDS}`);
   // Score bound: every total must fit euint16 with margin.
-  const maxKills = MAX_KILLS_PER_FIGHT * ROUNDS;
+  const maxKills = maxKillsPerFight * ROUNDS;
   const maxTotal =
     s.roundWin * ROUNDS +
     maxKills * (s.vulnHit + s.bountyBonus) +
     s.missionCap * s.missionKill * 2 +
     s.comeback + s.finalBlow + s.cleanSheet + s.jackpot + s.safetyNet + s.allInFail;
   if (maxTotal >= 1 << 15) fail(`score bound ${maxTotal} >= 2^15`);
-  return { vuln, mission, intrigue, styles, factMask: fb.all, factBits: fb.bits, s, maxTotal };
+  return { vuln, mission, intrigue, styles, factMask: fb.all, factBits: fb.bits, s, maxTotal, maxKillsPerFight };
 }
 
 function allInWindow(j: CardsJson): number {
@@ -212,6 +218,7 @@ ${c("CLEAN_SHEET_MAX_HITS", t.s.cleanSheetMaxHits)}
 ${c("JACKPOT", t.s.jackpot)}
 ${c("SAFETY_NET", t.s.safetyNet)}
     bool internal constant ALL_IN_ROUND6_ONLY = ${t.s.allInRound6Only ? "true" : "false"};
+    uint8 internal constant MAX_KILLS = ${t.maxKillsPerFight};
     uint8 internal constant UPGRADE_CATALOG = ${SIZES.upgrade};
     uint8 internal constant CURSE_CATALOG = ${SIZES.curse};
 
@@ -228,6 +235,7 @@ export function renderTs(j: CardsJson) {
     version: j.version,
     factBits: t.factBits,
     factMask: t.factMask,
+    maxKills: t.maxKillsPerFight,
     scoring: t.s,
     styles: t.styles,
     vulnMask: t.vuln,
@@ -249,6 +257,7 @@ export type CardsData = {
   version: string;
   factBits: Record<FactName, number>;
   factMask: number;
+  maxKills: number;
   scoring: Record<${Object.keys(t.s).map((n) => JSON.stringify(n)).join(" | ")}, number>;
   styles: string[];
   vulnMask: number[];

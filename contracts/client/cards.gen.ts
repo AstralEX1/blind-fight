@@ -5,6 +5,7 @@ export type CardsData = {
   version: string;
   factBits: Record<FactName, number>;
   factMask: number;
+  maxKills: number;
   scoring: Record<"roundWin" | "vulnHit" | "bountyBonus" | "missionKill" | "missionCap" | "missionCapSabotaged" | "allInFail" | "comeback" | "finalBlow" | "cleanSheet" | "cleanSheetMaxHits" | "jackpot" | "safetyNet" | "allInRound6Only", number>;
   styles: string[];
   vulnMask: number[];
@@ -27,6 +28,7 @@ export const CARDS: CardsData = {
     "FLAWLESS": 9
   },
   "factMask": 1023,
+  "maxKills": 4,
   "scoring": {
     "roundWin": 4,
     "vulnHit": 2,

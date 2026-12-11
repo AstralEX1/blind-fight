@@ -22,6 +22,7 @@ library CardTable {
     uint16 internal constant JACKPOT = 4;
     uint16 internal constant SAFETY_NET = 3;
     bool internal constant ALL_IN_ROUND6_ONLY = true;
+    uint8 internal constant MAX_KILLS = 4;
     uint8 internal constant UPGRADE_CATALOG = 16;
     uint8 internal constant CURSE_CATALOG = 8;
 

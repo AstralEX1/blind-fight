@@ -16,7 +16,7 @@ import {CardTable} from "./CardTable.sol";
 contract BlindFight is ZamaEthereumConfig, EIP712 {
     // ---------------------------------------------------------------- constants
     uint8 public constant ROUNDS = 6;
-    uint8 public constant MAX_KILLS = 8;
+    uint8 public constant MAX_KILLS = CardTable.MAX_KILLS; // cards.json killFactEncoding (S5)
     uint8 public constant NONE = 255;
     uint64 public constant LOCK_WINDOW = 120;
     uint64 public constant REPORT_WINDOW = 600;

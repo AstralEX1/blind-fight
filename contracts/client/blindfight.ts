@@ -4,13 +4,14 @@
 import { encodePacked, keccak256 } from "viem";
 
 export const ROUNDS = 6;
-export const MAX_KILLS = 8;
 export const NONE = 255;
 export const SECRET_ROUNDS = [1, 2, 6] as const;
 export type SecretCategory = 0 | 1 | 2; // 0 Vulnerability, 1 Mission, 2 Intrigue
 
 export { CARDS } from "./cards.gen";
 import { CARDS, FactName } from "./cards.gen";
+
+export const MAX_KILLS = CARDS.maxKills; // cards.json killFactEncoding (S5)
 export type { FactName } from "./cards.gen";
 
 /** Intrigue rule kinds (CardTable.intrigue, scripts/gen-cards.ts KINDS). */

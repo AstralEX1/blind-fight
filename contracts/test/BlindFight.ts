@@ -24,6 +24,7 @@ import {
   NONE,
   botPublicStyle,
   lastKillerOf,
+  MAX_KILLS,
 } from "../client/blindfight";
 
 const N_CURSE = Number(process.env.N_CURSE ?? 8);
@@ -175,7 +176,7 @@ describe("BlindFight (mock)", function () {
         await send("prepareScore", c.prepareScore(id));
       }
       if (round === 3) await send("lockCurseBan", c.connect(alice).lockCurseBan(id, 2));
-      const kills = randomKills(r, 8);
+      const kills = randomKills(r, MAX_KILLS);
       const winner = round % 3 === 0 ? 2 : round % 2;
       if (winner < 2) wins[winner]++;
       if (round === 6) round6Winner = winner as 0 | 1 | 2;
@@ -297,7 +298,7 @@ describe("BlindFight (mock)", function () {
           await (await c.connect(alice).draft(id, 6, maskPick(iSlot, padVals[2]))).wait();
           await (await c.prepareScore(id)).wait();
         }
-        const kills = randomKills(r, 1 + Math.floor(r() * 8));
+        const kills = randomKills(r, 1 + Math.floor(r() * MAX_KILLS));
         const winner = Math.floor(r() * 3);
         if (winner < 2) wins[winner]++;
         if (round === 6) r6 = winner as 0 | 1 | 2;
@@ -376,15 +377,14 @@ describe("BlindFight (mock)", function () {
     const missBit = CARDS.factMask & ~botVulnMask;
     const kills: Kill[] = [
       { facts: hitBit, killer: 0 },
-      { facts: missBit & -missBit, killer: 0 },
       { facts: 1, killer: 1 },
       { facts: 0, killer: 0, selfOut: true }, // self-out: ignored
       { facts: hitBit | (missBit & -missBit), killer: 0 },
-    ];
+    ]; // at most MAX_KILLS = 4 records (S5)
     await (await c.connect(alice).report(id, 1, 0, kills.map(encodeKill), "0x", "0x")).wait();
     const h = await c.hintOf(id, 1, 0);
-    expect(await user8(h, alice)).to.eq(0b10001);
-    expect(killerHint(0, botVuln, kills)).to.eq(0b10001);
+    expect(await user8(h, alice)).to.eq(0b1001);
+    expect(killerHint(0, botVuln, kills)).to.eq(0b1001);
     expect(await dbg8((await c.getSeat(id, 1)).hitsOn)).to.eq(2);
     await expectRejected(fhevm.userDecryptEuint(FhevmType.euint8, h, addr, bob));
     expect(await c.hintOf(id, 1, 1)).to.eq(ethers.ZeroHash);
@@ -402,7 +402,7 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(alice).draft(id, 1, 0)).to.be.revertedWithCustomError(c, "AlreadyDone");
     await expect(c.connect(alice).report(id, 2, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadRound");
     await expect(c.connect(alice).report(id, 1, 3, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
-    await expect(c.connect(alice).report(id, 1, 0, new Array(9).fill(1), "0x", "0x")).to.be.revertedWithCustomError(
+    await expect(c.connect(alice).report(id, 1, 0, new Array(MAX_KILLS + 1).fill(1), "0x", "0x")).to.be.revertedWithCustomError(
       c,
       "BadReport",
     );
@@ -640,13 +640,18 @@ describe("BlindFight (mock)", function () {
     console.log(`      Intrigue rules covered: ${[...seen].sort()}`);
     expect(seen.size).to.eq(8);
   });
-  it("generator and contract share the kill bound", async function () {
-    const { MAX_KILLS_PER_FIGHT } = await import("../scripts/gen-cards");
+  it("S5: cards.json, generator, contract and client share one kill record cap", async function () {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "cards", "cards.json"), "utf8"));
+    const cap = Number(/Max (\d+) kill records per round report/.exec(j.killFactEncoding)![1]);
+    expect(cap).to.eq(4);
+    expect(CARDS.maxKills).to.eq(cap);
+    expect(MAX_KILLS).to.eq(cap);
+    expect(Number(await c.MAX_KILLS())).to.eq(cap);
     const { id } = await newBotMatch(alice, [0, 0, 0]);
     await (await c.connect(alice).draft(id, 1, maskPick(0, 0))).wait();
-    await (await c.connect(alice).report(id, 1, 0, new Array(MAX_KILLS_PER_FIGHT).fill(1), "0x", "0x")).wait();
+    await (await c.connect(alice).report(id, 1, 0, new Array(cap).fill(1), "0x", "0x")).wait();
     await (await c.connect(alice).draft(id, 2, maskPick(0, 0))).wait();
-    await expect(c.connect(alice).report(id, 2, 0, new Array(MAX_KILLS_PER_FIGHT + 1).fill(1), "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
+    await expect(c.connect(alice).report(id, 2, 0, new Array(cap + 1).fill(1), "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
   });
 
   it("S6: a zero-fact kill is the last kill; a self-out after it does not move lastKiller", async function () {
