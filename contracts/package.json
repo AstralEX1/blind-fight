@@ -10,10 +10,11 @@
   "dependencies": {
     "@fhevm/mock-utils": "^0.4.2",
     "@fhevm/solidity": "^0.14.9",
-    "encrypted-types": "^0.0.4",
+    "@openzeppelin/contracts": "5.1.0",
+    "@tanstack/query-core": "^5.108.7",
     "@zama-fhe/sdk": "4.0.0-alpha.15",
-    "viem": "^2.58.10",
-    "@tanstack/query-core": "^5.108.7"
+    "encrypted-types": "^0.0.4",
+    "viem": "^2.58.10"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
@@ -62,9 +63,11 @@
     "test": "hardhat test",
     "test:sepolia": "hardhat test --network sepolia",
     "typechain": "cross-env TS_NODE_TRANSPILE_ONLY=true hardhat typechain",
-    "deploy:sepolia": "hardhat deploy --network sepolia --tags SealedBuildRegistry",
+    "deploy:sepolia": "hardhat deploy --network sepolia --tags BlindFight",
     "typecheck:client": "tsc --noEmit -p client/tsconfig.json",
-    "copy-worker": "mkdir -p public && cp node_modules/@zama-fhe/sdk/dist/esm/encrypt.worker.js public/"
+    "copy-worker": "mkdir -p public && cp node_modules/@zama-fhe/sdk/dist/esm/encrypt.worker.js public/",
+    "gen:cards": "ts-node scripts/gen-cards.ts",
+    "smoke:sepolia": "hardhat run scripts/sepolia-smoke.ts --network sepolia"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",

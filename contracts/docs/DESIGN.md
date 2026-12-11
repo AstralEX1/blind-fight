@@ -1,6 +1,25 @@
 # BLIND FIGHT contracts: design
 
-Status: draft for the Sol xhigh review (round 1). Scope: the Zama FHEVM contract `BlindFight` on Sepolia and its client SDK.
+Status: reviewed (round 1: CHANGES, full text in `docs/review-r1.md`); built as `contracts/BlindFight.sol`. Section 0 lists where the build differs from sections 1-12; section 0 wins. Scope: the Zama FHEVM contract `BlindFight` on Sepolia and its client SDK.
+
+## 0. As built (review round 1 applied)
+
+| Review finding | As built |
+|---|---|
+| P0 public Curse roll lets a player choose the Curse | Curse coins moved to the contract-only `privateDraws` (bits 12-13). `lockCurseBan(id, ban)` takes the public ban, computes the result slot with the same ban circuit as Vulnerability, and makes only the result public. Bot ban = contract-only draw (bits 14-15), never chosen by the human. Allowed until the report of fight 3. **Flow change, needs Alex (D-log proposal D-A1-1):** the client sends the ban before fight 4 and reads the result ~10-20 s later, so the ban screen must move one round earlier (round-3 screen) or the Curse applies one fight later. `publicSeed` no longer carries Curse coins. |
+| P1 split `finalReport` | `report(6)` + background `prepareScore` (static decode, after the Intrigue draft) + short `finalize`. `report` is always its own tx; `draft` never folds a report. |
+| P1 bot-mode hint oracle | Not fixed in the contract (bot mode: the browser attests facts, so it can probe the bot Vulnerability mask with fake kills). Claim wording: "no account has ACL access to the bot's secrets", not "nobody can learn them". Open risk R-A1-2. |
+| P2 `secretSeed` exposes the 4 Mission reserve cards | Accepted; listed in §10 intended disclosures. The reserve *index* stays contract-only. |
+| P2 bot style narrows the Mission | Style is 2 bits (4 styles × exactly 2 Missions, enforced by `scripts/gen-cards.ts`). |
+| P2 affine deals only 64 permutations | Secret pools keep the affine deal (per-position uniform, distinct). Public deals use a keccak sort: `shuffle(seed, domain, n)` (Solidity view = `client/blindfight.ts`). Upgrade domain 1 (round 3 = order[0..3], round 5 = order[4..7]); Curse domain 2 (order[0..2]). |
+| P2 type widths | Rewards, bonus, gains, score are euint16; `reward << 1` and `mul` on euint16. Generator bounds-checks; `target ≥ 1`. |
+| P2 PvP report authority | `recover(sigA)==seatA`, `recover(sigB)==seatB` (OZ ECDSA, high-s rejected); `killsHash = keccak256(abi.encodePacked(uint32[]))` computed on chain (elements padded to 32 bytes); kill words with bits ≥ 18 revert; `lockPick` reverts after the lock window; `openedAt` resets after every draft and report. A loser can refuse to sign and force `abort` (no stakes). |
+| P3 pad replay | `usedPad[handle]` mapping; reuse reverts `PadReused`. |
+| P3 handle determinism | Granted handles are distinct op outputs; test asserts no granted handle equals a bot / contract-only handle. |
+
+Measured (mock, `docs/gas-hcu-mock.json`, 8 kills per fight): max global HCU 3.81 M (`report` fight 6), max depth 1.09 M (`draft` round 1), max gas 5.61 M (`draft` round 2). All under the gates (10 M / 2.5 M / 6 M). Live Sepolia HCU limits read by the reviewer: 20 M per tx, 5 M depth. Sepolia numbers: `docs/sepolia-smoke.json`.
+
+Breakdown and disclosure: `discloseBreakdown(id)` after `finalize` grants each human seat its own breakdown and makes the bot's cards and breakdown public (bot mode). `disclose(id)` = PvP opt-in after settlement.
 Frozen inputs: `context/concepts/blind-fight-architecture.md` (rev 2 + "all deals pre-generated with FHE"), `context/10-build/research/21-sol-blind-fight-review.md` (Mission Hunt parts ignored), `context/10-build/research/20-official-resources.md` (platform facts).
 Toolchain: Hardhat 2.28 + `@fhevm/solidity` 0.14.9 + `@fhevm/hardhat-plugin` 0.13.0-1 (proven in the spike). Base contract `ZamaEthereumConfig`. No proxy, no owner, no admin function. The deployer has no decrypt path.
 

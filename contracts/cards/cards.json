@@ -1,0 +1,58 @@
+{
+  "version": "placeholder-1",
+  "note": "PLACEHOLDER card data for the contract until A2 delivers context/10-build/cards/cards.json. Swap = replace this file, run `npm run gen:cards`, run tests.",
+  "facts": [
+    { "bit": 0, "id": "zone_nw" },
+    { "bit": 1, "id": "zone_ne" },
+    { "bit": 2, "id": "zone_sw" },
+    { "bit": 3, "id": "zone_se" },
+    { "bit": 4, "id": "airborne" },
+    { "bit": 5, "id": "close_range" },
+    { "bit": 6, "id": "bounced_bullet" },
+    { "bit": 7, "id": "after_block" }
+  ],
+  "scoring": { "roundWinPoints": 3 },
+  "vulnerability": [
+    { "id": 0, "name": "Airborne", "facts": ["airborne"], "points": 2 },
+    { "id": 1, "name": "Close range", "facts": ["close_range"], "points": 2 },
+    { "id": 2, "name": "Bounced", "facts": ["bounced_bullet"], "points": 3 },
+    { "id": 3, "name": "After block", "facts": ["after_block"], "points": 2 },
+    { "id": 4, "name": "High ground", "facts": ["zone_nw", "zone_ne"], "points": 2 },
+    { "id": 5, "name": "Low ground", "facts": ["zone_sw", "zone_se"], "points": 1 },
+    { "id": 6, "name": "West side", "facts": ["zone_nw", "zone_sw"], "points": 1 },
+    { "id": 7, "name": "East side", "facts": ["zone_ne", "zone_se"], "points": 1 }
+  ],
+  "mission": [
+    { "id": 0, "name": "Kill airborne", "facts": ["airborne"], "reward": 4, "target": 2, "style": 0 },
+    { "id": 1, "name": "Kill close", "facts": ["close_range"], "reward": 4, "target": 2, "style": 0 },
+    { "id": 2, "name": "Bank shot", "facts": ["bounced_bullet"], "reward": 5, "target": 1, "style": 1 },
+    { "id": 3, "name": "Counter kill", "facts": ["after_block"], "reward": 4, "target": 2, "style": 1 },
+    { "id": 4, "name": "Rule the sky", "facts": ["zone_nw", "zone_ne"], "reward": 4, "target": 2, "style": 2 },
+    { "id": 5, "name": "Ground war", "facts": ["zone_sw", "zone_se"], "reward": 3, "target": 3, "style": 2 },
+    { "id": 6, "name": "West front", "facts": ["zone_nw", "zone_sw"], "reward": 3, "target": 2, "style": 3 },
+    { "id": 7, "name": "East front", "facts": ["zone_ne", "zone_se"], "reward": 3, "target": 2, "style": 3 }
+  ],
+  "intrigue": [
+    { "id": 0, "name": "Comeback", "kind": "COMEBACK", "param": 4 },
+    { "id": 1, "name": "Insurance", "kind": "INSURANCE", "param": 1 },
+    { "id": 2, "name": "All In", "kind": "ALL_IN", "param": 3 },
+    { "id": 3, "name": "Sabotage", "kind": "SABOTAGE", "param": 3 },
+    { "id": 4, "name": "Final Blow", "kind": "FINAL_BLOW", "param": 3 },
+    { "id": 5, "name": "Sky Hunter", "kind": "HUNTER", "param": 2, "facts": ["airborne"] },
+    { "id": 6, "name": "Close Hunter", "kind": "HUNTER", "param": 2, "facts": ["close_range"] },
+    { "id": 7, "name": "Double Insurance", "kind": "INSURANCE", "param": 2 }
+  ],
+  "upgrade": [
+    { "id": 0, "name": "Double Jump" }, { "id": 1, "name": "Dash" }, { "id": 2, "name": "Ricochet" },
+    { "id": 3, "name": "Shield" }, { "id": 4, "name": "Lifesteal" }, { "id": 5, "name": "Shockwave" },
+    { "id": 6, "name": "Big Bullet" }, { "id": 7, "name": "Fast Reload" }, { "id": 8, "name": "Extra Ammo" },
+    { "id": 9, "name": "Bouncy" }, { "id": 10, "name": "Speed" }, { "id": 11, "name": "Tank" },
+    { "id": 12, "name": "Homing" }, { "id": 13, "name": "Spread" }, { "id": 14, "name": "Phoenix" },
+    { "id": 15, "name": "Glass Cannon" }
+  ],
+  "curse": [
+    { "id": 0, "name": "Frail" }, { "id": 1, "name": "Heavy" }, { "id": 2, "name": "Slow Reload" },
+    { "id": 3, "name": "Recoil" }, { "id": 4, "name": "Short Jump" }, { "id": 5, "name": "Small Clip" },
+    { "id": 6, "name": "Slow" }, { "id": 7, "name": "Shaky Aim" }
+  ]
+}
