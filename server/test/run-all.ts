@@ -1,7 +1,7 @@
 // npm test: every multiplayer check in sequence; exits non-zero if any fails.
 //  1. determinism.ts  — the shared sim is deterministic and snapshot-complete on every map
 //  2. unit.ts         — EIP-712 vector, signatures, snapshot deltas, report replay, match flow
-//  3. harness.ts      — real Room + real NetSession over simulated TCP links (50/100/200 ms, 0/2/5% loss) + gates
+//  3. harness.ts      — real Room + real NetSession over simulated TCP links (0/50/100/200 ms x 0/2/5% loss) + gates
 //  4. e2e-ws.ts       — real server process + two socket clients: lobby create/join, errors, resume, fights
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -22,7 +22,7 @@ run('unit.ts');
 
 console.log('\n=== harness.ts (matrix, 60 s per scenario, TCP fast-retransmit model; last row = 200 ms min-RTO worst case)');
 const rows: ScenarioResult[] = [];
-for (const [rtt, loss] of [[0, 0], [50, 0], [50, 0.02], [100, 0], [100, 0.02], [100, 0.05], [200, 0], [200, 0.02]] as const) {
+for (const rtt of [0, 50, 100, 200]) for (const loss of [0, 0.02, 0.05]) {
   rows.push(runScenario(rtt, rtt / 10, loss, 60));
 }
 process.argv.push('--rto');
@@ -41,6 +41,13 @@ for (const r of rows) {
 if (gates) failed++;
 console.log(`harness gates: ${gates ? gates + ' FAILED' : 'all passed'}`);
 console.log('JSON ' + JSON.stringify(rows));
+
+// Negative check: a server that forges one input of seat 0 per fight must be refused by seat 0 every time.
+process.argv.splice(process.argv.indexOf('--rto'), 1);
+const t = runScenario(0, 0, 0, 30, 42, { snapEvery: 1, inputBatch: 1, tamper: true });
+const tamperOk = t.fights > 0 && t.failBySeat[0] === t.fights && t.failBySeat[1] === 0;
+console.log(`${tamperOk ? 'ok  ' : 'FAIL'} forged-input server: seat 0 refused ${t.failBySeat[0]}/${t.fights} fights, seat 1 refused ${t.failBySeat[1]}`);
+if (!tamperOk) failed++;
 
 run('e2e-ws.ts', '--fights=3');
 console.log(`\nRESULT: ${failed ? failed + ' suite(s) FAILED' : 'all multiplayer suites passed'}`);

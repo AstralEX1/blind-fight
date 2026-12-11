@@ -71,20 +71,23 @@ export function typedDigest(domain: Domain, primary: string, types: Types, messa
 
 // ---------- fight report ----------
 
-/** PROPOSED to A1: the struct the contract's `report()` recovers. matchId = keccak256(lobby code) until A1's id exists. */
+/** A1's struct, exactly as `BlindFight.REPORT_TYPEHASH` (feat/contracts-scaffold @ fda8769). */
 export const REPORT_TYPES: Types = {
   FightReport: [
-    { name: 'matchId', type: 'bytes32' },
+    { name: 'matchId', type: 'uint256' },
     { name: 'round', type: 'uint8' },
     { name: 'winner', type: 'uint8' },
-    { name: 'kills', type: 'uint32[]' },
-    { name: 'ticks', type: 'uint32' },
-    { name: 'stateHash', type: 'bytes32' },
+    { name: 'killsHash', type: 'bytes32' },
   ],
 };
-export const matchIdOf = (code: string): string => hex(kec(te.encode(`blindfight:${code}`)));
+/** Placeholder on-chain id until the lobby binds the id from A1's match-creation event (DESIGN.md §6). */
+export const matchIdOf = (code: string): bigint => BigInt(hex(kec(te.encode(`blindfight:${code}`))));
+/** keccak256(abi.encodePacked(uint16[])): Solidity pads each array element to 32 bytes (A1 client `killsHash`). */
+export const killsHash = (words: number[]): string => hex(kec(concat(...words.map((w) => word(BigInt(w & 0xffff))))));
+/** Bound on-chain ids per lobby code (set by the room when the match exists on chain). */
+export const boundIds = new Map<string, bigint>();
 export function reportMessage(r: FightReport): Record<string, unknown> {
-  return { matchId: matchIdOf(r.match), round: r.n, winner: r.winner, kills: r.kills, ticks: r.ticks, stateHash: hex(kec(te.encode(r.hash))) };
+  return { matchId: boundIds.get(r.match) ?? matchIdOf(r.match), round: r.n, winner: r.winner, killsHash: killsHash(r.kills) };
 }
 export function reportDigest(r: FightReport, d: { chainId: number; contract: string }): Uint8Array {
   return typedDigest({ name: 'BlindFight', version: '1', chainId: d.chainId, verifyingContract: d.contract }, 'FightReport', REPORT_TYPES, reportMessage(r));

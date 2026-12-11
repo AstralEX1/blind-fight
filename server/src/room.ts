@@ -9,19 +9,24 @@ import type { MapData } from '../../game/src/sim/map';
 import { hopDistances } from '../../game/src/sim/nav';
 import { TILE } from '../../game/src/sim/constants';
 import { MatchFlow, type FightSetup } from '../../game/src/net/match';
-import { END_S, INTRO_S, PICK_S, RECONNECT_S, SNAP_EVERY, packInput, unpackInput } from '../../game/src/net/protocol';
+import { END_S, INTRO_S, PICK_S, RECONNECT_S, SNAP_EVERY, packInput, unpackInput, isWireInput } from '../../game/src/net/protocol';
 import type { ClientMsg, LobbyState, SeatInfo, ServerMsg, WireInput } from '../../game/src/net/protocol';
 import { crateStartOf, encodeWorld } from '../../game/src/net/snapshot';
 import { SnapDiffer } from '../../game/src/net/delta';
 import { KillTracker, buildReport, type FightReport } from '../../game/src/net/report';
-import { verifyReportSig } from '../../game/src/net/sign';
+import { verifyReportSig, boundIds } from '../../game/src/net/sign';
 
 export interface Conn { send(m: ServerMsg): void; close(): void }
 
 const HZ = Math.round(1 / DT);
 /** Jitter buffer depth limit (ticks). */
 const MAX_WANT = 4;
+/** Consecutive ticks without input after which a seat's held input is dropped to idle (250 ms). */
+const STALE_TICKS = 15;
 const MAX_QUEUE = 40;
+/** A connected seat that sends no input for this long in a live fight (tab hidden, phone locked) counts as away:
+ *  the fight freezes and the reconnect grace runs, exactly as for a dropped socket. */
+const AWAY_S = 3;
 
 interface Seat {
   info: SeatInfo;
@@ -34,6 +39,10 @@ interface Seat {
   calm: number;
   over: number;
   hungry: boolean;
+  starveN: number;
+  /** Live-fight ticks since the last input message; `away` = treated as offline. */
+  silentT: number;
+  away: boolean;
   applied: WireInput[];
   sentApplied: number;
   offlineT: number;
@@ -67,6 +76,10 @@ export class Room {
   /** Fixed seed for tests (harness): same match every run. */
   seedOverride: number | null = null;
   /** EIP-712 domain fields used to verify report signatures (chain id, contract). */
+  /** The last fight's end message, resent to a seat that resumes before it saw it. */
+  lastEnd: Extract<ServerMsg, { t: 'end' }> | null = null;
+  /** On-chain match id bound by the host ('' = not bound; reports are signed over the placeholder id). */
+  boundId = '';
   domain = { chainId: 11155111, contract: '0x0000000000000000000000000000000000000000' };
 
   constructor(public code: string) {}
@@ -90,7 +103,7 @@ export class Room {
     if (i === null) return null;
     this.seats[i] = {
       info: { name: clean(name), look, addr: typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr) ? addr : undefined, online: true },
-      token: randomBytes(16).toString('hex'), conn, q: [], last: { ...IDLE_INPUT }, ack: 0, want: 1, calm: 0, over: 0, hungry: false,
+      token: randomBytes(16).toString('hex'), conn, q: [], last: { ...IDLE_INPUT }, ack: 0, want: 1, calm: 0, over: 0, hungry: false, starveN: 0, silentT: 0, away: false,
       applied: [], sentApplied: 0, offlineT: 0, rematch: false, msgs: 0, differ: new SnapDiffer(),
     };
     this.broadcastLobby();
@@ -106,9 +119,13 @@ export class Room {
         s.conn = conn;
         s.info.online = true;
         s.offlineT = 0;
+        s.away = false;
+        s.silentT = 0;
         s.q = [];
         this.sendLobby(i);
         this.broadcast({ t: 'peer', seat: i, online: true, graceS: 0 });
+        // a seat that dropped across a fight end still needs that fight's report to verify and sign it
+        if (this.lastEnd && this.phase !== 'fight' && this.phase !== 'intro') this.send(i, this.lastEnd);
         // Bring the returning seat to the current state.
         if (this.fight && (this.phase === 'intro' || this.phase === 'fight' || this.phase === 'ending')) this.sendFight(i, true);
         if (this.phase === 'pick' && this.pickFor) this.send(i, { t: 'pick', seat: this.pickFor.loser, options: this.pickFor.options, deadlineS: Math.max(1, (PICK_S * HZ - this.timer) / HZ) });
@@ -118,6 +135,9 @@ export class Room {
     }
     return null;
   }
+
+  /** True if `conn` is the seat's current connection (a superseded socket's late messages are ignored). */
+  owns(seat: 0 | 1, conn: Conn): boolean { return this.seats[seat]?.conn === conn; }
 
   drop(conn: Conn): void {
     for (const i of [0, 1] as const) {
@@ -145,11 +165,14 @@ export class Room {
     switch (m.t) {
       case 'in': {
         if (!this.fight || m.n !== this.fight.n || !Array.isArray(m.i) || m.i.length > 8) return;
-        const first = m.s | 0;
+        s.silentT = 0;
+        if (s.away) { s.away = false; s.info.online = true; s.offlineT = 0; this.broadcast({ t: 'peer', seat: seatIdx, online: true, graceS: 0 }); }
+        const first = Number.isInteger(m.s) && m.s > 0 ? m.s : 0;
+        if (!first || first > s.ack + 600) return; // no seq, or a jump far past anything this seat sent
         m.i.forEach((w, k) => {
           const seq = first + k;
           if (seq <= s.ack || s.q.some((x) => x.seq === seq)) return; // duplicate or already consumed
-          if (Array.isArray(w) && w.length === 3) s.q.push({ seq, inp: unpackInput(w as WireInput) });
+          if (isWireInput(w)) s.q.push({ seq, inp: unpackInput(w) });
         });
         s.q.sort((a, b) => a.seq - b.seq);
         if (s.q.length > MAX_QUEUE) s.q.splice(0, s.q.length - MAX_QUEUE);
@@ -184,6 +207,16 @@ export class Room {
       case 'ping':
         this.send(seatIdx, { t: 'pong', c: m.c, srv: Date.now() });
         return;
+      case 'bind': {
+        // Once per match, by the host (A1: seat A calls createPvP). Signatures over the placeholder id are dropped.
+        if (seatIdx !== 0 || this.boundId || typeof m.id !== 'string' || !/^[0-9]{1,78}$/.test(m.id)) return;
+        this.boundId = m.id;
+        boundIds.set(this.code, BigInt(m.id));
+        for (const r of this.reports) (r as FightReport & { sigs?: unknown }).sigs = [null, null];
+        if (this.fight) this.fight.sigs = [null, null];
+        this.broadcast({ t: 'bound', id: m.id });
+        return;
+      }
       case 'leave':
         this.forfeit(seatIdx);
         return;
@@ -194,6 +227,10 @@ export class Room {
 
   private startMatch(): void {
     for (const s of this.seats) if (s) s.rematch = false;
+    // a rematch is a new on-chain match: it needs a new bind
+    this.boundId = '';
+    this.lastEnd = null;
+    boundIds.delete(this.code);
     this.flow = new MatchFlow(this.seedOverride ?? randomInt(2 ** 31));
     this.reports = [];
     this.broadcastLobby();
@@ -206,7 +243,7 @@ export class Room {
     // Warm the drop-reach cache during the intro (an 18 ms BFS per spawn would otherwise land inside a fight tick).
     for (const sp of setup.map.spawns) hopDistances(world.map, Math.floor(sp.x / TILE), Math.floor(sp.y / TILE));
     this.fight = { ...setup, sim: world, template: setup.map, crate0: crateStartOf(world), tick: 0, deathTick: -1, kills: new KillTracker(), ev: [], reachSent: null, sigs: [null, null] };
-    for (const s of this.seats) if (s) { s.q = []; s.ack = 0; s.last = { ...IDLE_INPUT }; s.hungry = false; s.over = 0; s.applied = []; s.sentApplied = 0; s.differ.reset(); }
+    for (const s of this.seats) if (s) { s.q = []; s.ack = 0; s.last = { ...IDLE_INPUT }; s.hungry = false; s.over = 0; s.applied = []; s.sentApplied = 0; s.differ.reset(); s.silentT = 0; }
     this.phase = 'intro';
     this.timer = 0;
     for (const i of [0, 1] as const) this.sendFight(i, false);
@@ -217,11 +254,14 @@ export class Room {
     this.send(i, {
       t: 'fight', n: f.n, worldId: f.world.id, map: f.map.name, seed: f.seed, stats: f.stats,
       cards: [[...this.flow!.picked[0]], [...this.flow!.picked[1]]], score: this.flow!.score(), introS: resume ? 0 : INTRO_S,
-      newWorld: f.newWorld, worldN: f.worldN,
+      newWorld: f.newWorld, worldN: f.worldN, ...(resume ? { at: this.seats[i]!.applied.length } : {}),
     });
     if (resume) {
       const s = this.seats[i]!;
       s.sentApplied = 0; // resend the whole applied-input log with the next snapshot
+      // the resumed client starts a new Predictor (seq from 1): restart this seat's input sequence with it
+      // and never repeat the old connection's held input: the seat stands idle until the new inputs arrive
+      s.ack = 0; s.q = []; s.hungry = false; s.starveN = 0; s.last = { ...IDLE_INPUT, aim: s.last.aim, crouch: false };
       s.differ.reset(); // and a full state
     }
   }
@@ -249,12 +289,21 @@ export class Room {
     let offline = false;
     for (const i of [0, 1] as const) {
       const s = this.seats[i];
-      if (s && !s.conn && this.phase !== 'waiting' && this.phase !== 'over') {
+      if (s && (!s.conn || s.away) && this.phase !== 'waiting' && this.phase !== 'over') {
         offline = true;
         if (++s.offlineT > RECONNECT_S * HZ) { this.forfeit(i); return; }
       }
     }
     if (offline && (this.phase === 'fight' || this.phase === 'ending' || this.phase === 'intro')) return;
+    if (this.phase === 'fight') {
+      for (const i of [0, 1] as const) {
+        const s = this.seats[i];
+        if (s && s.conn && !s.away && ++s.silentT > AWAY_S * HZ) {
+          s.away = true; s.info.online = false;
+          this.broadcast({ t: 'peer', seat: i, online: false, graceS: RECONNECT_S });
+        }
+      }
+    }
     this.timer++;
     if (this.phase === 'intro' && this.timer >= INTRO_S * HZ) { this.phase = 'fight'; this.timer = 0; }
     else if (this.phase === 'fight' || this.phase === 'ending') this.stepFight();
@@ -279,9 +328,11 @@ export class Room {
       s.ack = r.seq;
       this.onApply?.(idx, r.seq, this.fight!.tick + 1, r.inp);
     }
-    if (cur) { s.last = cur; s.hungry = false; }
+    if (cur) { s.last = cur; s.hungry = false; s.starveN = 0; }
     else {
-      s.last = { ...s.last, jumpPressed: false }; // starved: repeat the held input without a new edge
+      // Starved: repeat the held input without a new edge. After STALE_TICKS without input (tab hidden, phone
+      // locked, connection stalled) the seat goes idle, so a held run/fire never continues on its own.
+      s.last = ++s.starveN > STALE_TICKS ? { ...IDLE_INPUT, aim: s.last.aim, crouch: false } : { ...s.last, jumpPressed: false };
       this.stats.starved++;
       // one step deeper per starvation episode (not per starved tick); no stall before the first input arrives
       if (s.ack > 0 && !s.hungry) s.want = Math.min(s.want + 1, MAX_WANT);
@@ -338,7 +389,8 @@ export class Room {
     f.report = report;
     this.reports.push(report);
     const next = this.flow!.endFight(report.winner);
-    this.broadcast({ t: 'end', n: f.n, winner: report.winner, k: f.tick, score: this.flow!.score(), report });
+    this.lastEnd = { t: 'end', n: f.n, winner: report.winner, k: f.tick, score: this.flow!.score(), report, log: [this.seats[0]!.applied, this.seats[1]!.applied] };
+    this.broadcast(this.lastEnd);
     this.timer = 0;
     if (next.kind === 'next') this.startFight();
     else if (next.kind === 'pick') {

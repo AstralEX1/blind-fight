@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { DT } from '../../game/src/sim/constants';
 import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
+import { RULES } from '../../game/src/net/match';
 import { Room, type Conn } from './room';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../game/dist');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
+// Test only: shorter matches for browser runs (the client's score UI reads the server's Score, not RULES).
+if (process.env.ROUNDS_TO_WIN) RULES.roundsToWin = Math.max(1, Number(process.env.ROUNDS_TO_WIN) | 0);
 const rooms = new Map<string, Room>();
 let bytesOut = 0, bytesIn = 0, maxTickMs = 0, tickMsSum = 0, ticks = 0;
 
@@ -55,6 +58,8 @@ wss.on('connection', (ws) => {
   const conn: Conn = {
     send(m: ServerMsg) {
       if (ws.readyState !== WebSocket.OPEN) return;
+      // a client that cannot keep up (≈ 25 s of snapshots buffered) is cut; it resumes with a full state
+      if (ws.bufferedAmount > 1 << 20) { ws.terminate(); return; }
       const s = JSON.stringify(m);
       bytesOut += s.length;
       ws.send(s);
@@ -63,6 +68,7 @@ wss.on('connection', (ws) => {
   };
   const fail = (code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg', text: string) => conn.send({ t: 'err', code, text });
   ws.on('message', (data) => {
+    alive.set(ws, true);
     const str = data.toString();
     bytesIn += str.length;
     // Flood guard: a client sends ~61 msgs/s; drop the connection above 200/s.
@@ -95,12 +101,25 @@ wss.on('connection', (ws) => {
       }
       return;
     }
-    if (seat !== null) room.onMessage(seat, m);
+    if (seat !== null && room.owns(seat, conn)) room.onMessage(seat, m);
   });
+  ws.on('error', () => ws.terminate());
   ws.on('close', () => {
     if (room) room.drop(conn);
   });
+  // Liveness: a socket that misses two protocol pings (no FIN from a killed tab or a lost phone link) is closed.
+  alive.set(ws, true);
+  ws.on('pong', () => alive.set(ws, true));
 });
+
+const alive = new WeakMap<WebSocket, boolean>();
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.get(ws)) { ws.terminate(); continue; }
+    alive.set(ws, false);
+    ws.ping();
+  }
+}, 2000);
 
 // One ticker for all rooms; the accumulator holds the long-run rate at exactly 60 Hz.
 let last = performance.now(), acc = 0;

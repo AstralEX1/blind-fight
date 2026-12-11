@@ -3,13 +3,13 @@
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { Bot, BOT_PRESETS } from '../../game/src/sim/bot';
 import { DT } from '../../game/src/sim/constants';
-import { makeWorld, step } from '../../game/src/sim/world';
+import { IDLE_INPUT, makeWorld, step } from '../../game/src/sim/world';
 import { WORLDS } from '../../game/src/sim/worlds';
 import { SnapDiffer, mergeSnap } from '../../game/src/net/delta';
 import { MatchFlow } from '../../game/src/net/match';
 import { packInput, unpackInput, quantize } from '../../game/src/net/protocol';
 import { KillTracker, buildReport, replayReport, sameReport } from '../../game/src/net/report';
-import { addressOf, hex, recoverAddress, signReport, typedDigest, verifyReportSig } from '../../game/src/net/sign';
+import { addressOf, hex, recoverAddress, reportDigest, signReport, typedDigest, verifyReportSig } from '../../game/src/net/sign';
 import { crateStartOf, encodeWorld, worldHash, applyWorld } from '../../game/src/net/snapshot';
 
 let fails = 0;
@@ -84,11 +84,27 @@ const ok = (name: string, cond: boolean, detail = '') => {
   ok('client replay of the input log = server fight report', replayOk === replays, `${replayOk}/${replays} maps`);
 }
 
-// 4. Report signature: sign, verify, reject a changed report.
+// 3b. Wire inputs are canonical: pack(unpack(w)) == w for every aim (the server logs pack(applied) and steps applied).
+{
+  let bad = 0;
+  for (let a = -3.3; a <= 3.3; a += 0.00005) {
+    const w = packInput({ ...IDLE_INPUT, aim: a });
+    const w2 = packInput(unpackInput(w));
+    if (w2[2] !== w[2]) bad++;
+  }
+  ok('wire input round trip is exact for every aim (incl. ±π)', bad === 0, `${bad} non-canonical aims`);
+}
+
+// 4. Report signature: A1's FightReport struct (golden digest from viem hashTypedData, A1's client library),
+//    sign, verify, reject a changed report.
+{
+  const g = { match: 'ABCDEF', n: 3, winner: 1 as const, kills: [0x8000 | 0b101001, 0x0008, 0], ticks: 900, hash: 'x' };
+  ok('report digest = viem hashTypedData (A1 struct)', hex(reportDigest(g, { chainId: 11155111, contract: '0x1111111111111111111111111111111111111111' })) === '0x344c747cda44d3a23b797d0f87116b604715d315fce13b1007f1e585a12c1e0a');
+}
 {
   const key = new Uint8Array(32).fill(7);
   const addr = addressOf(key);
-  const rep = { match: 'ABCDEF', n: 3, winner: 1 as const, kills: [0x20001], ticks: 900, hash: 'deadbeef' };
+  const rep = { match: 'ABCDEF', n: 3, winner: 1 as const, kills: [0x8001], ticks: 900, hash: 'deadbeef' };
   const d = { chainId: 11155111, contract: '0x1111111111111111111111111111111111111111' };
   const sig = signReport(rep, d, key);
   ok('report signature verifies for the signer', verifyReportSig(rep, d, sig, addr));

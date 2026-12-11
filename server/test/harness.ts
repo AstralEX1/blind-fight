@@ -24,7 +24,7 @@ const mkLink = (): Link => ({ q: [], lastAt: 0, bytes: 0, msgs: 0 });
 
 export interface ScenarioResult {
   rtt: number; jitter: number; loss: number; secs: number;
-  fights: number; verified: number; verifyFail: number; signed: number;
+  fights: number; verified: number; verifyFail: number; failBySeat: number[]; signed: number;
   localResponseFrames: { pvp: number[]; bot: number[] };
   opponentViewMs: { p50: number; p95: number; max: number; n: number };
   corrLocalPx: { zeroPct: number; p50: number; p95: number; p99: number };
@@ -43,12 +43,19 @@ const pct = (a: number[], p: number) => {
 };
 const r1 = (x: number) => Math.round(x * 10) / 10;
 
-export function runScenario(rtt: number, jitter: number, loss: number, secs: number, seed = 42, cfg = { snapEvery: arg('snap', SNAP_EVERY), inputBatch: arg('batch', INPUT_BATCH) }): ScenarioResult {
+export function runScenario(rtt: number, jitter: number, loss: number, secs: number, seed = 42, cfg: { snapEvery: number; inputBatch: number; tamper?: boolean } = { snapEvery: arg('snap', SNAP_EVERY), inputBatch: arg('batch', INPUT_BATCH) }): ScenarioResult {
   const rnd = rng(seed);
   let now = 0;
   const room = new Room('HARNES');
   room.seedOverride = 12345;
   room.snapEvery = cfg.snapEvery;
+  if (cfg.tamper) {
+    // A dishonest server: at tick 120 of every fight it applies (and logs) an input seat 0 never sent.
+    // Step and log stay consistent, so only the client's provenance check can catch it.
+    const r = room as unknown as { takeInput: (s: unknown, i: 0 | 1) => PlayerInput };
+    const orig = r.takeInput.bind(room);
+    r.takeInput = (s, i) => { const v = orig(s, i); return i === 0 && room.fight?.tick === 120 ? { ...v, mx: 0.37, aim: 1.234, fire: true } : v; };
+  }
   const down: [Link, Link] = [mkLink(), mkLink()];
   const up: [Link, Link] = [mkLink(), mkLink()];
   // TCP loss recovery. 'fast' (default): fast retransmit after 3 duplicate ACKs, i.e. one RTT plus three later
@@ -196,6 +203,7 @@ export function runScenario(rtt: number, jitter: number, loss: number, secs: num
     fights: room.reports.length,
     verified: sessions.reduce((n, s) => n + s.verifiedOk, 0),
     verifyFail: sessions.reduce((n, s) => n + s.verifiedBad, 0),
+    failBySeat: sessions.map((s) => s.verifiedBad),
     signed,
     localResponseFrames: { pvp: hist(localResp), bot: hist(bot) },
     opponentViewMs: { p50: Math.round(pct(opponentView, 50)), p95: Math.round(pct(opponentView, 95)), max: Math.round(Math.max(0, ...opponentView)), n: opponentView.length },

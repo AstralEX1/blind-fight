@@ -2,7 +2,7 @@
 // (A1 `report(id, Report, sigA, sigB)`). Built from the sim's events by the server, and rebuilt by each
 // client from the applied-input log it received in the snapshots (replay), so a client signs only what it
 // has verified itself.
-import { DT } from '../sim/constants';
+import { DT, TILE } from '../sim/constants';
 import type { Stats } from '../sim/constants';
 import type { MapData } from '../sim/map';
 import { makeWorld, step, winnerOf } from '../sim/world';
@@ -14,27 +14,31 @@ import { crateStartOf, worldHash } from './snapshot';
  * PROVISIONAL kill-fact bits (bits 0-15). The final vocabulary belongs to A2 (cards) and A1 (contract);
  * this list only proves that the facts can be derived from authoritative sim state at the kill tick.
  */
+// Bit positions of A2's cards-v2 fact vocabulary (CARDS.md §2, A1 client/cards.gen.ts `factBits`).
+// PROVISIONAL computation: on merge with feat/blind-fight the sim's own `w.kills` (sim/killfacts.ts) replaces
+// KillTracker (buildReport() already prefers it); MELEE, BLAST and REBOUND need the hit source and stay 0 here.
 export const FACT = {
-  AIRBORNE: 1 << 0, // victim not on the ground
-  CLOSE: 1 << 1, // fighters closer than 160 px
-  LONG: 1 << 2, // fighters farther than 640 px
-  KILLER_AIR: 1 << 3, // killer not on the ground
-  EDGE: 1 << 4, // victim died at the screen edge / out of the world (edge damage)
-  HAZARD: 1 << 5, // victim died to a map hazard (saw, laser, lava, spikes)
-  BLOCKED: 1 << 6, // killer blocked a bullet in the last 1 s
-  LAST_BULLET: 1 << 7, // killer's magazine is empty after the kill
-  UNTOUCHED: 1 << 8, // killer took no damage this fight
+  MELEE: 1 << 0,
+  BLAST: 1 << 1,
+  WORLD: 1 << 2, // arena death (edge, hazard)
+  CLOSE: 1 << 3, // centres <= 6 tiles apart
+  LONG: 1 << 4, // centres >= 16 tiles apart
+  VICTIM_AIR: 1 << 5,
+  KILLER_AIR: 1 << 6,
+  REBOUND: 1 << 7,
+  BLOCK: 1 << 8, // killer blocked in the last 1 s
+  FLAWLESS: 1 << 9, // killer at full HP
 } as const;
 
 export interface Kill { tick: number; killer: 0 | 1; victim: 0 | 1; facts: number }
 
 export interface FightReport {
-  /** Lobby code, maps 1:1 to the on-chain match id (DESIGN.md §Chain binding). */
+  /** Lobby code. The signed matchId is the on-chain id bound to the lobby (sign.ts reportMessage). */
   match: string;
   /** Fight number in the match (1-based) = contract round of the report. */
   n: number;
   winner: 0 | 1;
-  /** A1 encoding: facts | killerSeat << 16 | victimSeat << 17. */
+  /** A1 kill words (uint16): facts | killerSeat << 15. */
   kills: number[];
   /** Last simulated tick of the fight. */
   ticks: number;
@@ -59,26 +63,36 @@ export class KillTracker {
         const victim = e.p, killer = e.by;
         const v = w.players[victim], k = w.players[killer];
         let f = 0;
-        if (!v.grounded) f |= FACT.AIRBORNE;
-        const d = Math.hypot(v.x - k.x, v.y - k.y);
-        if (d < 160) f |= FACT.CLOSE;
-        if (d > 640) f |= FACT.LONG;
-        if (!k.grounded) f |= FACT.KILLER_AIR;
-        if (this.lastCause[victim] === 'edge') f |= FACT.EDGE;
-        if (this.lastCause[victim] === 'hazard') f |= FACT.HAZARD;
-        if (tick - this.lastBlock[killer] <= Math.round(1 / DT)) f |= FACT.BLOCKED;
-        if (k.ammo === 0) f |= FACT.LAST_BULLET;
-        if (!this.hurt[killer]) f |= FACT.UNTOUCHED;
+        if (killer !== victim) {
+          const d = Math.hypot(v.x - k.x, v.y - k.y);
+          if (this.lastCause[victim] === 'edge' || this.lastCause[victim] === 'hazard') f |= FACT.WORLD;
+          if (d <= 6 * TILE) f |= FACT.CLOSE;
+          if (d >= 16 * TILE) f |= FACT.LONG;
+          if (!v.grounded) f |= FACT.VICTIM_AIR;
+          if (!k.grounded) f |= FACT.KILLER_AIR;
+          if (tick - this.lastBlock[killer] <= Math.round(1 / DT)) f |= FACT.BLOCK;
+          if (!this.hurt[killer]) f |= FACT.FLAWLESS;
+        }
         this.kills.push({ tick, killer, victim, facts: f });
       }
     }
   }
 }
 
-export const encodeKill = (k: Kill): number => (k.facts & 0xffff) | (k.killer << 16) | (k.victim << 17);
+/** Kill-word layout (A1 BlindFight.sol KILLER_BIT, MAX_KILLS). The ONLY place that defines it on this branch.
+ *  Pending A1 contract review: a self-out flag, proposed at bit 14 (then FACT_MASK becomes 0x3fff). */
+export const KILL_WORD = { FACT_MASK: 0x7fff, KILLER_SHIFT: 15, MAX_KILLS: 8 } as const;
+/** A1 kill word (uint16): facts in bits 0-14, killer seat in bit 15. facts = 0 marks a self-kill. */
+export const encodeKill = (k: { facts: number; killer: 0 | 1 }): number =>
+  ((k.facts & KILL_WORD.FACT_MASK) | (k.killer << KILL_WORD.KILLER_SHIFT)) & 0xffff;
+/** The contract's MAX_KILLS: report() reverts above it. */
+export const MAX_KILLS = KILL_WORD.MAX_KILLS;
 
 export function buildReport(match: string, n: number, w: World, ticks: number, kills: Kill[], template: MapData, crate0: Uint8Array): FightReport {
-  return { match, n, winner: winnerOf(w), kills: kills.slice(0, 8).map(encodeKill), ticks, hash: worldHash(w, template, crate0) };
+  // The integrated sim (feat/blind-fight) records kill facts itself; prefer them when present.
+  const simKills = (w as unknown as { kills?: { mask: number; killer: 0 | 1 }[] }).kills;
+  const words = Array.isArray(simKills) ? simKills.map((k) => encodeKill({ facts: k.mask, killer: k.killer })) : kills.map(encodeKill);
+  return { match, n, winner: winnerOf(w), kills: words.slice(0, MAX_KILLS), ticks, hash: worldHash(w, template, crate0) };
 }
 
 /**

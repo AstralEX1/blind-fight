@@ -8,7 +8,7 @@ import { Predictor } from './predictor';
 import { INPUT_BATCH } from './protocol';
 import type { ClientMsg, Score, SeatInfo, ServerMsg, WireInput } from './protocol';
 import { KillTracker, buildReport, sameReport, type FightReport } from './report';
-import { signReport } from './sign';
+import { boundIds, signReport } from './sign';
 import { crateStartOf, type WorldSnap } from './snapshot';
 import { mergeSnap } from './delta';
 import { makeWorld, step } from '../sim/world';
@@ -23,7 +23,10 @@ export type SessionPhase = 'idle' | 'lobby' | 'intro' | 'fight' | 'ending' | 'pi
 
 export interface FightInfo { introS: number; n: number; worldId: string; map: MapData; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; newWorld: boolean; worldN: number }
 
-interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], WireInput[]]; k: number; w: ReturnType<typeof makeWorld>; crate0: Uint8Array; kt: KillTracker }
+interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], WireInput[]]; k: number; w: ReturnType<typeof makeWorld>; crate0: Uint8Array; kt: KillTracker; sent: Set<string>; from: number }
+/** Provenance key of a wire input: everything except the jump edge (the server clears it on a held repeat and ORs
+ *  it into a merged double step). */
+const provKey = (w: WireInput): string => `${w[0]},${w[1] & ~2},${w[2]}`;
 
 export interface SessionHooks {
   lobby?(code: string, seat: 0 | 1, seats: [SeatInfo | null, SeatInfo | null]): void;
@@ -36,6 +39,8 @@ export interface SessionHooks {
   rematch?(seats: [boolean, boolean]): void;
   verified?(n: number, ok: boolean): void;
   signed?(n: number, sigs: [string | null, string | null]): void;
+  /** The host announced on-chain match `id` for this lobby (verify it, then call confirmBinding). */
+  bound?(id: bigint): void;
   error?(code: string, text: string): void;
 }
 
@@ -70,6 +75,15 @@ export class NetSession {
   corr = { local: [] as number[], remote: [] as number[] };
   verifiedOk = 0;
   verifiedBad = 0;
+  /** Reports this client verified by replay (this match), and the bound on-chain id. */
+  mine: FightReport[] = [];
+  /** Fights whose report this client already checked; provenance keys of the inputs it sent this fight. */
+  private checked = new Set<number>();
+  private sentKeys = new Set<string>();
+  private provFrom = 0;
+  boundId = '';
+  /** Why a report failed to verify (diagnostics; small, one entry per bad fight). */
+  badInfo: { n: number; why: string; mine?: string; server?: string }[] = [];
 
   constructor(
     private send: (m: ClientMsg) => void,
@@ -91,6 +105,14 @@ export class NetSession {
   }
   pick(card: string): void { this.send({ t: 'pick', card }); }
   rematch(): void { this.send({ t: 'rematch' }); }
+  /** After the app verified on chain that match `id` seats [seat 0 addr, seat 1 addr]: sign every verified report over it. */
+  confirmBinding(id: bigint): void {
+    this.boundId = id.toString();
+    boundIds.set(this.code, id);
+    for (const r of this.mine) this.signOne(r);
+  }
+  /** Host only: bind the on-chain match id once A1's createPvP receipt arrives (never blocks the fight). */
+  bind(id: bigint): void { this.send({ t: 'bind', id: id.toString() }); }
   leave(): void { this.send({ t: 'leave' }); }
 
   handle(m: ServerMsg, now: number): void {
@@ -104,6 +126,10 @@ export class NetSession {
         const map = mapOf(m.worldId, m.map);
         if (!map) { this.phase = 'error'; this.hooks.error?.('bad-map', `unknown map ${m.map}`); return; }
         const resume = this.fight?.n === m.n;
+        if (m.n === 1 && !resume) { this.mine = []; this.checked.clear(); this.boundId = ''; boundIds.delete(this.code); }
+        // A resume in the same session keeps the keys. A fresh session (page reload) never saw its earlier
+        // inputs, so the provenance check starts at the resume tick; a new fight starts a new set.
+        if (!resume) { this.sentKeys = new Set(); this.provFrom = m.at ?? 0; }
         this.fight = { introS: m.introS, n: m.n, worldId: m.worldId, map, seed: m.seed, stats: m.stats, cards: m.cards, newWorld: m.newWorld, worldN: m.worldN };
         this.pred = new Predictor(this.you, map, m.stats, m.seed);
         this.score = m.score;
@@ -120,8 +146,6 @@ export class NetSession {
       case 's': {
         if (!this.pred || !this.fight || m.n !== this.fight.n) return;
         if (m.k <= this.pred.serverTick) return;
-        // A resumed seat gets the whole applied-input log again: rebuild the log from scratch.
-        if (m.mi.length > m.k - this.pred.serverTick + 2) this.pred.log = [[], []];
         const w = m.w ?? (this.lastSnap && m.d ? mergeSnap(this.lastSnap, m.d) : null);
         if (!w) return; // a delta without a base: wait for the next full state
         this.lastSnap = w;
@@ -134,12 +158,17 @@ export class NetSession {
         break;
       }
       case 'end':
+        if (this.checked.has(m.n) || this.replay?.rep.n === m.n) break; // a resent end (after a resume)
         this.score = m.score;
-        this.phase = 'ending';
+        if (this.phase === 'fight' || this.phase === 'intro') this.phase = 'ending';
         this.reports.set(m.n, m.report);
         if (this.pred && this.fight && m.report.n === this.fight.n) {
+          this.drainReplay();
+          this.checked.add(m.n);
           const w = makeWorld(this.fight.map, [{ ...this.fight.stats[0] }, { ...this.fight.stats[1] }], this.fight.seed);
-          this.replay = { rep: m.report, fight: this.fight, log: this.pred.log, k: 0, w, crate0: crateStartOf(w), kt: new KillTracker() };
+          // The server's full log is the input of the check; the snapshot-built log is the fallback.
+          const log = m.log && m.log[0].length >= m.report.ticks ? m.log : this.pred.log;
+          this.replay = { rep: m.report, fight: this.fight, log, k: 0, w, crate0: crateStartOf(w), kt: new KillTracker(), sent: this.sentKeys, from: this.provFrom };
         }
         this.hooks.end?.(m.winner, m.score, m.report);
         break;
@@ -149,6 +178,11 @@ export class NetSession {
       case 'peer': if (this.seats[m.seat]) this.seats[m.seat]!.online = m.online; this.hooks.peer?.(m.seat, m.online, m.graceS); break;
       case 'rematch': this.hooks.rematch?.(m.seats); break;
       case 'signed': this.hooks.signed?.(m.n, m.sigs); break;
+      case 'bound':
+        // The server only announces the id. The app checks on chain that match `id` has exactly these two seat
+        // addresses, then calls confirmBinding(id); only that re-signs the verified reports.
+        this.hooks.bound?.(BigInt(m.id));
+        break;
       case 'pong': {
         const r = now - m.c;
         this.rttSamples.push(r);
@@ -170,6 +204,9 @@ export class NetSession {
     this.runReplay(150);
     const out: SimEvent[] = [];
     let steps = 0;
+    // The server freezes the fight while the opponent is offline or away: freeze the prediction with it.
+    const other = this.seats[(1 - this.you) as 0 | 1];
+    if (other && !other.online && this.phase === 'fight') { this.acc = 0; return { steps: 0, events: [] }; }
     if (this.pred && (this.phase === 'fight' || this.phase === 'ending' || (this.phase === 'intro' && now >= this.fightStartAt))) {
       if (this.phase === 'intro') this.phase = 'fight';
       this.acc += dt;
@@ -187,6 +224,7 @@ export class NetSession {
         this.lastStepSeq = r.seq;
         for (const e of r.events) if (LOCAL_KINDS.has(e.t) && 'p' in e && e.p === this.you) out.push(e);
         if (live) {
+          this.sentKeys.add(provKey(r.wire));
           this.batch.push(r.wire);
           if (this.batch.length >= this.inputBatch) this.flush();
         }
@@ -211,6 +249,7 @@ export class NetSession {
     const { rep, log } = j;
     if (log[0].length < rep.ticks || log[1].length < rep.ticks) {
       // The input log is incomplete (should not happen over TCP): refuse to sign.
+      this.badInfo.push({ n: rep.n, why: `short log ${log[0].length}/${log[1].length} of ${rep.ticks}` });
       this.replay = null; this.verifiedBad++; this.hooks.verified?.(rep.n, false); return;
     }
     const end = Math.min(rep.ticks, j.k + budget);
@@ -221,10 +260,23 @@ export class NetSession {
     if (j.k < rep.ticks) return;
     this.replay = null;
     const mine = buildReport(rep.match, rep.n, j.w, rep.ticks, j.kt.kills, j.fight.map, j.crate0);
-    const ok = sameReport(mine, rep);
-    if (ok) this.verifiedOk++; else this.verifiedBad++;
+    // Provenance: every input the server applied for MY seat must be one I sent, or idle (starved seat).
+    // This catches a server that moves, fires or blocks for me; it cannot catch delayed or withheld inputs.
+    let foreign = 0;
+    if (j.sent.size) for (let k = j.from; k < rep.ticks; k++) {
+      const w = j.log[this.you][k];
+      if (!j.sent.has(provKey(w)) && !(w[0] === 0 && (w[1] & ~2) === 0)) foreign++;
+    }
+    const same = sameReport(mine, rep);
+    const ok = same && foreign === 0;
+    if (ok) this.verifiedOk++;
+    else { this.verifiedBad++; this.badInfo.push(same ? { n: rep.n, why: `foreign inputs ${foreign}` } : { n: rep.n, why: 'differs', mine: JSON.stringify(mine), server: JSON.stringify(rep) }); }
     this.hooks.verified?.(rep.n, ok);
-    if (ok && this.signer) this.send({ t: 'sign', n: rep.n, sig: signReport(mine, this.domain, this.signer.key), hash: mine.hash });
+    if (ok) { this.mine.push(mine); this.signOne(mine); }
+  }
+
+  private signOne(r: FightReport): void {
+    if (this.signer) this.send({ t: 'sign', n: r.n, sig: signReport(r, this.domain, this.signer.key), hash: r.hash });
   }
 
   /** Finish any pending replay at once (tests). */

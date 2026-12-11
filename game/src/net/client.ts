@@ -50,6 +50,7 @@ export class NetClient {
     this.ws = ws;
     ws.onopen = () => {
       this.retries = 0;
+      this.opens++;
       this.onState('open');
       // A dropped socket rejoins its seat; the first connection flushes create/join.
       if (this.session.token) this.session.resume();
@@ -69,6 +70,9 @@ export class NetClient {
       setTimeout(() => this.connect(), Math.min(2000, 250 * this.retries));
     };
   }
+
+  /** Number of successful socket opens (1 = never reconnected). */
+  opens = 0;
 
   send(m: ClientMsg): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));

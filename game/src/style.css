@@ -240,6 +240,6 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 .lobby-status { font-size: 18px; opacity: .85; min-height: 1.4em; }
 .lobby-status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ffd24a; margin-right: 8px; animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
-#net-status { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none;
+#net-status { position: fixed; top: 42px; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none;
   font: 600 13px/1 ui-monospace, Menlo, monospace; color: var(--ink); background: #14161ecc; padding: 6px 10px; border-radius: 8px; }
 #net-status.warn { background: #b3402bdd; font-size: 15px; padding: 10px 14px; }

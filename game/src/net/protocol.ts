@@ -27,11 +27,18 @@ export function quantize(i: PlayerInput): PlayerInput {
 }
 export function packInput(i: PlayerInput): WireInput {
   const f = (i.jumpHeld ? 1 : 0) | (i.jumpPressed ? 2 : 0) | (i.fire ? 4 : 0) | (i.block ? 8 : 0) | (i.crouch ? 16 : 0);
-  return [Math.round(Math.max(-1, Math.min(1, i.mx)) * 100), f, Math.round(wrapAngle(i.aim) * 1000)];
+  // aim is clamped to ±3141 (not ±3142): pack(unpack(w)) must equal w, or the server's applied log and its step
+  // disagree and the report replay fails (an aim near ±π rounded to 3142 > π and re-wrapped to -3141).
+  return [Math.round(Math.max(-1, Math.min(1, i.mx)) * 100), f, Math.max(-AIM_MAX, Math.min(AIM_MAX, Math.round(wrapAngle(i.aim) * 1000)))];
 }
 export function unpackInput(w: WireInput): PlayerInput {
   const f = w[1] | 0;
-  return { mx: Math.max(-100, Math.min(100, w[0] | 0)) / 100, jumpHeld: !!(f & 1), jumpPressed: !!(f & 2), fire: !!(f & 4), block: !!(f & 8), crouch: !!(f & 16), aim: (w[2] | 0) / 1000 };
+  return { mx: Math.max(-100, Math.min(100, w[0] | 0)) / 100, jumpHeld: !!(f & 1), jumpPressed: !!(f & 2), fire: !!(f & 4), block: !!(f & 8), crouch: !!(f & 16), aim: Math.max(-AIM_MAX, Math.min(AIM_MAX, w[2] | 0)) / 1000 };
+}
+const AIM_MAX = 3141;
+/** True when `w` is a well-formed wire input (three safe integers). The server drops anything else. */
+export function isWireInput(w: unknown): w is WireInput {
+  return Array.isArray(w) && w.length === 3 && w.every((x) => Number.isInteger(x) && Math.abs(x) <= 1e6);
 }
 function wrapAngle(a: number): number {
   if (!Number.isFinite(a)) return 0;
@@ -53,6 +60,8 @@ export type ClientMsg =
   /** Signature of the fight report of fight `n` (EIP-712 over FightReport by the seat's burner key). */
   | { t: 'sign'; n: number; sig: string; hash: string }
   | { t: 'ping'; c: number }
+  /** Seat 0 binds the on-chain match id (decimal uint256 from A1's MatchCreated event) to this lobby. */
+  | { t: 'bind'; id: string }
   | { t: 'leave' };
 
 // ---------- server -> client ----------
@@ -62,18 +71,21 @@ export type ServerMsg =
   | { t: 'lobby'; code: string; seat: 0 | 1; token: string; seats: [SeatInfo | null, SeatInfo | null]; state: LobbyState }
   | { t: 'err'; code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg'; text: string }
   /** A fight starts. The client builds the world with makeWorld(mapOf(world, map), stats, seed) and predicts from tick 0. */
-  | { t: 'fight'; n: number; worldId: string; map: string; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; score: Score; introS: number; newWorld: boolean; worldN: number }
+  | { t: 'fight'; n: number; worldId: string; map: string; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; score: Score; introS: number; newWorld: boolean; worldN: number; /** resume only: ticks already played */ at?: number }
   /** Snapshot: tick k of fight n. `a` = last input seq of YOU consumed; `ri` = inputs of the OTHER seat applied since the last snapshot (oldest first); `mi` = YOUR applied inputs (for the report replay); `w` = full state or `d` = delta against the previous snapshot. */
   | { t: 's'; n: number; k: number; a: number; ri: WireInput[]; mi: WireInput[]; w?: WorldSnap; d?: SnapDelta; ev?: SimEvent[] }
   /** The fight is decided (first death). The client plays the kill cam locally; the next `fight` or `pick` follows. */
-  | { t: 'end'; n: number; winner: 0 | 1; k: number; score: Score; report: FightReport }
+  /** `log`: the applied inputs of both seats for every tick of the fight (the replay check's input). */
+  | { t: 'end'; n: number; winner: 0 | 1; k: number; score: Score; report: FightReport; log?: [WireInput[], WireInput[]] }
   | { t: 'pick'; seat: 0 | 1; options: string[]; deadlineS: number }
   | { t: 'picked'; seat: 0 | 1; card: string }
   | { t: 'over'; winner: 0 | 1; score: Score; reason: 'won' | 'forfeit' }
   | { t: 'signed'; n: number; sigs: [string | null, string | null] }
   | { t: 'peer'; seat: 0 | 1; online: boolean; graceS: number }
   | { t: 'pong'; c: number; srv: number }
-  | { t: 'rematch'; seats: [boolean, boolean] };
+  | { t: 'rematch'; seats: [boolean, boolean] }
+  /** The lobby is bound to on-chain match `id`: (re)sign every verified report with it. */
+  | { t: 'bound'; id: string };
 
 export type LobbyState = 'waiting' | 'playing' | 'over';
 export interface Score { rounds: [number, number]; battle: [number, number] }
