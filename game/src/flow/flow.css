@@ -211,7 +211,7 @@
   .bf-cards .cv:is(.is-picked, :hover) { transform: translateY(-2px); }
 }
 @media (max-height: 490px) and (orientation: landscape) {
-  body #game { top: 48px; bottom: 10px; }
+  body #game { top: 54px; bottom: 10px; }
   .bf-hud-me, .bf-hud-bot { top: 8px; background: transparent; }
   .bf-hud-me { left: 136px; width: clamp(100px, 22vw, 180px); }
   .bf-hud-bot { right: 178px; width: clamp(60px, 19vw, 140px); }
