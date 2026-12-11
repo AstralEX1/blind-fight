@@ -1,35 +1,35 @@
 {
-  "startedAt": "2026-12-11T07:53:57.552Z",
-  "contract": "0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A",
-  "matchId": "5",
+  "startedAt": "2026-12-11T09:05:35.283Z",
+  "contract": "0x20Ca0AF3E7D5D79755D638d613e2eF23511F19B0",
+  "matchId": "2",
   "seatA": "0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE",
-  "seatB": "0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A",
+  "seatB": "0x2268C998D6156b192aD005cd741FfbB5856b9F01",
   "phase": 4,
   "reportsDone": 6,
   "outcome": 1,
   "settledA": {
     "outcome": 1,
-    "hash": "0x737e627cce2afd3e89c056cd5357bcf5bc66f6dd94df8f61de491608a4d8764e",
+    "hash": "0xba3a3ed9ed2d9f367357983ae13f171053a576005af95b03c187ee62a340c233",
     "verified": true
   },
   "settledB": {
     "outcome": 1,
-    "hash": "0xe5eb398aaa51ca2a8acca448cc59a76b6c791889ca648ccd0d136c3df9843ea8",
+    "hash": "0x4a234ee1f2872b7c7b7cc2f0374d664e362c8599930152af44727e114cf6545f",
     "verified": true
   },
   "totals": {
-    "A": 12,
-    "B": 10
+    "A": 16,
+    "B": 15
   },
   "failures": [],
   "retries": {
-    "tx": 4,
-    "decrypt": 12
+    "tx": 3,
+    "decrypt": 7
   },
-  "seconds": "502.0",
+  "seconds": "420.4",
   "events": [
     {
-      "t": "201.6",
+      "t": "150.7",
       "seat": "A",
       "name": "chain.status",
       "payload": {
@@ -38,18 +38,18 @@
       }
     },
     {
-      "t": "201.6",
+      "t": "150.7",
       "seat": "A",
       "name": "session.ready",
       "payload": {
         "address": "0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE",
         "funded": true,
-        "balanceWei": "108102037928887533",
-        "needWei": "23115420000000"
+        "balanceWei": "104549872613091985",
+        "needWei": "4945320000000"
       }
     },
     {
-      "t": "206.4",
+      "t": "154.1",
       "seat": "A",
       "name": "chain.status",
       "payload": {
@@ -58,25 +58,25 @@
       }
     },
     {
-      "t": "208.3",
+      "t": "155.9",
       "seat": "A",
       "name": "match.setupSent",
       "payload": {
-        "hash": "0x1f4cb5aa415e894674af070fa18020888dab9b3276419f5c5cfd71af7d284baa"
+        "hash": "0x364b883b945bc5bad7a6911c3b4fe446813007f765626d695d02373e6be74efa"
       }
     },
     {
-      "t": "219.7",
+      "t": "160.6",
       "seat": "A",
       "name": "match.created",
       "payload": {
-        "matchId": "5",
-        "block": 12314400,
-        "hash": "0x1f4cb5aa415e894674af070fa18020888dab9b3276419f5c5cfd71af7d284baa"
+        "matchId": "2",
+        "block": 12314730,
+        "hash": "0x364b883b945bc5bad7a6911c3b4fe446813007f765626d695d02373e6be74efa"
       }
     },
     {
-      "t": "222.2",
+      "t": "166.4",
       "seat": "B",
       "name": "chain.status",
       "payload": {
@@ -85,18 +85,18 @@
       }
     },
     {
-      "t": "222.2",
+      "t": "166.4",
       "seat": "B",
       "name": "session.ready",
       "payload": {
-        "address": "0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A",
+        "address": "0x2268C998D6156b192aD005cd741FfbB5856b9F01",
         "funded": true,
-        "balanceWei": "28998837014658550",
-        "needWei": "26554500000000"
+        "balanceWei": "2000000000000000",
+        "needWei": "4887360000000"
       }
     },
     {
-      "t": "224.9",
+      "t": "169.0",
       "seat": "B",
       "name": "chain.status",
       "payload": {
@@ -105,55 +105,88 @@
       }
     },
     {
-      "t": "232.5",
-      "seat": "A",
-      "name": "match.joined",
-      "payload": {
-        "matchId": "5"
-      }
-    },
-    {
-      "t": "233.6",
+      "t": "182.8",
       "seat": "B",
       "name": "match.created",
       "payload": {
-        "matchId": "5",
-        "block": 12314401,
-        "hash": "0x5a12d16347c8ba3c628bd208c3bee3e1b79774c5a337869dc0bf45b8271d97f2"
+        "matchId": "2",
+        "block": 12314732,
+        "hash": "0xad97cd44a32e230633b5cad0ca35e627415878917c798658bea940d1d5c19e4e"
       }
     },
     {
-      "t": "236.7",
+      "t": "183.5",
       "seat": "A",
+      "name": "match.joined",
+      "payload": {
+        "matchId": "2"
+      }
+    },
+    {
+      "t": "184.4",
+      "seat": "B",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "184.4",
+      "seat": "B",
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-4",
+        "label": "secret deals",
+        "attempt": 1,
+        "reason": "Dapp contract 0x20Ca0AF3E7D5D79755D638d613e2eF23511F19B0 is not authorized to user decrypt handle 0x73a002ddd9654c81b5fa49c1c7ff9eb4806f971bc0ff0000000000aa36a70400!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 1.9
+      }
+    },
+    {
+      "t": "184.5",
+      "seat": "A",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "184.5",
+      "seat": "A",
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-5",
+        "label": "secret deals",
+        "attempt": 1,
+        "reason": "Dapp contract 0x20Ca0AF3E7D5D79755D638d613e2eF23511F19B0 is not authorized to user decrypt handle 0x73a002ddd9654c81b5fa49c1c7ff9eb4806f971bc0ff0000000000aa36a70400!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 1.8
+      }
+    },
+    {
+      "t": "187.8",
+      "seat": "B",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "187.8",
+      "seat": "B",
       "name": "deals.publicReady",
       "payload": {
-        "seed": 382605934,
+        "seed": 4114605440,
         "upgrade3": [
           {
-            "index": 3,
-            "id": "upg_shockwave"
+            "index": 11,
+            "id": "upg_homing"
           },
           {
-            "index": 0,
-            "id": "upg_double_jump"
-          },
-          {
-            "index": 13,
-            "id": "upg_huge"
-          },
-          {
-            "index": 5,
-            "id": "upg_quick_shield"
-          }
-        ],
-        "upgrade5": [
-          {
-            "index": 14,
-            "id": "upg_haymaker"
-          },
-          {
-            "index": 15,
-            "id": "upg_knockout"
+            "index": 12,
+            "id": "upg_phoenix"
           },
           {
             "index": 4,
@@ -164,11 +197,25 @@
             "id": "upg_overcharge"
           }
         ],
-        "curse": [
+        "upgrade5": [
           {
-            "index": 7,
-            "id": "cur_featherweight"
+            "index": 0,
+            "id": "upg_double_jump"
           },
+          {
+            "index": 15,
+            "id": "upg_knockout"
+          },
+          {
+            "index": 1,
+            "id": "upg_ricochet"
+          },
+          {
+            "index": 9,
+            "id": "upg_buckshot"
+          }
+        ],
+        "curse": [
           {
             "index": 6,
             "id": "cur_sluggish"
@@ -176,99 +223,37 @@
           {
             "index": 4,
             "id": "cur_small_mag"
-          }
-        ]
-      }
-    },
-    {
-      "t": "237.3",
-      "seat": "B",
-      "name": "deals.secretReady",
-      "payload": {
-        "vuln": [
-          {
-            "index": 6,
-            "id": "vul_parried"
-          },
-          {
-            "index": 5,
-            "id": "vul_outclassed"
-          },
-          {
-            "index": 0,
-            "id": "vul_clipped_wings"
-          }
-        ],
-        "mission": [
-          {
-            "index": 6,
-            "id": "mis_flawless"
-          },
-          {
-            "index": 5,
-            "id": "mis_riposte"
-          },
-          {
-            "index": 0,
-            "id": "mis_skeet"
-          },
-          {
-            "index": 7,
-            "id": "mis_daredevil"
-          }
-        ],
-        "intrigue": [
-          {
-            "index": 1,
-            "id": "int_insurance"
-          },
-          {
-            "index": 0,
-            "id": "int_comeback"
-          },
-          {
-            "index": 3,
-            "id": "int_sabotage"
           },
           {
             "index": 2,
-            "id": "int_all_in"
+            "id": "cur_slow_hands"
           }
         ]
       }
     },
     {
-      "t": "237.5",
-      "seat": "B",
+      "t": "188.4",
+      "seat": "A",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "188.4",
+      "seat": "A",
       "name": "deals.publicReady",
       "payload": {
-        "seed": 382605934,
+        "seed": 4114605440,
         "upgrade3": [
           {
-            "index": 3,
-            "id": "upg_shockwave"
+            "index": 11,
+            "id": "upg_homing"
           },
           {
-            "index": 0,
-            "id": "upg_double_jump"
-          },
-          {
-            "index": 13,
-            "id": "upg_huge"
-          },
-          {
-            "index": 5,
-            "id": "upg_quick_shield"
-          }
-        ],
-        "upgrade5": [
-          {
-            "index": 14,
-            "id": "upg_haymaker"
-          },
-          {
-            "index": 15,
-            "id": "upg_knockout"
+            "index": 12,
+            "id": "upg_phoenix"
           },
           {
             "index": 4,
@@ -279,11 +264,25 @@
             "id": "upg_overcharge"
           }
         ],
-        "curse": [
+        "upgrade5": [
           {
-            "index": 7,
-            "id": "cur_featherweight"
+            "index": 0,
+            "id": "upg_double_jump"
           },
+          {
+            "index": 15,
+            "id": "upg_knockout"
+          },
+          {
+            "index": 1,
+            "id": "upg_ricochet"
+          },
+          {
+            "index": 9,
+            "id": "upg_buckshot"
+          }
+        ],
+        "curse": [
           {
             "index": 6,
             "id": "cur_sluggish"
@@ -291,41 +290,45 @@
           {
             "index": 4,
             "id": "cur_small_mag"
+          },
+          {
+            "index": 2,
+            "id": "cur_slow_hands"
           }
         ]
       }
     },
     {
-      "t": "237.6",
+      "t": "190.3",
       "seat": "A",
       "name": "deals.secretReady",
       "payload": {
         "vuln": [
           {
+            "index": 1,
+            "id": "vul_glass_jaw"
+          },
+          {
             "index": 6,
             "id": "vul_parried"
           },
           {
-            "index": 5,
-            "id": "vul_outclassed"
-          },
-          {
-            "index": 0,
-            "id": "vul_clipped_wings"
+            "index": 7,
+            "id": "vul_dive_bombed"
           }
         ],
         "mission": [
           {
-            "index": 6,
-            "id": "mis_flawless"
+            "index": 2,
+            "id": "mis_brawler"
           },
           {
             "index": 5,
             "id": "mis_riposte"
           },
           {
-            "index": 0,
-            "id": "mis_skeet"
+            "index": 4,
+            "id": "mis_trick_shot"
           },
           {
             "index": 7,
@@ -334,16 +337,16 @@
         ],
         "intrigue": [
           {
-            "index": 1,
-            "id": "int_insurance"
+            "index": 5,
+            "id": "int_bounty"
           },
           {
             "index": 0,
             "id": "int_comeback"
           },
           {
-            "index": 3,
-            "id": "int_sabotage"
+            "index": 7,
+            "id": "int_jackpot"
           },
           {
             "index": 2,
@@ -353,7 +356,64 @@
       }
     },
     {
-      "t": "237.6",
+      "t": "190.6",
+      "seat": "B",
+      "name": "deals.secretReady",
+      "payload": {
+        "vuln": [
+          {
+            "index": 1,
+            "id": "vul_glass_jaw"
+          },
+          {
+            "index": 6,
+            "id": "vul_parried"
+          },
+          {
+            "index": 7,
+            "id": "vul_dive_bombed"
+          }
+        ],
+        "mission": [
+          {
+            "index": 2,
+            "id": "mis_brawler"
+          },
+          {
+            "index": 5,
+            "id": "mis_riposte"
+          },
+          {
+            "index": 4,
+            "id": "mis_trick_shot"
+          },
+          {
+            "index": 7,
+            "id": "mis_daredevil"
+          }
+        ],
+        "intrigue": [
+          {
+            "index": 5,
+            "id": "int_bounty"
+          },
+          {
+            "index": 0,
+            "id": "int_comeback"
+          },
+          {
+            "index": 7,
+            "id": "int_jackpot"
+          },
+          {
+            "index": 2,
+            "id": "int_all_in"
+          }
+        ]
+      }
+    },
+    {
+      "t": "190.6",
       "seat": "A",
       "name": "pick.queued",
       "payload": {
@@ -362,7 +422,7 @@
       }
     },
     {
-      "t": "237.6",
+      "t": "190.6",
       "seat": "B",
       "name": "pick.queued",
       "payload": {
@@ -371,7 +431,7 @@
       }
     },
     {
-      "t": "238.0",
+      "t": "191.0",
       "seat": "A",
       "name": "pick.queued",
       "payload": {
@@ -380,7 +440,7 @@
       }
     },
     {
-      "t": "238.0",
+      "t": "191.0",
       "seat": "B",
       "name": "pick.queued",
       "payload": {
@@ -389,7 +449,82 @@
       }
     },
     {
-      "t": "239.7",
+      "t": "195.4",
+      "seat": "B",
+      "name": "deals.publicVerified",
+      "payload": {
+        "hash": "0xa9ddbe3f7a4a2474c51af8e25083e3b06af3d1b7c8d4e0749cb9e184d6ec78cf"
+      }
+    },
+    {
+      "t": "197.1",
+      "seat": "A",
+      "name": "deals.publicVerified",
+      "payload": {
+        "hash": "0xae2c0622ab1508b70b38c1803154ba436dc145e28bd5dba844b7c2b5ecaee39a"
+      }
+    },
+    {
+      "t": "197.4",
+      "seat": "B",
+      "name": "pick.sent",
+      "payload": {
+        "round": 1,
+        "hash": "0xaeda802a606116fb981836b641529b2c76118c82c7ff7c852e2d0f1e7c764268"
+      }
+    },
+    {
+      "t": "198.7",
+      "seat": "A",
+      "name": "pick.sent",
+      "payload": {
+        "round": 1,
+        "hash": "0xe8262ba5ce2799a55a6172debd59ed067f16bf74842d3e28e961c9fe3a6da40c"
+      }
+    },
+    {
+      "t": "206.6",
+      "seat": "B",
+      "name": "pick.mined",
+      "payload": {
+        "round": 1,
+        "hash": "0xaeda802a606116fb981836b641529b2c76118c82c7ff7c852e2d0f1e7c764268",
+        "block": 12314734
+      }
+    },
+    {
+      "t": "208.7",
+      "seat": "A",
+      "name": "tx.retry",
+      "payload": {
+        "jobId": "tx-8",
+        "label": "lockPick r1",
+        "attempt": 1,
+        "maxAttempts": 3,
+        "reason": "tx reverted: 0xe8262ba5ce2799a55a6172debd59ed067f16bf74842d3e28e961c9fe3a6da40c",
+        "nextInSec": 1.8
+      }
+    },
+    {
+      "t": "211.9",
+      "seat": "A",
+      "name": "curse.late",
+      "payload": {
+        "seat": 0,
+        "appliesFromFight": 5
+      }
+    },
+    {
+      "t": "211.9",
+      "seat": "B",
+      "name": "curse.late",
+      "payload": {
+        "seat": 1,
+        "appliesFromFight": 5
+      }
+    },
+    {
+      "t": "213.0",
       "seat": "A",
       "name": "pick.queued",
       "payload": {
@@ -398,7 +533,7 @@
       }
     },
     {
-      "t": "239.7",
+      "t": "213.0",
       "seat": "B",
       "name": "pick.queued",
       "payload": {
@@ -407,112 +542,26 @@
       }
     },
     {
-      "t": "245.3",
-      "seat": "B",
-      "name": "deals.publicVerified",
-      "payload": {
-        "hash": "0x8284f06395907f4a0b5eafd8b797926249ad816e7d43212d42fcb9612a1f7a57"
-      }
-    },
-    {
-      "t": "245.9",
-      "seat": "A",
-      "name": "deals.publicVerified",
-      "payload": {
-        "hash": "0xf2bfdd631058b532814fcddbbb79bfa776eb237d4a819a43bf595b2c914003d0"
-      }
-    },
-    {
-      "t": "246.8",
-      "seat": "B",
-      "name": "pick.sent",
-      "payload": {
-        "round": 1,
-        "hash": "0xa833584dd8a9925bf7ba10718b08dd4851d7c6a8db6b5705330c4e95c8c491ae"
-      }
-    },
-    {
-      "t": "247.4",
+      "t": "213.2",
       "seat": "A",
       "name": "pick.sent",
       "payload": {
         "round": 1,
-        "hash": "0xbcb446a210736d9bbd797f195288f6d56b8b30ab2477af993ca7b2e0d297b0b6"
+        "hash": "0x976ed1154cb35b17c4544bf24947cfcc1dab28eb4913384fb65636c99c19a804"
       }
     },
     {
-      "t": "256.5",
+      "t": "220.3",
       "seat": "A",
       "name": "pick.mined",
       "payload": {
         "round": 1,
-        "hash": "0xbcb446a210736d9bbd797f195288f6d56b8b30ab2477af993ca7b2e0d297b0b6",
-        "block": 12314403
+        "hash": "0x976ed1154cb35b17c4544bf24947cfcc1dab28eb4913384fb65636c99c19a804",
+        "block": 12314735
       }
     },
     {
-      "t": "256.8",
-      "seat": "B",
-      "name": "tx.retry",
-      "payload": {
-        "jobId": "tx-7",
-        "label": "lockPick r1",
-        "attempt": 1,
-        "maxAttempts": 3,
-        "reason": "tx reverted: 0xa833584dd8a9925bf7ba10718b08dd4851d7c6a8db6b5705330c4e95c8c491ae",
-        "nextInSec": 1.5
-      }
-    },
-    {
-      "t": "260.5",
-      "seat": "B",
-      "name": "pick.sent",
-      "payload": {
-        "round": 1,
-        "hash": "0xfb916d44040182909360782ecdbd432ecfe1f51cbb6db2b543a38280329ba0b4"
-      }
-    },
-    {
-      "t": "270.0",
-      "seat": "B",
-      "name": "pick.mined",
-      "payload": {
-        "round": 1,
-        "hash": "0xfb916d44040182909360782ecdbd432ecfe1f51cbb6db2b543a38280329ba0b4",
-        "block": 12314404
-      }
-    },
-    {
-      "t": "270.4",
-      "seat": "B",
-      "name": "pick.resolved",
-      "payload": {
-        "round": 1
-      }
-    },
-    {
-      "t": "271.8",
-      "seat": "B",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "271.8",
-      "seat": "B",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-20",
-        "label": "vulnerability card",
-        "attempt": 1,
-        "reason": "User 0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A is not authorized to decrypt handle 0xc9adfe175aacc0a818355c042949dc8d1247375724ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
-      }
-    },
-    {
-      "t": "271.8",
+      "t": "220.8",
       "seat": "A",
       "name": "pick.resolved",
       "payload": {
@@ -520,56 +569,34 @@
       }
     },
     {
-      "t": "272.6",
+      "t": "222.1",
       "seat": "B",
-      "name": "report.sent",
+      "name": "pick.resolved",
       "payload": {
-        "round": 1,
-        "hash": "0x3a53f50d4ec42bdf0335a48ba1110235d917aa358ef5b1d0c7fd6afadb2fa492"
+        "round": 1
       }
     },
     {
-      "t": "272.9",
-      "seat": "A",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "272.9",
-      "seat": "A",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-21",
-        "label": "vulnerability card",
-        "attempt": 1,
-        "reason": "Dapp contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A is not authorized to user decrypt handle 0xec87af472c0383f8f2a681e55ba7a88e3aca7253bcff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
-      }
-    },
-    {
-      "t": "273.9",
+      "t": "223.5",
       "seat": "A",
       "name": "report.sent",
       "payload": {
         "round": 1,
-        "hash": "0xf21514ec65811285f71b7219a71c8609d8651846e61976852af98ddfba37b416"
+        "hash": "0x4ae612c03859664bc24e3c18445378782c290a32761844d02eceec671afb05e2"
       }
     },
     {
-      "t": "278.5",
+      "t": "224.9",
       "seat": "B",
-      "name": "chain.status",
+      "name": "report.sent",
       "payload": {
-        "relayer": "up",
-        "rpc": "up"
+        "round": 1,
+        "hash": "0xb6fb630eca04a772da7e87f29996f7d26d2104f4c2dd772cc36572149248ea56"
       }
     },
     {
-      "t": "278.5",
-      "seat": "B",
+      "t": "225.5",
+      "seat": "A",
       "name": "card.ready",
       "payload": {
         "category": "vulnerability",
@@ -581,110 +608,61 @@
       }
     },
     {
-      "t": "278.7",
-      "seat": "A",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "up",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "278.7",
-      "seat": "A",
+      "t": "225.8",
+      "seat": "B",
       "name": "card.ready",
       "payload": {
         "category": "vulnerability",
         "card": {
-          "index": 0,
-          "id": "vul_clipped_wings"
+          "index": 1,
+          "id": "vul_glass_jaw"
         },
         "replacement": false
       }
     },
     {
-      "t": "280.8",
+      "t": "230.6",
       "seat": "A",
       "name": "report.mined",
       "payload": {
         "round": 1,
-        "hash": "0xf21514ec65811285f71b7219a71c8609d8651846e61976852af98ddfba37b416",
-        "block": 12314405
+        "hash": "0x4ae612c03859664bc24e3c18445378782c290a32761844d02eceec671afb05e2",
+        "block": 12314736
       }
     },
     {
-      "t": "281.8",
-      "seat": "A",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "281.8",
-      "seat": "A",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-22",
-        "label": "hint",
-        "attempt": 1,
-        "reason": "Dapp contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A is not authorized to user decrypt handle 0x717d7e10dc430ce185c5040f062587b674420faad0ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
-      }
-    },
-    {
-      "t": "282.7",
+      "t": "232.9",
       "seat": "A",
       "name": "pick.sent",
       "payload": {
         "round": 2,
-        "hash": "0x08bf908c69b078db9dbdd418e8cffa7f2737d0dc59021fd31fbe94bb36b9bdd5"
+        "hash": "0xbd79e56dc813856a61a6a56d7d64a24728479b1322f391aacd5a2b2d4cf671f2"
       }
     },
     {
-      "t": "288.3",
-      "seat": "A",
-      "name": "chain.status",
+      "t": "233.8",
+      "seat": "B",
+      "name": "pick.sent",
       "payload": {
-        "relayer": "up",
-        "rpc": "up"
+        "round": 2,
+        "hash": "0xd5e3ee1d7df66a0c6004461656f4c1ab9672d5c4bf1709a38c7519614b12070a"
       }
     },
     {
-      "t": "288.3",
+      "t": "234.5",
       "seat": "A",
       "name": "hint.ready",
       "payload": {
         "round": 1,
         "bits": [
-          false,
+          true,
           false
         ],
-        "mask": 0
+        "mask": 1
       }
     },
     {
-      "t": "292.0",
-      "seat": "A",
-      "name": "pick.mined",
-      "payload": {
-        "round": 2,
-        "hash": "0x08bf908c69b078db9dbdd418e8cffa7f2737d0dc59021fd31fbe94bb36b9bdd5",
-        "block": 12314406
-      }
-    },
-    {
-      "t": "296.3",
-      "seat": "B",
-      "name": "pick.sent",
-      "payload": {
-        "round": 2,
-        "hash": "0x36ec990fe395c6b02d4cea354f216606fdcd13089a88bc32d25997c245296c49"
-      }
-    },
-    {
-      "t": "298.6",
+      "t": "234.8",
       "seat": "B",
       "name": "hint.ready",
       "payload": {
@@ -696,127 +674,106 @@
       }
     },
     {
-      "t": "303.3",
-      "seat": "B",
+      "t": "242.2",
+      "seat": "A",
       "name": "pick.mined",
       "payload": {
         "round": 2,
-        "hash": "0x36ec990fe395c6b02d4cea354f216606fdcd13089a88bc32d25997c245296c49",
-        "block": 12314407
+        "hash": "0xbd79e56dc813856a61a6a56d7d64a24728479b1322f391aacd5a2b2d4cf671f2",
+        "block": 12314737
       }
     },
     {
-      "t": "303.7",
-      "seat": "A",
-      "name": "pick.resolved",
-      "payload": {
-        "round": 2
-      }
-    },
-    {
-      "t": "303.8",
+      "t": "243.9",
       "seat": "B",
-      "name": "pick.resolved",
-      "payload": {
-        "round": 2
-      }
-    },
-    {
-      "t": "305.4",
-      "seat": "B",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "305.4",
-      "seat": "B",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-22",
-        "label": "mission reveal",
-        "attempt": 1,
-        "reason": "User 0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A is not authorized to decrypt handle 0x89d966423d7fe48887d647c2e5048f42ddc13ac561ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
-      }
-    },
-    {
-      "t": "305.4",
-      "seat": "A",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "305.4",
-      "seat": "A",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-23",
-        "label": "mission reveal",
-        "attempt": 1,
-        "reason": "Dapp contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A is not authorized to user decrypt handle 0x57d06411bad7857a8e5035d28762049df94d97c860ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
-      }
-    },
-    {
-      "t": "305.4",
-      "seat": "A",
       "name": "tx.retry",
       "payload": {
-        "jobId": "tx-11",
-        "label": "report r2",
+        "jobId": "tx-9",
+        "label": "lockPick r2",
         "attempt": 1,
         "maxAttempts": 3,
-        "reason": "execution reverted",
-        "nextInSec": 1.5
+        "reason": "tx reverted: 0xd5e3ee1d7df66a0c6004461656f4c1ab9672d5c4bf1709a38c7519614b12070a",
+        "nextInSec": 1.3
       }
     },
     {
-      "t": "306.0",
+      "t": "247.9",
+      "seat": "B",
+      "name": "pick.sent",
+      "payload": {
+        "round": 2,
+        "hash": "0x094b93fc445d56a1eedbb8c620ae0dd4be4d92e463480773613eee3c2fd3e590"
+      }
+    },
+    {
+      "t": "254.9",
+      "seat": "B",
+      "name": "pick.mined",
+      "payload": {
+        "round": 2,
+        "hash": "0x094b93fc445d56a1eedbb8c620ae0dd4be4d92e463480773613eee3c2fd3e590",
+        "block": 12314738
+      }
+    },
+    {
+      "t": "255.5",
+      "seat": "B",
+      "name": "pick.resolved",
+      "payload": {
+        "round": 2
+      }
+    },
+    {
+      "t": "257.9",
+      "seat": "A",
+      "name": "pick.resolved",
+      "payload": {
+        "round": 2
+      }
+    },
+    {
+      "t": "258.5",
       "seat": "B",
       "name": "report.sent",
       "payload": {
         "round": 2,
-        "hash": "0xfe50055e4852b268195ff6371003c42132aceaff16e11ae0edf444884bb42231"
+        "hash": "0xc2bd63f9e557526716e07c235b797baca4a64812c67aeb48579f7089f2e47ce1"
       }
     },
     {
-      "t": "308.8",
-      "seat": "B",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-22",
-        "label": "mission reveal",
-        "attempt": 2,
-        "reason": "Dapp contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A is not authorized to user decrypt handle 0x89d966423d7fe48887d647c2e5048f42ddc13ac561ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2.5
-      }
-    },
-    {
-      "t": "309.0",
+      "t": "260.1",
       "seat": "A",
       "name": "report.sent",
       "payload": {
         "round": 2,
-        "hash": "0x5c96e9f75da0116f95fe3b1bd507cd4a429b38fffdfe52f6cac46b2a5fe3675a"
+        "hash": "0xd3ab56bc17b1900bd9cbf8d309f3b5e1288f1fbf4c193d97d6bc88b4eeb7d4c5"
       }
     },
     {
-      "t": "311.9",
-      "seat": "A",
-      "name": "chain.status",
+      "t": "261.8",
+      "seat": "B",
+      "name": "burn.revealed",
       "payload": {
-        "relayer": "up",
-        "rpc": "up"
+        "round": 2,
+        "category": "mission",
+        "card": null
       }
     },
     {
-      "t": "311.9",
+      "t": "261.8",
+      "seat": "B",
+      "name": "card.ready",
+      "payload": {
+        "category": "mission",
+        "card": {
+          "index": 4,
+          "id": "mis_trick_shot"
+        },
+        "replacement": false
+      }
+    },
+    {
+      "t": "262.5",
       "seat": "A",
       "name": "burn.revealed",
       "payload": {
@@ -826,7 +783,7 @@
       }
     },
     {
-      "t": "311.9",
+      "t": "262.5",
       "seat": "A",
       "name": "card.ready",
       "payload": {
@@ -839,39 +796,17 @@
       }
     },
     {
-      "t": "315.1",
-      "seat": "B",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "up",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "315.1",
-      "seat": "B",
-      "name": "burn.revealed",
+      "t": "267.2",
+      "seat": "A",
+      "name": "report.mined",
       "payload": {
         "round": 2,
-        "category": "mission",
-        "card": null
+        "hash": "0xd3ab56bc17b1900bd9cbf8d309f3b5e1288f1fbf4c193d97d6bc88b4eeb7d4c5",
+        "block": 12314739
       }
     },
     {
-      "t": "315.1",
-      "seat": "B",
-      "name": "card.ready",
-      "payload": {
-        "category": "mission",
-        "card": {
-          "index": 0,
-          "id": "mis_skeet"
-        },
-        "replacement": false
-      }
-    },
-    {
-      "t": "317.1",
+      "t": "267.9",
       "seat": "A",
       "name": "hint.ready",
       "payload": {
@@ -881,329 +816,79 @@
       }
     },
     {
-      "t": "317.5",
-      "seat": "B",
-      "name": "report.mined",
+      "t": "269.7",
+      "seat": "A",
+      "name": "report.sent",
       "payload": {
-        "round": 2,
-        "hash": "0xfe50055e4852b268195ff6371003c42132aceaff16e11ae0edf444884bb42231",
-        "block": 12314408
+        "round": 3,
+        "hash": "0x5b78e35833bd21b4ee774b831cb843ca2211d077ef2c66caf23481d975394d39"
       }
     },
     {
-      "t": "320.9",
+      "t": "269.9",
+      "seat": "B",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "269.9",
+      "seat": "B",
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-23",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "User 0x2268C998D6156b192aD005cd741FfbB5856b9F01 is not authorized to decrypt handle 0x2e10c9d2608392aa42cefd60a8a79e8f408ee0c1f1ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 1.8
+      }
+    },
+    {
+      "t": "271.5",
+      "seat": "B",
+      "name": "report.sent",
+      "payload": {
+        "round": 3,
+        "hash": "0xd7ea7f42ca9d1c449671b3f0b2fa19aa93a58e6d19a2d78c70c5b2940a2f3ed9"
+      }
+    },
+    {
+      "t": "275.7",
+      "seat": "B",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "275.7",
       "seat": "B",
       "name": "hint.ready",
       "payload": {
         "round": 2,
         "bits": [
           false,
-          false
+          true
         ],
-        "mask": 0
+        "mask": 4
       }
     },
     {
-      "t": "329.7",
-      "seat": "A",
-      "name": "report.sent",
-      "payload": {
-        "round": 3,
-        "hash": "0x3ed803be0ca6af2b562263695fe124c0604abef3cbd8e1ed308e9f9bfc17f3f3"
-      }
-    },
-    {
-      "t": "330.4",
-      "seat": "B",
-      "name": "report.sent",
-      "payload": {
-        "round": 3,
-        "hash": "0x5bdebcd8d8e65c5d4dd97042f83316794b787b2a422b4c8be968e1d00a185004"
-      }
-    },
-    {
-      "t": "332.1",
-      "seat": "B",
-      "name": "curse.ready",
-      "payload": {
-        "seat": 0,
-        "slot": 1,
-        "card": {
-          "index": 6,
-          "id": "cur_sluggish"
-        }
-      }
-    },
-    {
-      "t": "332.1",
-      "seat": "A",
-      "name": "curse.ready",
-      "payload": {
-        "seat": 1,
-        "slot": 1,
-        "card": {
-          "index": 6,
-          "id": "cur_sluggish"
-        }
-      }
-    },
-    {
-      "t": "332.1",
-      "seat": "B",
-      "name": "curse.ready",
-      "payload": {
-        "seat": 1,
-        "slot": 1,
-        "card": {
-          "index": 6,
-          "id": "cur_sluggish"
-        }
-      }
-    },
-    {
-      "t": "332.7",
-      "seat": "A",
-      "name": "curse.ready",
-      "payload": {
-        "seat": 0,
-        "slot": 1,
-        "card": {
-          "index": 6,
-          "id": "cur_sluggish"
-        }
-      }
-    },
-    {
-      "t": "340.7",
-      "seat": "B",
-      "name": "hint.ready",
-      "payload": {
-        "round": 3,
-        "bits": [],
-        "mask": 0
-      }
-    },
-    {
-      "t": "341.0",
+      "t": "278.9",
       "seat": "A",
       "name": "report.mined",
       "payload": {
         "round": 3,
-        "hash": "0x3ed803be0ca6af2b562263695fe124c0604abef3cbd8e1ed308e9f9bfc17f3f3",
-        "block": 12314410
+        "hash": "0x5b78e35833bd21b4ee774b831cb843ca2211d077ef2c66caf23481d975394d39",
+        "block": 12314740
       }
     },
     {
-      "t": "342.3",
-      "seat": "B",
-      "name": "report.sent",
-      "payload": {
-        "round": 4,
-        "hash": "0x3ff5fd9f64a32f8192be26f9fd2b937d1b7a8fb3d48e9c7dcd9d899e49921ab6"
-      }
-    },
-    {
-      "t": "343.1",
+      "t": "279.9",
       "seat": "A",
-      "name": "report.sent",
-      "payload": {
-        "round": 4,
-        "hash": "0x42554f23274e080d1b5133de5a870b7f77a96f764d8f0b52d499ac5852c0da02"
-      }
-    },
-    {
-      "t": "345.4",
-      "seat": "A",
-      "name": "hint.ready",
-      "payload": {
-        "round": 3,
-        "bits": [
-          false
-        ],
-        "mask": 0
-      }
-    },
-    {
-      "t": "352.2",
-      "seat": "A",
-      "name": "report.mined",
-      "payload": {
-        "round": 4,
-        "hash": "0x42554f23274e080d1b5133de5a870b7f77a96f764d8f0b52d499ac5852c0da02",
-        "block": 12314411
-      }
-    },
-    {
-      "t": "352.9",
-      "seat": "A",
-      "name": "hint.ready",
-      "payload": {
-        "round": 4,
-        "bits": [],
-        "mask": 0
-      }
-    },
-    {
-      "t": "354.1",
-      "seat": "A",
-      "name": "report.sent",
-      "payload": {
-        "round": 5,
-        "hash": "0x142aef25162c00565ba21c42aac73a69e24f97573f26d021caa2f1abaffbf8dd"
-      }
-    },
-    {
-      "t": "354.9",
-      "seat": "B",
-      "name": "hint.ready",
-      "payload": {
-        "round": 4,
-        "bits": [],
-        "mask": 0
-      }
-    },
-    {
-      "t": "356.4",
-      "seat": "B",
-      "name": "report.sent",
-      "payload": {
-        "round": 5,
-        "hash": "0x225790d879164d25ed5e2dbbc080de2336b1325a92e8409e15b237d4087e3b2c"
-      }
-    },
-    {
-      "t": "365.7",
-      "seat": "B",
-      "name": "report.mined",
-      "payload": {
-        "round": 5,
-        "hash": "0x225790d879164d25ed5e2dbbc080de2336b1325a92e8409e15b237d4087e3b2c",
-        "block": 12314412
-      }
-    },
-    {
-      "t": "366.8",
-      "seat": "A",
-      "name": "hint.ready",
-      "payload": {
-        "round": 5,
-        "bits": [],
-        "mask": 0
-      }
-    },
-    {
-      "t": "367.7",
-      "seat": "B",
-      "name": "pick.sent",
-      "payload": {
-        "round": 6,
-        "hash": "0xf3881eeb000f25e4d1ab64bc33dc4f7635370b24bc90a8d270f7cd3e82a63817"
-      }
-    },
-    {
-      "t": "368.5",
-      "seat": "A",
-      "name": "pick.sent",
-      "payload": {
-        "round": 6,
-        "hash": "0xe2e3fd255c5d5f875051b021a6182aa4a5ae2712be55ee6ca7c072b493386c7d"
-      }
-    },
-    {
-      "t": "370.8",
-      "seat": "B",
-      "name": "hint.ready",
-      "payload": {
-        "round": 5,
-        "bits": [
-          false
-        ],
-        "mask": 0
-      }
-    },
-    {
-      "t": "375.9",
-      "seat": "A",
-      "name": "tx.retry",
-      "payload": {
-        "jobId": "tx-16",
-        "label": "lockPick r6",
-        "attempt": 1,
-        "maxAttempts": 3,
-        "reason": "tx reverted: 0xe2e3fd255c5d5f875051b021a6182aa4a5ae2712be55ee6ca7c072b493386c7d",
-        "nextInSec": 1.5
-      }
-    },
-    {
-      "t": "376.8",
-      "seat": "B",
-      "name": "pick.mined",
-      "payload": {
-        "round": 6,
-        "hash": "0xf3881eeb000f25e4d1ab64bc33dc4f7635370b24bc90a8d270f7cd3e82a63817",
-        "block": 12314413
-      }
-    },
-    {
-      "t": "379.8",
-      "seat": "A",
-      "name": "pick.sent",
-      "payload": {
-        "round": 6,
-        "hash": "0x9d4d664674dfcf7e9a59d934593141772ded8cbb1e15aea107a3652fc8010d15"
-      }
-    },
-    {
-      "t": "389.5",
-      "seat": "A",
-      "name": "tx.retry",
-      "payload": {
-        "jobId": "tx-16",
-        "label": "lockPick r6",
-        "attempt": 2,
-        "maxAttempts": 3,
-        "reason": "tx reverted: 0x9d4d664674dfcf7e9a59d934593141772ded8cbb1e15aea107a3652fc8010d15",
-        "nextInSec": 3
-      }
-    },
-    {
-      "t": "394.9",
-      "seat": "A",
-      "name": "pick.sent",
-      "payload": {
-        "round": 6,
-        "hash": "0xe63445c536abc15da688630963a161ab4e806ad18ebb6b23eed12d787c23993a"
-      }
-    },
-    {
-      "t": "399.6",
-      "seat": "A",
-      "name": "pick.mined",
-      "payload": {
-        "round": 6,
-        "hash": "0xe63445c536abc15da688630963a161ab4e806ad18ebb6b23eed12d787c23993a",
-        "block": 12314415
-      }
-    },
-    {
-      "t": "400.4",
-      "seat": "B",
-      "name": "pick.resolved",
-      "payload": {
-        "round": 6
-      }
-    },
-    {
-      "t": "400.5",
-      "seat": "A",
-      "name": "pick.resolved",
-      "payload": {
-        "round": 6
-      }
-    },
-    {
-      "t": "401.7",
-      "seat": "B",
       "name": "chain.status",
       "payload": {
         "relayer": "down",
@@ -1211,19 +896,304 @@
       }
     },
     {
-      "t": "401.7",
-      "seat": "B",
+      "t": "279.9",
+      "seat": "A",
       "name": "decrypt.retry",
       "payload": {
-        "jobId": "decrypt-30",
-        "label": "intrigue card",
+        "jobId": "decrypt-25",
+        "label": "hint",
         "attempt": 1,
-        "reason": "User 0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A is not authorized to decrypt handle 0x253ff7625fed2c2df7edc9941bcb12d0145ed62344ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
+        "reason": "Dapp contract 0x20Ca0AF3E7D5D79755D638d613e2eF23511F19B0 is not authorized to user decrypt handle 0xdc5f50770b7ffdb3ebe32af2d49b0eb6fa0600ab36ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 1.7
       }
     },
     {
-      "t": "401.8",
+      "t": "280.4",
+      "seat": "B",
+      "name": "hint.ready",
+      "payload": {
+        "round": 3,
+        "bits": [],
+        "mask": 0
+      }
+    },
+    {
+      "t": "285.4",
+      "seat": "A",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "285.4",
+      "seat": "A",
+      "name": "hint.ready",
+      "payload": {
+        "round": 3,
+        "bits": [
+          false
+        ],
+        "mask": 0
+      }
+    },
+    {
+      "t": "293.2",
+      "seat": "A",
+      "name": "report.sent",
+      "payload": {
+        "round": 4,
+        "hash": "0xc7778047bcc91d711079d98b42bcad21918efd0a1dc9cff8e412401b523e2dc1"
+      }
+    },
+    {
+      "t": "294.3",
+      "seat": "B",
+      "name": "report.sent",
+      "payload": {
+        "round": 4,
+        "hash": "0x5f8ebe027a3586c3b23bb1de20e1d14763b85f72400f76f73ce3c144fa131214"
+      }
+    },
+    {
+      "t": "294.9",
+      "seat": "A",
+      "name": "curse.ready",
+      "payload": {
+        "seat": 0,
+        "slot": 2,
+        "card": {
+          "index": 2,
+          "id": "cur_slow_hands"
+        }
+      }
+    },
+    {
+      "t": "295.0",
+      "seat": "A",
+      "name": "curse.ready",
+      "payload": {
+        "seat": 1,
+        "slot": 1,
+        "card": {
+          "index": 4,
+          "id": "cur_small_mag"
+        }
+      }
+    },
+    {
+      "t": "295.4",
+      "seat": "B",
+      "name": "curse.ready",
+      "payload": {
+        "seat": 0,
+        "slot": 2,
+        "card": {
+          "index": 2,
+          "id": "cur_slow_hands"
+        }
+      }
+    },
+    {
+      "t": "295.6",
+      "seat": "B",
+      "name": "curse.ready",
+      "payload": {
+        "seat": 1,
+        "slot": 1,
+        "card": {
+          "index": 4,
+          "id": "cur_small_mag"
+        }
+      }
+    },
+    {
+      "t": "302.4",
+      "seat": "A",
+      "name": "report.mined",
+      "payload": {
+        "round": 4,
+        "hash": "0xc7778047bcc91d711079d98b42bcad21918efd0a1dc9cff8e412401b523e2dc1",
+        "block": 12314742
+      }
+    },
+    {
+      "t": "302.9",
+      "seat": "A",
+      "name": "hint.ready",
+      "payload": {
+        "round": 4,
+        "bits": [],
+        "mask": 0
+      }
+    },
+    {
+      "t": "304.7",
+      "seat": "A",
+      "name": "report.sent",
+      "payload": {
+        "round": 5,
+        "hash": "0xb91f5028b93ea8d2f25f4562925486110c23950c0aa129fbca37d3d92b0f1fe4"
+      }
+    },
+    {
+      "t": "305.6",
+      "seat": "B",
+      "name": "hint.ready",
+      "payload": {
+        "round": 4,
+        "bits": [],
+        "mask": 0
+      }
+    },
+    {
+      "t": "307.4",
+      "seat": "B",
+      "name": "report.sent",
+      "payload": {
+        "round": 5,
+        "hash": "0x9ccebc917e5b0fbe728db5dfaca90a670400ae9eda67fd0073fb0e5a72748f8a"
+      }
+    },
+    {
+      "t": "316.0",
+      "seat": "A",
+      "name": "report.mined",
+      "payload": {
+        "round": 5,
+        "hash": "0xb91f5028b93ea8d2f25f4562925486110c23950c0aa129fbca37d3d92b0f1fe4",
+        "block": 12314743
+      }
+    },
+    {
+      "t": "316.5",
+      "seat": "A",
+      "name": "hint.ready",
+      "payload": {
+        "round": 5,
+        "bits": [],
+        "mask": 0
+      }
+    },
+    {
+      "t": "318.2",
+      "seat": "A",
+      "name": "pick.sent",
+      "payload": {
+        "round": 6,
+        "hash": "0xc3d3d49245f09d6e365afa2fda269a100570b60d38cc98c4bfeec444b3b06482"
+      }
+    },
+    {
+      "t": "320.5",
+      "seat": "B",
+      "name": "pick.sent",
+      "payload": {
+        "round": 6,
+        "hash": "0xa564609038ee4ed1ce174ad862c2ec090de7f876ff0905b13666e15e6a52b077"
+      }
+    },
+    {
+      "t": "322.7",
+      "seat": "B",
+      "name": "hint.ready",
+      "payload": {
+        "round": 5,
+        "bits": [
+          false
+        ],
+        "mask": 0
+      }
+    },
+    {
+      "t": "327.7",
+      "seat": "A",
+      "name": "pick.mined",
+      "payload": {
+        "round": 6,
+        "hash": "0xc3d3d49245f09d6e365afa2fda269a100570b60d38cc98c4bfeec444b3b06482",
+        "block": 12314744
+      }
+    },
+    {
+      "t": "328.2",
+      "seat": "B",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "down"
+      }
+    },
+    {
+      "t": "328.5",
+      "seat": "B",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "328.8",
+      "seat": "B",
+      "name": "tx.gasBump",
+      "payload": {
+        "key": "pick6",
+        "hash": "0xa564609038ee4ed1ce174ad862c2ec090de7f876ff0905b13666e15e6a52b077",
+        "attempt": 1
+      }
+    },
+    {
+      "t": "328.8",
+      "seat": "B",
+      "name": "tx.retry",
+      "payload": {
+        "jobId": "tx-16",
+        "label": "lockPick r6",
+        "attempt": 1,
+        "maxAttempts": 3,
+        "reason": "out of gas: 0xa564609038ee4ed1ce174ad862c2ec090de7f876ff0905b13666e15e6a52b077",
+        "nextInSec": 1.4
+      }
+    },
+    {
+      "t": "332.8",
+      "seat": "B",
+      "name": "pick.sent",
+      "payload": {
+        "round": 6,
+        "hash": "0x1216f04309489319b0269379eb5deb026662c3ddb20fcecd49a0682b7c625a4d"
+      }
+    },
+    {
+      "t": "339.4",
+      "seat": "A",
+      "name": "pick.resolved",
+      "payload": {
+        "round": 6
+      }
+    },
+    {
+      "t": "339.9",
+      "seat": "B",
+      "name": "pick.mined",
+      "payload": {
+        "round": 6,
+        "hash": "0x1216f04309489319b0269379eb5deb026662c3ddb20fcecd49a0682b7c625a4d",
+        "block": 12314745
+      }
+    },
+    {
+      "t": "340.5",
+      "seat": "B",
+      "name": "pick.resolved",
+      "payload": {
+        "round": 6
+      }
+    },
+    {
+      "t": "340.9",
       "seat": "A",
       "name": "chain.status",
       "payload": {
@@ -1232,38 +1202,19 @@
       }
     },
     {
-      "t": "401.8",
+      "t": "340.9",
       "seat": "A",
       "name": "decrypt.retry",
       "payload": {
         "jobId": "decrypt-31",
         "label": "intrigue card",
         "attempt": 1,
-        "reason": "User 0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE is not authorized to decrypt handle 0x250e922316604ef605df71304b7f877a03dc12f078ff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
+        "reason": "User 0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE is not authorized to decrypt handle 0x978bde5974b82a526b66f0933a7b29d1b1a096d80cff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 2.5
       }
     },
     {
-      "t": "406.8",
-      "seat": "B",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "up",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "406.8",
-      "seat": "B",
-      "name": "burn.revealed",
-      "payload": {
-        "round": 6,
-        "category": "intrigue",
-        "card": null
-      }
-    },
-    {
-      "t": "406.9",
+      "t": "344.0",
       "seat": "A",
       "name": "chain.status",
       "payload": {
@@ -1272,7 +1223,7 @@
       }
     },
     {
-      "t": "406.9",
+      "t": "344.0",
       "seat": "A",
       "name": "burn.revealed",
       "payload": {
@@ -1282,20 +1233,30 @@
       }
     },
     {
-      "t": "407.5",
+      "t": "344.1",
       "seat": "B",
       "name": "card.ready",
       "payload": {
         "category": "intrigue",
         "card": {
-          "index": 1,
-          "id": "int_insurance"
+          "index": 5,
+          "id": "int_bounty"
         },
         "replacement": false
       }
     },
     {
-      "t": "407.8",
+      "t": "344.3",
+      "seat": "B",
+      "name": "burn.revealed",
+      "payload": {
+        "round": 6,
+        "category": "intrigue",
+        "card": null
+      }
+    },
+    {
+      "t": "347.1",
       "seat": "A",
       "name": "card.ready",
       "payload": {
@@ -1308,35 +1269,56 @@
       }
     },
     {
-      "t": "414.0",
+      "t": "353.4",
+      "seat": "A",
+      "name": "report.sent",
+      "payload": {
+        "round": 6,
+        "hash": "0xea3fc765c2e9bc5ccda1c199d711f4ca87a1881392e92bb302bcc295c4f5186d"
+      }
+    },
+    {
+      "t": "353.7",
       "seat": "B",
       "name": "report.sent",
       "payload": {
         "round": 6,
-        "hash": "0x2cafa040bc4aa492bdd69e743370c6b6e67f328a969e7904285c010306a7c213"
+        "hash": "0x78b22ebf782773f94c77892ebf43dff1d3c336f3c78de91f3cdd30c03b6dc773"
       }
     },
     {
-      "t": "415.0",
-      "seat": "A",
-      "name": "report.sent",
-      "payload": {
-        "round": 6,
-        "hash": "0x84fe1011802ebbde21a41ba48102067907ac194b1b2a7e833db8a99373edc84f"
-      }
-    },
-    {
-      "t": "437.5",
+      "t": "362.6",
       "seat": "A",
       "name": "report.mined",
       "payload": {
         "round": 6,
-        "hash": "0x84fe1011802ebbde21a41ba48102067907ac194b1b2a7e833db8a99373edc84f",
-        "block": 12314418
+        "hash": "0xea3fc765c2e9bc5ccda1c199d711f4ca87a1881392e92bb302bcc295c4f5186d",
+        "block": 12314747
       }
     },
     {
-      "t": "437.9",
+      "t": "363.7",
+      "seat": "A",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "363.7",
+      "seat": "A",
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-32",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "User 0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE is not authorized to decrypt handle 0x2e8ae4a16d6ad4f401f0fa916c853508fc23fb3d7eff0000000000aa36a70200!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 1.6
+      }
+    },
+    {
+      "t": "364.5",
       "seat": "B",
       "name": "hint.ready",
       "payload": {
@@ -1346,56 +1328,54 @@
       }
     },
     {
-      "t": "439.4",
-      "seat": "B",
-      "name": "final.sent",
-      "payload": {
-        "hash": "0x21ed295e1d94f26b11ae3a78c8412d29dbd8b816761d008d90160815cd636a65"
-      }
-    },
-    {
-      "t": "439.4",
+      "t": "364.9",
       "seat": "A",
       "name": "final.sent",
       "payload": {
-        "hash": "0x95008e84716f8d01c1946bab6fbdcf670517914ab9525f31099ea395139f8661"
+        "hash": "0x23611b5e7ad3d66218d3e4f769bfd49d8c4bc7cca28339b0493100e590a23d76"
       }
     },
     {
-      "t": "441.9",
+      "t": "366.3",
+      "seat": "B",
+      "name": "final.sent",
+      "payload": {
+        "hash": "0xe3343e1fd6dda10dc011e2632be496b2931976f35a695080eb7ef2b67a31e6c4"
+      }
+    },
+    {
+      "t": "369.8",
+      "seat": "A",
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": "369.8",
       "seat": "A",
       "name": "hint.ready",
       "payload": {
         "round": 6,
         "bits": [
           false,
-          false
+          true
         ],
-        "mask": 0
+        "mask": 2
       }
     },
     {
-      "t": "448.6",
-      "seat": "B",
+      "t": "376.4",
+      "seat": "A",
       "name": "final.mined",
       "payload": {
-        "hash": "0x21ed295e1d94f26b11ae3a78c8412d29dbd8b816761d008d90160815cd636a65",
-        "block": 12314419
+        "hash": "0x23611b5e7ad3d66218d3e4f769bfd49d8c4bc7cca28339b0493100e590a23d76",
+        "block": 12314748
       }
     },
     {
-      "t": "453.8",
-      "seat": "A",
-      "name": "outcome.ready",
-      "payload": {
-        "outcome": 1,
-        "winner": "me",
-        "signatures": 7,
-        "verified": false
-      }
-    },
-    {
-      "t": "454.7",
+      "t": "381.5",
       "seat": "B",
       "name": "outcome.ready",
       "payload": {
@@ -1406,48 +1386,38 @@
       }
     },
     {
-      "t": "460.8",
+      "t": "382.1",
+      "seat": "A",
+      "name": "outcome.ready",
+      "payload": {
+        "outcome": 1,
+        "winner": "me",
+        "signatures": 7,
+        "verified": false
+      }
+    },
+    {
+      "t": "387.0",
       "seat": "A",
       "name": "settled",
       "payload": {
         "outcome": 1,
-        "hash": "0x737e627cce2afd3e89c056cd5357bcf5bc66f6dd94df8f61de491608a4d8764e",
+        "hash": "0xba3a3ed9ed2d9f367357983ae13f171053a576005af95b03c187ee62a340c233",
         "verified": true
       }
     },
     {
-      "t": "462.4",
+      "t": "388.0",
       "seat": "B",
       "name": "settled",
       "payload": {
         "outcome": 1,
-        "hash": "0xe5eb398aaa51ca2a8acca448cc59a76b6c791889ca648ccd0d136c3df9843ea8",
+        "hash": "0x4a234ee1f2872b7c7b7cc2f0374d664e362c8599930152af44727e114cf6545f",
         "verified": true
       }
     },
     {
-      "t": "479.1",
-      "seat": "A",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "479.1",
-      "seat": "A",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-36",
-        "label": "breakdown",
-        "attempt": 1,
-        "reason": "User 0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE is not authorized to decrypt handle 0x09e68d97d9853c2b6244ea0d406c91c2db95acd90fff0000000000aa36a70300!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
-      }
-    },
-    {
-      "t": "481.6",
+      "t": "402.3",
       "seat": "B",
       "name": "chain.status",
       "payload": {
@@ -1456,85 +1426,34 @@
       }
     },
     {
-      "t": "481.6",
+      "t": "402.3",
       "seat": "B",
       "name": "decrypt.retry",
       "payload": {
         "jobId": "decrypt-35",
         "label": "breakdown",
         "attempt": 1,
-        "reason": "User 0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A is not authorized to decrypt handle 0x8db481c3130c48707dcb99c4d528880f756816ed6cff0000000000aa36a70300!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2
+        "reason": "User 0x2268C998D6156b192aD005cd741FfbB5856b9F01 is not authorized to decrypt handle 0x7f57ffec3092af8d7cc8c7acbce2a9d76bdc2c5270ff0000000000aa36a70300!\nVersion: @fhevm/sdk@0.13.9",
+        "nextInSec": 1.5
       }
     },
     {
-      "t": "482.0",
-      "seat": "A",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-36",
-        "label": "breakdown",
-        "attempt": 2,
-        "reason": "User 0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE is not authorized to decrypt handle 0xfffa4ccb98d48709e036237bcb19ce859bc25590cdff0000000000aa36a70300!\nVersion: @fhevm/sdk@0.13.9",
-        "nextInSec": 2.5
-      }
-    },
-    {
-      "t": "484.1",
-      "seat": "B",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "down"
-      }
-    },
-    {
-      "t": "484.1",
-      "seat": "B",
-      "name": "decrypt.retry",
-      "payload": {
-        "jobId": "decrypt-35",
-        "label": "breakdown",
-        "attempt": 2,
-        "reason": "block not found: 0xbbe736",
-        "nextInSec": 2.5
-      }
-    },
-    {
-      "t": "486.9",
-      "seat": "B",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "down",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "500.7",
-      "seat": "A",
-      "name": "chain.status",
-      "payload": {
-        "relayer": "up",
-        "rpc": "up"
-      }
-    },
-    {
-      "t": "500.7",
+      "t": "417.2",
       "seat": "A",
       "name": "breakdown.ready",
       "payload": {
         "mine": {
-          "total": 12,
-          "vulnPts": 0,
+          "total": 16,
+          "vulnPts": 4,
           "missionPts": 0,
           "bonus": 0,
-          "paidHitsOn": 0
+          "paidHitsOn": 1
         },
         "bot": null
       }
     },
     {
-      "t": "501.8",
+      "t": "420.2",
       "seat": "B",
       "name": "chain.status",
       "payload": {
@@ -1543,16 +1462,16 @@
       }
     },
     {
-      "t": "501.8",
+      "t": "420.2",
       "seat": "B",
       "name": "breakdown.ready",
       "payload": {
         "mine": {
-          "total": 10,
-          "vulnPts": 0,
-          "missionPts": 0,
+          "total": 15,
+          "vulnPts": 3,
+          "missionPts": 2,
           "bonus": 2,
-          "paidHitsOn": 0
+          "paidHitsOn": 2
         },
         "bot": null
       }
