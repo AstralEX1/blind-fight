@@ -108,7 +108,8 @@ export function packTable(j: CardsJson) {
   const vuln = dealTable(j, "vulnerability").map((c) => maskOf(j, c));
   const missionCards = dealTable(j, "mission");
   const styles = [...new Set(missionCards.map((c) => c.botStyle ?? fail(`${c.id}: botStyle missing`)))].sort();
-  if (styles.length > 4) fail(`at most 4 bot styles, got ${styles}`);
+  // The contract publishes bit 16 only (flipped with probability 1/4, S4): exactly 2 styles.
+  if (styles.length !== 2) fail(`exactly 2 bot styles, got ${styles}`);
   for (const s of styles) {
     const n = missionCards.filter((c) => c.botStyle === s).length;
     if (n < 2) fail(`bot style ${s} must cover at least 2 Missions (a public style must never name one Mission)`);

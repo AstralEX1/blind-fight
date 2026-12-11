@@ -43,6 +43,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     uint8 internal constant PD_CURSE_COIN = 12; // + seat
     uint8 internal constant PD_BOT_CURSE_BAN = 14; // 2 bits
     uint8 internal constant PD_JACKPOT_COIN = 16; // + seat
+    uint8 internal constant PD_STYLE_FLIP = 18; // 2 bits; both set = flip the public bot style
 
     bytes32 public constant REPORT_TYPEHASH =
         keccak256("FightReport(uint256 matchId,uint8 round,uint8 winner,bytes32 killsHash)");
@@ -365,14 +366,20 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         FHE.allowThis(burned);
         FHE.makePubliclyDecryptable(burned);
         m.burnedMission = burned;
-        if (m.mode == Mode.Bot) {
-            // Coarse public style of the bot (each style covers at least 2 Missions; gen-cards.ts checks it).
-            euint8 style = FHE.and(FHE.asEuint8(FHE.shr(ss[1].missionProps, uint8(16))), uint8(3));
-            FHE.allowThis(style);
-            FHE.makePubliclyDecryptable(style);
-            m.botStyle = style;
-        }
+        if (m.mode == Mode.Bot) _publishBotStyle(m, ss[1].missionProps);
         return euint8.unwrap(burned);
+    }
+
+    /// @dev Public style hint of the bot: its Mission style, flipped with probability 1/4 by two contract-only
+    ///      bits, so a style never proves the Mission (S4; test/BotStyle.ts enumerates every deal).
+    function _publishBotStyle(Match storage m, euint32 missionProps) internal {
+        euint8 style = FHE.xor(
+            FHE.and(FHE.asEuint8(FHE.shr(missionProps, uint8(16))), uint8(1)),
+            FHE.asEuint8(FHE.eq(_bits(m.privateDraws, PD_STYLE_FLIP, 3), uint8(3)))
+        );
+        FHE.allowThis(style);
+        FHE.makePubliclyDecryptable(style);
+        m.botStyle = style;
     }
 
     /// @dev Same pick burns (public); nobody gets a card (NONE, properties zero).

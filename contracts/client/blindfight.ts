@@ -120,7 +120,15 @@ export function factMask(...names: FactName[]) {
 
 export const vulnMaskOf = (card: number) => CARDS.vulnMask[card];
 export const missionMaskOf = (card: number) => CARDS.missionWord[card] & 0x7fff;
-export const missionStyleOf = (card: number) => CARDS.styles[(CARDS.missionWord[card] >>> 16) & 3];
+export const missionStyleIndex = (card: number) => (CARDS.missionWord[card] >>> 16) & 1;
+export const missionStyleOf = (card: number) => CARDS.styles[missionStyleIndex(card)];
+
+/** Contract-only bits 18-19 of privateDraws; both set (p = 1/4) flips the public bot style (S4). */
+export const STYLE_FLIP_OFF = 18;
+export const styleFlipOf = (privateDraws: number) => ((privateDraws >>> STYLE_FLIP_OFF) & 3) === 3;
+/** The public bot style index the contract publishes after the Mission draft. */
+export const botPublicStyle = (botMission: number, privateDraws: number) =>
+  missionStyleIndex(botMission) ^ (styleFlipOf(privateDraws) ? 1 : 0);
 export const intrigueKindOf = (card: number) => (card === NONE ? 0 : CARDS.intrigueKind[card]);
 
 /**

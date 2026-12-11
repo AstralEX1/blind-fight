@@ -22,6 +22,7 @@ import {
   shuffle,
   unmask,
   NONE,
+  botPublicStyle,
 } from "../client/blindfight";
 
 const N_CURSE = Number(process.env.N_CURSE ?? 8);
@@ -204,9 +205,9 @@ describe("BlindFight (mock)", function () {
     const botIntrigue = sameI ? NONE : pools.intrigue[botIntrigueSlot];
     expect(await user8(seats[0].intrigueCard, alice)).to.eq(humanIntrigue);
 
-    // Bot style bit is public and equals the Mission style.
+    // Bot style is public: the Mission style, flipped by contract-only bits 18-19 (S4).
     const style = Number(await fhevm.publicDecryptEuint(FhevmType.euint8, m1.botStyle));
-    expect(style).to.eq((CARDS.missionWord[botMission] >>> 16) & 3);
+    expect(style).to.eq(botPublicStyle(botMission, privateDraws));
 
     // Curse: human ban 2, coin from privateDraws bit 12.
     const curseSlot = Number(await fhevm.publicDecryptEuint(FhevmType.euint8, seats[0].curseSlot));
@@ -304,6 +305,8 @@ describe("BlindFight (mock)", function () {
       const cards = await Promise.all(
         [0, 1].flatMap((i) => [dbg8(s[i].vulnCard), dbg8(s[i].missionCard), dbg8(s[i].intrigueCard)]),
       );
+      const mEnd = await c.getMatch(id);
+      expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint8, mEnd.botStyle)), "public bot style").to.eq(botPublicStyle(cards[4], pdw));
       const burned = await fhevm.publicDecryptEuint(FhevmType.euint8, (await c.getMatch(id)).burnedMission);
       if (Number(burned) !== NONE) {
         collisions++;
