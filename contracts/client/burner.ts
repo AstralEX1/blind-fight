@@ -21,7 +21,7 @@ export class MemoryStore implements KeyStore {
   }
 }
 
-function defaultStore(): KeyStore {
+export function browserStore(): KeyStore {
   try {
     const ls = (globalThis as { localStorage?: KeyStore }).localStorage;
     if (ls) return ls;
@@ -34,7 +34,7 @@ function defaultStore(): KeyStore {
 const KEY_RE = /^0x[0-9a-fA-F]{64}$/;
 
 /** Load the burner account, creating and persisting a new key on first use or if the stored value is malformed. */
-export function loadBurner(store: KeyStore = defaultStore()): { account: PrivateKeyAccount; created: boolean } {
+export function loadBurner(store: KeyStore = browserStore()): { account: PrivateKeyAccount; created: boolean } {
   let key: string | null = null;
   try {
     key = store.getItem(BURNER_STORAGE_KEY);

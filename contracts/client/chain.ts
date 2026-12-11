@@ -4,9 +4,10 @@ import { createPublicClient, createWalletClient, http, parseEventLogs } from "vi
 import type { Abi, Hex, PublicClient, WalletClient } from "viem";
 import { sepolia } from "viem/chains";
 import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
-import { loadBurner } from "./burner";
+import { browserStore, loadBurner } from "./burner";
 import type { KeyStore } from "./burner";
 import { DEFAULT_SEPOLIA_RPC, encryptBuild, initFhe } from "./fhe";
+import { reportDomain, reportTypes } from "./blindfight";
 import { BlindFightClient } from "./sdk";
 import type { ChainPort, ClientOptions, TxReceipt } from "./sdk";
 
@@ -34,25 +35,58 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   const walletClient = createWalletClient({ account, chain: sepolia, transport: http(rpc) }) as WalletClient;
   const fhe = initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker });
   const address = account.address;
+  const writer = acquireWriterLock(address);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pc = publicClient as any;
+  const parse = (rc: { transactionHash: Hex; blockNumber: bigint; logs: unknown[] }): TxReceipt => {
+    const logs = parseEventLogs({ abi: opts.abi, logs: rc.logs as never });
+    const events = logs.map((l) => ({ name: String((l as { eventName?: string }).eventName), args: ((l as { args?: unknown }).args ?? {}) as Record<string, unknown> }));
+    return { hash: rc.transactionHash, blockNumber: Number(rc.blockNumber), events };
+  };
 
   return {
     address,
     balance: () => publicClient.getBalance({ address }),
+    async gasPrice() {
+      const f = await publicClient.estimateFeesPerGas();
+      return f.maxFeePerGas ?? f.gasPrice ?? 0n;
+    },
+    latestBlock: async () => Number(await publicClient.getBlockNumber()),
     async encrypt8(values) {
       const e = await encryptBuild(fhe, opts.contract, address, values);
       return { handles: e.handles, proof: e.inputProof };
     },
-    send: (fn, args) =>
-      walletClient.writeContract({ address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account, chain: sepolia } as never),
-    async waitReceipt(hash): Promise<TxReceipt> {
-      const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
-      if (rc.status !== "success") throw new Error(`tx reverted: ${hash}`);
-      const logs = parseEventLogs({ abi: opts.abi, logs: rc.logs });
-      const events = logs.map((l) => ({ name: String((l as { eventName?: string }).eventName), args: ((l as { args?: unknown }).args ?? {}) as Record<string, unknown> }));
-      return { hash, blockNumber: Number(rc.blockNumber), events };
+    async send(fn, args) {
+      if (!(await writer)) throw new Error("this burner is in use in another tab (one writer per burner)");
+      return walletClient.writeContract({ address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account, chain: sepolia } as never);
     },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    readAt: (block, fn, args) => (publicClient as any).readContract({ address: opts.contract, abi: opts.abi, functionName: fn, args, blockNumber: BigInt(block) }),
+    async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
+      const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: timeoutMs });
+      if (rc.status !== "success") throw new Error(`tx reverted: ${hash}`);
+      return parse(rc as never);
+    },
+    async receiptOf(hash) {
+      try {
+        const rc = await publicClient.getTransactionReceipt({ hash });
+        return rc.status === "success" ? parse(rc as never) : "reverted";
+      } catch (e) {
+        if (/not be found|not found/i.test(String((e as Error).message))) return null;
+        throw e;
+      }
+    },
+    readAt: (block, fn, args) => pc.readContract({ address: opts.contract, abi: opts.abi, functionName: fn, args, blockNumber: BigInt(block) }),
+    async matchesCreated(fromBlock) {
+      const ev = (opts.abi as readonly { type: string; name?: string }[]).find((x) => x.type === "event" && x.name === "MatchCreated");
+      const logs = await pc.getLogs({ address: opts.contract, event: ev, args: { seatA: address }, fromBlock: BigInt(fromBlock), toBlock: "latest" });
+      return (logs as { args: { id: bigint }; blockNumber: bigint; transactionHash: Hex }[]).map((l) => ({ id: l.args.id, block: Number(l.blockNumber), hash: l.transactionHash }));
+    },
+    signReport: (matchId, round, winner, kh) =>
+      account.signTypedData({
+        domain: reportDomain(sepolia.id, opts.contract),
+        types: { FightReport: [...reportTypes.FightReport] },
+        primaryType: "FightReport",
+        message: { matchId, round, winner, killsHash: kh },
+      }),
     async userDecrypt(handles) {
       const r = (await fhe.sdk.decryption.decryptValues(handles.map((h) => ({ encryptedValue: h, contractAddress: opts.contract })))) as Record<string, unknown>;
       const out: Record<string, bigint> = {};
@@ -66,8 +100,6 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       return { clearValues, proof: r.decryptionProof };
     },
     async aclStatus(handle, addresses) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const pc = publicClient as any;
       const acl = sepoliaFhe.aclContractAddress as Hex;
       const publicDecryptable = (await pc.readContract({ address: acl, abi: ACL_ABI, functionName: "isAllowedForDecryption", args: [handle] })) as boolean;
       const allowed: Record<string, boolean> = {};
@@ -77,7 +109,28 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   };
 }
 
+/**
+ * One writer per burner (S10): two tabs would share the nonce stream and the persisted match. The Web Locks API holds
+ * an exclusive lock for the page lifetime; a second tab gets false and its sends fail with a clear error.
+ * Without the API (old browsers, Node) the lock is assumed.
+ */
+function acquireWriterLock(address: string): Promise<boolean> {
+  const locks = (globalThis as { navigator?: { locks?: { request: (n: string, o: object, cb: (l: unknown) => Promise<void>) => Promise<unknown> } } })
+    .navigator?.locks;
+  if (!locks) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    void locks.request(`blindfight.burner.${address.toLowerCase()}`, { ifAvailable: true }, (lock) => {
+      if (!lock) {
+        resolve(false);
+        return Promise.resolve();
+      }
+      resolve(true);
+      return new Promise<void>(() => undefined); // held until the page closes
+    });
+  });
+}
+
 /** Browser entry: burner session + real chain + client. Call `.prewarm()` and `.createMatch()` on page load. */
 export function createBlindFightClient(opts: RealChainOptions, clientOpts?: ClientOptions): BlindFightClient {
-  return new BlindFightClient(createRealChain(opts), clientOpts);
+  return new BlindFightClient(createRealChain(opts), { store: opts.storage ?? browserStore(), storeKey: opts.contract, ...clientOpts });
 }

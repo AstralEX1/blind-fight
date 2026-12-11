@@ -25,11 +25,16 @@ class FakeChain implements ChainPort {
   userDecryptCalls = 0;
   /** hint mask by round; undefined = zero handle (no hint). */
   hints = new Map<number, number>();
-  balance_ = 5n;
+  balance_ = 10n ** 18n;
   private handles = new Map<string, Hex>();
   private values = new Map<string, bigint>();
   private block = 100;
   private txs = new Map<string, string>();
+  /** Contract state the SDK postconditions read (getMatch / getSeat). Updated when a sent tx "mines". */
+  st = { phase: 0, drafted: 0, reportsDone: 0, dealsPublished: false, scorePrepared: false, breakdownDisclosed: false, outcome: 0, curse: [false, false] };
+  /** fn -> number of receipts to lose (waitReceipt throws although the tx mined). */
+  loseReceipt = new Map<string, number>();
+  gasPrice_ = 1n;
 
   /** Stable handle for a name; `v` registers its clear value. */
   h(name: string, v?: number): Hex {
@@ -63,6 +68,49 @@ class FakeChain implements ChainPort {
   async balance() {
     return this.balance_;
   }
+  async gasPrice() {
+    return this.gasPrice_;
+  }
+  async latestBlock() {
+    return this.block;
+  }
+  async receiptOf(hash: Hex): Promise<TxReceipt | null> {
+    const fn = this.txs.get(hash);
+    return fn ? this.rc(hash, fn) : null;
+  }
+  async matchesCreated() {
+    return this.st.phase ? [{ id: MATCH_ID, block: 101, hash: ZERO32 }] : [];
+  }
+  async signReport(): Promise<Hex> {
+    return "0x5151" as Hex;
+  }
+  private apply(fn: string, args: readonly unknown[]) {
+    const st = this.st;
+    if (fn === "createBotMatch") st.phase = 2;
+    if (fn === "draft") st.drafted |= 1 << Number(args[1]);
+    if (fn === "report") {
+      st.reportsDone = Number(args[1]);
+      if (st.reportsDone === 4) st.curse = [true, true];
+    }
+    if (fn === "lockCurseBan") st.curse[0] = st.curse[1] = true; // bot seat locks with the human
+    if (fn === "publishPublicDeals") st.dealsPublished = true;
+    if (fn === "prepareScore") st.scorePrepared = true;
+    if (fn === "finalize") st.phase = 3;
+    if (fn === "settle") {
+      if (!st.dealsPublished) throw new Error("reverted: DealsNotPublished");
+      st.phase = 4;
+      st.outcome = Number(args[1]);
+    }
+    if (fn === "discloseBreakdown") {
+      if (st.phase !== 4) throw new Error("reverted: BadPhase");
+      st.breakdownDisclosed = true;
+    }
+    if (fn === "abort") st.phase = 5;
+  }
+  private rc(hash: Hex, fn: string): TxReceipt {
+    const events = fn === "createBotMatch" ? [{ name: "MatchCreated", args: { id: MATCH_ID, mode: 1, seatA: this.address, seatB: ZERO32 } }] : [];
+    return { hash, blockNumber: this.block, events };
+  }
   async encrypt8(values: readonly number[]) {
     expect(values).to.deep.equal(PADS);
     return { handles: values.map((_, i) => this.h(`pad${i}`)), proof: "0xabcd" as Hex };
@@ -73,6 +121,7 @@ class FakeChain implements ChainPort {
       this.failSend.set(fn, left - 1);
       throw new Error(`rpc error on ${fn}`);
     }
+    this.apply(fn, args);
     this.sent.push({ fn, args });
     const hash = ("0x" + this.sent.length.toString(16).padStart(64, "0")) as Hex;
     this.txs.set(hash, fn);
@@ -80,15 +129,21 @@ class FakeChain implements ChainPort {
   }
   async waitReceipt(hash: Hex): Promise<TxReceipt> {
     this.block++;
-    const fn = this.txs.get(hash);
-    const events = fn === "createBotMatch" ? [{ name: "MatchCreated", args: { id: MATCH_ID, mode: 1, seatA: this.address, seatB: ZERO32 } }] : [];
-    return { hash, blockNumber: this.block, events };
+    const fn = this.txs.get(hash)!;
+    const lose = this.loseReceipt.get(fn);
+    if (lose) {
+      this.loseReceipt.set(fn, lose - 1);
+      throw new Error(`receipt timeout for ${fn}`);
+    }
+    return this.rc(hash, fn);
   }
   async readAt<T>(_block: number, fn: string, args: readonly unknown[]): Promise<T> {
     const out = (() => {
       switch (fn) {
         case "getMatch":
           return {
+            ...this.st,
+            publicSeedClear: this.st.dealsPublished ? PUBLIC_SEED : 0,
             secretSeed: this.h("secretSeed"),
             publicSeed: this.h("publicSeed"),
             burnedMission: this.h("burnedMission"),
@@ -108,6 +163,7 @@ class FakeChain implements ChainPort {
             bonus: this.h(`${p}.bonus`),
             total: this.h(`${p}.total`),
             paidHitsOn: this.h(`${p}.paidHitsOn`),
+            curseLocked: this.st.curse[Number(args[1])],
           };
         }
         case "hintOf": {
@@ -115,7 +171,9 @@ class FakeChain implements ChainPort {
           return this.hints.has(round) ? this.h(`hint${round}`, this.hints.get(round)) : ZERO32;
         }
         case "upgradePool":
-          return publicDeals(PUBLIC_SEED).upgrade3;
+          return args[1] === 3 ? publicDeals(PUBLIC_SEED).upgrade3 : publicDeals(PUBLIC_SEED).upgrade5;
+        case "cursePool":
+          return publicDeals(PUBLIC_SEED).curse;
         default:
           throw new Error(`unexpected read ${fn}`);
       }
@@ -216,8 +274,8 @@ describe("BlindFightClient (fake ChainPort)", function () {
       "prepareScore",
       "report",
       "finalize",
-      "discloseBreakdown",
       "settle",
+      "discloseBreakdown", // S11: only after Settled
     ]);
     // Arguments: pad-masked picks, kill words, match id on every call.
     const drafts = s.chain.sent.filter((x) => x.fn === "draft");
@@ -244,6 +302,8 @@ describe("BlindFightClient (fake ChainPort)", function () {
       ["final.sent", "final.mined"],
       ["final.mined", "outcome.ready"],
       ["outcome.ready", "settled"],
+      ["deals.publicVerified", "settled"],
+      ["settled", "breakdown.ready"],
     ] as const)
       before(n, a, b);
     expect(n).to.not.include("tx.failed");
@@ -285,12 +345,12 @@ describe("BlindFightClient (fake ChainPort)", function () {
     expect(curses.map((c) => [c.seat, c.slot])).to.deep.equal([[0, 0], [1, 2]]);
     expect(curses[1].card.index).to.equal(publicDeals(PUBLIC_SEED).curse[2]);
 
-    expect(s.of("outcome.ready")[0]).to.deep.equal({ outcome: 1, winner: "me", signatures: 3 });
+    expect(s.of("outcome.ready")[0]).to.deep.equal({ outcome: 1, winner: "me", signatures: 3, verified: false });
     const bd = s.of("breakdown.ready")[0];
     expect(bd.mine).to.deep.equal({ total: 10, vulnPts: 11, missionPts: 12, bonus: 13, paidHitsOn: 14 });
-    expect(bd.bot.total).to.equal(20);
-    expect(bd.bot.cards.vulnerability.index).to.equal(4);
-    expect(bd.bot.cards.intrigue!.index).to.equal(6);
+    expect(bd.bot!.total).to.equal(20);
+    expect(bd.bot!.cards.vulnerability.index).to.equal(4);
+    expect(bd.bot!.cards.intrigue!.index).to.equal(6);
     expect(s.of("settled")[0].outcome).to.equal(1);
     expect(s.client.jobs().every((j) => j.status === "done")).to.equal(true);
   });
@@ -422,7 +482,7 @@ describe("BlindFightClient (fake ChainPort)", function () {
       ["submitReport", [1, 0, [{ killer: 0, facts: 0x4000 }]]], // undefined fact bit
       ["lockCurseBan", [5]],
       ["createPvpMatch", []],
-      ["joinPvpMatch", ["1"]],
+      ["joinPvpMatch", ["x"]],
       ["retry", [undefined]],
       ["inspectAcl", [undefined]],
     ];
@@ -430,7 +490,7 @@ describe("BlindFightClient (fake ChainPort)", function () {
     const fails = s.of("tx.failed");
     expect(fails.length).to.be.at.least(12);
     expect(fails.every((f) => f.jobId === null || typeof f.jobId === "string")).to.equal(true);
-    expect(fails.map((f) => f.error)).to.include("not implemented");
+    expect(fails.map((f) => f.error)).to.include.members(["seatB must be an address", "matchId must be a decimal id"]);
     expect(s.chain.sent).to.have.length(0);
 
     // A port that throws synchronously in send() still only produces events.
@@ -444,6 +504,94 @@ describe("BlindFightClient (fake ChainPort)", function () {
     await t.client.whenIdle();
     expect(t.of("tx.failed").map((f) => f.label)).to.deep.equal(["createBotMatch"]);
     expect(t.of("tx.retry")).to.have.length(2);
+  });
+
+  it("S1: a lost receipt is reconciled from contract state, never re-sent", async () => {
+    const s = setup();
+    s.chain.loseReceipt.set("draft", 1).set("report", 2);
+    await playMatch(s);
+    await s.client.whenIdle();
+    const fns = s.chain.sent.map((x) => x.fn);
+    expect(fns.filter((f) => f === "draft")).to.have.length(3);
+    expect(fns.filter((f) => f === "report")).to.have.length(6);
+    expect(s.of("pick.resolved").map((p) => p.round)).to.deep.equal([1, 2, 6]);
+    expect(s.of("settled")).to.have.length(1);
+    expect(s.names()).to.not.include("tx.failed");
+  });
+
+  it("S1: settle is sent only after publishPublicDeals is confirmed (slow public decrypt)", async () => {
+    const s = setup();
+    s.chain.failPublicDecrypt = 4; // the public seed decrypt lags behind the whole match
+    await playMatch(s);
+    await s.client.whenIdle();
+    const fns = s.chain.sent.map((x) => x.fn);
+    expect(fns.indexOf("publishPublicDeals")).to.be.lessThan(fns.indexOf("settle"));
+    expect(fns.indexOf("settle")).to.be.lessThan(fns.indexOf("discloseBreakdown"));
+    expect(s.of("settled")[0]).to.deep.include({ outcome: 1, verified: true });
+    expect(s.names()).to.not.include("tx.failed");
+  });
+
+  it("S2: setup waits for a usable balance; a funder tops the burner up", async () => {
+    const poor = new FakeChain();
+    poor.balance_ = 10n; // > 0 but below gas price x match gas
+    const p = setup(poor);
+    p.client.createMatch();
+    await p.client.whenIdle();
+    expect(p.of("session.ready")[0]).to.deep.include({ funded: false, needWei: "90000000" });
+    expect(p.of("funding.needed")).to.have.length(1);
+    expect(p.of("tx.failed").map((f) => f.label)).to.deep.equal(["createBotMatch"]);
+    expect(poor.sent).to.have.length(0);
+
+    const chain = new FakeChain();
+    chain.balance_ = 0n;
+    const asked: bigint[] = [];
+    const f = setup(chain, { ...FAST, funder: async (_a, need) => void (asked.push(need), (chain.balance_ += need)) });
+    await playMatch(f);
+    await f.client.whenIdle();
+    expect(asked).to.deep.equal([90_000_000n]);
+    expect(f.of("funding.requested")).to.have.length(1);
+    expect(f.of("settled")).to.have.length(1);
+  });
+
+  it("S8: a reload resumes the persisted match without re-sending mined steps", async () => {
+    const store = new MemoryStore();
+    const chain = new FakeChain();
+    const a = setup(chain, { ...FAST, store, storeKey: "0xc0" });
+    a.client.createMatch();
+    await a.waitFor("deals.publicReady");
+    a.client.submitPick(1, 2);
+    a.client.submitReport(1, 0, [K(0, "CLOSE")]);
+    await a.client.whenIdle();
+    const sentBefore = chain.sent.length;
+
+    // New page: same burner, same store. The game asks to resume and then plays on.
+    const b = setup(chain, { ...FAST, store, storeKey: "0xc0" });
+    b.client.resume();
+    await b.waitFor("deals.publicReady");
+    await b.client.whenIdle();
+    expect(b.of("match.resumed")[0]).to.deep.include({ matchId: "7", mode: "bot", reportsDone: 1 });
+    expect(chain.sent.length).to.equal(sentBefore); // nothing re-sent
+    expect(b.of("card.ready").map((c) => c.category)).to.include("vulnerability");
+    b.client.submitPick(2, 1);
+    for (const r of [2, 3, 4, 5]) b.client.submitReport(r, 0, []);
+    b.client.submitPick(6, 0);
+    b.client.submitReport(6, 0, []);
+    b.client.finalize();
+    await b.client.whenIdle();
+    expect(chain.sent.filter((x) => x.fn === "createBotMatch")).to.have.length(1);
+    expect(chain.sent.filter((x) => x.fn === "report").map((x) => x.args[1])).to.deep.equal([1, 2, 3, 4, 5, 6]);
+    expect(b.of("settled")).to.have.length(1);
+  });
+
+  it("S8: abort closes a stuck bot match and forgets it", async () => {
+    const store = new MemoryStore();
+    const s = setup(new FakeChain(), { ...FAST, store, storeKey: "0xc1" });
+    s.client.createMatch();
+    await s.client.whenIdle();
+    s.client.abort();
+    await s.client.whenIdle();
+    expect(s.of("match.aborted")).to.have.length(1);
+    expect(s.client.matchId).to.equal(undefined);
   });
 
   it("curse ban after report 4 is rejected locally and the curse is revealed from report 4", async () => {

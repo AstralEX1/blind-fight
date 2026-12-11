@@ -24,9 +24,18 @@ export interface BotBreakdown extends BreakdownRows {
 }
 
 export interface EventMap {
-  "session.ready": { address: Hex; funded: boolean; balanceWei: string };
+  /** `funded`: balance >= needWei (gas price x match gas x 2), the usable-balance gate of setup (S2). */
+  "session.ready": { address: Hex; funded: boolean; balanceWei: string; needWei: string };
+  "funding.requested": { address: Hex; needWei: string };
+  /** Setup is blocked until the burner holds needWei; retry the setup job after funding. */
+  "funding.needed": { address: Hex; balanceWei: string; needWei: string };
   "match.setupSent": { hash: Hex };
   "match.created": { matchId: string; block: number; hash: Hex };
+  /** PvP seat A: seat B joined, the deal is drawn. */
+  "match.joined": { matchId: string };
+  /** resume() read the persisted match back from contract views. phase: PHASE values in sdk.ts. */
+  "match.resumed": { matchId: string; mode: "bot" | "pvp"; seat: 0 | 1; phase: number; reportsDone: number; drafted: number };
+  "match.aborted": { hash: Hex };
   "deals.secretReady": {
     vuln: CardRef[]; // 3 cards
     mission: CardRef[]; // 4 cards (reserve is contract-only)
@@ -37,6 +46,8 @@ export interface EventMap {
   "pick.queued": { round: number; slot: number };
   "pick.sent": { round: number; hash: Hex };
   "pick.mined": { round: number; hash: Hex; block: number };
+  /** The draft of this round is resolved on chain (PvP: after both locks or forceLock). */
+  "pick.resolved": { round: number };
   /** `card` is null when the card was burned (Intrigue only). `replacement`: Mission was replaced after a burn. */
   "card.ready": { category: CardCategory; card: CardRef | null; replacement: boolean };
   "burn.revealed": { round: number; category: "mission" | "intrigue"; card: CardRef | null };
@@ -53,10 +64,15 @@ export interface EventMap {
   "chain.status": { relayer: "up" | "down"; rpc: "up" | "down" };
   "final.sent": { hash: Hex };
   "final.mined": { hash: Hex; block: number };
-  /** outcome: 0 draw, 1 seat A (me) wins, 2 bot wins. `signatures` is the KMS signer count in the proof. */
-  "outcome.ready": { outcome: 0 | 1 | 2; winner: "me" | "bot" | "draw"; signatures: number };
-  "breakdown.ready": { mine: BreakdownRows; bot: BotBreakdown };
-  "settled": { outcome: 0 | 1 | 2; hash: Hex };
+  /**
+   * outcome: 0 draw, 1 seat A wins, 2 seat B wins. `signatures` is the KMS signer count in the proof.
+   * verified is false: the value is not yet checked on chain. Show "pending verification", never a final winner.
+   */
+  "outcome.ready": { outcome: 0 | 1 | 2; winner: "me" | "bot" | "foe" | "draw"; signatures: number; verified: false };
+  /** After Settled only. `bot` is null in PvP (the foe's rows are not granted). */
+  "breakdown.ready": { mine: BreakdownRows; bot: BotBreakdown | null };
+  /** The contract checked the KMS proof (settle): the verified result. */
+  "settled": { outcome: 0 | 1 | 2; hash: Hex; verified: true };
   "aclStatus": { handle: Hex; publicDecryptable: boolean; allowed: Record<string, boolean> };
 }
 

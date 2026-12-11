@@ -45,9 +45,21 @@ async function main() {
   const at = () => ({ blockTag: pin });
   const read = <T>(label: string, fn: () => Promise<T>) => retry(label, fn, 15, 2000);
 
-  async function send(label: string, p: Promise<{ hash: string; wait: () => Promise<unknown> }>) {
+  // A load-balanced public RPC can estimate gas on a node a few blocks behind the last receipt; the estimate then
+  // reverts on a stale precondition (seen on report r5, match 1 of 0xAa17...280A). Nothing was broadcast, so retry.
+  async function send(label: string, make: () => Promise<{ hash: string; wait: () => Promise<unknown> }>) {
     const s = Date.now();
-    const tx = await p;
+    let tx: { hash: string; wait: () => Promise<unknown> } | undefined;
+    for (let i = 0; !tx; i++) {
+      try {
+        tx = await make();
+      } catch (e) {
+        if (i >= 8 || !/execution reverted|estimateGas|nonce/i.test(String(e))) throw e;
+        steps.push({ label: `${label} (estimate retry ${i + 1})`, seconds: sec() });
+        console.log(`[${sec()}s] ${label}: estimate reverted, retry ${i + 1} (${String(e).slice(0, 80)})`);
+        await sleep(4000);
+      }
+    }
     const rc = (await tx.wait()) as { gasUsed: bigint; status: number; blockNumber: number; logs: unknown[] };
     if (rc.status !== 1) throw new Error(`${label} reverted: ${tx.hash}`);
     pin = rc.blockNumber;
@@ -83,7 +95,7 @@ async function main() {
     for (const p of pads) input.add8(p);
     return input.encrypt();
   });
-  const rc0 = await send("createBotMatch", c.createBotMatch(enc.handles.slice(0, 3) as never, enc.inputProof));
+  const rc0 = await send("createBotMatch", () => c.createBotMatch(enc.handles.slice(0, 3) as never, enc.inputProof));
   const ev = rc0.logs
     .map((l) => {
       try {
@@ -107,7 +119,7 @@ async function main() {
   const pub = await timed("publicDecrypt publicSeed", () => retry("publicSeed", () => fhevm.publicDecrypt([m.publicSeed])));
   const publicSeed = Number(pub.clearValues[m.publicSeed as `0x${string}`]);
   out.publicDeals = publicDeals(publicSeed);
-  await send("publishPublicDeals", c.publishPublicDeals(id, publicSeed, pub.decryptionProof));
+  await send("publishPublicDeals", () => c.publishPublicDeals(id, publicSeed, pub.decryptionProof));
   const up3 = (await read("upgradePool", () => c.upgradePool(id, 3, at()))).map(Number);
   out.publicDealsVerified = JSON.stringify(up3) === JSON.stringify(publicDeals(publicSeed).upgrade3);
 
@@ -127,13 +139,13 @@ async function main() {
   let myVuln = -1;
   for (let round = 1; round <= 6; round++) {
     if (round === 1) {
-      await send("draft r1 (Vulnerability ban)", c.draft(id, 1, maskPick(0, pads[0])));
+      await send("draft r1 (Vulnerability ban)", () => c.draft(id, 1, maskPick(0, pads[0])));
       const s0 = await read("getSeat", () => c.getSeat(id, 0, at()));
       myVuln = await user8("userDecrypt Vulnerability", s0.vulnCard);
       out.myVulnerability = CARDS.ids.vulnerability[myVuln];
     }
     if (round === 2) {
-      await send("draft r2 (Mission)", c.draft(id, 2, maskPick(1, pads[1])));
+      await send("draft r2 (Mission)", () => c.draft(id, 2, maskPick(1, pads[1])));
       const mm = await read("getMatch", () => c.getMatch(id, at()));
       const burned = await pub8("publicDecrypt Mission burn", mm.burnedMission);
       const style = await pub8("publicDecrypt bot style", mm.botStyle);
@@ -145,7 +157,7 @@ async function main() {
     }
     if (round === 3) {
       // Curse ban sent during the round-3 screen; the result is public ~15 s later.
-      await send("lockCurseBan (ban slot 2)", c.lockCurseBan(id, 2));
+      await send("lockCurseBan (ban slot 2)", () => c.lockCurseBan(id, 2));
       const s0 = await read("getSeat", () => c.getSeat(id, 0, at()));
       const s1 = await read("getSeat", () => c.getSeat(id, 1, at()));
       const curse = publicDeals(publicSeed).curse;
@@ -153,15 +165,15 @@ async function main() {
       out.botCurse = CARDS.ids.curse[curse[await pub8("publicDecrypt bot Curse slot", s1.curseSlot)]];
     }
     if (round === 6) {
-      await send("draft r6 (Intrigue)", c.draft(id, 6, maskPick(2, pads[2])));
-      await send("prepareScore (background)", c.prepareScore(id));
+      await send("draft r6 (Intrigue)", () => c.draft(id, 6, maskPick(2, pads[2])));
+      await send("prepareScore (background)", () => c.prepareScore(id));
       const s0 = await read("getSeat", () => c.getSeat(id, 0, at()));
       const intr = await user8("userDecrypt Intrigue", s0.intrigueCard);
       out.myIntrigue = intr === NONE ? null : CARDS.ids.intrigue[intr];
     }
     const p = plan[round - 1];
     kills.push(p.kills);
-    await send(`report r${round} (${p.kills.length} kills)`, c.report(id, round, p.winner, p.kills.map(encodeKill), "0x", "0x"));
+    await send(`report r${round} (${p.kills.length} kills)`, () => c.report(id, round, p.winner, p.kills.map(encodeKill), "0x", "0x"));
     const h = await read("hintOf", () => c.hintOf(id, round, 0, at()));
     if (h !== ethers.ZeroHash) {
       const hint = await user8(`userDecrypt hint r${round}`, h);
@@ -169,13 +181,13 @@ async function main() {
     }
   }
 
-  await send("finalize", c.finalize(id));
+  await send("finalize", () => c.finalize(id));
   const mf = await read("getMatch", () => c.getMatch(id, at()));
   const pd = await timed("publicDecrypt outcome", () => retry("outcome", () => fhevm.publicDecrypt([mf.outcomeHandle])));
   const outcome = Number(pd.clearValues[mf.outcomeHandle as `0x${string}`]);
   out.outcome = outcome;
-  await send("settle (checkSignatures)", c.settle(id, outcome, pd.decryptionProof));
-  await send("discloseBreakdown", c.discloseBreakdown(id)); // after Settled only (S11)
+  await send("settle (checkSignatures)", () => c.settle(id, outcome, pd.decryptionProof));
+  await send("discloseBreakdown", () => c.discloseBreakdown(id)); // after Settled only (S11)
   const s0 = await read("getSeat", () => c.getSeat(id, 0, at()));
   const s1 = await read("getSeat", () => c.getSeat(id, 1, at()));
   out.myTotal = await user16("userDecrypt my total", s0.total);
