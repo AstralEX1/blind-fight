@@ -2,24 +2,33 @@
 
 Status: reviewed (round 1: CHANGES, full text in `docs/review-r1.md`); built as `contracts/BlindFight.sol`. Section 0 lists where the build differs from sections 1-12; section 0 wins. Scope: the Zama FHEVM contract `BlindFight` on Sepolia and its client SDK.
 
-## 0. As built (review round 1 applied)
+## 0. As built (review rounds 1 and 2 applied)
 
-| Review finding | As built |
+Section 0 wins over sections 1-12. Round 2 (independent review of `7ebff83`, findings S1-S12) changed the rows marked R2.
+
+| Topic | As built |
 |---|---|
-| P0 public Curse roll lets a player choose the Curse | Curse coins moved to the contract-only `privateDraws` (bits 12-13). `lockCurseBan(id, ban)` takes the public ban, computes the result slot with the same ban circuit as Vulnerability, and makes only the result public. Bot ban = contract-only draw (bits 14-15), never chosen by the human. Allowed until the report of fight 3. **Flow change, needs Alex (D-log proposal D-A1-1):** the client sends the ban before fight 4 and reads the result ~10-20 s later, so the ban screen must move one round earlier (round-3 screen) or the Curse applies one fight later. `publicSeed` no longer carries Curse coins. |
-| P1 split `finalReport` | `report(6)` + background `prepareScore` (static decode, after the Intrigue draft) + short `finalize`. `report` is always its own tx; `draft` never folds a report. |
-| P1 bot-mode hint oracle | Not fixed in the contract (bot mode: the browser attests facts, so it can probe the bot Vulnerability mask with fake kills). Claim wording: "no account has ACL access to the bot's secrets", not "nobody can learn them". Open risk R-A1-2. |
-| P2 `secretSeed` exposes the 4 Mission reserve cards | Accepted; listed in §10 intended disclosures. The reserve *index* stays contract-only. |
-| P2 bot style narrows the Mission | Style is 2 bits (4 styles × exactly 2 Missions, enforced by `scripts/gen-cards.ts`). |
-| P2 affine deals only 64 permutations | Secret pools keep the affine deal (per-position uniform, distinct). Public deals use a keccak sort: `shuffle(seed, domain, n)` (Solidity view = `client/blindfight.ts`). Upgrade domain 1 (round 3 = order[0..3], round 5 = order[4..7]); Curse domain 2 (order[0..2]). |
-| P2 type widths | Rewards, bonus, gains, score are euint16; `reward << 1` and `mul` on euint16. Generator bounds-checks; `target ≥ 1`. |
-| P2 PvP report authority | `recover(sigA)==seatA`, `recover(sigB)==seatB` (OZ ECDSA, high-s rejected); `killsHash = keccak256(abi.encodePacked(uint32[]))` computed on chain (elements padded to 32 bytes); kill words with bits ≥ 18 revert; `lockPick` reverts after the lock window; `openedAt` resets after every draft and report. A loser can refuse to sign and force `abort` (no stakes). |
-| P3 pad replay | `usedPad[handle]` mapping; reuse reverts `PadReused`. |
-| P3 handle determinism | Granted handles are distinct op outputs; test asserts no granted handle equals a bot / contract-only handle. |
+| Mode labels (R2 S3, S5) | **Bot mode is practice.** The browser reports the fights (no signatures), so a player can report any kill facts and round winners. What the chain guarantees in bot mode: the deals and the bot's picks are drawn on chain with `FHE.rand`, the scoring runs on encrypted values, no account has ACL access to the bot's secrets before settlement, and the outcome is KMS-verified. UI and README label: "Bot practice · browser-reported fights · on-chain encrypted scoring". **PvP** reports carry the EIP-712 signatures of both seats. |
+| Hints (R2 S3) | Each hint bit is a predicate on the foe's Vulnerability. With 3 candidate cards, one or two hits can identify the card. This is inference by design (the hint mechanic), not a decryption. Claim wording: "ACL-sealed, inferable from hints by design". In bot mode a player can also probe with invented kill facts (practice). |
+| Public bot style (R2 S4) | Public style = Mission style bit XOR a contract-only flip. The flip is set when both `privateDraws` bits 18 and 19 are set (probability 1/4). `test/BotStyle.ts` enumerates all 4096 (pool, human pick, burn, reserve) cases: for every public observation at least 2 Missions stay possible. Without the flip, 1408 observations identified the Mission exactly. |
+| Curse roll (R1) | Curse coins are in the contract-only `privateDraws` (bits 12-13). `lockCurseBan(id, ban)` takes the public ban and makes only the result slot public. Bot ban: `randEuint16() % 3`. Allowed until the report of fight 3; a skipped ban is drawn sealed at report 4. |
+| Late Curse policy (R2 S7) | The result arrives 10-20 s after the ban tx. The game must not start fight 4 with a Curse that is not resolved: it waits on `curse.ready` (with a visible "rolling the Curse" state) or the Curse applies from fight 5. Moving the ban to the round-3 screen (D-A1-1, Option A) is pending Alex. |
+| Ban sampling (R2 S9) | Every 3-way ban is a modulo of a wider draw: bot Vulnerability ban = 12-bit draw at `privateDraws` bit 20 `% 3` (counts 1366/1365/1365 of 4096); forced PvP bans and sealed Curse bans = `randEuint16() % 3` (21846/21845/21845 of 65536). `test/Draws.ts` enumerates both. The 3 -> 0 mapping is gone. |
+| Kill words (R2 S6) | `uint16`: facts bits 0-9, reserved 10-13 (must be 0), self-out bit 14, killer seat bit 15. A credited kill with zero facts is valid and sets `lastKiller`; a self-out scores nothing and does not change `lastKiller` (Final Blow). Full spec: `docs/WIRE.md`. |
+| Kill cap (R2 S5) | `cards.json` `killFactEncoding.maxKillsPerReport` = 4 drives `CardTable.MAX_KILLS`, the contract bound, the client `MAX_KILLS` and the tests. |
+| Report window (R2 S5) | PvP: a report after `openedAt + REPORT_WINDOW` reverts `DeadlinePassed`; after the window only `abort` is valid, so a late report never races an abort. A seat that refuses to sign can stall the match until the window ends (no stakes). |
+| Pads (R2 S10) | `_importPads` rejects an empty proof and a zero handle before `fromExternal`; `usedPad` blocks handle replay. |
+| Breakdown (R2 S11) | `discloseBreakdown(id)` only after `Settled`. Each human seat gets its own score rows. Bot mode: the bot's cards become public; the bot's score rows are granted to the human seat only (not public). `disclose(id)` (PvP opt-in) requires the breakdown first. |
+| Abort (R2 S8) | Bot mode: seat A may `abort` an `Active` match (no outcome, no stakes). PvP: anyone, after the join window or the report window. |
+| Split final report (R1) | `report(6)` + background `prepareScore` (after the Intrigue draft) + short `finalize`. `report` is always its own tx. |
+| `secretSeed` exposes the Mission reserve cards (R1) | Accepted; see §10. The reserve *index* stays contract-only. |
+| Deals (R1) | Secret pools: affine deal (§3.2). Public deals: keccak sort `shuffle(seed, domain, n)` (Solidity view = `client/blindfight.ts`). Upgrade domain 1 (round 3 = order[0..3], round 5 = order[4..7]); Curse domain 2 (order[0..2]). Deals are fixed per match but a creator can abandon a match after seeing the pools ("no-stakes practice: a new match is a new deal"). |
+| Type widths (R1) | Rewards, bonus, gains, score are euint16. Generator bounds-checks. |
+| PvP report authority (R1) | `recover(sigA)==seatA`, `recover(sigB)==seatB` (OZ ECDSA, high-s rejected); `killsHash = keccak256(abi.encodePacked(uint16[]))` on chain (elements padded to 32 bytes); `lockPick` reverts after the lock window; `openedAt` resets after every draft and report. |
+| Handle determinism (R1) | Granted handles are distinct op outputs; a test asserts no granted handle equals a bot / contract-only handle. |
 
-Measured (mock, `docs/gas-hcu-mock.json`, 8 kills per fight): max global HCU 3.81 M (`report` fight 6), max depth 1.09 M (`draft` round 1), max gas 5.61 M (`draft` round 2). All under the gates (10 M / 2.5 M / 6 M). Live Sepolia HCU limits read by the reviewer: 20 M per tx, 5 M depth. Sepolia numbers: `docs/sepolia-smoke.json`.
+Limits. Measured on the mock (`docs/gas-hcu-mock.json`) and on Sepolia (`docs/PROOF.md`): max global HCU per tx about 3.9 M, max HCU depth about 1.09 M, max gas per tx about 5.0 M. The 20 M HCU / 5 M depth per-tx limits are **taken from the Zama docs (devnet values), not read from the Sepolia contracts**. Deployed runtime size: see `docs/PROOF.md` (EIP-170 limit 24,576 bytes; we plan with that limit).
 
-Breakdown and disclosure: `discloseBreakdown(id)` after `finalize` grants each human seat its own breakdown and makes the bot's cards and breakdown public (bot mode). `disclose(id)` = PvP opt-in after settlement.
 Frozen inputs: `context/concepts/blind-fight-architecture.md` (rev 2 + "all deals pre-generated with FHE"), `context/10-build/research/21-sol-blind-fight-review.md` (Mission Hunt parts ignored), `context/10-build/research/20-official-resources.md` (platform facts).
 Toolchain: Hardhat 2.28 + `@fhevm/solidity` 0.14.9 + `@fhevm/hardhat-plugin` 0.13.0-1 (proven in the spike). Base contract `ZamaEthereumConfig`. No proxy, no owner, no admin function. The deployer has no decrypt path.
 
@@ -28,7 +37,7 @@ Toolchain: Hardhat 2.28 + `@fhevm/solidity` 0.14.9 + `@fhevm/hardhat-plugin` 0.1
 The contract keeps the **Secret Build** of each seat (Vulnerability, Mission, Intrigue) encrypted, evaluates it against the public kill facts of each fight, keeps an encrypted score, and makes only the match outcome public. It also pre-generates every card deal of the match with `FHE.rand` in one setup transaction. The Combat Build (Upgrade, Curse) and all physics stay off chain; the contract only publishes their random seed.
 
 Two modes:
-- **Bot mode** (solo, judge path). Seat A is the human burner key. Seat B is the bot. The contract draws every bot secret. No account (player, server, deployer) can decrypt a bot secret before settlement. The human submits the kill facts ("practice": the browser attests them).
+- **Bot mode** (solo, judge path, practice). Seat A is the human burner key. Seat B is the bot. The contract draws every bot secret. No account (player, server, deployer) has ACL access to a bot secret before settlement; hints let a player infer the bot's Vulnerability by design (§0). The browser reports the fights, so the result is a practice result.
 - **PvP mode.** Seats A and B are two human burner keys. Each seat locks its own picks. Both seats sign each fight report (EIP-712). Deadlines and an abort path stop a stalled match.
 
 ## 2. Match schedule (fixed per contract version)
@@ -41,7 +50,7 @@ Two modes:
 | 4 | Curse (pool 3: ban 1, random of 2) | off chain, public seed + public roll | none (report of fight 3) |
 | 5 | Upgrade (pool 4) | off chain, public seed | none (report of fight 4) |
 | 6 | Intrigue (pool 4: pick, burn → nobody) | contract, encrypted | `draft` round 6 (+ report of fight 5) |
-| end | — | contract | `finalReport` (report of fight 6 + encrypted scoring + outcome handle), then `settle` |
+| end | — | contract | `report(6)`, background `prepareScore`, `finalize` (encrypted scoring + outcome handle), then `settle` |
 
 Pool sizes, catalog sizes and point values are provisional and come from the card table (§4).
 
@@ -52,11 +61,11 @@ At match start (`createBotMatch`, or `joinPvP` when seat B binds) the contract m
 
 | Handle | Draw | Content (bit fields) | ACL |
 |---|---|---|---|
-| `publicSeed` | `FHE.randEuint32()` | Upgrade deal (r 4 bits, s 3 bits, x 4 bits), Curse deal (r 3, s 2, x 3), Curse roll coin A (1), coin B (1), initial bot style (1) | `allowThis` + `makePubliclyDecryptable` |
+| `publicSeed` | `FHE.randEuint32()` | One 32-bit seed for the public keccak shuffle (Upgrade and Curse pools, §0 Deals). No Curse coins, no bot style. | `allowThis` + `makePubliclyDecryptable` |
 | `secretSeed` | `FHE.randEuint32()` | Vulnerability deal (r 3, s 2, x 3), Mission deal (r 3, s 2, x 3), Intrigue deal (r 3, s 2, x 3) | `allowThis` + `allow(each human seat)` |
-| `privateDraws` | `FHE.randEuint32()` | Vulnerability coin A (1), coin B (1), Mission replacement index A (2), B (2), bot Vulnerability ban (2), bot Mission pick (2), bot Intrigue pick (2) | `allowThis` only (contract only) |
+| `privateDraws` | `FHE.randEuint32()` | bits 0-1 Vulnerability coins A, B; 2-5 Mission replacement index A, B (2 bits each); 8-9 bot Mission pick; 10-11 bot Intrigue pick; 12-13 Curse coins A, B; 16-17 Jackpot coins A, B; 18-19 style flip (flip when both set); 20-31 bot Vulnerability ban (`% 3`) | `allowThis` only (contract only) |
 
-All three are full-width draws from `FHE.randEuint32()`, so every bit is an independent fair bit. No bounded draw with a non-power-of-two bound, no `%` on a ciphertext, no clamping. The bot picks are fixed before any human pick exists, so the bot cannot react to a human pick.
+All three are full-width draws from `FHE.randEuint32()`, so every bit is an independent fair bit. The only `%` on a ciphertext is the 3-way ban sampler (§0 Ban sampling); its bias is enumerated in `test/Draws.ts`. The bot picks are fixed before any human pick exists, so the bot cannot react to a human pick.
 
 ### 3.2 Affine deal (distinct cards, no modulo bias)
 Each catalog has `C = 2^k` cards (Vulnerability 8, Mission 8, Intrigue 8, Upgrade 16, Curse 8). A deal is three random fields `r ∈ [0,C)`, `s ∈ [0,C/2)`, `x ∈ [0,C)`. Card at position `i` is
@@ -107,14 +116,14 @@ Base score: `ROUND_WIN_POINTS` (public constant, placeholder 3) per public round
 | `vulnCard[seat]`, `missionCard[seat]`, `intrigueCard[seat]` | euint8 | draft tx of the round | this + owner (human seats only) | owner user-decrypts own card; bot cards: nobody until the bot disclosure at final report |
 | `vulnProps`, `missionProps`, `intrigueProps` | euint32 | draft tx | this | never directly |
 | `burned[round]` (Mission, Intrigue) | euint8 (card ID or 255 = no burn) | draft tx | this + public | public at once (public burn rule) |
-| `botStyle` | euint8 | draft round 2 | this + public | public (coarse; 2 Missions per style) |
+| `botStyle` | euint8 | draft round 2 | this + public | public hint: Mission style XOR a 1/4 flip; never identifies the Mission (§0) |
 | `vulnHits[seat]` | euint8 | each report | this | never; feeds the score |
 | `missionProgress[seat]` | euint8 | each report from fight 2 | this | never |
 | `hunterCount[seat]` | euint8 | report of fight 6 | this | never |
 | `hint[seat][round]` | euint8 (bit k = kill k of this seat hit the opponent's Vulnerability) | each report | this + that human seat | that human only |
 | `outcome` | euint8 (0 draw, 1 A, 2 B) | final report | this + public | public; verified by `settle` |
 | breakdown (per human seat: own positive points, own penalty, gain from the opponent's Vulnerability, own Mission reward, own Intrigue bonus, effective hits on own Vulnerability) | euint16 / euint8, fresh handles | final report | this + owner | owner only |
-| bot disclosure (bot mode: bot Vulnerability/Mission/Intrigue card, bot Mission completed, bot gain from the human's Vulnerability, bot Mission reward, bot Intrigue bonus, bot penalty) | fresh handles | final report | this + public | public after the last fight (receipt / ledger). PvP: a human may call `disclose` after settlement for an opt-in full disclosure of own values |
+| bot disclosure (bot mode: bot Vulnerability/Mission/Intrigue card; bot score rows) | fresh handles | `discloseBreakdown`, after `Settled` | cards: this + public; score rows: this + human seat | cards public after settlement; bot score rows to the human only. PvP: a human may call `disclose` after the breakdown for an opt-in disclosure of own values |
 
 Rules applied everywhere: every grant to a user or to the public is on a handle created for that purpose; no input or intermediate handle gets a user grant; no ciphertext value drives a Solidity branch, loop bound, revert, event field or storage layout; every encrypted function parameter comes through `FHE.fromExternal` (no raw `euint` parameters, so no `isSenderAllowed` oracle).
 
@@ -137,19 +146,19 @@ Pick encoding (pad trick, no encryption at pick time): at load the client draws 
 Bot mode: the human's `draft` first consumes the previous fight report (round > 1, §6.4), then resolves. PvP: each seat calls `lockPick`; the second lock resolves in the same tx. The report of the previous fight is a separate `report` tx in PvP.
 
 Resolution by category (both seats; the same ops run whatever the values):
-- **Vulnerability (round 1).** `ban ∈ {0,1,2}` (`3` is normalized to `0` by `select`). Coin `c` (fair bit from `privateDraws`). `k = ban + 1 + c`; `slot = select(k ≥ 3, k − 3, k)` — exact "one of the two not banned, fair coin". `card = cardAt(seed, slot)`. Bot ban = 2 bits from `privateDraws` with `3 → 0` (bot policy; it does not affect fairness of the human's roll). Both seats may get the same card; no burn.
+- **Vulnerability (round 1).** `ban ∈ {0,1,2}` (masked pick `& 3`, then `3` maps to `0`; the human chooses, so this mapping is not a random bias). Coin `c` (fair bit from `privateDraws`). `k = ban + 1 + c`; `slot = select(k ≥ 3, k − 3, k)` — exact "one of the two not banned, fair coin". `card = cardAt(seed, slot)`. Bot ban = 12-bit draw `% 3` (§0). Both seats may get the same card; no burn.
 - **Mission (round 2).** `same = eq(slotA, slotB)`. For each seat `idx = select(same, 4 + rep, slot)` where `rep ∈ [0,4)` is the seat's replacement index from `privateDraws`; `card = cardAt(seed, idx)`. `burned = select(same, cardAt(seed, slotA), 255)` → `makePubliclyDecryptable`. Bot pick = 2 bits from `privateDraws`.
 - **Intrigue (round 6).** `same = eq(slotA, slotB)`; `card = select(same, 255, cardAt(seed, slot))`; `burned` as for Mission.
 - Card properties: `props = select(card == 255, 0, lookup8(card & 7))`, where `lookup8` is a 3-level `select` tree over the 8 packed constants (7 selects + 3 bit tests). `255` never goes through a shift or truncation.
-- Grants: `allowThis` on card and props; `allow(owner)` on the card of a human seat. Round 2 also writes `botStyle = (missionProps[bot] >> 28) & 1` (fresh handle, public).
+- Grants: `allowThis` on card and props; `allow(owner)` on the card of a human seat. Round 2 also writes `botStyle` = Mission style bit XOR flip (fresh handle, public; §0).
 FHE ops per seat: ~2 (pick) + ~8 (fields) + ~4 (cardAt) + ~10 (lookup) ≈ 25 ops. Estimate ≤ 2.5 M HCU per draft tx incl. a folded report; measured in `PROOF.md`.
 
-Timeouts (PvP): when a secret draft opens, `lockDeadline = now + LOCK_WINDOW` (120 s). After it, anyone can call `forceLock(id, round, seat)`: the missing pick becomes a fresh `FHE.randEuint8(4)` drawn at that moment (sealed auto-pick; the late seat cannot choose it). Bot mode has no deadlines.
+Timeouts (PvP): when a secret draft opens, `lockDeadline = now + LOCK_WINDOW` (120 s). After it, anyone can call `forceLock(id, round)`: a missing pick becomes a fresh sealed draw at that moment (`randEuint16() % 3` for the ban of round 1, `randEuint8(4)` otherwise; the late seat cannot choose it). Bot mode has no deadlines. The client SDK of the waiting seat sends `forceLock` itself once chain time passes the window.
 
 ### 6.4 Fight report: `report(id, Report r, bytes sigA, bytes sigB)`
-`Report = { round, winner (0 A, 1 B, 2 draw), kills: uint32[] }`, each kill = `facts (bits 0-15) | killerSeat << 16 | victimSeat << 17`. Bounds: `kills.length ≤ 8`, `round == reportsDone + 1`, the round's secret draft (if any) is resolved, phase `Active`. Kills with `killer == victim` (self-kill, edge death without a credited killer) score nothing. Authority: bot mode → `msg.sender == seatA` and no signatures; PvP → both seats sign the EIP-712 digest `FightReport(uint256 matchId,uint8 round,uint8 winner,bytes32 killsHash)` (domain: name "BlindFight", version "1", chainId, this contract); the caller can be anyone. A report is consumed once (`reportsDone` increments). Report deadline in PvP: `REPORT_WINDOW` (600 s) after the round opens; after it anyone can call `abort(id)` → phase `Aborted`, no outcome.
+`report(id, round, winner (0 A, 1 B, 2 draw), uint16[] kills, sigA, sigB)`; kill words as in `docs/WIRE.md` (facts bits 0-9, self-out bit 14, killer seat bit 15; the victim is the other seat). Bounds: `kills.length ≤ MAX_KILLS` (4), `round == reportsDone + 1`, the round's secret draft (if any) is resolved, phase `Active`. A self-out (bit 14) scores nothing and does not change `lastKiller`. Authority: bot mode → `msg.sender == seatA` and no signatures; PvP → both seats sign the EIP-712 digest `FightReport(uint256 matchId,uint8 round,uint8 winner,bytes32 killsHash)` (domain: name "BlindFight", version "1", chainId, this contract); the caller can be anyone. A report is consumed once (`reportsDone` increments). Report deadline in PvP: `REPORT_WINDOW` (600 s) after the round opens; after it a report reverts and anyone can call `abort(id)` → phase `Aborted`, no outcome.
 
-Per counted kill (`killer != victim`, public branch):
+Per credited kill (self-out bit clear, public branch):
 - `hitV = ne(and(vulnProps[victim], facts), 0)`; `vulnHits[victim] += asEuint8(hitV)`; if the killer is human: `hint[killer] |= asEuint8(hitV) << k`.
 - from fight 2: `hitM = ne(and(missionProps[killer], facts), 0)`; `missionProgress[killer] += asEuint8(hitM)`.
 - fight 6: `hunterCount[killer] += asEuint8(ne(and(intrigueProps[killer], facts), 0))` (the mask is 0 for every kind except HUNTER).
@@ -158,8 +167,8 @@ Public: `roundWins[winner]++`. Each human seat gets a fresh `hint` handle per re
 Victim hints ("your Vulnerability was hit") and Mission progress hints are derived by the owner's client from its own card and the public facts: the plaintext is the same, so no extra handle is needed.
 Estimate: ~8 ops per kill ≈ 0.5 M HCU per kill; 8 kills ≈ 4 M HCU, depth ≈ 1.5 M (chained counters).
 
-### 6.5 Final report: `finalReport(id, Report r6, sigs)`
-Consumes the fight 6 report (§6.4) and then computes the score.
+### 6.5 Scoring: `prepareScore(id)` + `finalize(id)` (design name `finalReport`; split as built, §0)
+Runs after the fight 6 report (§6.4) and computes the score.
 For seat `s` with opponent `o` (all values encrypted unless marked public):
 - `shield_s = select(kind_s == INSURANCE, param_s, 0)`; `effHits_s = select(vulnHits_s ≥ shield_s, vulnHits_s − shield_s, 0)`.
 - `gainV_o = effHits_s × vulnPoints_s` (points the opponent earns from `s`'s Vulnerability).
@@ -182,15 +191,15 @@ After `Settled`, a human seat can make fresh copies of its own cards and score p
 
 ## 7. Guards
 
-- Phase machine per match: `None → (WaitingForB) → Active → Finalized → Settled`, or `Active → Aborted` (PvP timeouts). Every external function checks the phase first.
+- Phase machine per match: `None → (WaitingForB) → Active → Finalized → Settled`, or `→ Aborted` (PvP timeouts; bot mode: seat A while `Active`). Every external function checks the phase first.
 - Round order: `draftsDone` / `reportsDone`; a draft for round `r` requires `reportsDone == r − 1`; a report for round `r` requires `reportsDone == r − 1` and the secret draft of round `r` (if any) resolved. No round is scored twice; no out-of-order report.
 - Seat binding: `draft`/`lockPick` only by the seat address; pads bound by the input proof to that address.
 - `settle` and `publishPublicDeals` once each; `abort` and `settle` are exclusive by phase.
-- Kill list bounded (≤ 8), seats in range, winner ≤ 2.
+- Kill list bounded (≤ `MAX_KILLS` = 4), reserved kill bits 10-13 zero, winner ≤ 2.
 
 ## 8. Limits and budgets
 
-Engineering gates per tx (Sol P1-7): ≤ 10 M global HCU, ≤ 2.5 M HCU depth, ≤ 6 M gas. Published devnet limits are 20 M / 5 M; Sepolia values unverified. Sepolia block gas limit is ~200 M (measured 2026-12-11).
+Engineering gates per tx (Sol P1-7): ≤ 10 M global HCU, ≤ 2.5 M HCU depth, ≤ 6 M gas. The documented limits are 20 M / 5 M (Zama docs, devnet); the Sepolia values were not read on chain. Sepolia block gas limit is ~200 M (read from a block, 2026-12-11).
 Score bound: euint16. With placeholder numbers (round win 3 × 6, ≤ 48 kills × 15 points, mission 15 × 2, bonuses ≤ 255 + 8 × 15) the maximum positive score is < 2^14; the generator checks the bound from cards.json and fails if `maxPos ≥ 2^15`.
 
 ## 9. Latency (what the player waits for)
@@ -201,25 +210,28 @@ Score bound: euint16. With placeholder numbers (round win 3 × 6, ≤ 48 kills �
 | `publishPublicDeals` | in the background after setup | nothing in play (Upgrade pools are derived from the public decrypt itself, round 3) | none |
 | `draft` 1, 2, 6 | the pick click | own result banner mid-fight; `burned` public decrypt mid-fight | none |
 | `report` 2, 3, 4 | end of the fight, during the next off-chain draft | hints on the next draft screen | none |
-| `finalReport` + `settle` | end of fight 6 | the outcome | ~30-40 s under the ledger animation |
+| `finalize` + `settle` | end of fight 6 | the outcome ("pending verification" until `settle` mines) | ~30-40 s under the ledger animation |
 
 ## 10. Leak analysis (what an observer learns)
 
 - Calldata: masked bytes (uniform), public kill facts, round winners, signatures. No secret.
 - Trace: the op sequence, ACL calls, storage writes and events depend only on the round, the mode and the public kill list. Collision vs no collision runs the same ops.
-- Intended disclosures: the public burn (burned card or "no burn"), the bot style bit (narrows the bot Mission to the 2 Missions of that style), each killer's own hint bits, each seat's own cards, the outcome, the bot disclosure after the last fight.
-- Accepted inference by design: a player whose Mission pick burns learns that the opponent picked the same card (the burn is public anyway); a hint `●` tells the killer that the facts of that kill intersect the opponent's Vulnerability mask.
-- Not protected: an operator of the Zama network or a compromised KMS; a browser in bot mode can submit false kill facts (practice mode label).
+- Intended disclosures: the public burn (burned card or "no burn"), the public bot style (a hint that leaves at least 2 Missions possible, §0), each killer's own hint bits, each seat's own cards, the Mission reserve cards of the deal (in `secretSeed`), the outcome, the bot's cards after settlement.
+- Accepted inference by design: a player whose Mission pick burns learns that the opponent picked the same card (the burn is public anyway); a hint `●` tells the killer that the facts of that kill intersect the opponent's Vulnerability mask, and with 3 candidates the hints can identify the card before the match ends.
+- Not protected: an operator of the Zama network or a compromised KMS; a browser in bot mode can submit any kill facts and round winners (practice label); a PvP seat can stall a match by not signing (no stakes; `abort` after the window).
 
 ## 11. Open issues for the orchestrator / owner
 
-1. **[P1] Public Curse roll is known before the Curse ban.** The design pre-generates the Curse roll and decrypts it in the background before the Curse draft. A player who reads the roll (devtools) can choose the ban that leaves the curse they prefer. Fix options (owner decision, flow change): (a) take the Curse ban earlier (with the round-3 Upgrade screen) and let the fight-2/3 report tx carry it, then the contract reveals the assigned curse; (b) accept it in bot mode (practice) and enforce in PvP by having the server keep the roll hidden (weak: the roll is public on chain); (c) make the Curse roll encrypted and revealed by the report tx that follows the ban, with the curse active from the next fight (lag-one). The contract implements the frozen design (public roll in `publicSeed`) until the owner decides.
+1. **[Resolved in R1, see §0] Public Curse roll is known before the Curse ban.** The design pre-generates the Curse roll and decrypts it in the background before the Curse draft. A player who reads the roll (devtools) can choose the ban that leaves the curse they prefer. Fix options (owner decision, flow change): (a) take the Curse ban earlier (with the round-3 Upgrade screen) and let the fight-2/3 report tx carry it, then the contract reveals the assigned curse; (b) accept it in bot mode (practice) and enforce in PvP by having the server keep the roll hidden (weak: the roll is public on chain); (c) make the Curse roll encrypted and revealed by the report tx that follows the ban, with the curse active from the next fight (lag-one). The contract implements the frozen design (public roll in `publicSeed`) until the owner decides.
 2. **[P2] Bot Upgrade/Curse choices are local and deterministic from public data**, so a human can predict them and avoid an Upgrade burn. Bot practice only.
 3. **[P2] Affine deals are uniform per position but not uniform over all subsets** (§3.2). Measured distribution in `PROOF.md`.
 
-## 12. Client SDK (summary; details in `client/README.md`)
+## 12. Client SDK (as built; code in `client/`)
 
-- Burner session key in `localStorage`; funded by a small funder endpoint (`scripts/funder.ts`: sends a fixed small amount to a new burner, one-time per address, per-IP rate limit, refuses when the burner already has gas). No wallet pop-up; user-decrypt permits are signed silently by the burner.
+- Burner session key in `localStorage` (a low-value testnet session key, plaintext; not a wallet). One writer per burner: the Web Locks API gives one tab the lock; a second tab cannot send.
+- Funding (R2 S2): setup waits for a **usable** balance = max fee per gas x match gas (45 M) x 2, not `balance > 0`. Below it the SDK calls the `funder` callback (a sponsor endpoint in production; `scripts/funder.ts` is the operator-side top-up used by the browser run: it sends max(3 x need, 0.001 ETH), capped at 0.01 ETH, only when the burner is below need). Rate limits and abuse checks of a public sponsor are not built.
 - Pre-encryption at load: the three pads in one input proof; then every pick is a plain byte.
-- Background queue: one tx at a time per burner (nonce order), fixed gas limits from `PROOF.md` measurements, receipt polling at 500 ms, retry on drop or "replacement underpriced", reads pinned to the receipt block.
-- Events: `hintReady(round, bits)`, `cardReady(category, card)`, `burnRevealed(round, card|null)`, `publicDealsReady(deals)`, `settled(outcome)`; `aclStatus(handle, addresses)` for the inspector.
+- Writes (R2 S1): one serial lane per burner. Every write has a postcondition on contract state (for example `reportsDone >= r`). Before a send and after a lost or failed receipt, the SDK reads the state; a step already on chain (sent earlier, or done by the other seat) counts as done. A sent hash is persisted and its receipt is checked before any re-send. Every RPC and relayer call has a timeout. `settle` is queued only after `publishPublicDeals` is confirmed and its three pools match the local shuffle; `discloseBreakdown` only after `Settled`.
+- Persistence (R2 S8): match id, pads, sent hashes, picks and reports are persisted per contract and burner; `resume()` rebuilds from contract views, re-runs the reveals and re-queues steps that are not on chain. `abort()` closes a stuck match.
+- Results: `outcome.ready` carries `verified: false` (show "pending verification"); only `settled` (`verified: true`) is the final result.
+- Events and commands: `client/sdk.ts` (header and method docs), `client/events.ts`. Tests: `test/ClientSdk.ts` (fake chain: retries, lost receipts, funding, resume), `test/ClientOnMock.ts` (SDK against the real contract on the FHEVM mock: bot match, two-client PvP match, forced PvP draft).

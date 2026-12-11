@@ -40,6 +40,7 @@
     "hardhat-deploy": "^0.11.45",
     "hardhat-gas-reporter": "^2.3.0",
     "mocha": "^11.7.5",
+    "playwright-core": "^1.66.0",
     "prettier": "^3.8.3",
     "prettier-plugin-solidity": "^2.3.1",
     "rimraf": "^6.1.3",
@@ -49,7 +50,8 @@
     "ts-node": "^10.9.2",
     "typechain": "^8.3.2",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.59.1"
+    "typescript-eslint": "^8.59.1",
+    "vite": "^8.4.2"
   },
   "scripts": {
     "clean": "rimraf ./fhevmTemp ./artifacts ./cache ./coverage ./types ./coverage.json ./dist && npm run typechain",
@@ -68,6 +70,9 @@
     "copy-worker": "mkdir -p public && cp node_modules/@zama-fhe/sdk/dist/esm/encrypt.worker.js public/",
     "gen:cards": "ts-node scripts/gen-cards.ts",
     "match:sepolia": "hardhat run scripts/sepolia-match.ts --network sepolia",
+    "match:browser": "ts-node -T scripts/browser-match.ts",
+    "web:dev": "vite --config web/vite.config.ts",
+    "web:build": "vite build --config web/vite.config.ts",
     "test:save": "hardhat test 2>&1 | tee TEST_OUTPUT.txt"
   },
   "overrides": {

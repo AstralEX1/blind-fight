@@ -10,3 +10,5 @@ public/encrypt.worker.js
 .env
 .env.*
 !.env.example
+dist-web/
+web/public/encrypt.worker.js

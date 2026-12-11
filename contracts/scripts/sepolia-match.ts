@@ -120,8 +120,15 @@ async function main() {
   const publicSeed = Number(pub.clearValues[m.publicSeed as `0x${string}`]);
   out.publicDeals = publicDeals(publicSeed);
   await send("publishPublicDeals", () => c.publishPublicDeals(id, publicSeed, pub.decryptionProof));
+  // All three public pools (Upgrade R3, Upgrade R5, Curse) must equal the local shuffle of the verified seed (S12).
   const up3 = (await read("upgradePool", () => c.upgradePool(id, 3, at()))).map(Number);
-  out.publicDealsVerified = JSON.stringify(up3) === JSON.stringify(publicDeals(publicSeed).upgrade3);
+  const up5 = (await read("upgradePool", () => c.upgradePool(id, 5, at()))).map(Number);
+  const cur = (await read("cursePool", () => c.cursePool(id, at()))).map(Number);
+  const local = publicDeals(publicSeed);
+  out.publicDealsVerified =
+    JSON.stringify(up3) === JSON.stringify(local.upgrade3) &&
+    JSON.stringify(up5) === JSON.stringify(local.upgrade5) &&
+    JSON.stringify(cur) === JSON.stringify(local.curse);
 
   const kills: Kill[][] = [];
   const f = CARDS.factBits;
@@ -211,7 +218,10 @@ async function main() {
   console.log(`[${sec()}s] outcome ${outcome}, my total ${out.myTotal}, bot total ${out.botTotal}; wrote ${file}`);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// The relayer SDK keeps handles open after the run; exit explicitly so the process never lingers.
+main()
+  .then(() => process.exit(0))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
