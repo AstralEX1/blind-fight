@@ -5,6 +5,7 @@ import { parseMap } from '../src/sim/map';
 import { FACTS, FACT_BIT, type FactId } from '../src/sim/carddata';
 import { packRecord, unpackRecord, type KillRecord } from '../src/sim/killfacts';
 import { buildStats } from '../src/sim/upgrades';
+import { blastAt } from '../src/sim/props';
 import { bulletMods } from '../src/sim/weapons';
 import { IDLE_INPUT, PlayerInput, World, makeWorld, step, type Bullet } from '../src/sim/world';
 
@@ -98,6 +99,29 @@ fact('BLAST', () => {
   check('BLAST: a Boom explosion that kills sets it (bullet alone does not kill)', w.kills.length === 1 && has(w.kills[0], 'BLAST') && w.kills[0].cause === 'blast', `kills ${w.kills.length} mask 0x${(w.kills[0]?.mask ?? 0).toString(16)}`);
 }
 // 2 WORLD
+{
+  const arenaFall = (wait: number) => {
+    const w = duel();
+    ghost(w, 0, 1, { damage: 1 });
+    idle(w, wait);
+    w.players[1].hp = 1; w.players[1].x = 3; w.players[1].vx = -100;
+    idle(w, 1);
+    return one(w.kills);
+  };
+  const inside = arenaFall(180);
+  const outside = arenaFall(181);
+  check('WORLD: arena credit includes exactly 3 seconds, not the next step', has(inside, 'WORLD') && outside.selfOut && outside.mask === 0);
+}
+{
+  const w = duel();
+  ghost(w, 0, 1, { damage: 1 });
+  idle(w, 1);
+  const victim = w.players[1];
+  victim.hp = 1;
+  blastAt(w, victim.x, victim.y, 40, -1, []);
+  const record = one(w.kills);
+  check('BLAST: a neutral barrel after a recent foe hit retains the blast fact', has(record, 'BLAST') && !has(record, 'LONG'));
+}
 fact('WORLD', () => {
   const w = duel();
   ghost(w, 0, 1, { damage: 1 });

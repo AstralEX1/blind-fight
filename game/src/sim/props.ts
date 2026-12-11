@@ -793,7 +793,7 @@ export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 
     if (b.by >= 0 && b.by !== p.id) p.sinceFoeHit = 0;
     healLeech(w, b.by, p.id, dmg);
     ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'blast' });
-    if (p.hp <= 0) kill(w, p, b.by, p.vx, p.vy, ev, { cause: b.by === -1 ? 'world' : 'blast', rebound, ranged });
+    if (p.hp <= 0) kill(w, p, b.by, p.vx, p.vy, ev, { cause: 'blast', rebound, ranged });
   }
   for (const o of w.props.bodies) {
     if (!o.alive || !o.dyn) continue;
