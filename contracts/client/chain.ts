@@ -37,6 +37,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   const fhe = initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker });
   const address = account.address;
   const writer = acquireSessionLock(address);
+  const sentNonces = new Map<Hex, number>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pc = publicClient as any;
   // A reverted receipt that used its whole gas limit ran out of gas (R2-2).
@@ -66,8 +67,29 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       const call = { address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account } as never;
       const estimate = await publicClient.estimateContractGas(call);
       const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
-      return walletClient.writeContract({ ...(call as object), chain: sepolia, gas } as never);
+      const nonce = o?.nonce ?? (await publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }));
+      // A replacement (same nonce) must pay more than the stuck tx: double the current fees.
+      const fees = o?.nonce !== undefined ? await publicClient.estimateFeesPerGas() : undefined;
+      const hash = await walletClient.writeContract({
+        ...(call as object),
+        chain: sepolia,
+        gas,
+        nonce,
+        ...(fees ? { maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas * 2n } : {}),
+      } as never);
+      sentNonces.set(hash, nonce);
+      return hash;
     },
+    async txNonce(hash) {
+      const known = sentNonces.get(hash);
+      if (known !== undefined) return known;
+      try {
+        return (await publicClient.getTransaction({ hash })).nonce;
+      } catch {
+        return null;
+      }
+    },
+    accountNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "latest" }),
     async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
       const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: timeoutMs });
       if (rc.status !== "success") throw new Error((await outOfGas(hash, rc.gasUsed)) ? `out of gas: ${hash}` : `tx reverted: ${hash}`);

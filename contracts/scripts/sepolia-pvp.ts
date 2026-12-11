@@ -1,5 +1,5 @@
-// Full PvP match on Sepolia between two SDK clients (seat A = Hardhat signer 0, seat B = signer 1).
-// Usage: npm run pvp:sepolia. Needs two funded keys in the Hardhat Sepolia accounts; exits early if seat B is missing.
+// Full PvP match on Sepolia between two SDK clients (seat A = Hardhat signer 0, seat B = a temporary wallet).
+// Usage: npm run pvp:sepolia. Needs one funded key; seat B is a temporary wallet that seat A funds and that refunds the rest.
 // Output: docs/sepolia-pvp.json (match id, tx hashes per event, outcome, timings).
 import fs from "fs";
 import path from "path";
@@ -17,11 +17,20 @@ const sec = () => ((Date.now() - t0) / 1000).toFixed(1);
 
 async function main() {
   const signers = await ethers.getSigners();
-  if (signers.length < 2) {
-    console.log("seat B key missing in the Hardhat Sepolia accounts: PvP run skipped");
-    return;
+  const alice = signers[0];
+  // Seat B: a temporary in-memory wallet funded by seat A for this match only
+  // (its key is never printed or stored; leftover ETH goes back to seat A at the end).
+  let temp: ReturnType<typeof ethers.Wallet.createRandom> | undefined;
+  let bob = signers[0];
+  {
+    temp = ethers.Wallet.createRandom().connect(ethers.provider);
+    const fee = (await ethers.provider.getFeeData()).maxFeePerGas ?? 10n ** 9n;
+    let fund = fee * 45_000_000n * 2n;
+    if (fund < ethers.parseEther("0.002")) fund = ethers.parseEther("0.002");
+    await (await alice.sendTransaction({ to: temp.address, value: fund })).wait();
+    console.log(`seat B: temporary wallet ${temp.address} funded with ${ethers.formatEther(fund)} ETH`);
+    bob = temp as unknown as typeof alice;
   }
-  const [alice, bob] = signers;
   await fhevm.initializeCLIApi();
   const c = BlindFight__factory.connect(deployment.address, alice);
   const a = new BlindFightClient(new HardhatPort(alice, c));
@@ -90,6 +99,16 @@ async function main() {
   fs.writeFileSync(path.join(__dirname, "../docs/sepolia-pvp.json"), JSON.stringify(out, null, 2) + "\n");
   console.log(`[${sec()}s] PvP match ${created.matchId} phase ${out.phase} outcome ${out.outcome} totals A ${out.totals.A} B ${out.totals.B} failures ${out.failures.length}`);
   if (out.phase !== 4 || out.failures.length) process.exitCode = 1;
+  if (temp) {
+    try {
+      const fee = (await ethers.provider.getFeeData()).maxFeePerGas ?? 10n ** 9n;
+      const left = (await ethers.provider.getBalance(temp.address)) - fee * 2n * 21_000n;
+      if (left > 0n) await (await temp.sendTransaction({ to: alice.address, value: left, gasLimit: 21_000n, maxFeePerGas: fee * 2n, maxPriorityFeePerGas: fee })).wait();
+      console.log(`seat B leftover returned: ${ethers.formatEther(left > 0n ? left : 0n)} ETH`);
+    } catch (e) {
+      console.log(`seat B refund skipped: ${String(e).slice(0, 120)}`);
+    }
+  }
 }
 
 main()

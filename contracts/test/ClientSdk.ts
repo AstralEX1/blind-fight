@@ -44,6 +44,26 @@ class FakeChain implements ChainPort {
   hangEncrypt = 0;
   /** Reads keep showing dealsPublished = false after the publish tx mined (lagging node, R2-3). */
   staleDeals = false;
+  /** R2-4 nonce model: every send takes the next nonce unless it replaces one. */
+  nonce = 0;
+  nonceOf = new Map<Hex, number>();
+  sendOpts: ({ gasMultiplier?: number; nonce?: number } | undefined)[] = [];
+  /** fn -> number of sends the network drops (hash known locally, never mined, nonce stays free). */
+  drop = new Map<string, number>();
+  /** fn -> number of sends that mine but whose receipt the node does not show yet (nonce used). */
+  hideReceipt = new Map<string, number>();
+  private hidden = new Map<Hex, { fn: string; args: readonly unknown[]; left: number }>();
+  /** A hidden tx shows up (and its state applies) after this many receipt lookups. */
+  hideLookups = 3;
+  private peek(hash: Hex): boolean {
+    const hd = this.hidden.get(hash);
+    if (!hd) return false;
+    if (--hd.left > 0) return true;
+    this.hidden.delete(hash);
+    this.apply(hd.fn, hd.args);
+    this.txs.set(hash, hd.fn);
+    return false;
+  }
 
   /** Stable handle for a name; `v` registers its clear value. */
   h(name: string, v?: number): Hex {
@@ -86,7 +106,14 @@ class FakeChain implements ChainPort {
   async chainTime() {
     return 1_700_000_000 + this.block;
   }
+  async txNonce(hash: Hex) {
+    return this.nonceOf.get(hash) ?? null;
+  }
+  async accountNonce() {
+    return this.nonce;
+  }
   async receiptOf(hash: Hex): Promise<TxReceipt | "out-of-gas" | null> {
+    if (this.peek(hash)) return null;
     const fn = this.txs.get(hash);
     if (fn?.startsWith("OOG:")) return "out-of-gas";
     return fn ? this.rc(hash, fn) : null;
@@ -135,19 +162,40 @@ class FakeChain implements ChainPort {
     }
     return { handles: values.map((_, i) => this.h(`pad${i}`)), proof: "0xabcd" as Hex };
   }
-  async send(fn: string, args: readonly unknown[], o?: { gasMultiplier?: number }): Promise<Hex> {
+  async send(fn: string, args: readonly unknown[], o?: { gasMultiplier?: number; nonce?: number }): Promise<Hex> {
     const left = this.failSend.get(fn);
     if (left !== undefined && left > 0) {
       this.failSend.set(fn, left - 1);
       throw new Error(`rpc error on ${fn}`);
     }
     this.gasMult.push(o?.gasMultiplier);
+    this.sendOpts.push(o);
+    const n = o?.nonce ?? this.nonce;
+    const dropped = this.drop.get(fn);
+    if (dropped) {
+      this.drop.set(fn, dropped - 1);
+      this.sent.push({ fn: `DROPPED:${fn}`, args });
+      const h = ("0x" + "d".repeat(8) + this.sent.length.toString(16).padStart(56, "0")) as Hex;
+      this.nonceOf.set(h, n);
+      return h; // never mined, nonce stays free
+    }
+    if (n === this.nonce) this.nonce++;
+    const hide = this.hideReceipt.get(fn);
+    if (hide) {
+      this.hideReceipt.set(fn, hide - 1);
+      this.sent.push({ fn, args });
+      const h = ("0x" + "e".repeat(8) + this.sent.length.toString(16).padStart(56, "0")) as Hex;
+      this.nonceOf.set(h, n);
+      this.hidden.set(h, { fn, args, left: this.hideLookups });
+      return h; // mined (nonce used) but this node shows neither the receipt nor the state yet
+    }
     const oog = this.outOfGas.get(fn);
     if (oog) {
       this.outOfGas.set(fn, oog - 1);
       this.sent.push({ fn: `OOG:${fn}`, args });
       const h = ("0x" + this.sent.length.toString(16).padStart(64, "0")) as Hex;
       this.txs.set(h, `OOG:${fn}`);
+      this.nonceOf.set(h, n);
       return h;
     }
     this.apply(fn, args);
@@ -158,7 +206,9 @@ class FakeChain implements ChainPort {
   }
   async waitReceipt(hash: Hex): Promise<TxReceipt> {
     this.block++;
-    const fn = this.txs.get(hash)!;
+    if (this.peek(hash)) throw new Error(`receipt timeout for ${hash}`);
+    const fn = this.txs.get(hash);
+    if (!fn) throw new Error(`receipt timeout for ${hash}`); // dropped
     if (fn.startsWith("OOG:")) throw new Error(`out of gas: ${hash}`);
     const lose = this.loseReceipt.get(fn);
     if (lose) {
@@ -781,6 +831,39 @@ describe("BlindFightClient (fake ChainPort)", function () {
     expect(fns.indexOf("lockCurseBan")).to.be.greaterThan(-1);
     expect(fns.indexOf("lockCurseBan")).to.be.lessThan(fns.lastIndexOf("report"));
     expect(chain.st.reportsDone).to.equal(4);
+  });
+
+  it("R2-4: a reload with a dropped pending tx replaces it with the same nonce", async () => {
+    const store = new MemoryStore();
+    const chain = new FakeChain();
+    const a = setup(chain, { ...FAST, store, storeKey: "0xc4", policies: { ...FAST.policies, tx: { maxAttempts: 1, deadlineMs: Infinity, delayMs: () => 1 } } });
+    await toRound3(a);
+    await a.client.whenIdle();
+    chain.drop.set("report", 1);
+    a.client.submitReport(4, 0, []);
+    await a.client.whenIdle(); // the receipt never comes: the job fails, the hash and its nonce are saved
+    expect(chain.st.reportsDone).to.equal(3);
+    const droppedNonce = chain.nonce;
+    const b = setup(chain, { ...FAST, store, storeKey: "0xc4" });
+    b.client.resume();
+    await b.waitFor("deals.publicReady");
+    await b.client.whenIdle();
+    expect(chain.st.reportsDone).to.equal(4);
+    expect(chain.sendOpts[chain.sendOpts.length - 1]).to.deep.include({ nonce: droppedNonce });
+    expect(chain.nonce).to.equal(droppedNonce + 1);
+  });
+
+  it("R2-4: a mined tx that a lagging node does not show yet is not sent again", async () => {
+    const s = setup();
+    await toRound3(s);
+    await s.client.whenIdle();
+    s.chain.hideReceipt.set("report", 1);
+    s.chain.hideLookups = 3;
+    s.client.submitReport(4, 0, []);
+    await s.client.whenIdle();
+    expect(s.chain.sent.filter((x) => x.fn === "report")).to.have.length(4); // no duplicate report 4
+    expect(s.chain.st.reportsDone).to.equal(4);
+    expect(s.of("tx.failed")).to.have.length(0);
   });
 
   it("R2-4: verified only from a read that shows Settled", async () => {

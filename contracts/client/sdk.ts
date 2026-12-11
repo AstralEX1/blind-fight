@@ -65,7 +65,11 @@ export interface ChainPort {
    * Submit a contract call; resolves with the tx hash once the RPC accepted it. The port estimates gas and adds
    * headroom; `gasMultiplier` (R2-2) scales the limit after a gas-exhausted receipt.
    */
-  send(fn: string, args: readonly unknown[], opts?: { gasMultiplier?: number }): Promise<Hex>;
+  send(fn: string, args: readonly unknown[], opts?: { gasMultiplier?: number; nonce?: number }): Promise<Hex>;
+  /** R2-4: the nonce of a tx this port sent (or the node knows); null if unknown. `nonce` in send = replacement. */
+  txNonce?(hash: Hex): Promise<number | null>;
+  /** R2-4: the account nonce at "latest" (number of mined txs of this burner). */
+  accountNonce?(): Promise<number>;
   /** Wait for the receipt; must throw on a reverted tx. A gas-exhausted revert throws a message with "out of gas". */
   waitReceipt(hash: Hex, timeoutMs?: number): Promise<TxReceipt>;
   /**
@@ -216,6 +220,8 @@ interface Saved {
   finalize?: boolean;
   /** R2-2: gas bumps used per write key (persisted so a reload does not reset the bound). */
   gasBumps?: Record<string, number>;
+  /** R2-4: the nonce of the last sent tx per write key, so a reload replaces a stuck tx instead of adding one. */
+  nonces?: Record<string, number>;
 }
 
 /** R2-2: at most this many resends with a higher gas limit after a gas-exhausted receipt. */
@@ -751,6 +757,7 @@ export class BlindFightClient {
     const isDone = async () => (o.done ? o.done(await this.view()) : false);
     if (await isDone()) return this.synthetic(key);
     const prev = this.saved.hashes[key];
+    let replaceNonce: number | undefined;
     if (prev) {
       const r = await this.rpc(() => this.port.receiptOf(prev));
       if (r === "out-of-gas") this.bumpGas(key, prev);
@@ -760,20 +767,30 @@ export class BlindFightClient {
           return this.mined(o, await this.receipt(prev, Math.min(this.t.receiptMs, 30_000)));
         } catch {
           if (await isDone()) return this.synthetic(key);
-          // Not mined in time (dropped or underpriced): fall through and send again.
+          // R2-4: not mined in time. Check the nonce before any resend.
+          const n = this.saved.nonces?.[key] ?? (await this.rpc(async () => (await this.port.txNonce?.(prev)) ?? null));
+          if (n !== null && n !== undefined && this.port.accountNonce) {
+            const latest = await this.rpc(() => this.port.accountNonce!());
+            // The nonce is used: the tx (or its replacement) mined, the reads are behind. Retry later, never send a new one.
+            if (latest > n) throw new Error(`nonce ${n} is used but the result is not visible yet`);
+            replaceNonce = n; // still pending or dropped: replace it with the same nonce
+          }
         }
       }
     }
     const bumps = this.saved.gasBumps?.[key] ?? 0;
     let hash: Hex;
     try {
-      hash = await this.rpc(() => this.port.send(fn, args, bumps ? { gasMultiplier: 1 + 0.5 * bumps } : undefined));
+      const sendOpts = { ...(bumps ? { gasMultiplier: 1 + 0.5 * bumps } : {}), ...(replaceNonce !== undefined ? { nonce: replaceNonce } : {}) };
+      hash = await this.rpc(() => this.port.send(fn, args, Object.keys(sendOpts).length ? sendOpts : undefined));
     } catch (e) {
       if (o.doneOnError?.test(errMessage(e))) return this.synthetic(key);
       if (await isDone()) return this.synthetic(key);
       throw e;
     }
     this.saved.hashes[key] = hash;
+    const sentNonce = await this.port.txNonce?.(hash).catch(() => null);
+    if (sentNonce !== null && sentNonce !== undefined) (this.saved.nonces ??= {})[key] = sentNonce;
     this.persist();
     if (o.prefix === "pick") this.ev.emit("pick.sent", { round: o.round!, hash });
     if (o.prefix === "report") this.ev.emit("report.sent", { round: o.round!, hash });
@@ -794,6 +811,7 @@ export class BlindFightClient {
     if (n > MAX_GAS_BUMPS) throw new NonRetryable(`out of gas after ${MAX_GAS_BUMPS} gas bumps: ${hash}`);
     b[key] = n;
     delete this.saved.hashes[key];
+    if (this.saved.nonces) delete this.saved.nonces[key]; // the reverted tx used its nonce
     this.persist();
     this.ev.emit("tx.gasBump", { key, hash, attempt: n });
   }
