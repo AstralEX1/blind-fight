@@ -484,6 +484,8 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         if (m.mode == Mode.Bot) {
             if (msg.sender != m.seat[0]) revert NotSeat();
         } else {
+            // S5: after the report window only abort is valid, so a late report never races an abort.
+            if (block.timestamp > m.openedAt + REPORT_WINDOW) revert DeadlinePassed();
             bytes32 digest = _hashTypedDataV4(keccak256(abi.encode(REPORT_TYPEHASH, id, round, winner, killsHash)));
             if (ECDSA.recover(digest, sigA) != m.seat[0] || ECDSA.recover(digest, sigB) != m.seat[1]) {
                 revert BadSignature();
@@ -739,11 +741,14 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         emit MatchSettled(id, outcome, winner);
     }
 
-    /// @notice PvP: close a stalled match (no join, or no report within the window). No outcome.
+    /// @notice Close a match without an outcome. PvP: anyone, after the join or report window. Bot: seat A, while Active.
     function abort(uint256 id) external {
         Match storage m = _match(id);
-        if (m.mode != Mode.PvP) revert BadMode();
-        if (m.phase == Phase.WaitingForB) {
+        if (m.mode == Mode.Bot) {
+            // S8: the human may close an unfinished practice match (no stakes, no outcome).
+            if (msg.sender != m.seat[0]) revert NotSeat();
+            if (m.phase != Phase.Active) revert BadPhase();
+        } else if (m.phase == Phase.WaitingForB) {
             if (block.timestamp <= m.openedAt + JOIN_WINDOW) revert DeadlineNotPassed();
         } else if (m.phase == Phase.Active) {
             if (m.reportsDone == ROUNDS) revert BadPhase(); // all fights reported: anyone can finalize

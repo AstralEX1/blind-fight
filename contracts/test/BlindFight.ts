@@ -519,12 +519,16 @@ describe("BlindFight (mock)", function () {
     await expect(c.abort(id)).to.be.revertedWithCustomError(c, "DeadlineNotPassed");
     await network.provider.send("evm_increaseTime", [601]);
     await network.provider.send("evm_mine");
+    // S5: a report signed by both seats is too late after the window; only abort is valid.
+    const sa = await signReport(alice, id, 1, 0, []);
+    const sb = await signReport(bob, id, 1, 0, []);
+    await expect(c.connect(carol).report(id, 1, 0, [], sa, sb)).to.be.revertedWithCustomError(c, "DeadlinePassed");
     await expect(c.connect(carol).abort(id)).to.emit(c, "MatchAborted");
     await expect(c.abort(id)).to.be.revertedWithCustomError(c, "BadPhase");
     await expect(c.report(id, 1, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadPhase");
 
     const { id: botId } = await newBotMatch(carol, [1, 1, 1]);
-    await expect(c.abort(botId)).to.be.revertedWithCustomError(c, "BadMode");
+    await expect(c.abort(botId)).to.be.revertedWithCustomError(c, "NotSeat"); // bot: only seat A (S8)
   });
   it("no public handle equals a private seat handle; skipped Curse bans are auto-locked at fight 4", async function () {
     const counts = [0, 0, 0];
@@ -684,5 +688,12 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(alice).createBotMatch([h0, h1, h2], "0x")).to.be.revertedWithCustomError(c, "BadValue");
     await expect(c.connect(alice).createBotMatch([ethers.ZeroHash, h1, h2], enc.inputProof)).to.be.revertedWithCustomError(c, "BadValue");
     await (await c.connect(alice).createBotMatch([h0, h1, h2], enc.inputProof)).wait();
+  });
+
+  it("S5/S8: a late PvP report reverts (only abort is valid); bot seat A can abort an Active practice match", async function () {
+    const { id } = await newBotMatch();
+    await expect(c.connect(bob).abort(id)).to.be.revertedWithCustomError(c, "NotSeat");
+    await expect(c.connect(alice).abort(id)).to.emit(c, "MatchAborted");
+    await expect(c.connect(alice).abort(id)).to.be.revertedWithCustomError(c, "BadPhase");
   });
 });
