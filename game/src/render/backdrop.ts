@@ -96,6 +96,31 @@ export const BACKDROPS: Record<string, BackdropSpec> = {
     near: { kind: 'hills', color: 0x0b0a24, base: 0.95, amp: 0.03, seed: 41, lit: 0.2 },
     extra: 'nebula', stars: 80, twinkle: 18, discs: 2, fog: { tint: 0x8a78e0, a: 0.07 },
   },
+  // Moving-part worlds (research/16). Factory: amber work lamps on dark girders; castle: cold moonlit towers;
+  // sky: a bright dusk above the clouds (things fall out of it).
+  factory: {
+    id: 'factory', sky: [0x120d0a, 0x3a2a1e], haze: 0x8a6a48, accent: 0xffb838,
+    far: { kind: 'girders', color: 0x3a2c22, base: 0.3, amp: 0.22, seed: 61, lit: 0.45 },
+    mid: { kind: 'pillars', color: 0x261d17, base: 0.44, amp: 0.2, seed: 67, lit: 0.4, lamps: 0xffb838 },
+    near: { kind: 'hills', color: 0x17110d, base: 0.95, amp: 0.02, seed: 71, lit: 0.2 },
+    stars: 0, twinkle: 0, discs: 3, fog: { tint: 0xd8a870, a: 0.12 }, vents: 4,
+  },
+  castle: {
+    id: 'castle', sky: [0x0a0c1c, 0x2a2f52], haze: 0x5a6296, accent: 0xa8c4ff,
+    far: { kind: 'pillars', color: 0x262b4c, base: 0.36, amp: 0.25, seed: 81, lit: 0.5 },
+    mid: { kind: 'pillars', color: 0x181c36, base: 0.5, amp: 0.22, seed: 87, lit: 0.45, lamps: 0xffc070 },
+    near: { kind: 'hills', color: 0x0e1124, base: 0.94, amp: 0.03, seed: 93, lit: 0.3 },
+    orb: { x: 0.78, y: 0.18, r: 54, color: 0xeef2ff, hard: true, a: 0.55 },
+    stars: 50, twinkle: 10, discs: 2, fog: { tint: 0xaab8ff, a: 0.12 },
+  },
+  sky: {
+    id: 'sky', sky: [0x1e2a5a, 0xe08a6a], haze: 0xf0b090, accent: 0xffe08a,
+    far: { kind: 'hills', color: 0xc97a7a, base: 0.78, amp: 0.05, seed: 101, lit: 0.7 },
+    mid: { kind: 'hills', color: 0xa65e72, base: 0.88, amp: 0.05, seed: 107, lit: 0.6 },
+    near: { kind: 'hills', color: 0x7a4462, base: 0.97, amp: 0.03, seed: 113, lit: 0.5 },
+    orb: { x: 0.3, y: 0.62, r: 110, color: 0xffd28a, hard: true, a: 0.55 },
+    stars: 14, twinkle: 4, discs: 4, fog: { tint: 0xffe0c8, a: 0.16 },
+  },
 };
 
 // ---------- helpers ----------

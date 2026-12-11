@@ -5,22 +5,30 @@ import type { ThemeId } from '../sim/worlds';
 import type { Skin } from './kenney';
 import { THEMES } from './kenney';
 import { LOOKS, Look, budgetErrors } from './light/looks';
+import { GodRays } from './light/godrays';
+import { lightPair, mixColor } from './light/palette';
 import { Post } from './light/post';
-import { hash01, lightPos, paintShadows } from './light/shadows';
+import { Rim } from './light/rim';
+import { castMask, hash01, lightPos, paintShadows } from './light/shadows';
+import { PropShadows } from './light/propShadows';
+import type { PropState } from '../sim/props';
 import { TEX, ensureLightTextures, paintTex, rebakeAll } from './light/textures';
 
 // ROUNDS / Stick Fight lighting for the arena (research/14d sections 2, 3.2-3.5, 6; look recipes 14a section 7, 14b section 1).
 //
 // Stack, bottom to top (display list order, no depths):
-//   backdrop | dim (backdrop only) | SF spot (ADD) | ROUNDS shafts (ADD, static) | baked shadows (MULTIPLY) | character shadows
+//   backdrop | dim (backdrop only) | SF spot (ADD) | god rays (ADD shader, tier >= 1; static shafts at tier 0 are off)
+//   | baked shadows (MULTIPLY) | character shadows
 //   tiles + decals + ambient motes
-//   floor blobs | LIGHTMAP (MULTIPLY: ambient + navy vignette + additive lights) | lit sprites (ADD)
+//   rim light (ADD) | floor blobs | LIGHTMAP (MULTIPLY: ambient + navy vignette + additive lights) | lit sprites (ADD)
 //   fighters (never darkened) | fx layers (emissive, owned by fx.ts)
 // Camera external filters (tier >= 1): grade, shockwave, chromatic pulse (post.ts).
+// Light colours: each map picks a pair from its world's family (light/palette.ts); rays, shafts and rim use it.
 //
-// Tiers: 0 = no lightmap, no shafts, no camera filters (static ambient+vignette image, spot, shadows, 6 lit lights);
-//        1 = + lightmap, 12 dynamic lights, shafts, grade, shock + pulse;  2 = + 24 lights, shaft shimmer.
-// URL: ?q=0|1|2 fixes the tier (otherwise auto), ?light=0 turns the whole module off.
+// Tiers: 0 = no lightmap, no shafts, no camera filters (static ambient+vignette image, spot, shadows, rim, 6 lit lights);
+//        1 = + lightmap, 12 dynamic lights, god rays (2 octaves), grade, shock + pulse;  2 = + 24 lights, 3 octaves.
+// URL: ?q=0|1|2 fixes the tier (otherwise auto), ?light=0 turns the whole module off,
+//      ?rays=0 uses the old static shafts instead of the god rays, ?rim=0 turns the rim light off.
 
 export type Tier = 0 | 1 | 2;
 
@@ -33,6 +41,8 @@ export interface LightAnchors { bg?: Phaser.GameObjects.GameObject; map: Phaser.
 const PARAMS = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 const KILL = PARAMS.get('light') === '0';
 const FORCE_Q = PARAMS.get('q');
+const NO_RAYS = PARAMS.get('rays') === '0';
+const NO_RIM = PARAMS.get('rim') === '0';
 
 const POOL = 40; // storage and image pool
 const CAP: [number, number, number] = [6, 12, 24]; // dynamic (fx) lights per tier
@@ -96,6 +106,12 @@ export class Lighting {
   private clock = 0;
   private L: [number, number] = [640, -800];
   private post: Post | null = null;
+  /** Animated god rays over the backdrop (tier >= 1); null with ?rays=0. */
+  private rays: GodRays | null = null;
+  /** Rim light on the block edges that face the key light. */
+  private rim: Rim | null = null;
+  /** This map's light colour pair (light/palette.ts). */
+  private pair: [number, number] = [0xffffff, 0xffffff];
 
   // display objects
   private dim!: Phaser.GameObjects.Image;
@@ -103,6 +119,12 @@ export class Lighting {
   private shafts: Phaser.GameObjects.Image[] = [];
   private shaftA: number[] = [];
   private shadowImg!: Phaser.GameObjects.Image;
+  /** Moving-part wedges (platforms, crushers, crates, barrels, debris, saws), MULTIPLY under the tiles. */
+  private propShadow!: PropShadows;
+  /** Cells the baked mask was drawn from; a 'tile' event (crumble, crate, glass) marks it dirty for a throttled rebake. */
+  private bakedMask = new Uint8Array(COLS * ROWS);
+  private shadowDirty = false;
+  private lastRebake = -1;
   private hulls: Phaser.GameObjects.Image[] = [];
   private blobs: Phaser.GameObjects.Image[] = [];
   private ambImg!: Phaser.GameObjects.Image;
@@ -158,7 +180,9 @@ export class Lighting {
       this.shafts.push(add.image(0, 0, TEX.ray).setOrigin(0.5, 0).setBlendMode(Phaser.BlendModes.ADD));
       this.shaftA.push(0);
     }
+    if (!NO_RAYS) this.rays = new GodRays(s);
     this.shadowImg = add.image(0, 0, TEX.shadow).setOrigin(0).setScale(1 / SHADOW_SCALE).setBlendMode(Phaser.BlendModes.MULTIPLY).setVisible(false);
+    this.propShadow = new PropShadows(add.graphics().setBlendMode(Phaser.BlendModes.MULTIPLY));
     for (let i = 0; i < 2; i++) {
       this.hulls.push(add.image(0, 0, TEX.shad).setOrigin(0.5, 0).setTint(NAVY).setVisible(false));
       this.blobs.push(add.image(0, 0, TEX.blob).setTint(NAVY).setVisible(false));
@@ -175,15 +199,23 @@ export class Lighting {
       this.lit.push(l);
     }
     this.litLayer.add(this.lit);
+    if (!NO_RIM) this.rim = new Rim(s);
     // order on the display list
     if (a) {
       const list = s.children;
       const before = (anchor: Phaser.GameObjects.GameObject, objs: Phaser.GameObjects.GameObject[]): void => {
         for (const o of objs) list.moveTo(o, list.getIndex(anchor));
       };
-      before(a.map, [this.dim, this.spot, ...this.shafts, this.shadowImg, ...this.hulls]);
-      before(a.fighters, [...this.blobs, this.ambImg, this.lmImg, this.litLayer]);
+      const rays = this.rays ? [this.rays.obj] : [];
+      const rim = this.rim ? [this.rim.g] : [];
+      before(a.map, [this.dim, this.spot, ...this.shafts, ...rays, this.shadowImg, this.propShadow.g, ...this.hulls]);
+      before(a.fighters, [...rim, ...this.blobs, this.ambImg, this.lmImg, this.litLayer]);
     }
+  }
+
+  /** Static shafts are the fallback when the god rays are off (?rays=0). */
+  private shaftsOn(): boolean {
+    return this.tier >= 1 && !this.rays;
   }
 
   private applyTier(): void {
@@ -191,7 +223,9 @@ export class Lighting {
     const t = this.tier;
     this.ambImg.setVisible(t === 0);
     this.lmImg.setVisible(t >= 1);
-    for (const sh of this.shafts) sh.setVisible(t >= 1);
+    for (const sh of this.shafts) sh.setVisible(this.shaftsOn());
+    this.rays?.setVisible(t >= 1 && !!this.map);
+    this.rays?.setDetail(t >= 2 ? 3 : 2);
     if (t >= 1) { this.post?.build(); this.post?.setGrade(this.look.grade.sat, this.look.grade.gain); } else this.post?.destroy();
     if (this.n > CAP[t]) this.n = CAP[t];
   }
@@ -236,8 +270,29 @@ export class Lighting {
       c.putImageData(d, 0, 0);
     });
     paintTex(s, TEX.shadow, WORLD_W * SHADOW_SCALE, WORLD_H * SHADOW_SCALE, (c) => paintShadows(c, map, look.shadow, SHADOW_SCALE));
+    castMask(map, this.bakedMask);
+    this.shadowDirty = false;
+    this.propShadow.setColor(look.shadow);
+    this.propShadow.g.clear();
     this.shadowImg.setVisible(true);
+    this.pair = lightPair(this.themeId, look, map.name);
     this.layoutShafts();
+    this.rays?.configure({
+      light: this.L,
+      colors: this.pair,
+      gain: look.shaft[2] * 3,
+      freq: 1.5 + 1.3 * hash01(map.name + '#rf'),
+      sharp: 0.42 + 0.14 * hash01(map.name + '#rs'),
+      reach: 0.6,
+      glow: 0.2,
+    });
+    this.rays?.setVisible(this.tier >= 1);
+    this.rim?.bake(map, {
+      light: this.L,
+      color: mixColor(this.pair[0], 0xffffff, 0.35),
+      alpha: 0.45,
+      under: this.themeId === 'lava' ? 0xff7a30 : -1,
+    });
     // gem lamps (render-only decoration chars in the map rows)
     this.lampN = 0;
     const gc = GEM_COLOR[theme.gem] ?? look.gem;
@@ -269,9 +324,9 @@ export class Lighting {
       const bx = ((i + 0.5) / n) * (WORLD_W + 240) - 120 + (h - 0.5) * 120;
       const dx = bx - this.L[0], dy = -30 - this.L[1];
       im.setPosition(bx, -30).setRotation(Math.atan2(-dx, dy)).setScale(2.4 + 2.6 * hash01(map.name + 'w' + i), 3.1 + 0.9 * h);
-      im.setTint(i % 2 ? look.shaft[1] : look.shaft[0]);
+      im.setTint(i % 2 ? this.pair[1] : this.pair[0]);
       this.shaftA[i] = look.shaft[2] * (0.6 + 0.4 * hash01(map.name + 'a' + i));
-      im.setAlpha(this.shaftA[i]).setVisible(this.tier >= 1);
+      im.setAlpha(this.shaftA[i]).setVisible(this.shaftsOn());
     }
   }
 
@@ -294,6 +349,27 @@ export class Lighting {
     if (slot < 0) return;
     this.lx[slot] = x; this.ly[slot] = y; this.lr[slot] = r; this.lc[slot] = color; this.li[slot] = intensity;
     this.lt[slot] = life; this.lm[slot] = life;
+  }
+
+  /** A cell changed solidity (crumble fell / came back, crate or glass broke): rebake the shadow mask soon. */
+  tileChanged(): void {
+    this.shadowDirty = true;
+  }
+
+  /** Per frame, after update(): wedges of the moving parts from the same light as the baked mask. */
+  propShadows(props: PropState | undefined, offY: number): void {
+    if (!this.enabled || !this.map) return;
+    this.propShadow.draw(props, this.L, offY);
+  }
+
+  /** Throttled rebake (<= 4 per s, only when the casting cells really changed): small canvas work + one upload. */
+  private rebakeShadows(m: MapData): void {
+    if (this.clock - this.lastRebake < 0.25) return;
+    this.shadowDirty = false;
+    if (!castMask(m, this.bakedMask)) return;
+    this.lastRebake = this.clock;
+    const look = this.look;
+    paintTex(this.scene, TEX.shadow, WORLD_W * SHADOW_SCALE, WORLD_H * SHADOW_SCALE, (c) => paintShadows(c, m, look.shadow, SHADOW_SCALE));
   }
 
   /** Screen shockwave at a world point (strength >= 0.6 only, tier >= 1). */
@@ -328,7 +404,10 @@ export class Lighting {
     const tier = this.tier;
 
     // ---- shadows that follow the map arrival, character shadows
+    if (this.shadowDirty && m) this.rebakeShadows(m);
     this.shadowImg.y = offY;
+    this.rim?.setY(offY);
+    this.rays?.update(dt);
     const L = this.L;
     for (let i = 0; i < 2; i++) {
       const p = players[i];
@@ -448,6 +527,8 @@ export class Lighting {
   destroy(): void {
     if (!this.enabled) return;
     this.post?.destroy();
-    for (const o of [this.dim, this.spot, ...this.shafts, this.shadowImg, ...this.hulls, ...this.blobs, this.ambImg, this.lmImg, this.litLayer]) o.destroy();
+    this.rays?.destroy();
+    this.rim?.destroy();
+    for (const o of [this.dim, this.spot, ...this.shafts, this.shadowImg, this.propShadow.g, ...this.hulls, ...this.blobs, this.ambImg, this.lmImg, this.litLayer]) o.destroy();
   }
 }

@@ -1,8 +1,11 @@
-import { GUN, MOVE, WORLD_H, WORLD_W, TILE } from './constants';
+import { MOVE, WORLD_H, WORLD_W, TILE, WEAPONS } from './constants';
+import { explosiveThreat, grenadeAim, safeRecoil, weaponAim } from './bot-weapons';
 import { K, kindAt, lineOfSight, solidAt } from './map';
 import { bfs, cellFeet, cellX, jumpRows, landing, standable } from './nav';
 import { GunItem, PlayerInput, World } from './world';
 import { PUNCH } from './constants';
+import { fieldSteer } from './fields';
+import { dangerAt } from './props';
 
 /** Small seeded RNG (mulberry32) so bot behaviour is reproducible per round. */
 export function rng(seed: number): () => number {
@@ -82,9 +85,11 @@ export class Bot {
       this.strafeT = 0.5 + this.r() * 0.9;
     }
     let mx: number;
-    if (Math.abs(dx) > 420) mx = Math.sign(dx);
-    else if (Math.abs(dx) < 200) mx = -Math.sign(dx) || this.strafe;
-    else mx = this.strafe * 0.8;
+    const weapon = me.weapon ? WEAPONS[me.weapon] : null;
+    const [near, far] = weapon?.range ?? [0, 45]; // not in sources: chosen
+    if (Math.abs(dx) > far) mx = Math.sign(dx);
+    else if (Math.abs(dx) < near) mx = -Math.sign(dx) || this.strafe;
+    else mx = me.weapon === 'sword' ? 0 : this.strafe * 0.8;
     if (me.reloadT > 0) mx = -Math.sign(dx) || mx; // back off while reloading
     // Stay away from the screen edges (they hurt).
     if (me.x < 90 && mx < 0) mx = 1;
@@ -98,17 +103,18 @@ export class Bot {
     this.hiddenT = lineOfSight(w.map, me.x, me.y, foe.x, foe.y) ? 0 : this.hiddenT + dt;
     // Unarmed: go for the nearest gun item (fists lose to a gun); without one, walk up to the foe and punch.
     let gun: GunItem | null = null;
-    if (!me.armed) {
+    if (!me.weapon || me.weapon === 'pistol') {
       let best = Infinity;
       for (const g of w.guns) {
+        if (me.weapon === 'pistol' && g.kind === 'pistol') continue;
         if ((this.skipGun.get(g.id) ?? -1) > w.time) continue;
         const d = Math.hypot(g.x - me.x, g.y - me.y);
         if (d < best) { best = d; gun = g; }
       }
     }
-    const punchReach = PUNCH.reach + PUNCH.radius + MOVE.hw + 10;
-    const inFists = !me.armed && foe.alive && dist < punchReach + 14;
-    const goGun = !!gun && !(inFists && !foe.armed); // a foe within fist range gets punched first, unless it is armed
+    const punchReach = (weapon?.reach ?? PUNCH.reach) + PUNCH.radius + MOVE.hw + 10;
+    const inFists = !me.weapon && foe.alive && dist < punchReach + 14;
+    const goGun = !!gun && !(inFists && !foe.weapon);
     if (goGun && gun) {
       this.pathT -= dt;
       const mc = Math.floor(me.x / TILE);
@@ -147,7 +153,7 @@ export class Bot {
         if (Math.abs(tx - me.x) < 10 && Math.abs(cellFeet(wp.r) - (me.y + me.hh)) < 6) this.path.shift();
       }
     } else this.path = null;
-    if (!me.armed && !nav) {
+    if ((!me.weapon || goGun) && !nav) {
       // Fists: close in on the foe (or on a gun that has landed straight ahead), no spacing band.
       const tx0 = goGun && gun ? gun.x : foe.x;
       mx = Math.abs(tx0 - me.x) > 18 ? Math.sign(tx0 - me.x) : 0;
@@ -165,6 +171,16 @@ export class Bot {
     if (me.grounded && mx !== 0 && (spikeCol(me.x + Math.sign(mx) * TILE * 0.9) || spikeCol(me.x + Math.sign(mx) * TILE * 1.6))) wantJump = true;
     // Rising lava close under the feet: go up.
     if (w.lavaY < WORLD_H && feet > w.lavaY - TILE * 1.5 && me.grounded) wantJump = true;
+    // Moving hazards (sim/props.ts): a floor beam is jumped, a vertical beam or a blade is walked away from.
+    const danger = dangerAt(w, me.x + me.vx * 0.2, me.y, me.hh) ?? dangerAt(w, me.x, me.y, me.hh, 10);
+    if (danger && this.r() < this.skill.dodge + 0.3) {
+      if (danger.kind === 'beamH') {
+        if (me.grounded && danger.y > me.y - 10) wantJump = true;
+      } else {
+        mx = Math.sign(me.x - danger.x) || 1;
+        if (danger.kind === 'blade' && me.grounded && danger.y > me.y - TILE) wantJump = true;
+      }
+    }
     const goalRise = goGun && gun ? feet - (gun.y + 6) : -dy; // px the thing we walk to is above us
     if (goalRise > 90 && this.r() < 0.04) wantJump = true;
     const groundAhead = solidAt(w.map, ahead, feet + 30) || kindAt(w.map, Math.floor(ahead / TILE), Math.floor((feet + 30) / TILE)) === K.SOFT;
@@ -181,7 +197,12 @@ export class Bot {
       }
     }
     for (const b of w.bullets) {
-      if (b.owner === this.me) continue;
+      if (explosiveThreat(me, b)) {
+        mx = Math.sign(me.x - b.x) || this.strafe;
+        if (me.x < 90 || me.x > WORLD_W - 90) mx = Math.sign(WORLD_W / 2 - me.x);
+        if (b.kind === 'rocket' && me.grounded) wantJump = true;
+      }
+      if (b.owner === this.me || b.kind === 'grenade') continue;
       const bx = me.x - b.x;
       const by = me.y - b.y;
       const d = Math.hypot(bx, by);
@@ -218,6 +239,7 @@ export class Bot {
       if (this.r() < 0.06) wantJump = true;
     }
     if (this.r() < 0.008) wantJump = true;
+    mx = fieldSteer(w, me, mx); // research/17: black holes, wind gusts
     if (wantJump && me.jumpsLeft > 0 && this.jumpHold <= 0) this.jumpHold = climbing ? 0.08 : 0.12 + this.r() * 0.2;
     this.jumpHold -= dt;
     const jumpHeld = this.jumpHold > 0;
@@ -232,23 +254,27 @@ export class Bot {
       this.err = (this.r() * 2 - 1) * this.skill.aimError;
       this.errT = 0.25 + this.r() * 0.3;
     }
-    if (!me.armed) {
-      // Fists: aim straight at the foe's chest; swing when it is in reach (after a short human-like delay).
-      out.aim = Math.atan2(foe.y - (me.y - 20), foe.x - me.x);
+    if (!weapon || me.weapon === 'sword') {
+      out.aim = Math.atan2(foe.y - (me.y - 20), foe.x - me.x) + this.err; // not in sources: chosen (apply the difficulty aim error to melee too)
       const los0 = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
       this.seenT = los0 ? this.seenT + dt : 0;
-      out.fire = los0 && dist < punchReach && this.seenT > this.skill.reaction * 0.3 && this.r() < 0.6;
+      out.fire = los0 && dist < punchReach && this.seenT > this.skill.reaction * 0.75
+        && (!weapon || (!me.prevFire && me.cooldown <= dt)) && this.r() < this.skill.fire;
       return out;
     }
-    const t = (dist / GUN.bulletSpeed) * this.skill.lead;
-    const tx = foe.x + foe.vx * t;
-    const ty = foe.y + foe.vy * t * 0.5 - dist * 0.08 * w.map.rules.gravity; // aim a bit high against bullet drop
-    out.aim = Math.atan2(ty - me.y, tx - me.x) + this.err;
-
-    // Fire after a reaction delay with line of sight.
+    const lob = me.weapon === 'grenade' ? grenadeAim(w, me, foe, this.skill.lead) : null;
+    out.aim = lob === null ? weaponAim(w, me, foe, this.skill.lead, this.err) : lob + this.err;
+    // not in sources: chosen (blast clearance and range limit include real projectile travel).
+    const max = me.weapon === 'shotgun' ? 260 : me.weapon === 'grenade' ? Infinity : 900;
+    const min = me.weapon === 'rocket' ? weapon.blast! + 30 : 0;
     const los = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
     this.seenT = los ? this.seenT + dt : 0;
-    out.fire = los && this.seenT > this.skill.reaction && dist < 900 && this.r() < this.skill.fire;
+    if (!safeRecoil(w, me, out.aim)) {
+      if (!goGun && los) out.mx = Math.sign(Math.cos(out.aim)) || Math.sign(WORLD_W / 2 - me.x);
+      return out;
+    }
+    out.fire = los && (me.weapon !== 'grenade' || lob !== null) && this.seenT > this.skill.reaction && dist >= min && dist < max && me.reloadT <= dt
+      && (weapon.auto ? me.prevFire || this.r() < this.skill.fire : !me.prevFire && me.cooldown <= dt && this.r() < this.skill.fire);
     return out;
   }
 }

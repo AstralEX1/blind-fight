@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { BLOCK, GUN, MOVE } from '../sim/constants';
+import { BLOCK, GUN, MOVE, magazine, type WeaponId } from '../sim/constants';
+import { drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
 import { MapData, solidAt } from '../sim/map';
 import { Player } from '../sim/world';
 import { drawAlienBack, drawAlienFront } from './alien/alien';
@@ -100,6 +101,10 @@ export class FighterView {
   airUp = false;
   map: MapData | null = null;
   gunDir = 0;
+  private pumpT = 0;
+  private weaponPop: WeaponId = 'pistol';
+  private weaponPopT = 0;
+  private weaponText: Phaser.GameObjects.Text | null = null;
   time = 0;
   /** Fist swing: seconds since the 'punch' event (99 = none), its aim, and which hand throws it (alternates). */
   punchAge = 99;
@@ -180,6 +185,8 @@ export class FighterView {
     this.barKick = 0;
     this.landSq = 0;
     this.punchAge = 99;
+    this.pumpT = this.weaponPopT = 0;
+    this.weaponText?.setVisible(false);
     this.dead = false;
     this.needSnap = true;
     this.landT = 0;
@@ -206,14 +213,28 @@ export class FighterView {
   }
 
   /** `recoil` is the 'shot' event field (px/s of kick); heavy weapons pass more. */
-  onShot(recoil = 160, aim = this.gunDir): void {
+  onPickup(kind: WeaponId): void {
+    this.weaponPop = kind;
+    this.weaponPopT = 0.8;
+  }
+
+  onShot(recoil = 160, aim = this.gunDir, kind: WeaponId = 'pistol'): void {
     if (this.dead) return;
     const dx = Math.cos(aim);
     const dy = Math.sin(aim);
-    const r = Math.max(60, recoil);
+    const r = Math.max(0, recoil);
+    if (kind === 'shotgun') {
+      this.pumpT = 0.15;
+      const pel = this.rig.pts[PT.PELVIS];
+      const spin = (Math.sign(dx) || this.face) * -10; // not in sources: chosen
+      for (const q of this.rig.pts) {
+        q.vx += -dx * r - spin * (q.y - pel.y);
+        q.vy += -dy * r + spin * (q.x - pel.x);
+      }
+    }
     this.kick.v += -r * 0.35; // hand snaps back, springs forward
     this.kick.x = Math.min(11, this.kick.x + r * 0.04);
-    this.flip.v += TUNE.flipKick * clamp(r / 160, 0.75, 2); // arm flips up (measured 130 deg; 85 deg kept so the aim stays readable)
+    this.flip.v += TUNE.flipKick * clamp(r / 160, 0, 2.4); // not in sources: chosen (small automatic kicks, readable heavy kick)
     const P = this.rig;
     P.impulse(PT.CHEST, -dx * r * TUNE.recoilChest, -dy * r * TUNE.recoilChest);
     P.impulse(PT.HEAD, -dx * r * TUNE.recoilHead, -dy * r * TUNE.recoilHead - r * 0.2);
@@ -308,10 +329,16 @@ export class FighterView {
   /** Drawn gun angle: the aim, rotated up and back by the recoil flip. */
   gunAng(): number { return this.gunDir - this.face * clamp(this.flip.x, -0.5, 2.2); }
 
+  private swordAngle(): number {
+    const t = this.punchAge;
+    const arc = t < 0.08 ? -0.95 * (1 - t / 0.08) : t < 0.18 ? Math.sin((t - 0.08) * Math.PI / 0.1) * 0.7 : 0;
+    return arc * this.face; // not in sources: chosen
+  }
+
   /** Visual muzzle position (front end of the gun block), for muzzle flash alignment. */
-  muzzle(): { x: number; y: number } {
+  muzzle(kind: WeaponId = 'pistol'): { x: number; y: number } {
     const h = this.rig.pts[PT.HAND_A];
-    const l = this.dim.gun - 3;
+    const l = WEAPON_ART[kind].tip;
     const a = this.gunAng();
     const x = h.x + Math.cos(a) * l;
     const y = h.y + Math.sin(a) * l;
@@ -326,6 +353,8 @@ export class FighterView {
     if (dt <= 0) return;
     this.time += dt;
     this.punchAge += dt;
+    this.pumpT = Math.max(0, this.pumpT - dt);
+    this.weaponPopT = Math.max(0, this.weaponPopT - dt);
     this.map = map;
     this.flash = Math.max(0, this.flash - dt);
     this.hurtT = Math.max(0, this.hurtT - dt);
@@ -406,6 +435,13 @@ export class FighterView {
     this.xfY = p.y + p.hh * this.pivK;
     this.xfOn = Math.abs(this.sq.x) > 0.004;
 
+    if (this.pumpT > 0 && p.lockT > 0 && !this.needSnap) {
+      this.xfOn = false;
+      for (const q of this.rig.pts) { q.k = q.c = 0; q.g = MOVE.gravity; }
+      const a = this.anchor(p);
+      this.rig.step(map, dt, { x: a.x, y: a.y, maxDrift: TUNE.maxDrift });
+      return;
+    }
     this.updateFeet(p, map, dt);
     this.setTargets(p);
     const anchor = this.anchor(p);
@@ -494,8 +530,6 @@ export class FighterView {
   private setTargets(p: Player): void {
     const P = this.rig.pts;
     const f = this.face;
-    const ca = Math.cos(p.aim);
-    const sa = Math.sin(p.aim);
     const an = this.anchor(p);
     const bend = clamp(this.bend.x, -0.2, 1.15);
     const crouch = clamp(bend, 0, 1);
@@ -522,14 +556,16 @@ export class FighterView {
     // The alien head is a big helmet on a long lever (neck 18.5): a stiffer, better damped spring keeps it from flopping.
     set(PT.HEAD, ch.x + Math.sin(headAng) * D.neck, ch.y - Math.cos(headAng) * D.neck, this.skin ? 34 : 22, this.skin ? 0.55 : 0.3);
 
-    if (!p.armed) {
+    if (!p.weapon) {
       this.setFistTargets(set, ch, f, ARM, crouch);
       this.setLegTargets(p.grounded, set, pel, f);
       return;
     }
+    const heavy = this.twoHand || p.weapon === 'minigun' || p.weapon === 'shotgun' || p.weapon === 'sniper' || p.weapon === 'rocket';
+    const swing = p.weapon === 'sword' ? this.swordAngle() : 0;
     // Gun arm: hand on the aim ray; heavy weapon pulls the grip hand back and the off hand to the fore-grip.
-    const reach = (this.twoHand ? 14 : ARM * 0.9) - this.kick.x;
-    const ga = this.gunAng();
+    const reach = (heavy ? 14 : ARM * 0.9) - this.kick.x;
+    const ga = this.gunAng() + swing;
     set(PT.HAND_A, ch.x + Math.cos(ga) * reach, ch.y + Math.sin(ga) * reach, 36, 0.55);
     const ha = P[PT.HAND_A];
     const eA = ik2(ch.x, ch.y, ha.x, ha.y, D.upper, D.lower, f as 1 | -1);
@@ -539,9 +575,9 @@ export class FighterView {
     const fL = this.feet[0];
     const fR = this.feet[1];
     let bx: number; let by: number;
-    if (this.twoHand) {
+    if (heavy) {
       const r2 = ARM * 0.95 - this.kick.x * 0.7;
-      bx = ch.x + ca * r2; by = ch.y + sa * r2 + 1.5;
+      bx = ch.x + Math.cos(ga) * r2; by = ch.y + Math.sin(ga) * r2 + 1.5;
     } else {
       let ang: number; // from straight down, + toward +x
       if (!p.grounded) ang = -f * (p.vy < 0 ? 2.5 : 1.9);
@@ -637,6 +673,7 @@ export class FighterView {
     }
     if (this.dead) this.hideName();
     this.drawBody(g, p, time, leader);
+    this.weaponText = drawWeaponPop(g, p, this.weaponPop, this.weaponPopT, this.weaponText);
     if (on) for (let i = 0; i < P.length; i++) { P[i].x = S[i * 2]; P[i].y = S[i * 2 + 1]; }
   }
 
@@ -644,7 +681,6 @@ export class FighterView {
     const P = this.rig.pts;
     const white = this.flash > 0;
     const col = white ? 0xffffff : this.color;
-    const gunCol = white ? 0xffffff : 0x080818; // Stick Fight pistol: flat dark navy block
     const w = DIM.line;
 
     const poly = (...idx: number[]) => {
@@ -681,7 +717,7 @@ export class FighterView {
       poly(PT.CHEST, PT.ELB_A, PT.HAND_A);
     }
     const h = P[PT.HAND_A];
-    if (!p.armed) {
+    if (!p.weapon) {
       // Fists: a round hand on each arm end, no gun.
       const fr = DIM.line * 0.62;
       g.fillStyle(this.skin ? (white ? 0xffffff : this.skin.body) : col, 1);
@@ -695,13 +731,14 @@ export class FighterView {
       this.drawBars(g, p, leader, false);
       return;
     }
-    const ang = this.dead ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x) : this.gunAng();
-    const gx = Math.cos(ang);
-    const gy = Math.sin(ang);
-    let gl = this.dim.gun - 3;
-    if (this.dead && this.map) while (gl > 2 && solidAt(this.map, h.x + gx * gl, h.y + gy * gl)) gl -= 2; // dropped gun stays out of the floor
-    g.lineStyle(7, gunCol, 1); // 13 x 7 block: 3 px behind the hand, 10 px ahead
-    g.lineBetween(h.x - gx * 3, h.y - gy * 3, h.x + gx * gl, h.y + gy * gl);
+    const limp = this.dead || (this.pumpT > 0 && p.lockT > 0);
+    const ang = limp ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x)
+      : this.gunAng() + (p.weapon === 'sword' ? this.swordAngle() : 0);
+    drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white);
+    if (p.weapon === 'sniper' && p.alive && this.map) {
+      const tip = WEAPON_ART.sniper.tip;
+      drawSight(g, this.map, h.x + Math.cos(ang) * tip, h.y + Math.sin(ang) * tip, p.aim);
+    }
     if (this.skin) drawAlienFront(g, this, this.skin); // alien hand wraps the grip
     if (this.dead) {
       if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false));
@@ -745,16 +782,22 @@ export class FighterView {
     // Name tag above the bar (ROUNDS: white small caps), the gold crown of the round leader beside it.
     this.drawTag(g, p, p.x, by - 9, leader);
 
-    if (!armed) return;
-    // Ammo: yellow dots (#f2b620, d 4, pitch 10) in a level row just above the gun hand; reload refills them in order.
-    const max = p.stats.ammo;
+    if (!armed || !p.weapon) return;
+    const max = magazine(p.weapon, p.stats);
     const cx0 = h.x;
-    // Alien helmets sit right above the gun hand: keep the row above the helmet so it never covers the face.
-    const cy0 = this.skin ? Math.min(h.y - 10, P[PT.HEAD].y - this.dim.head - 5) : h.y - 10;
+    // Alien helmets sit right above the gun hand: keep their ammo clear of the face.
+    const cy0 = this.skin ? Math.min(h.y - 14, P[PT.HEAD].y - this.dim.head - 5) : h.y - 14;
     const loaded = p.reloadT > 0 ? Math.floor((1 - p.reloadT / (GUN.reload * p.stats.reloadMul)) * max) : p.ammo;
+    const color = WEAPON_ART[p.weapon].color;
+    if (max > 8) {
+      const w = 38; // not in sources: chosen (high-capacity magazines use one compact bar)
+      g.fillStyle(0x211825, 0.9); g.fillRect(cx0 - w / 2, cy0 - 3, w, 5);
+      g.fillStyle(color, 1); g.fillRect(cx0 - w / 2 + 1, cy0 - 2, (w - 2) * loaded / max, 3);
+      return;
+    }
     for (let i = 0; i < max; i++) {
-      const o = (i - (max - 1) / 2) * 10;
-      g.fillStyle(0xf2b620, i < loaded ? 1 : 0.22);
+      const o = (i - (max - 1) / 2) * 8;
+      g.fillStyle(color, i < loaded ? 1 : 0.25);
       g.fillCircle(cx0 + o, cy0, 2);
     }
   }

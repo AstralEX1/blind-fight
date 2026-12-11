@@ -70,6 +70,15 @@ export const THEMES: Record<ThemeId, Skin> = {
     ...SKINS.blue, bgTint: [0x0d1030, 0x1a1844, 0x110f30], bgColor: 0x070818, noSky: true, plant: null,
     gem: 'blueGem', ambient: 'stars', css: '#b9a6ff', bd: BACKDROPS.space,
   },
+  factory: {
+    ...SKINS.brown, tileTint: 0xc8b8a8, bgColor: 0x1a120c, plant: null, fluid: 'fluidRed',
+    gem: 'yellowGem', ambient: 'specks', css: '#ffb838', bd: BACKDROPS.factory,
+  },
+  castle: {
+    ...SKINS.blue, tileTint: 0xa8b0c8, bgColor: 0x0e1124, plant: null, fluid: 'fluidBlue',
+    gem: 'blueGem', ambient: 'motes', css: '#a8c4ff', bd: BACKDROPS.castle,
+  },
+  sky: { ...SKINS.yellow, ambient: 'motes', css: '#ffd08a', bd: BACKDROPS.sky },
 };
 
 /** ?oldbg: the pre-VFX Kenney backdrop (for before/after screenshots). */
@@ -107,6 +116,15 @@ export function makeMechTextures(scene: Phaser.Scene): void {
   g.fillTriangle(10, 12, 20, 12, 15, 30).fillTriangle(34, 12, 42, 12, 38, 24).fillTriangle(56, 12, 68, 12, 62, 34);
   g.fillStyle(0xffffff, 0.35).fillRect(0, 14, 80, 66);
   g.generateTexture('m_ice', 80, 80);
+  // Glass: pale translucent pane, with a frosted rim and two diagonal reflections. Not in sources: chosen.
+  g.clear();
+  g.fillStyle(0x8cdeec, 0.53).fillRoundedRect(1, 1, 78, 78, 6);
+  g.lineStyle(2, 0xd3fcff, 0.85).strokeRoundedRect(2, 2, 76, 76, 5);
+  g.fillStyle(0xe8fdff, 0.9).fillRoundedRect(2, 2, 76, 7, 3);
+  g.fillStyle(0x23788f, 0.64).fillRect(5, 69, 70, 6);
+  g.lineStyle(5, 0xf1ffff, 0.52).lineBetween(13, 51, 46, 18);
+  g.lineStyle(2, 0xf1ffff, 0.59).lineBetween(32, 51, 58, 25);
+  g.generateTexture('m_glass', 80, 80);
   // Spring: base plate and a zigzag coil (the pad is the Kenney buttonFloor frame, animated on launch).
   g.clear();
   g.fillStyle(0x2d3142, 1).fillRoundedRect(4, 62, 72, 18, 4);
@@ -281,6 +299,7 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
         const gl = addGlow(gem.x, gem.y, 34, GEM_COL[skin.gem] ?? 0xffffff, 0.5, 0.35, 2 + hash(c, r), 1, 1);
         gems.push({ img: gem, glow: gl, y: gem.y, dur: 1.1 + hash(c, r) * 0.4, ph: hash(c, r, 2) * 6.28 });
       } else if (skin.plant && onGround && kindAt(c, r + 1) !== K.SOFT && kindAt(c, r + 1) !== K.CRATE && kindAt(c, r + 1) !== K.SPRING
+        && kindAt(c, r + 1) !== K.GLASS
         && (k === 'p' || (k === '.' && hash(c, r, salt) < 0.16 && !nearSpawn(c, r, map, spawnCols)))) {
         const n = 1 + Math.floor(hash(c, r, salt + 7) * 6);
         const plant = scene.add.image(x + TILE / 2 + (hash(c, r, 3) - 0.5) * 10, y + TILE + 3, ATLAS.other, `${skin.plant}_${n}.png`);
@@ -319,6 +338,10 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
         const rr = kindAt(c + 1, r) === K.SOFT;
         const plank = scene.add.image(x - (l ? 1 : 0), y - 1, 'm_plank').setOrigin(0).setDisplaySize(TILE + (l ? 1 : 0) + (rr ? 1 : 0), 15);
         layer.add(plank);
+      } else if (k === K.GLASS) {
+        const img = scene.add.image(x, y, 'm_glass').setOrigin(0).setDisplaySize(TILE, TILE);
+        layer.add(img);
+        dyn.push({ i: r * COLS + c, k, img, state: -1 });
       } else if (k === K.CRATE || k === K.PHASE_R || k === K.PHASE_G) {
         const img = k === K.CRATE
           ? scene.add.image(x, y, 'm_crate')
@@ -374,6 +397,10 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
       const blink = Math.sin(t * 40) > 0;
       for (const d of dyn) {
         const on = w.map.solid[d.i] === 1;
+        if (d.k === K.GLASS) {
+          d.img.setVisible(on);
+          continue;
+        }
         if (d.k === K.CRATE) {
           const hp = w.crateHp[d.i];
           if (hp !== d.state) {

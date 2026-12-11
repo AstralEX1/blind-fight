@@ -16,7 +16,7 @@ export interface KenneyMapEntry {
 
 /** Mirrors a 16-column left half into a 32-column row; A and B swap. */
 export function mirror(half: string[]): string[] {
-  return half.map((h) => h + [...h].reverse().map((ch) => (ch === 'A' ? 'B' : ch === 'B' ? 'A' : ch)).join(''));
+  return half.map((h) => h + [...h].reverse().map((ch) => (ch === 'A' ? 'B' : ch === 'B' ? 'A' : ch === '<' ? '>' : ch === '>' ? '<' : ch)).join(''));
 }
 
 export const KENNEY_MAPS: KenneyMapEntry[] = [

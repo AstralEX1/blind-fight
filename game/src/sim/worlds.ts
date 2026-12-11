@@ -1,6 +1,8 @@
-import { MapData, MapRules, parseMap } from './map';
+import { MapData, MapRules, PropDef, parseMap } from './map';
 import { KENNEY_MAPS, mirror } from './maps-kenney';
 import { ROUNDS_MAPS } from './maps-rounds';
+import * as MP from './maps-props';
+import * as MF from './maps-fields';
 
 // Worlds (research/13-biomes-level-design.md): a match walks through worlds like Stick Fight's level series.
 // Each world has its own look (theme), one new mechanic and a pool of maps. Inside a world every fight is on a
@@ -9,7 +11,7 @@ import { ROUNDS_MAPS } from './maps-rounds';
 // '^' spring, 'x' spikes, 'A'/'B' spawns. Render-only decoration: 'p' plant, 'f' fence, 'v' vine, 'g' gem.
 
 /** Visual theme of a world; render/kenney.ts maps it to tiles, background and effects. */
-export type ThemeId = 'grass' | 'jungle' | 'frost' | 'canyon' | 'steel' | 'lava' | 'space';
+export type ThemeId = 'grass' | 'jungle' | 'frost' | 'canyon' | 'steel' | 'lava' | 'space' | 'factory' | 'castle' | 'sky';
 
 export interface WorldDef {
   id: string;
@@ -66,31 +68,9 @@ function fresh(name: string, half: string[]): { name: string; rows: string[] } {
   return { name, rows: mirror(half) };
 }
 
-type Layout = { name: string; rows: string[] };
+type Layout = { name: string; rows: string[]; props?: PropDef[]; rules?: Partial<MapRules> };
 
 // ---------- new maps (left half; mirror() builds the right half) ----------
-
-// Jungle: stacked soft platforms over a centre pit (jump up through them, Down to drop).
-const TREEHOUSE = fresh('Treehouse', [
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '..........p.....',
-  '.........=======',
-  '.........v......',
-  '................',
-  '..=====.........',
-  '...v............',
-  '................',
-  '.......=====....',
-  '........v.......',
-  '.A..p...........',
-  '#####.......====',
-  '#####...........',
-  '#####...........',
-]);
 
 // Jungle: a solid trunk on each side with soft branches; a soft rope bridge over the middle.
 const LIANAS = fresh('Lianas', [
@@ -114,50 +94,6 @@ const LIANAS = fresh('Lianas', [
   '######..........',
 ]);
 
-// Frost: long icy floor that ends at two pits; a high icy bridge.
-const GLACIER = fresh('Glacier', [
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '..........######',
-  '................',
-  '................',
-  '..####..........',
-  '..####..........',
-  '................',
-  '.......####.....',
-  '................',
-  '.A..............',
-  '######....######',
-  '######....######',
-  '######....######',
-].map((r, i) => (i === 6 || i === 9 || i === 12 || i === 15 ? r.replace(/#/g, 'i') : r)));
-
-// Canyon: the centre floor is a crate bridge over a pit (shoot it away); crate cover on the floor.
-const MESA = fresh('Mesa', [
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '............####',
-  '................',
-  '................',
-  '....####........',
-  '...c.........c..',
-  '.A.c.........c..',
-  '########....cccc',
-  '########........',
-  '########........',
-]);
-
 // Canyon: crate columns split the floor; break through or climb over.
 const QUARRY = fresh('Quarry', [
   '................',
@@ -178,28 +114,6 @@ const QUARRY = fresh('Quarry', [
   '#####...########',
   '#####...########',
   '#####...########',
-]);
-
-// Switchworks: red and green platforms swap every few seconds; a spring pillar over each pit.
-const CIRCUIT = fresh('Circuit', [
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '...........nnnnn',
-  '................',
-  '................',
-  '...rrrr.........',
-  '................',
-  '................',
-  '........nnnn....',
-  '................',
-  '.A..............',
-  '#####...^...####',
-  '#####...#.......',
-  '#####...#.......',
 ]);
 
 // Switchworks: the centre floor is red (it vanishes in the green phase); springs next to it.
@@ -290,50 +204,6 @@ const FORGE = fresh('Forge', [
   '#######.........',
 ]);
 
-// Orbit (low gravity): small moons, no floor in the middle.
-const MOONS = fresh('Moons', [
-  '................',
-  '................',
-  '................',
-  '..............##',
-  '................',
-  '................',
-  '......###.......',
-  '......###.......',
-  '................',
-  '................',
-  '................',
-  '..####.....###..',
-  '..####..........',
-  '................',
-  '.A..............',
-  '####............',
-  '####............',
-  '................',
-]);
-
-// Orbit: satellites at many heights around a wide centre deck.
-const SATELLITES = fresh('Satellites', [
-  '................',
-  '................',
-  '................',
-  '................',
-  '....##..........',
-  '................',
-  '................',
-  '..........####..',
-  '................',
-  '................',
-  '.....#..........',
-  '................',
-  '................',
-  '..........######',
-  '.A..............',
-  '###.............',
-  '###.............',
-  '................',
-]);
-
 // Orbit: a station with a high deck and docking arms.
 const STATION = fresh('Station', [
   '................',
@@ -358,12 +228,6 @@ const STATION = fresh('Station', [
 
 // ---------- existing maps adapted to a mechanic ----------
 
-// Steps: a two-high crate stack in the centre and a crate bridge over each pit.
-const STEPS_C = reuse('Steps', (r) => put(r, sym([[13, 14, 'c'], [13, 13, 'c'], [8, 15, 'c'], [9, 15, 'c']])));
-// Arch: two-high crate stacks (a standing fighter is 1.6 tiles tall) on the floor shelves.
-const ARCH_C = reuse('Arch', (r) => put(r, sym([[3, 14, 'c'], [3, 13, 'c'], [14, 14, 'c'], [14, 13, 'c']])));
-// Pyramid: crates on the top of the pyramid and on the side shelves.
-const PYRAMID_C = reuse('Pyramid', (r) => put(r, sym([[13, 11, 'c'], [7, 10, 'c']])));
 // Rooms: the centre pillar and the centre block are phase blocks.
 const ROOMS_P = reuse('Rooms', (r) =>
   put(r, [
@@ -376,49 +240,74 @@ const WORLD_DATA: { id: string; name: string; tier: number; theme: ThemeId; line
     id: 'grass', name: 'GRASSLANDS', tier: 1, theme: 'grass',
     line: 'Jump, climb walls, shoot. Screen edges hurt.',
     rules: {},
-    maps: ['Meadow', 'Towers', 'Valley', 'Bridge', 'Castle', 'Woods 2', 'Church'].map((n) => reuse(n)),
+    // research/17: one plain map of each kind (Valley, Bridge, Woods 2, Towers ~ Meadow; Castle ~ Church), plus loose
+    // hay bales (Haystacks) and spring mushrooms (Mushroom Hill).
+    maps: [reuse('Meadow'), reuse('Church'), MF.HAYSTACKS, MF.MUSHROOM_HILL],
   },
   {
     id: 'jungle', name: 'TWILIGHT JUNGLE', tier: 2, theme: 'jungle',
     line: 'Wooden ledges: jump up through them, press Down to drop.',
     rules: {},
-    maps: [reuse('Canopy', softThin), reuse('Ladder', softThin), reuse('Fortress', softThin), TREEHOUSE, LIANAS],
+    // research/17: Fortress, Treehouse ~ Canopy / Lianas (removed); Sinkhole adds a gate wrap through the canopy.
+    maps: [reuse('Canopy', softThin), reuse('Ladder', softThin), LIANAS, MF.SINKHOLE],
   },
   {
     id: 'frost', name: 'FROST', tier: 2, theme: 'frost',
-    line: 'Ice: you slide. Stop early.',
+    line: 'Ice: you slide. Wind gusts push you around.',
     rules: {},
-    maps: [...['Isles', 'Pillars', 'Hollow', 'Snow', 'Crystals'].map((n) => reuse(n, iceTops)), GLACIER],
+    // research/17: Isles, Glacier ~ Snow (floes), Pillars plain (removed); Whiteout and Drift have wind gusts.
+    maps: [...['Hollow', 'Snow', 'Crystals'].map((n) => reuse(n, iceTops)), { name: MF.WHITEOUT.name, rows: iceTops(MF.WHITEOUT.rows) }, { name: MF.DRIFT.name, rows: iceTops(MF.DRIFT.rows) }],
   },
   {
-    id: 'canyon', name: 'CANYON', tier: 2, theme: 'canyon',
-    line: 'Crates: cover that breaks after 2 hits.',
+    // Was CANYON (static crates). research/16: crates are now loose bodies.
+    id: 'canyon', name: 'DESERT DEPOT', tier: 2, theme: 'canyon',
+    line: 'Crates move: walk to push, punch to launch. Fast crates hurt.',
     rules: {},
-    maps: [STEPS_C, ARCH_C, PYRAMID_C, MESA, QUARRY],
+    maps: [MP.DEPOT, MP.SANDBRIDGE, MP.STACKS, MP.DYNAMITE, QUARRY],
+  },
+  {
+    id: 'factory', name: 'FACTORY', tier: 3, theme: 'factory',
+    line: 'Conveyors carry you. Lasers blink red, then fire.',
+    rules: {},
+    maps: [MP.ASSEMBLY, MP.LIFTS, MP.LASER_HALL, MP.PRESS, MP.TWIN_ROTORS],
+  },
+  {
+    id: 'skyfall', name: 'SKYFALL', tier: 3, theme: 'sky',
+    line: 'Crates fall from the sky. Shaking blocks drop.',
+    rules: {},
+    maps: [MP.HAILSTORM, MP.CRUMBLE, MP.POWDER, MP.COLLAPSE, MP.GLASS_BRIDGE],
+  },
+  {
+    id: 'castle', name: 'CASTLE KEEP', tier: 4, theme: 'castle',
+    line: 'Spike balls swing, saws cut, walls crush.',
+    rules: {},
+    maps: [MP.PENDULUM, MP.SAWMILL, MP.DRAWBRIDGE, MP.GAUNTLET, MP.CHAIN_SWEEP],
   },
   {
     id: 'switch', name: 'SWITCHWORKS', tier: 3, theme: 'steel',
-    line: 'Red and green blocks swap every 4 s. Springs launch you.',
+    line: 'Red and green blocks swap every 4 s. Gates link far walls.',
     rules: { phasePeriod: 4 }, // not in sources: chosen
-    maps: [ROOMS_P, CIRCUIT, PISTONS, RELAY],
+    // research/17: Circuit ~ Pistons (removed); Loopback and Crossfire have teleporter gates.
+    maps: [ROOMS_P, PISTONS, RELAY, MF.LOOPBACK, MF.CROSSFIRE],
   },
   {
-    id: 'volcano', name: 'VOLCANO', tier: 3, theme: 'lava',
+    id: 'volcano', name: 'VOLCANO', tier: 4, theme: 'lava',
     line: 'The lava rises. Get high. Spikes hurt.',
     rules: { lava: { delay: 8, speed: 16, topRow: 11 } }, // not in sources: chosen (lava stops ~20 s into a fight)
     maps: [reuse('Pit'), reuse('Castle 2'), CALDERA, FORGE],
   },
   {
-    id: 'orbit', name: 'ORBIT', tier: 3, theme: 'space',
-    line: 'Low gravity: you jump higher, bullets fly farther.',
+    id: 'orbit', name: 'ORBIT', tier: 4, theme: 'space',
+    line: 'Low gravity. Black holes pull you and bend bullets.',
     rules: { gravity: 0.5 }, // not in sources: chosen (Bopl Battle space maps have low gravity)
-    maps: [reuse('Balance'), MOONS, SATELLITES, STATION],
+    // research/17: Moons, Satellites ~ Station (removed); black holes and a vertical wrap.
+    maps: [reuse('Balance'), STATION, MF.SINGULARITY, MF.BINARY, MF.WORMHOLE],
   },
 ];
 
 export const WORLDS: WorldDef[] = WORLD_DATA.map((w) => ({
   id: w.id, name: w.name, tier: w.tier, theme: w.theme, line: w.line, rules: w.rules,
-  maps: w.maps.map((l) => parseMap(l.name, l.rows, w.rules)),
+  maps: w.maps.map((l) => parseMap(l.name, l.rows, { ...w.rules, ...l.rules }, l.props)),
 }));
 
 /** World of a map (by map name). */
@@ -427,13 +316,20 @@ export function worldOfMap(name: string): WorldDef | undefined {
 }
 
 /**
- * Next world after a round (deterministic for a given rng): a random unvisited world of the lowest tier that
- * still has unvisited worlds; when every world was visited, any world except the current one.
+ * Next world after a round (deterministic for a given rng): a random unvisited world of the next higher tier;
+ * after the top tier, the lowest tier with unvisited worlds; when every world was visited, any world except the
+ * current one.
  */
 export function nextWorld(current: WorldDef | null, visited: Set<string>, rnd: () => number, pool: WorldDef[] = WORLDS): WorldDef {
   const open = pool.filter((w) => !visited.has(w.id));
   let cand: WorldDef[];
-  if (open.length) {
+  // Progression: each round climbs one tier (a new mechanic every round); after the top tier, the lowest tier
+  // that still has unvisited worlds.
+  const up = open.filter((w) => w.tier > (current?.tier ?? 0));
+  if (up.length) {
+    const tier = Math.min(...up.map((w) => w.tier));
+    cand = up.filter((w) => w.tier === tier);
+  } else if (open.length) {
     const tier = Math.min(...open.map((w) => w.tier));
     cand = open.filter((w) => w.tier === tier);
   } else {
@@ -455,8 +351,15 @@ export function subSeed(seed: number, stream: number, n: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** Random map of a world, not the same as `last` when the pool has more than one. */
+/**
+ * Map of a world: the first battle in a world plays its first map (it teaches the world's idea); later battles
+ * a random map, not the same as `last` when the pool has more than one.
+ */
 export function pickMap(world: WorldDef, last: MapData | null, rnd: () => number): MapData {
+  if (!last || !world.maps.some((m) => m.name === last.name)) {
+    rnd();
+    return world.maps[0];
+  }
   const pool = world.maps.length > 1 ? world.maps.filter((m) => m.name !== last?.name) : world.maps;
   return pool[Math.floor(rnd() * pool.length) % pool.length];
 }

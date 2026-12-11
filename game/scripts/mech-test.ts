@@ -77,6 +77,7 @@ function jumpHeight(w: World, frames = 120): number {
   const m = map(['.A.....c......................B.', '#'.repeat(32), '#'.repeat(32)]);
   const w = makeWorld(m, [baseStats(), baseStats()]);
   const i = m.kind.findIndex((k) => k === K.CRATE);
+  w.players[0].weapon = 'pistol'; // fighters spawn unarmed; this test needs a gun
   const events: string[] = [];
   for (let f = 0; f < 60 * 3 && w.map.solid[i]; f++) {
     const ev = step(w, [{ ...IDLE_INPUT, aim: 0.12, fire: f % 30 === 0 }, IDLE_INPUT]);

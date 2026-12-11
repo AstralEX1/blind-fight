@@ -118,7 +118,7 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   const w = makeWorld(FLAT, [baseStats(), baseStats()]);
   const a = w.players[0], b = w.players[1];
   run(w, 20, () => [inp(), inp()]);
-  a.armed = true; b.armed = true;
+  a.weapon = 'pistol'; b.weapon = 'pistol';
   a.x = 400; b.x = 700; a.y = b.y; // same height, grounded
   let reflected = 0, hitOnShooter = false;
   const aim = 0;
@@ -136,9 +136,9 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
 {
   const w = makeWorld(FLAT, [baseStats(), baseStats()]);
   run(w, 20, () => [inp(), inp()]);
-  w.players[0].armed = true;
+  w.players[0].weapon = 'pistol';
   let shots = 0;
-  run(w, 70, () => [inp({ fire: true }), inp()], (e) => { if (e.t === 'shot') shots++; });
+  run(w, 70, (i) => [inp({ fire: i % 20 === 0 }), inp()], (e) => { if (e.t === 'shot') shots++; });
   check('magazine is 3 shots, then reload', shots === 3 && w.players[0].reloadT > 0, `shots=${shots} reloadT=${w.players[0].reloadT.toFixed(2)}`);
   const p = w.players[1];
   const h0 = p.hh;
@@ -152,7 +152,7 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
 {
   const w = makeWorld(FLAT, [baseStats(), baseStats()]);
   const a = w.players[0], b = w.players[1];
-  check('fighters spawn unarmed', !a.armed && !b.armed);
+  check('fighters spawn unarmed', !a.weapon && !b.weapon);
   run(w, 20, () => [inp(), inp()]);
   // Unarmed fire = punch, no bullet.
   a.x = 400; b.x = 400 + 50; b.y = a.y;
@@ -205,19 +205,19 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   run(w5, 20, () => [inp(), inp()]);
   const q = w5.players[0];
   q.ammo = 0;
-  w5.guns.push({ id: 99, x: q.x + 10, y: q.y + 10, vy: 0, landed: true });
+  w5.guns.push({ id: 99, kind: 'pistol', x: q.x + 10, y: q.y + 10, vy: 0, landed: true, expiresAt: w5.time + 12 });
   let picked = 0;
   run(w5, 2, () => [inp(), inp()], (e) => { if (e.t === 'pickup' && e.p === 0) picked++; });
-  check('touching a gun arms the fighter with full ammo', picked === 1 && q.armed && q.ammo === q.stats.ammo && w5.guns.length === 0, `ammo=${q.ammo}`);
+  check('touching a gun arms the fighter with full ammo', picked === 1 && q.weapon === 'pistol' && q.ammo === q.stats.ammo && w5.guns.length === 0, `ammo=${q.ammo}`);
   let sh = 0, pu = 0;
-  run(w5, 30, () => [inp({ fire: true }), inp()], (e) => { if (e.t === 'shot') sh++; if (e.t === 'punch') pu++; });
+  run(w5, 30, (i) => [inp({ fire: i === 10 }), inp()], (e) => { if (e.t === 'shot') sh++; if (e.t === 'punch') pu++; });
   check('armed fighter shoots instead of punching', sh >= 1 && pu === 0);
   // Over time: a second gun comes if nobody picks the first up; never more than the cap.
   const w6 = makeWorld(FLAT, [baseStats(), baseStats()]);
-  w6.players[0].armed = true; w6.players[1].armed = true; // nobody picks the guns up
+  w6.players[0].weapon = 'sword'; w6.players[1].weapon = 'sword'; // nobody picks the guns up
   let spawns = 0, maxOn = 0;
   for (let i = 0; i < 60 * 40; i++) { for (const e of step(w6, [inp(), inp()])) if (e.t === 'gunSpawn') spawns++; maxOn = Math.max(maxOn, w6.guns.length); }
-  check('more guns drop over time, up to the cap', spawns === ITEM.cap && maxOn === ITEM.cap, `spawns=${spawns} max=${maxOn}`);
+  check('more guns drop over time, up to the cap', spawns > ITEM.cap && maxOn === ITEM.cap, `spawns=${spawns} max=${maxOn}`);
 }
 
 // ---- 6. Bot vs bot --------------------------------------------------------

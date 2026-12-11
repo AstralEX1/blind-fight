@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { drawPickups } from '../render/pickups';
+import { drawSpecialProjectiles, WEAPON_ART } from '../render/weapons';
 import { skinById, skinsFromUrl } from '../render/alien/skins';
 import { Look, botLookFor, loadStoredLook, randomLook } from '../render/alien/cosmetics';
 import { initBuilder } from '../ui/builder';
@@ -9,10 +10,12 @@ import { Fx } from '../render/fx';
 import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
 import { Card, drawCards } from '../sim/cards';
-import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
+import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
 import { MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
+import { PropView } from '../render/props';
+import { FieldView } from '../render/fields';
 import { AmbientFx } from '../render/ambient';
 import { warmBackdropStep } from '../render/backdrop';
 import { Lighting } from '../render/light';
@@ -48,6 +51,9 @@ const FLAT_THEME: Record<ThemeId, { bg: number; ground: number; accent: number }
   steel: { bg: 0x1a1f2a, ground: 0x4c5568, accent: 0x7ee08a },
   lava: { bg: 0x1a0604, ground: 0x4a2018, accent: 0xff7a3c },
   space: { bg: 0x05061a, ground: 0x3c3880, accent: 0xb9a6ff },
+  factory: { bg: 0x1a120c, ground: 0x5a4a3c, accent: 0xffb838 },
+  castle: { bg: 0x0e1124, ground: 0x4a5070, accent: 0xa8c4ff },
+  sky: { bg: 0x2a2a5a, ground: 0x7a5a8a, accent: 0xffd08a },
 };
 
 // Dev URL switches: ?skin=flat draws flat-colour tiles; ?map=a,b plays only those maps; ?world=frost,orbit plays
@@ -76,6 +82,13 @@ export class Arena extends Phaser.Scene {
   private newWorld = false;
   private matchSeed = 1;
   private mapView!: MapView;
+  /** Moving parts: loose crates, barrels, platforms, saws, lasers (render/props.ts). */
+  private propView!: PropView;
+  private propLayer!: Phaser.GameObjects.Container;
+  /** Gates, black holes, wind (render/fields.ts): under the fighters (fieldLayer) and over them (fieldTop). */
+  private fieldView!: FieldView;
+  private fieldLayer!: Phaser.GameObjects.Container;
+  private fieldTop!: Phaser.GameObjects.Container;
   private ambient!: AmbientFx;
   private light!: Lighting;
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
@@ -130,18 +143,24 @@ export class Arena extends Phaser.Scene {
     this.gBg = this.add.graphics();
     this.mapLayer = this.add.container();
     this.gMap = this.add.graphics();
+    this.propLayer = this.add.container();
+    this.propView = new PropView(this, this.propLayer);
+    this.fieldLayer = this.add.container();
     this.gAmb = this.add.graphics();
     this.ambient = new AmbientFx(this.gAmb);
     this.g = this.add.graphics();
     this.gTop = this.add.graphics();
+    this.fieldTop = this.add.container();
+    this.fieldView = new FieldView(this, this.fieldLayer, this.fieldTop);
     this.fx.mount(this, this.gMap, this.g); // decals above the tiles, particles above the fighters
-    this.fx.muzzleOf = (p) => this.views[p].muzzle();
+    this.fx.muzzleOf = (p, weapon) => this.views[p].muzzle(weapon);
     this.fx.colorOf = (p) => PALETTE.p[p].main; // bullets, flashes and the shield bubble use the player colour
     this.fx.bodyOf = (p) => this.world.players[p]; // the shield bubble follows the fighter while blockT > 0
     // Lightmap, shadows, shafts, grade and shock (render/light.ts); sits between the tiles and the fighters.
     this.light = new Lighting(this, { bg: this.gBg, map: this.mapLayer, fighters: this.g });
     this.fx.onLight = (x, y, r, c, i, life) => this.light.light(x, y, r, c, i, life);
     this.fx.onShock = (x, y, s) => { this.light.shock(x, y, s); this.light.pulse(s); };
+    this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
     this.ui = new Ui({
       onStart: () => this.startMatch(),
       onPick: (card) => this.onPlayerPick(card),
@@ -239,7 +258,8 @@ export class Arena extends Phaser.Scene {
 
   // Every fight uses a new random map (ROUNDS rule) from the current world's pool.
   private randomMap(): MapData {
-    const m = pickMap(this.cur, this.map, rng(subSeed(this.matchSeed, 2, this.battleN)));
+    // The first battle in a world plays its teaching map (also on a rematch).
+    const m = pickMap(this.cur, this.newWorld ? null : this.map, rng(subSeed(this.matchSeed, 2, this.battleN)));
     this.drawBg();
     return m;
   }
@@ -261,6 +281,13 @@ export class Arena extends Phaser.Scene {
     this.pendingEnd = null;
     this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
     this.views[1].reset(this.world.players[1].x, this.world.players[1].y);
+    if (import.meta.env.DEV || import.meta.env.MODE === 'weapon-preview') {
+      const preview = new URLSearchParams(location.search).get('weapon');
+      if (preview && Object.hasOwn(WEAPONS, preview)) for (const p of this.world.players) {
+        p.weapon = preview as WeaponId;
+        p.ammo = magazine(p.weapon, p.stats);
+      }
+    }
     this.drawMap();
     this.phase = 'intro';
     this.phaseT = 0;
@@ -392,9 +419,12 @@ export class Arena extends Phaser.Scene {
     this.views[0].update(this.world.players[0], this.world.map, simDt);
     this.views[1].update(this.world.players[1], this.world.map, simDt);
     this.mapView.sync(this.world, simDt);
+    this.propView.sync(this.world, simDt);
+    this.fieldView.sync(this.world, simDt);
     this.ambient.update(realDt);
     this.light.setPlayerColors(PALETTE.p[0].main, PALETTE.p[1].main);
     this.light.update(realDt, this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
+    this.light.propShadows(this.world.props, this.camRig.mapOffsetY); // moving parts cast wedges from the same light
 
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
       this.ui.roundEnd(this.pendingEnd);
@@ -414,11 +444,12 @@ export class Arena extends Phaser.Scene {
       this.camRig.event(e); // shake, hit-stop, slow motion, kill zoom focus
       switch (e.t) {
         case 'shot': {
-          this.views[e.p].onShot(e.recoil, e.a);
-          // Flash, sparks, smoke and the shell come out of the drawn barrel (view.muzzle()), not the sim spawn point.
-          const m = this.views[e.p].muzzle();
-          this.fx.shot(e.p, m.x, m.y, e.a, e.recoil);
-          this.audio.play('shot_light', { volume: 0.32 });
+          const view = this.views[e.p];
+          const m = view.muzzle(e.weapon);
+          this.fx.shot(e.p, m.x, m.y, e.a, e.recoil, e.weapon);
+          view.onShot(e.recoil, e.a, e.weapon);
+          const auto = WEAPONS[e.weapon].auto;
+          this.audio.play('shot_light', { volume: auto ? 0.14 : 0.32 });
           break;
         }
         case 'bounce':
@@ -489,7 +520,7 @@ export class Arena extends Phaser.Scene {
         // Fists and gun drops (render hooks; sound and particles for these events are added by the fx owners).
         case 'punch':
           this.views[e.p].onPunch(e.dir);
-          this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main); // white crescent swing arc (Stick Fight melee)
+          this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main, e.weapon === 'sword');
           break;
         case 'punchHit':
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
@@ -497,10 +528,20 @@ export class Arena extends Phaser.Scene {
           if (e.p === 0) this.ui.hurtFlash();
           break;
         case 'pickup':
-          this.fx.pickup(e.x, e.y, PALETTE.p[e.p].main);
+          this.views[e.p].onPickup(e.weapon);
+          this.fx.pickup(e.x, e.y, WEAPON_ART[e.weapon].color);
+          break;
+        case 'throw':
+          this.audio.play('reload_rack', { volume: 0.15 });
+          break;
+        case 'reflect':
+          this.fx.bounce(e.x, e.y, 0, -1);
           break;
         case 'gunSpawn':
           this.fx.gunSpawn(e.x, e.y);
+          break;
+        case 'gunExpire':
+          this.fx.gunExpire(e.x, e.y, WEAPON_ART[e.weapon].color);
           break;
         case 'reload':
           if (e.p === 0) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
@@ -508,10 +549,16 @@ export class Arena extends Phaser.Scene {
         case 'tile': {
           const x = e.c * TILE + TILE / 2;
           const y = e.r * TILE + TILE / 2;
+          // Render-only: paint on a cell that is gone must not float; the baked block shadows follow the cell (throttled).
+          if (!e.solid) this.fx.eraseCell(e.c, e.r);
+          if (e.k !== K.PHASE_R && e.k !== K.PHASE_G) this.light.tileChanged();
           if (e.k === K.CRATE) {
             // Crate cracked (hp 1) or broke (hp 0): wood chips + dust.
             this.fx.crate(x, y, e.hp === 0, TILE / 2);
             this.audio.play(e.hp === 0 ? 'hit_body_heavy' : 'hit_wall', { volume: e.hp === 0 ? 0.35 : 0.25, pitch: 0.8 });
+          } else if (e.k === K.GLASS && !e.solid) {
+            this.fx.glass(x, y);
+            this.audio.play('hit_wall', { volume: 0.25, pitch: 1.6 }); // not in sources: chosen
           } else if (e.solid) {
             this.fx.halo(x, y, e.k === K.PHASE_R ? 0xff5050 : 0x60e070, 26, 0.15);
           }
@@ -530,6 +577,56 @@ export class Arena extends Phaser.Scene {
           break;
         case 'empty':
           if (e.p === 0) this.audio.play('empty_click', { volume: 0.3 });
+          break;
+        // Moving parts (sim/props.ts).
+        case 'body':
+          if (e.what === 'punch') {
+            this.fx.ring(e.x, e.y, 0xffffff, 26, 0.15);
+            this.audio.play('hit_wall', { volume: 0.35, pitch: 0.7 });
+          } else if (e.what === 'bump' || e.what === 'land') {
+            const k = Math.min(1, (e.speed - 300) / 700);
+            this.fx.land(e.x, e.y, 300 + k * 600);
+            if (k > 0.15) this.audio.play('land', { volume: 0.12 + 0.2 * k, pitch: 0.75 });
+          } else if (e.what === 'break' || e.what === 'cut') {
+            if (e.kind === 'debris') this.fx.shatter(e.x, e.y, TILE, TILE, 0xc9a26a);
+            else this.fx.crate(e.x, e.y, true, TILE / 2);
+            this.audio.play('hit_body_heavy', { volume: 0.3, pitch: e.what === 'cut' ? 1.3 : 0.8 });
+          } else if (e.what === 'burn') {
+            this.fx.puffs(e.x, e.y, 4, -Math.PI / 2, 0.8, 90, 9, 0x555555);
+          }
+          break;
+        case 'fuse':
+          // Fuse lit: hot spark spray off the barrel top + a small warm light.
+          this.fx.glow(e.x, e.y - 20, 0xffc040, 40, 0.3);
+          this.fx.burst(e.x, e.y - 30, 6, { color: 0xffd060, speed: 260, dir: -Math.PI / 2, spread: 1.6, size: 1.5, life: 0.25, drag: 3, grav: 700, kind: 'spark', add: true });
+          this.fx.light(e.x, e.y - 20, 70, 0xffb040, 0.5, 0.3);
+          this.audio.play('reload_rack', { volume: 0.3, pitch: 2, jitter: 0 });
+          break;
+        case 'explode': {
+          this.fx.blast(e.x, e.y, e.r); // flash, fire blobs, capsules, crescents, black smoke, embers, shards, rings, light
+          // Camera: the blast shakes like a heavy hazard hit (fighters caught in it add their own hazard shake).
+          this.camRig.event({ t: 'hazard', p: 0, x: e.x, y: e.y, dmg: 30, blocked: false, src: 'blast' });
+          // Fighters inside the radius blink white for a few frames.
+          for (const pl of this.world.players) {
+            if (pl.alive && Math.hypot(pl.x - e.x, pl.y - e.y) < e.r + 20) this.views[pl.id].flash = Math.max(this.views[pl.id].flash, 0.07);
+          }
+          this.audio.play('death', { volume: 0.55, pitch: 0.6 });
+          this.audio.play('hit_body_heavy', { volume: 0.6, pitch: 0.5 });
+          break;
+        }
+        case 'laser': {
+          const l = this.world.props.lasers[e.i];
+          if (l) this.fx.laserOn(l.sx, l.sy, l.ex, l.ey, l.dx, l.dy);
+          this.audio.play('shot_light', { volume: 0.12, pitch: 0.45 });
+          break;
+        }
+        // Field mechanics (sim/fields.ts): something went through a gate, or a black hole ate a bullet.
+        case 'gate':
+          this.fieldView.gate(e.x, e.y, e.x2, e.y2, e.who);
+          if (e.who === 0 || e.who === 1) {
+            this.views[e.who].reset(e.x2, e.y2); // the rig snaps to the exit (no limbs stretched across the arena)
+            this.audio.play('double_jump', { volume: 0.3, pitch: 0.6 });
+          } else if (e.who === -3) this.fx.glow(e.x2, e.y2, 0xb07cff, 30, 0.15);
           break;
       }
     }
@@ -591,6 +688,9 @@ export class Arena extends Phaser.Scene {
     const off = this.camRig.mapOffsetY;
     this.gMap.y = off;
     this.mapLayer.y = off;
+    this.propLayer.y = off;
+    this.fieldLayer.y = off;
+    this.fieldTop.y = off;
     this.gAmb.y = off;
     this.g.y = off;
     this.gTop.y = off;
@@ -600,6 +700,7 @@ export class Arena extends Phaser.Scene {
 
     const lead = this.rounds[0] === this.rounds[1] ? -1 : this.rounds[0] > this.rounds[1] ? 0 : 1;
     drawPickups(g, this.world, this.phaseT);
+    drawSpecialProjectiles(g, this.world.bullets);
     for (const p of this.world.players) this.views[p.id].draw(g, p, this.phaseT, p.id === lead);
 
     // Particles, decals, bullet tracers and muzzle flashes: pooled atlas images (render/fx.ts).

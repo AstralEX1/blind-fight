@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { MapData, solidAt } from '../sim/map';
-import { ITEM, WORLD_H, WORLD_W } from '../sim/constants';
+import { COLS, ITEM, ROWS, TILE, WORLD_H, WORLD_W } from '../sim/constants';
 import type { Bullet } from '../sim/world';
 import { ATLAS, F, FrameName, ORIGIN, ensureAtlas } from './fx/atlas';
 import { PICK } from './pickups';
+import { WEAPON_ART } from './weapons';
+import type { WeaponId } from '../sim/constants';
 
 // Stick Fight + ROUNDS emissive FX (research/14a, 14b, 15-vfx-plan.md), built to stay cheap:
 // - particles are a struct-of-arrays pool (typed arrays, swap-remove, no per-frame allocation);
@@ -56,7 +58,14 @@ export interface BodyInfo { x: number; y: number; blockT: number; alive: boolean
 
 const MAX = 1400; // particle pool size (all kinds)
 const DECAL_RES = 1.5; // decal texture px per world unit: 1920x1080, the canvas resolution (world 1280x720 x 1.5)
-const STAMP = { tint: 0xffffff, alpha: 1, rotation: 0, scaleX: 1, scaleY: 1 };
+const STAMP = { tint: 0xffffff, alpha: 1, rotation: 0, scaleX: 1, scaleY: 1, originX: 0.5, originY: 0.5 };
+// Paint decals (Stick Fight 17b: blood in the victim colour, splats stay for the whole fight). Landing drops are queued
+// and stamped at most SPLAT_BUDGET per frame, so a death burst never spikes the frame; the texture is never redrawn.
+const SPLAT_Q = 512; // queued splats (ring buffer); overflow drops the newest small ones
+const SPLAT_BUDGET = 24; // splats stamped per frame (each 3-7 stamps, one batched pass)
+const DECAL_CAP = 1800; // per fight: past this only big drops still stamp (the texture costs the same, this keeps walls readable)
+const S_FLOOR = 0, S_CEIL = 1, S_WALL_R = 2, S_WALL_L = 3; // surface hit by a drop (wall R: the solid is to the right)
+const CAP_OX = 14 / 64; // atlas 'cap' origin (left round end)
 
 const rnd = Math.random;
 
@@ -110,9 +119,10 @@ export class Fx {
   private flMax = new Float32Array(2);
   private flA = new Float32Array(2);
   private flS = new Float32Array(2);
+  private flKind: [WeaponId, WeaponId] = ['pistol', 'pistol'];
   private shPop = new Float32Array(2); // shield pop-in overshoot timer
   /** Drawn barrel tip of player p (set by the scene). */
-  muzzleOf: ((p: 0 | 1) => { x: number; y: number }) | null = null;
+  muzzleOf: ((p: 0 | 1, kind: WeaponId) => { x: number; y: number }) | null = null;
   /** Player colour (PALETTE.p[p].main), set by the scene: bullets, flashes and the shield use it. */
   colorOf: ((p: 0 | 1) => number) | null = null;
   /** Fighter state (set by the scene): the shield bubble follows the body while blockT > 0. */
@@ -135,6 +145,17 @@ export class Fx {
   private used = [0, 0, 0];
   private prev = [0, 0, 0];
   decalCount = 0;
+  // ---- splat queue (ring buffer): contact point on the surface, radius, colour, surface, speed along it, anchor cell ----
+  private qx = new Float32Array(SPLAT_Q);
+  private qy = new Float32Array(SPLAT_Q);
+  private qr = new Float32Array(SPLAT_Q);
+  private qv = new Float32Array(SPLAT_Q);
+  private qc = new Uint32Array(SPLAT_Q);
+  private qs = new Uint8Array(SPLAT_Q);
+  private qcell = new Int32Array(SPLAT_Q);
+  private qd = new Float32Array(SPLAT_Q);
+  private qHead = 0;
+  private qLen = 0;
 
   constructor(private map: () => MapData) {}
 
@@ -257,14 +278,29 @@ export class Fx {
   // ---------------- event recipes (research/14 mapping table) ----------------
 
   /** Gun shot: glued flash + bloom, a lumpy blob that detaches and flies with the bullet (SF), sparks, smoke, shell. */
-  shot(p: 0 | 1, mx: number, my: number, a: number, recoil: number): void {
-    const heavy = recoil >= 300;
+  shot(p: 0 | 1, mx: number, my: number, a: number, _recoil: number, weapon: WeaponId = 'pistol'): void {
+    if (weapon === 'grenade' || weapon === 'sword') return;
+    const heavy = weapon === 'shotgun';
+    const auto = weapon === 'uzi' || weapon === 'minigun';
     const col = vivid(this.pc(p));
-    this.flT[p] = heavy ? 0.1 : 0.075;
+    this.flKind[p] = weapon;
+    this.flT[p] = heavy ? 0.09 : auto ? 0.038 : 0.055; // not in sources: chosen except measured pistol (research/14)
     this.flMax[p] = this.flT[p];
     this.flA[p] = a;
-    this.flS[p] = heavy ? 1.5 : 1;
+    this.flS[p] = heavy ? 2.4 : auto ? 0.48 : 1;
     const ca = Math.cos(a), sa = Math.sin(a);
+    if (weapon === 'rocket') {
+      const bx = mx - ca * 50, by = my - sa * 50;
+      this.burst(bx, by, 8, { color: 0xffa061, speed: 550, dir: a + Math.PI, spread: 0.53, size: 2, life: 0.16, drag: 3, kind: 'spark', add: true });
+      this.add({ x: bx, y: by, vx: -ca * 160, vy: -sa * 160, size: 22, life: 0.45, color: 0x8f8485, kind: 'smoke', drag: 3 });
+      this.bloom(bx, by, 0xffb271, 61, 0.11);
+      return;
+    }
+    if (heavy) for (let i = 0; i < 4; i++) {
+      const dir = a + (i - 1.5) * 0.14;
+      this.add({ x: mx, y: my, vx: Math.cos(dir) * 1030, vy: Math.sin(dir) * 1030,
+        color: 0xffd36a, size: 2.2, life: 0.09, delay: 0.034, kind: 'spark', drag: 5, add: true });
+    }
     // Sparks: hot yellow and shooter colour, additive (ROUNDS 14b 3).
     this.burst(mx + ca * 6, my + sa * 6, heavy ? 7 : 4, { color: 0xffd23a, speed: heavy ? 900 : 700, dir: a, spread: heavy ? 0.6 : 0.4, size: 1.6, life: 0.12, drag: 6, kind: 'spark', add: true });
     this.burst(mx + ca * 6, my + sa * 6, 3, { color: mix(col, 0xffffff, 0.35), speed: 520, dir: a, spread: 0.9, size: 1.4, life: 0.2, drag: 5, kind: 'spark', add: true });
@@ -272,8 +308,10 @@ export class Fx {
     this.burst(mx + ca * 4, my + sa * 4, 3, { color: 0xffffff, speed: 300, dir: a, spread: 1.2, size: 1, life: 0.22, drag: 4, kind: 'spark', add: true });
     // SF: the muzzle blob detaches and travels with the bullet for 3 frames; soft halo rides with it.
     const bs = heavy ? 56 : 44;
-    this.add({ x: mx + ca * 10, y: my + sa * 10, vx: ca * 1250, vy: sa * 1250, size: bs, life: 0.055, color: mix(col, 0xf3fb08, 0.6), kind: 'muz', drag: 0, rot: a });
-    this.add({ x: mx + ca * 14, y: my + sa * 14, vx: ca * 1250, vy: sa * 1250, size: bs * 0.9, life: 0.07, color: col, kind: 'glow2', drag: 0, add: true, asp: 0.8 });
+    if (weapon === 'pistol') {
+      this.add({ x: mx + ca * 10, y: my + sa * 10, vx: ca * 1250, vy: sa * 1250, size: bs, life: 0.055, color: mix(col, 0xf3fb08, 0.6), kind: 'muz', drag: 0, rot: a });
+      this.add({ x: mx + ca * 14, y: my + sa * 14, vx: ca * 1250, vy: sa * 1250, size: bs * 0.9, life: 0.07, color: col, kind: 'glow2', drag: 0, add: true, asp: 0.8 });
+    }
     this.add({ x: mx + ca * 8, y: my + sa * 8, vx: ca * 60, vy: sa * 60 - 25, size: heavy ? 9 : 6, life: 0.4, color: 0xc9ccd6, kind: 'smoke', drag: 3 });
     this.light(mx + ca * 16, my + sa * 16, heavy ? 130 : 95, col, heavy ? 0.7 : 0.5, 0.1);
     // Shell: up and back over the hand, spinning; bounces once on tiles (Stick Fight pump gun: red shell).
@@ -307,9 +345,10 @@ export class Fx {
   /** Bullet hits a body: ROUNDS white hit halo + streaks, victim-colour paint that sticks (chunky blobs). */
   hit(x: number, y: number, vx: number, vy: number, victim: number): void {
     const a = Math.atan2(vy, vx);
-    this.burst(x, y, 14, { color: victim, speed: 700, dir: a, spread: 1.2, size: 2.6, life: 0.9, grav: 1300, drag: 1.2, paint: true });
-    this.burst(x, y, 5, { color: victim, speed: 330, dir: a, spread: 2.4, size: 5.5, life: 0.9, grav: 1300, drag: 1.5, paint: true });
-    this.burst(x, y, 3, { color: victim, speed: 190, dir: a, spread: 2.8, size: 8, life: 0.9, grav: 1300, drag: 1.5, paint: true });
+    // Victim-colour paint (SF 17b): a fan of small drops along the shot, a few chunky blobs; all stick where they land.
+    this.burst(x, y, 16, { color: victim, speed: 720, dir: a, spread: 1.2, size: 2.8, life: 0.95, grav: 1300, drag: 1.1, paint: true });
+    this.burst(x, y, 6, { color: victim, speed: 380, dir: a, spread: 2.4, size: 5.5, life: 0.95, grav: 1300, drag: 1.4, paint: true });
+    this.burst(x, y, 3, { color: victim, speed: 230, dir: a, spread: 2.8, size: 8.5, life: 0.95, grav: 1300, drag: 1.4, paint: true });
     // ROUNDS: a white disc with strong bloom for 2-4 frames, a white streak along the shot, yellow sparks.
     this.glow(x, y, 0xffffff, 42, 0.1);
     this.bloom(x, y, 0xffffff, 74, 0.13, 0.9);
@@ -321,11 +360,12 @@ export class Fx {
   }
 
   /** Fist swing: white crescent arc in front of the puncher (research/09 Melee row). */
-  punch(x: number, y: number, dir: number, color: number): void {
+  punch(x: number, y: number, dir: number, color: number, sword = false): void {
     const ca = Math.cos(dir), sa = Math.sin(dir);
-    const cx = x + ca * 22, cy = y + sa * 22;
-    this.add({ x: cx, y: cy, vx: ca * 90, vy: sa * 90, size: 26, life: 0.12, color, kind: 'arc', drag: 8, rot: dir, add: true });
-    this.add({ x: cx + ca * 3, y: cy + sa * 3, vx: ca * 110, vy: sa * 110, size: 23, life: 0.1, color: 0xffffff, kind: 'arc', drag: 8, rot: dir, add: true });
+    const reach = sword ? 41 : 22; // not in sources: chosen
+    const cx = x + ca * reach, cy = y + sa * reach;
+    this.add({ x: cx, y: cy, vx: ca * 90, vy: sa * 90, size: sword ? 45 : 26, life: 0.12, color, kind: 'arc', drag: 8, rot: dir, add: true });
+    this.add({ x: cx + ca * 3, y: cy + sa * 3, vx: ca * 110, vy: sa * 110, size: sword ? 42 : 23, life: 0.1, color: 0xffffff, kind: 'arc', drag: 8, rot: dir, add: true });
     for (let j = -1; j <= 1; j += 2) {
       this.add({ x: cx - sa * j * 12, y: cy + ca * j * 12, vx: ca * 700, vy: sa * 700, size: 1.2, life: 0.07, color: 0xffffff, kind: 'spark', drag: 10, add: true });
     }
@@ -350,8 +390,10 @@ export class Fx {
     const sp = Math.hypot(vx, vy);
     const a = Math.atan2(vy, vx);
     const spread = sp > 200 ? 2.4 : Math.PI * 2;
-    this.burst(x, y, 30, { color: victim, speed: 900, dir: a, spread, size: 2.8, life: 1.1, grav: 1300, drag: 1, paint: true });
-    this.burst(x, y, 9, { color: victim, speed: 380, size: 6, life: 1.1, grav: 1300, drag: 1.4, paint: true });
+    // SF death (17b): 10-20+ round blobs 4-14 px in a fan + a spray of small drops; big splats stay on walls and floors.
+    this.burst(x, y, 34, { color: victim, speed: 980, dir: a, spread, size: 3, life: 1.3, grav: 1300, drag: 0.9, paint: true });
+    this.burst(x, y, 16, { color: victim, speed: 640, dir: a, spread: Math.min(Math.PI * 2, spread + 0.8), size: 6.5, life: 1.3, grav: 1300, drag: 1.1, paint: true });
+    this.burst(x, y, 8, { color: victim, speed: 430, size: 10.5, life: 1.4, grav: 1300, drag: 1.2, paint: true });
     this.explosion(x, y, 54, victim);
   }
 
@@ -432,6 +474,121 @@ export class Fx {
     if (R >= 64) this.shockRing(x, y, mix(color, 0xffffff, 0.4), R * 2.6, 0.4);
   }
 
+  /**
+   * Barrel blast kit (Stick Fight s08 + ROUNDS 17a: research 17a/17b). `r` = sim blast radius (PROP.blastR).
+   * Layers: 2-frame white-yellow flash, orange fire blobs with yellow hearts, burning capsules + crescent flecks flying
+   * out, black smoke circles over the fire that rise and shrink away (~1-1.4 s), embers, barrel and platform shards,
+   * white ring + dashed shock ring, strong light pulse and the screen shockwave. ~110 pooled particles.
+   */
+  blast(x: number, y: number, r: number): void {
+    const F0 = r * 0.42; // fireball radius: ~1.3 fighter heights across for the default 130 px blast
+    // 0. Flash: hard white disc for 2-3 frames, hot additive bloom around it.
+    this.add({ x, y, size: F0 * 0.9, life: 0.05, color: 0xffffff, kind: 'dot', drag: 0 });
+    this.add({ x, y, size: F0 * 2.6, life: 0.08, color: 0xfffbe0, kind: 'glow', drag: 0, add: true, asp: 1 });
+    this.add({ x, y, size: r * 2.4, life: 0.16, color: 0xffe38a, kind: 'glow2', drag: 0, add: true, asp: 0.9 });
+    // 1. Fire blobs: orange lobes that swell out, yellow hearts on top of them, then shrink in the second half.
+    for (let j = 0; j < 8; j++) {
+      const a = rnd() * 6.283;
+      const d = F0 * (0.15 + rnd() * 0.55);
+      const s = 50 + rnd() * 110;
+      this.add({
+        x: x + Math.cos(a) * d * 0.5, y: y + Math.sin(a) * d * 0.5, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30,
+        size: F0 * (0.45 + rnd() * 0.3), life: 0.42 + rnd() * 0.25, color: j % 3 === 0 ? 0xff6a10 : 0xff8f1f, kind: 'lump', drag: 3.5,
+        rot: rnd() * 6.28, vrot: (rnd() - 0.5) * 1.5, asp: 0.22, delay: rnd() * 0.03,
+      });
+    }
+    this.add({ x, y, size: F0 * 0.85, life: 0.5, color: 0xff9a22, kind: 'lump', drag: 0, rot: rnd() * 6.28, vrot: 0.5, asp: 0.16 });
+    for (let j = 0; j < 4; j++) {
+      const a = rnd() * 6.283;
+      const d = F0 * rnd() * 0.4;
+      this.add({
+        x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40 - 30,
+        size: F0 * (0.3 + rnd() * 0.2), life: 0.3 + rnd() * 0.15, color: j % 2 ? 0xffd23a : 0xfff27a, kind: 'lump', drag: 3,
+        rot: rnd() * 6.28, vrot: (rnd() - 0.5) * 2, asp: 0.2, delay: 0.01 + rnd() * 0.03,
+      });
+    }
+    // 2. Burning capsules (SF: yellow chunks radiating) and ROUNDS crescent flecks, long axis along the flight.
+    for (let j = 0; j < 14; j++) {
+      const a = rnd() * 6.283;
+      const s = 420 + rnd() * 620;
+      this.add({
+        x: x + Math.cos(a) * F0 * 0.3, y: y + Math.sin(a) * F0 * 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 80,
+        size: 10 + rnd() * 16, life: 0.32 + rnd() * 0.3, color: j % 3 ? 0xffc21a : 0xff8a10, kind: 'cap', drag: 3.2, grav: 500,
+        rot: a, asp: 4 + rnd() * 3.5, delay: rnd() * 0.04,
+      });
+    }
+    for (let j = 0; j < 7; j++) {
+      const a = rnd() * 6.283;
+      const s = 300 + rnd() * 380;
+      this.add({
+        x: x + Math.cos(a) * F0 * 0.5, y: y + Math.sin(a) * F0 * 0.5, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+        size: 9 + rnd() * 8, life: 0.22 + rnd() * 0.12, color: 0xffb030, kind: 'arc', drag: 4, rot: a, add: true, delay: 0.02,
+      });
+    }
+    this.burst(x, y, 12, { color: 0xffe08a, speed: 1100, size: 2, life: 0.22, drag: 4, kind: 'spark', add: true });
+    // 3. Black smoke circles drawn over the fire: start inside the blast, push out, rise, shrink away.
+    for (let j = 0; j < 12; j++) {
+      const a = rnd() * 6.283;
+      const d = F0 * (0.2 + rnd() * 0.7);
+      const s = 50 + rnd() * 120;
+      this.add({
+        x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * 0.8, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.6 - 30,
+        size: F0 * (0.2 + rnd() * 0.22), life: 0.85 + rnd() * 0.55, color: mix(0x1a1416, 0x3a2e2c, rnd()), kind: 'puff', top: true,
+        drag: 2.6, grav: -70, delay: 0.06 + rnd() * 0.1,
+      });
+    }
+    // 4. Embers: small glowing dots floating up for ~1 s.
+    for (let j = 0; j < 22; j++) {
+      const a = rnd() * 6.283;
+      const s = 60 + rnd() * 260;
+      this.add({
+        x: x + Math.cos(a) * F0 * 0.4 * rnd(), y: y + Math.sin(a) * F0 * 0.4 * rnd(), vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60,
+        size: 1.4 + rnd() * 2, life: 0.7 + rnd() * 0.7, color: j % 3 ? 0xffb52a : 0xfff0a0, kind: 'dot', drag: 1.8, grav: -45, add: true, delay: 0.05 + rnd() * 0.1,
+      });
+    }
+    // 5. Shards: red barrel skin and dark metal, tumbling and bouncing.
+    this.burst(x, y, 6, { color: 0xd8342a, speed: 700, size: 7, life: 1.1, grav: 1400, drag: 0.8, kind: 'shard', bounce: true });
+    this.burst(x, y, 6, { color: 0x2b2d35, speed: 560, size: 6, life: 1.1, grav: 1400, drag: 0.8, kind: 'shard', bounce: true });
+    // 6. Rings: a quick white pressure ring at the blast edge, a dashed orange shock ring further out.
+    this.ring(x, y, 0xffffff, r * 1.05, 0.2);
+    this.shockRing(x, y, 0xffb040, r * 1.5, 0.38);
+    this.add({ x, y, size: r * 1.8, life: 0.55, color: 0xff9a2a, kind: 'glowo', drag: 0, add: true, asp: 0.65 });
+    // 7. Light: a short white-hot pulse and a long warm spill; screen shockwave + chromatic pulse.
+    this.light(x, y, r * 1.6, 0xfff4c8, 1.4, 0.12);
+    this.light(x, y, r * 3.6, 0xffa040, 1.1, 0.6);
+    if (this.onShock) this.onShock(x, y, Math.min(1, 0.55 + r / 260));
+  }
+
+  /** A laser switches on: white flare at the emitter and the end, a spray of sparks off the surface. */
+  laserOn(sx: number, sy: number, ex: number, ey: number, dx: number, dy: number): void {
+    this.glow(sx, sy, 0xffffff, 34, 0.12);
+    this.glow(ex, ey, 0xffffff, 44, 0.14);
+    this.bloom(ex, ey, 0xff9a3c, 110, 0.25, 0.9);
+    this.burst(ex, ey, 10, { color: 0xffd060, speed: 520, dir: Math.atan2(-dy, -dx), spread: 2.6, size: 1.8, life: 0.3, drag: 3, grav: 900, kind: 'spark', add: true });
+    this.light(ex, ey, 140, 0xffb050, 0.9, 0.2);
+  }
+
+  /** Per frame while a beam is on: sparks off the end point (along the surface, falling) and the warm light spill. */
+  laserTick(sx: number, sy: number, ex: number, ey: number, dx: number, dy: number, dt: number): void {
+    if (dt <= 0) return;
+    const back = Math.atan2(-dy, -dx);
+    const n = 26 * dt + rnd();
+    for (let j = 1; j <= n; j++) {
+      const a = back + (rnd() - 0.5) * 2.8;
+      const s = 160 + rnd() * 360;
+      this.add({
+        x: ex - dx * 2, y: ey - dy * 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, size: 1.3 + rnd() * 1.1,
+        life: 0.22 + rnd() * 0.25, color: rnd() < 0.3 ? 0xffffff : 0xffb43a, kind: 'spark', drag: 2.5, grav: 1100, add: true,
+      });
+    }
+    // Light: refreshed ~12x/s with a slightly longer life, so one beam holds ~2 light slots.
+    if (rnd() < dt * 12) {
+      this.light(ex, ey, 120, 0xffb050, 0.8, 0.14);
+      const len = Math.abs(ex - sx) + Math.abs(ey - sy);
+      if (len > 120) this.light((sx + ex) / 2, (sy + ey) / 2, Math.min(260, len * 0.45), 0xff9a3c, 0.45, 0.14);
+    }
+  }
+
   jump(x: number, y: number, kind: 'ground' | 'air' | 'wall', wallSide = 0): void {
     if (kind === 'air') {
       this.ring(x, y + 4, 0xffffff, 18, 0.2, 0.45);
@@ -463,6 +620,11 @@ export class Fx {
     }
     this.puffs(x, y + 10, 2, -Math.PI / 2, 2, 50, 4);
     this.light(x, y, 90, mix(color, 0xffe9a0, 0.5), 0.6, 0.25);
+  }
+
+  gunExpire(x: number, y: number, color: number): void {
+    this.glow(x, y, color, 18, 0.22); // not in sources: chosen
+    this.puffs(x, y, 3, -Math.PI / 2, 2, 35, 4, color);
   }
 
   gunSpawn(x: number, y: number): void {
@@ -559,6 +721,21 @@ export class Fx {
     this.decalRT?.clear(x * DECAL_RES, y * DECAL_RES, w * DECAL_RES, h * DECAL_RES);
   }
 
+  /**
+   * A solid cell disappeared (crumble block fell, glass broke, ...): erase its paint so no splat floats in the air.
+   * The rect grows past the cell on the sides that are open air now (splats bulge ~0.4 r out, ceiling drips hang lower).
+   */
+  eraseCell(c: number, r: number): void {
+    if (!this.decalRT || !this.decalRT.visible) return;
+    const m = this.map();
+    const open = (cc: number, rr: number): boolean => cc >= 0 && cc < COLS && rr >= 0 && rr < ROWS && !m.solid[rr * COLS + cc];
+    const x0 = c * TILE - (open(c - 1, r) ? 10 : 0);
+    const x1 = (c + 1) * TILE + (open(c + 1, r) ? 10 : 0);
+    const y0 = r * TILE - (open(c, r - 1) ? 10 : 0);
+    const y1 = (r + 1) * TILE + (open(c, r + 1) ? 22 : 0);
+    this.eraseDecals(x0, y0, x1 - x0, y1 - y0);
+  }
+
   // ---------------- simulation ----------------
 
   update(dt: number): void {
@@ -597,33 +774,123 @@ export class Fx {
     }
   }
 
-  /** Stamp one paint splat (a flat lumpy blob) into the decal texture, stretched along the surface it hit. */
+  /** Queue one paint splat at the surface the drop hit (floor, ceiling or a wall face); stamped by flushSplats(). */
   private splat(i: number, x: number, y: number, nx: number, ny: number, map: MapData): void {
-    const rt = this.decalRT;
-    if (!rt) return;
-    const r = this.size[i] * (0.9 + rnd() * 0.7);
-    const sp = Math.hypot(this.vx[i], this.vy[i]);
-    const floor = solidAt(map, x, ny); // vertical move blocked: floor or ceiling
-    const smear = 1 + Math.min(1.1, sp / 650);
-    const dot = r / 22; // lump frame mean radius ~22
-    STAMP.tint = this.color[i];
-    STAMP.alpha = 0.95;
-    STAMP.rotation = (floor ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.5;
-    STAMP.scaleX = dot * smear * DECAL_RES;
-    STAMP.scaleY = dot * 0.85 * DECAL_RES;
-    // Splat centre sits on the surface (half inside the tile, like paint on the face of it).
-    const sx = floor ? x : nx, sy = floor ? ny : y;
-    if (!rt.visible) rt.setVisible(true);
-    rt.stamp(ATLAS, LUMPF[(rnd() * 3) | 0], sx * DECAL_RES, sy * DECAL_RES, STAMP);
-    // One or two tiny satellite specks.
-    if (r > 2.2) {
-      STAMP.scaleX = STAMP.scaleY = (r / 15) * 0.35 * DECAL_RES;
-      STAMP.rotation = 0;
-      const ox = floor ? (rnd() - 0.5) * r * 5 : (rnd() - 0.5) * r * 1.5;
-      const oy = floor ? (rnd() - 0.5) * r * 1.2 : (rnd() - 0.5) * r * 5;
-      rt.stamp(ATLAS, F.dot, (sx + ox) * DECAL_RES, (sy + oy) * DECAL_RES, STAMP);
+    if (!this.decalRT) return;
+    const r = Math.min(16, this.size[i] * (1.4 + rnd() * 1.0));
+    if (this.decalCount >= DECAL_CAP && r < 7) return;
+    if (this.qLen >= SPLAT_Q) { if (r < 4) return; this.qLen--; } // full: a big drop replaces the newest entry
+    const vx = this.vx[i], vy = this.vy[i];
+    let s: number, px: number, py: number, c: number, row: number, v: number;
+    let room = 0; // how far a drip may run (px): down the solid face for walls, a short hang under ceilings
+    if (solidAt(map, x, ny)) {
+      // Vertical move blocked: floor (falling) or ceiling (rising). Contact point on the cell edge.
+      row = Math.floor(ny / TILE); c = Math.floor(x / TILE);
+      s = vy >= 0 ? S_FLOOR : S_CEIL;
+      px = x; py = vy >= 0 ? row * TILE : (row + 1) * TILE; v = vx;
+      if (s === S_CEIL) room = Math.min(TILE * 0.8, r * 1.8);
+    } else {
+      c = Math.floor(nx / TILE); row = Math.floor(y / TILE);
+      s = vx >= 0 ? S_WALL_R : S_WALL_L;
+      px = vx >= 0 ? c * TILE : (c + 1) * TILE; py = y; v = vy;
+      // Drips stay on the face: run down to the end of the solid column (a thin platform gets almost none).
+      let rr = row;
+      while (rr + 1 < ROWS && rr - row < 4 && map.solid[(rr + 1) * COLS + c]) rr++;
+      room = Math.max(0, (rr + 1) * TILE - py - r * 0.5);
     }
-    this.decalCount++;
+    const k = (this.qHead + this.qLen) % SPLAT_Q;
+    this.qd[k] = room;
+    this.qx[k] = px; this.qy[k] = py; this.qr[k] = r; this.qv[k] = v; this.qc[k] = this.color[i]; this.qs[k] = s;
+    this.qcell[k] = c >= 0 && c < COLS && row >= 0 && row < ROWS ? row * COLS + c : -1;
+    this.qLen++;
+  }
+
+  /** Stamp up to SPLAT_BUDGET queued splats (skips cells that stopped being solid since the drop landed). */
+  private flushSplats(): void {
+    const rt = this.decalRT;
+    if (!rt || this.qLen === 0) return;
+    const solid = this.map().solid;
+    let n = Math.min(SPLAT_BUDGET, this.qLen);
+    while (n-- > 0) {
+      const k = this.qHead;
+      this.qHead = (this.qHead + 1) % SPLAT_Q;
+      this.qLen--;
+      const cell = this.qcell[k];
+      if (cell >= 0 && !solid[cell]) continue;
+      if (!rt.visible) rt.setVisible(true);
+      this.stampSplat(rt, this.qx[k], this.qy[k], this.qr[k], this.qv[k], this.qc[k], this.qs[k], this.qd[k]);
+      this.decalCount++;
+    }
+  }
+
+  /**
+   * One Stick Fight splat: a lumpy blob on the block face (centre 0.12 r inside the cell), smeared along the surface by
+   * the drop speed, a second lump for an uneven edge, 1-4 specks thrown ahead, and drips: down a wall face (never past
+   * the end of the solid, `room`), hanging under a ceiling. All flat victim colour (SF paint is unshaded).
+   */
+  private stampSplat(rt: Phaser.GameObjects.RenderTexture, px: number, py: number, r: number, v: number, col: number, s: number, room: number): void {
+    const R = DECAL_RES;
+    const wall = s >= S_WALL_R;
+    const tx = wall ? 0 : 1, ty = wall ? 1 : 0; // tangent
+    const inx = s === S_WALL_R ? 1 : s === S_WALL_L ? -1 : 0;
+    const iny = s === S_FLOOR ? 1 : s === S_CEIL ? -1 : 0; // into the solid
+    let smear = 1 + Math.min(1, Math.abs(v) / 520);
+    // On a wall face the smear runs vertically: keep it on the solid (thin platforms have little face below the hit).
+    if (wall) smear = Math.min(smear, Math.max(1, (room + r) / (r * 1.3)));
+    const sg = v >= 0 ? 1 : -1;
+    const base = wall ? Math.PI / 2 : 0;
+    const dot = r / 22; // lump frame mean radius ~22
+    const cx = px + inx * r * 0.12 + tx * sg * r * 0.45 * (smear - 1);
+    const cy = py + iny * r * 0.12 + ty * sg * r * 0.45 * (smear - 1);
+    STAMP.tint = col;
+    STAMP.alpha = 1;
+    STAMP.originX = STAMP.originY = 0.5;
+    STAMP.rotation = base + (rnd() - 0.5) * 0.3;
+    STAMP.scaleX = dot * smear * (0.95 + rnd() * 0.35) * R;
+    STAMP.scaleY = dot * 0.9 * R;
+    rt.stamp(ATLAS, LUMPF[(rnd() * 3) | 0], cx * R, cy * R, STAMP);
+    if (r > 3) {
+      // Second, smaller lump offset along the surface: the edge reads lumpy, not elliptical.
+      const o = (rnd() - 0.3) * sg * r * 0.9 * smear;
+      STAMP.rotation = base + (rnd() - 0.5) * 0.8;
+      STAMP.scaleX = dot * 0.7 * (0.8 + rnd() * 0.5) * R;
+      STAMP.scaleY = dot * 0.5 * R;
+      rt.stamp(ATLAS, LUMPF[(rnd() * 3) | 0], (cx + tx * o + inx * r * 0.1) * R, (cy + ty * o + iny * r * 0.1) * R, STAMP);
+    }
+    // Specks thrown ahead along the surface (mostly in the drop's direction).
+    const specks = r > 2.2 ? 1 + ((rnd() * (r > 5 ? 4 : 2)) | 0) : 0;
+    STAMP.rotation = 0;
+    const sol = this.map().solid;
+    for (let j = 0; j < specks; j++) {
+      const d = r * (1.1 + rnd() * 2.4) * smear * (rnd() < 0.75 ? sg : -sg);
+      const off = r * (0.1 + rnd() * 0.5);
+      const rr = r * (0.12 + rnd() * 0.2);
+      const sx = px + tx * d + inx * off, sy = py + ty * d + iny * off;
+      // Specks past the end of a platform would hang in the air: keep only the ones on a solid cell.
+      const cc = Math.floor((sx + inx * 2) / TILE), cr = Math.floor((sy + iny * 2) / TILE);
+      if (cc < 0 || cc >= COLS || cr < 0 || cr >= ROWS || !sol[cr * COLS + cc]) continue;
+      STAMP.scaleX = STAMP.scaleY = (rr / 15) * R;
+      rt.stamp(ATLAS, F.dot, sx * R, sy * R, STAMP);
+    }
+    // Drips: run down a wall face (inside the block), hang under a ceiling (a short tail + a bead).
+    if (r > 2.6 && room > r && (wall ? rnd() < 0.8 : s === S_CEIL && rnd() < 0.85)) {
+      const nd = r > 6 && rnd() < 0.5 ? 2 : 1;
+      for (let j = 0; j < nd; j++) {
+        const len = Math.min(room, wall ? r * (1.6 + rnd() * 2.6) : r * (0.6 + rnd() * 1.2));
+        const th = r * (wall ? 0.42 : 0.36) * (0.7 + rnd() * 0.4);
+        const x0 = wall ? cx + inx * r * 0.05 : cx + (rnd() - 0.5) * r * 1.4 * smear;
+        const y0 = wall ? cy + (rnd() - 0.2) * r * 0.6 : py - r * 0.1;
+        STAMP.originX = CAP_OX;
+        STAMP.rotation = Math.PI / 2;
+        STAMP.scaleX = len / 50 * R;
+        STAMP.scaleY = (th / 20) * R;
+        rt.stamp(ATLAS, F.cap, x0 * R, y0 * R, STAMP);
+        STAMP.originX = 0.5;
+        STAMP.rotation = 0;
+        STAMP.scaleX = STAMP.scaleY = (th * 0.75 / 15) * R;
+        rt.stamp(ATLAS, F.dot, x0 * R, (y0 + len) * R, STAMP);
+      }
+    }
   }
 
   private kill(i: number): void {
@@ -645,6 +912,7 @@ export class Fx {
     this.decalRT?.clear();
     this.decalRT?.setVisible(false);
     this.decalCount = 0;
+    this.qHead = this.qLen = 0;
   }
 
   // ---------------- drawing ----------------
@@ -686,6 +954,7 @@ export class Fx {
     this.frameNo++;
     for (let l = 0; l < 3; l++) { this.layers[l].y = offY; this.used[l] = 0; }
     this.decalRT.y = offY;
+    this.flushSplats();
 
     // Particles: three passes over the pool (halo discs under, everything else, shards over); dark smoke goes to the top layer.
     for (let pass = 0; pass < 3; pass++) {
@@ -825,6 +1094,17 @@ export class Fx {
     const fno = this.frameNo;
     for (let j = 0; j < bullets.length; j++) {
       const b = bullets[j];
+      if (b.kind === 'rocket') {
+        if ((fno + b.id) % 2 === 0) {
+          const a = Math.atan2(b.vy, b.vx);
+          const c = Math.cos(a), s = Math.sin(a);
+          this.add({ x: b.x - c * 15, y: b.y - s * 15, vx: -c * 48, vy: -s * 48 - 20,
+            size: 10 + rnd() * 9, life: 0.42, color: 0xada4a2, kind: 'smoke', drag: 3 });
+        }
+        this.put(L_A, F.glow2, b.x, b.y, 0, 0.75, 0.75, 0xff9252, 0.44);
+        continue;
+      }
+      if (b.kind === 'grenade' || b.kind === 'thrown') continue;
       let tr = this.tracer.get(b.id);
       if (!tr) { tr = { x: b.x, y: b.y, n: b.bounces, f: fno }; this.tracer.set(b.id, tr); }
       if (tr.n !== b.bounces) { tr.x = b.x; tr.y = b.y; tr.n = b.bounces; }
@@ -848,14 +1128,22 @@ export class Fx {
     if (this.muzzleOf) {
       for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
         if (this.flT[p] <= 0) continue;
-        const m = this.muzzleOf(p);
+        const kind = this.flKind[p];
+        const m = this.muzzleOf(p, kind);
         const t = this.flT[p] / this.flMax[p];
         const sc = this.flS[p] * (0.85 + rnd() * 0.35) * (0.6 + 0.4 * t);
         const a = this.flA[p];
         const col = vivid(this.pc(p));
+        if (kind === 'shotgun' && t < 0.48) continue; // wedge gives way to the four travelling streaks
         this.put(L_A, F.glow2, m.x, m.y, 0, 1.1 * sc, 1.1 * sc, mix(col, 0xffc040, 0.4), 0.85 * t);
-        this.put(L_A, F.cone, m.x, m.y, a, 0.8 * sc, 0.68 * sc, mix(col, 0xffc800, 0.55), 1);
-        this.put(L_A, F.cone, m.x, m.y, a, 0.5 * sc, 0.36 * sc, 0xffffff, t);
+        if (kind === 'pistol') {
+          this.put(L_N, F.muzzle, m.x, m.y, a, 0.86 * sc, 0.72 * sc, 0xffda51, t);
+        } else {
+          const width = kind === 'sniper' ? 0.24 : kind === 'shotgun' ? 0.38 : 0.68;
+          const length = kind === 'sniper' ? 1.65 : 0.8;
+          this.put(L_A, F.cone, m.x, m.y, a, length * sc, width * sc, mix(col, 0xffc800, 0.55), 1);
+          this.put(L_A, F.cone, m.x, m.y, a, length * 0.68 * sc, width * 0.55 * sc, 0xffffff, t);
+        }
         this.put(L_N, F.dot, m.x, m.y, 0, 0.34 * sc, 0.34 * sc, 0xfffbe8, t);
       }
     }
@@ -895,9 +1183,8 @@ export class Fx {
       const pulse = 0.5 + 0.5 * Math.sin(time * 5 + it.id);
       const bob = it.landed ? Math.sin(time * 3 + it.id) * 2 - 6 : 0;
       const x = it.x, y = it.y + bob;
-      const gold = 0xfbbf21;
-      this.put(L_A, F.glow2, x, y, 0, (ITEM.halfW + 30 + pulse * 6) / 32, (ITEM.halfW + 30 + pulse * 6) / 32, gold, 0.5 + 0.25 * pulse);
-      this.put(L_A, F.glow, x + ITEM.halfW - 3.5, y - ITEM.halfH + 3.5, 0, 0.5, 0.5, 0xffffff, 0.5 + 0.5 * pulse); // muzzle core
+      const gold = WEAPON_ART[it.kind].color;
+      this.put(L_A, F.glow2, x, y, 0, (ITEM.halfW + 30 + pulse * 6) / 32, (ITEM.halfW + 30 + pulse * 6) / 32, gold, 0.42 + 0.25 * pulse);
       if (!it.landed) {
         // Falling: a bright comet trail above, so the drop is seen from afar.
         this.put(L_A, F.streak, x, y - 6, Math.PI / 2, 120 / 60, 2.2, gold, 0.75);
@@ -909,5 +1196,10 @@ export class Fx {
         this.add({ x: x + (rnd() - 0.5) * 26, y: y + 4, vx: (rnd() - 0.5) * 12, vy: -(22 + rnd() * 26), size: 1.7, life: 0.9, color: 0xffe9a0, kind: 'dot', drag: 0.6, add: true });
       }
     }
+  }
+
+  /** A glass pane fractures into cool shards and white flecks. */
+  glass(x: number, y: number): void {
+    this.shatter(x, y, TILE, TILE, 0x94ddeb); // not in sources: chosen tint
   }
 }

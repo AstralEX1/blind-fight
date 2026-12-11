@@ -2,7 +2,7 @@
 // Run: npx --yes tsx scripts/maps-check.ts   (filter: npx tsx scripts/maps-check.ts Glacier Forge)
 import { Bot, BOT_PRESETS, jumpRows } from '../src/sim/bot';
 import { COLS, DT, MECH, MOVE, ROWS, TILE, baseStats } from '../src/sim/constants';
-import { K, MapData, kindSolid } from '../src/sim/map';
+import { K, MapData, kindSolid, mirrorKind } from '../src/sim/map';
 import { WORLDS } from '../src/sim/worlds';
 import { ROUNDS_MAPS } from '../src/sim/maps-rounds';
 
@@ -93,7 +93,7 @@ for (const w of WORLDS) {
     if (ONLY.length && !ONLY.includes(m.name.toLowerCase())) continue;
     all.push(m);
     let sym = true;
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (m.kind[r * COLS + c] !== m.kind[r * COLS + COLS - 1 - c]) sym = false;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (m.kind[r * COLS + c] !== mirrorKind(m.kind[r * COLS + COLS - 1 - c])) sym = false;
     check(`${m.name}: mirror-symmetric (cell kinds)`, sym);
     const g0 = solidGrid(m, 0);
     const { solid, kind } = mk(m, g0);

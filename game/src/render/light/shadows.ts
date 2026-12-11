@@ -7,7 +7,31 @@ import { K, MapData } from '../../sim/map';
 
 export type Rect = [number, number, number, number]; // x, y, w, h (world units)
 
-/** Static solid cells merged into rectangles (rows first, then equal runs stacked). */
+/** Shadow length from a block (world px); the baked gradient reaches white at SHADOW_LEN + 60 from the block centre. */
+export const SHADOW_LEN = 520;
+
+/**
+ * Does cell i cast a baked shadow? Every currently solid cell (solid, ice, belts, crates, crumble blocks while they
+ * stand, any new breakable kind) except the phase blocks (they swap every few seconds) and springs (small pads).
+ * Reads the live `solid` array, so a fallen crumble block or a broken crate stops casting after a rebake.
+ */
+export function castsShadow(map: MapData, i: number): boolean {
+  if (!map.solid[i]) return false;
+  const k = map.kind[i];
+  return k !== K.PHASE_R && k !== K.PHASE_G && k !== K.SPRING;
+}
+
+/** Writes the casting mask of `map` into `out` (COLS * ROWS); returns true when it differs from what `out` held. */
+export function castMask(map: MapData, out: Uint8Array): boolean {
+  let changed = false;
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const v = castsShadow(map, i) ? 1 : 0;
+    if (out[i] !== v) { out[i] = v; changed = true; }
+  }
+  return changed;
+}
+
+/** Shadow-casting cells merged into rectangles (rows first, then equal runs stacked). */
 export function solidRects(map: MapData): Rect[] {
   const runs: { c0: number; c1: number; r0: number; r1: number }[] = [];
   const open: Map<number, { c0: number; c1: number; r0: number; r1: number }> = new Map();
@@ -15,10 +39,9 @@ export function solidRects(map: MapData): Rect[] {
     const next: typeof open = new Map();
     let c = 0;
     while (c < COLS) {
-      const k = map.kind[r * COLS + c];
-      if (k !== K.SOLID && k !== K.ICE) { c++; continue; }
+      if (!castsShadow(map, r * COLS + c)) { c++; continue; }
       const c0 = c;
-      while (c < COLS && (map.kind[r * COLS + c] === K.SOLID || map.kind[r * COLS + c] === K.ICE)) c++;
+      while (c < COLS && castsShadow(map, r * COLS + c)) c++;
       const key = c0 * 64 + (c - 1);
       const prev = open.get(key);
       if (prev) { prev.r1 = r; next.set(key, prev); } else {
@@ -102,7 +125,7 @@ function drawHulls(ctx: CanvasRenderingContext2D, map: MapData, dark: number, sc
   ctx.fillRect(0, 0, w, h);
   ctx.setTransform(scale, 0, 0, scale, pad, pad);
   const L = lightPos(map);
-  const LEN = 520;
+  const LEN = SHADOW_LEN;
   // 'darken' keeps the per-channel minimum: overlapping shadows stay one level (ROUNDS flat mask).
   ctx.globalCompositeOperation = 'darken';
   const colDark = css(dark);
@@ -131,7 +154,7 @@ function drawHulls(ctx: CanvasRenderingContext2D, map: MapData, dark: number, sc
   ctx.globalCompositeOperation = 'source-over';
 }
 
-function mix(a: number, b: number, t: number): number {
+export function mix(a: number, b: number, t: number): number {
   const ch = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }

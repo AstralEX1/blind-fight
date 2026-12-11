@@ -52,6 +52,18 @@ export const LOOKS: Record<ThemeId, Look> = {
     ambient: 0xe0e0f4, corner: 0x7672b8, dim: [0x04041a, 0.09], spot: [0x9c8cff, 0.2, 0.55, 0.38],
     shaft: [0x9c8cff, 0x6ac8ff, 0.075, 5], shadow: 0x363560, grade: { sat: 0.08, gain: [1.0, 0.99, 1.05] }, gem: 0x6ab4ff,
   },
+  factory: {
+    ambient: 0xece2d6, corner: 0x7a6a8a, dim: [0x140a04, 0.14], spot: [0xffc070, 0.22, 0.5, 0.35],
+    shaft: [0xffc070, 0xffe0a0, 0.09, 6], shadow: 0x44384a, grade: { sat: 0.1, gain: [1.04, 1.0, 0.96] }, gem: 0xffb838,
+  },
+  castle: {
+    ambient: 0xdee2f2, corner: 0x6670ac, dim: [0x060a24, 0.18], spot: [0xc8d4ff, 0.2, 0.5, 0.36],
+    shaft: [0xc8d4ff, 0xffc070, 0.08, 5], shadow: 0x383f66, grade: { sat: 0.06, gain: [0.98, 1.0, 1.05] }, gem: 0xa8c4ff,
+  },
+  sky: {
+    ambient: 0xf2e8e4, corner: 0x9a7ca8, dim: [0x2a1030, 0.08], spot: [0xffd8a8, 0.24, 0.35, 0.55],
+    shaft: [0xffd8a8, 0xffffff, 0.09, 6], shadow: 0x5a4462, grade: { sat: 0.12, gain: [1.04, 1.0, 0.98] }, gem: 0xffd84a,
+  },
 };
 
 export const lum = (c: number): number => (0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) / 255;
