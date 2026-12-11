@@ -2,11 +2,12 @@ import Phaser from 'phaser';
 import { Dims, PT, Pt } from '../stickman/rig';
 import { Skin, mix } from './skins';
 import { CosmeticFx, Look } from './cosmetics';
-import { Pen, artFx, drawBackArt, drawFaceArt, drawHatArt } from './cosmetics-art';
+import { Pen, artFx, drawBackArt, drawBodyArt, drawFaceArt, drawHandArt, drawHatArt, drawMouthArt } from './cosmetics-art';
+import type { Slot } from './cosmetics';
 
 // Kenney-style alien drawn on the active-ragdoll rig (research/11-kenney-aliens.md).
 // Look (copied from "Platformer Art Extended Enemies", CC0): one bean-shaped body from the hips to the
-// top of the head, a round glass helmet (translucent white disc + thick white ring + one highlight),
+// top of the head, a bean whose rounded top is the head,
 // dark-shade face features, light spots on the belly, short thick limbs, no outlines.
 // Rig mapping: pelvis = bottom of the bean, chest = shoulder line, head point = helmet centre.
 // The bean follows a quadratic curve pelvis -> chest -> head, so the springy rig bends it like jelly.
@@ -139,10 +140,8 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
   // ---- cosmetics (visual only): back item behind everything ----
   const look = v.look;
   const afx = artFx(v.cfx, v.face, v.airUp);
-  if (look && look.back !== 'none') {
-    const mid = { x: (pel.x + ch.x) / 2, y: (pel.y + ch.y) / 2 };
-    drawBackArt(new Pen(g, mid.x, mid.y, upL.x, upL.y, v.face, k, white), look.back, afx);
-  }
+  const pen = (slot: Slot, o: V, u: V): Pen => new Pen(g, o.x, o.y, u.x, u.y, v.face, k, white, look?.tint?.[slot] ?? 0);
+  if (look && look.back !== 'none') drawBackArt(pen('back', { x: (pel.x + ch.x) / 2, y: (pel.y + ch.y) / 2 }, upL), look.back, afx);
 
   // ---- legs: thick, a rounded boot pointing forward ----
   const foot = (knee: Pt, ft: Pt, col: number) => {
@@ -163,6 +162,7 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
   g.fillStyle(back, 1);
   capsule(g, ch, limbR * 0.9, P[PT.ELB_B], limbR * 0.85);
   capsule(g, P[PT.ELB_B], limbR * 0.85, P[PT.HAND_B], limbR * 1.05);
+  if (look && look.hands !== 'none') drawHandArt(pen('hands', P[PT.HAND_B], unit(P[PT.HAND_B].x - P[PT.ELB_B].x, P[PT.HAND_B].y - P[PT.ELB_B].y)), look.hands, afx, true);
 
   // ---- helmet accessories that sit behind the ring (horns, ears) ----
   const hasX = (e: Skin['extra'][number]) => s.extra.includes(e);
@@ -191,8 +191,8 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
 
   // ---- bean body: quadratic curve bottom -> (chest) -> top of the head, tapering slightly ----
   const bot = { x: pel.x + upL.x * 0.3 * R, y: pel.y + upL.y * 0.3 * R }; // bean bottom ~10 px above the feet
-  const top = { x: hd.x + up.x * 0.22 * R, y: hd.y + up.y * 0.22 * R };
-  const rb = 0.7 * R * wd; const rt = 0.62 * R * (1 + (wd - 1) * 0.4);
+  const top = { x: hd.x + up.x * 0.1 * R, y: hd.y + up.y * 0.1 * R }; // the head is the rounded top of the bean
+  const rb = 0.7 * R * wd; const rt = 0.88 * R * (1 + (wd - 1) * 0.4);
   g.fillStyle(body, 1);
   const N = 8;
   let prev: V | null = null; let prevR = rb;
@@ -221,34 +221,25 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
     for (const q of [L.p(-4.2 * k, -2.4 * k), L.p(3.2 * k, 2.4 * k)]) { disc(g, q, 1.7 * k, pat); disc(g, q, 0.65 * k, s.dark); }
   }
 
-  // ---- face ----
+  // ---- outfit (scarf, tie, belt ...) on the torso, then the face and its items ----
+  if (look && look.body !== 'none') drawBodyArt(pen('body', ch, upL), look.body, afx);
   const F = new Frame(hd.x, hd.y, up.x, up.y, v.face);
   drawFace(g, v, s, F, k);
-  if (look && look.face !== 'none') drawFaceArt(new Pen(g, hd.x, hd.y, up.x, up.y, v.face, k, white), look.face, afx, s);
+  if (look && look.mouth !== 'none') drawMouthArt(pen('mouth', hd, up), look.mouth, afx, s);
+  if (look && look.face !== 'none') drawFaceArt(pen('face', hd, up), look.face, afx, s);
 
-  // ---- glass, highlight, ring ----
-  const lw = 0.17 * R;
-  disc(g, hd, R - lw * 0.5, WHITE, 0.14);
-  disc(g, { x: hd.x + 0.34 * R, y: hd.y - 0.36 * R }, 0.27 * R, WHITE, 0.28);
-  if (v.dead) {
-    stroke(g, [F.p(-5.4 * k, -9.6 * k), F.p(-3 * k, -6.4 * k), F.p(-4.4 * k, -4.2 * k), F.p(-1.4 * k, -1.6 * k)], 0.9 * k, WHITE, 0.9);
-    stroke(g, [F.p(-3 * k, -6.4 * k), F.p(-0.4 * k, -7.2 * k)], 0.8 * k, WHITE, 0.8);
-  }
-  g.lineStyle(lw, WHITE, 1);
-  g.strokeCircle(hd.x, hd.y, R - lw * 0.5);
-
-  // ---- hat on top of the glass (after a kill the hat is a separate piece, drawn by the caller) ----
+  // ---- hat on top of the head (after a kill the hat is a separate piece, drawn by the caller) ----
   const hat = look && look.hat !== 'none' ? look.hat : null;
   if (hat && v.cfx) {
     const lift = v.cfx.bob.x * k;
-    const o = { x: hd.x + up.x * (R - 0.6 * k + lift), y: hd.y + up.y * (R - 0.6 * k + lift) };
+    const o = { x: hd.x + up.x * (R * 0.98 - 0.6 * k + lift), y: hd.y + up.y * (R * 0.98 - 0.6 * k + lift) };
     v.cfx.lastHat = { x: o.x, y: o.y, ux: up.x, uy: up.y, k, f: v.face };
-    if (!v.cfx.piece) drawHatArt(new Pen(g, o.x, o.y, up.x, up.y, v.face, k, white), hat, afx);
+    if (!v.cfx.piece) drawHatArt(pen('hat', o, up), hat, afx);
   } else if (v.cfx) v.cfx.lastHat = null;
 
   // ---- antenna on top of the helmet: springs against head motion (a hat replaces it) ----
   if (hasX('antenna') && !hat) {
-    const base = polar(hd, up, 0, R - lw * 0.3);
+    const base = polar(hd, up, 0, R * 0.9);
     const tip = polar(hd, up, v.sway.x, R + 0.62 * R);
     stroke(g, [base, { x: (base.x + tip.x) / 2 + up.y * v.sway.x * 1.5, y: (base.y + tip.y) / 2 }, tip], 1.5 * k, white ? WHITE : 0x8a8a8a);
     const gl = s.glow ?? s.accent;
@@ -266,6 +257,11 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
 export function drawAlienFront(g: G, v: AlienPose, s: Skin): void {
   const h = v.rig.pts[PT.HAND_A];
   disc(g, h, v.dim.line / 2 * 1.1, v.flash > 0 ? WHITE : s.body);
+  const look = v.look;
+  if (look && look.hands !== 'none') {
+    const e = v.rig.pts[PT.ELB_A]; const d = unit(h.x - e.x, h.y - e.y);
+    drawHandArt(new Pen(g, h.x, h.y, d.x, d.y, v.face, v.dim.head / 12.5, v.flash > 0, look.tint?.hands ?? 0), look.hands, artFx(v.cfx, v.face, v.airUp), false);
+  }
 }
 
 type Mood = 'dead' | 'hurt' | 'blink' | 'up' | 'idle';

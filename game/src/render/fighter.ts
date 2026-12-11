@@ -300,7 +300,7 @@ export class FighterView {
       const pop = 300 + Math.random() * 140;
       this.cfx.piece = {
         x: lh.x, y: lh.y, vx: hd.vx + lh.ux * pop + (Math.random() - 0.5) * 140, vy: hd.vy + lh.uy * pop - 60,
-        a: Math.atan2(lh.ux, -lh.uy), av: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 9), id: this.look.hat, f: lh.f, k: lh.k, still: false,
+        a: Math.atan2(lh.ux, -lh.uy), av: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 9), id: this.look.hat, f: lh.f, k: lh.k, still: false, tint: this.look.tint?.hat ?? 0,
       };
     }
   }

@@ -1,125 +1,12 @@
 import { Gfx } from './gfx';
-import { CosmeticFx, HatPiece } from './cosmetics';
+import { HatPiece } from './cosmetics';
 import { Skin } from './skins';
-
-// Hats, face items and back items, drawn by code in the Kenney flat style: 3 tones, no outlines.
-// Coordinates are in "alien units": 1 unit = helmet radius / 12.5 (k px). +x = toward the facing side, +y = up the body axis.
-// Hat origin: the top of the helmet glass. Face origin: the helmet centre. Back origin: the middle of the torso.
-
-type V = { x: number; y: number };
-type Pt = [number, number];
-
-/** What moves the loose parts (from CosmeticFx), already turned into the local (facing) frame. */
-export interface ArtFx {
-  sw: number; // dangle toward the facing side, about -0.9..0.9
-  tr: number; // streaming backward (cape, wings), -0.5..1.15
-  lift: number; // hem lifted by a fall
-  t: number; // time (s)
-  flap: number; // wing phase (rad)
-  air: boolean;
-}
-
-const WHITE = 0xffffff;
-const DARK = 0x23263a;
-
-/** Turns the spring state into the local (facing) frame used by the art functions. */
-export function artFx(c: CosmeticFx | undefined, face: number, air: boolean): ArtFx {
-  if (!c) return { sw: 0, tr: 0, lift: 0, t: 0, flap: 0, air };
-  return { sw: c.swing.x * face, tr: c.trail.x, lift: c.lift.x, t: c.t, flap: c.flap, air };
-}
-
-/** Drawing frame: origin, up vector, facing, size. Every shape is given in local units. */
-export class Pen {
-  readonly rx: number; readonly ry: number;
-  constructor(public g: Gfx, public ox: number, public oy: number, public ux: number, public uy: number, public f: number, public k: number, public white: boolean) {
-    this.rx = -uy * f; this.ry = ux * f;
-  }
-  P(x: number, y: number): V { return { x: this.ox + (this.rx * x + this.ux * y) * this.k, y: this.oy + (this.ry * x + this.uy * y) * this.k }; }
-  c(col: number): number { return this.white ? WHITE : col; }
-  poly(col: number, pts: Pt[], a = 1): void {
-    const g = this.g;
-    g.fillStyle(this.c(col), a);
-    g.beginPath();
-    pts.forEach(([x, y], i) => { const q = this.P(x, y); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); });
-    g.closePath();
-    g.fillPath();
-  }
-  disc(col: number, x: number, y: number, r: number, a = 1): void {
-    const q = this.P(x, y);
-    this.g.fillStyle(this.c(col), a);
-    this.g.fillCircle(q.x, q.y, r * this.k);
-  }
-  tri(col: number, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, a = 1): void {
-    this.poly(col, [[x0, y0], [x1, y1], [x2, y2]], a);
-  }
-  /** Capsule with two end radii. */
-  cap(col: number, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, a = 1): void {
-    this.disc(col, x0, y0, r0, a);
-    this.disc(col, x1, y1, r1, a);
-    const dx = x1 - x0; const dy = y1 - y0; const d = Math.hypot(dx, dy);
-    if (d < 1e-4) return;
-    const nx = -dy / d; const ny = dx / d;
-    this.poly(col, [[x0 + nx * r0, y0 + ny * r0], [x1 + nx * r1, y1 + ny * r1], [x1 - nx * r1, y1 - ny * r1], [x0 - nx * r0, y0 - ny * r0]], a);
-  }
-  /** Chain of capsules through points [x, y, r]. */
-  chain(col: number, pts: [number, number, number][], a = 1): void {
-    for (let i = 0; i + 1 < pts.length; i++) this.cap(col, pts[i][0], pts[i][1], pts[i][2], pts[i + 1][0], pts[i + 1][1], pts[i + 1][2], a);
-  }
-  line(col: number, w: number, pts: Pt[], a = 1): void {
-    const g = this.g;
-    g.lineStyle(w * this.k, this.c(col), a);
-    g.beginPath();
-    pts.forEach(([x, y], i) => { const q = this.P(x, y); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); });
-    g.strokePath();
-  }
-  ring(col: number, x: number, y: number, r: number, w: number, a = 1): void {
-    const q = this.P(x, y);
-    this.g.lineStyle(w * this.k, this.c(col), a);
-    this.g.strokeCircle(q.x, q.y, r * this.k);
-  }
-  ell(col: number, cx: number, cy: number, rx: number, ry: number, a = 1, rot = 0, n = 14): void {
-    const pts: Pt[] = [];
-    const cr = Math.cos(rot); const sr = Math.sin(rot);
-    for (let i = 0; i < n; i++) {
-      const t = (i / n) * Math.PI * 2;
-      const ex = Math.cos(t) * rx; const ey = Math.sin(t) * ry;
-      pts.push([cx + ex * cr - ey * sr, cy + ex * sr + ey * cr]);
-    }
-    this.poly(col, pts, a);
-  }
-}
-
-/** Height of the glass dome surface at x (units), relative to the top of the helmet. */
-const dm = (x: number): number => -(12.5 - Math.sqrt(Math.max(0, 156.25 - x * x)));
-
-/** Cap-like crown: bottom hugs the dome, top is an ellipse of height h. */
-function crown(p: Pen, col: number, w: number, h: number, yOff = 0): void {
-  const n = 10; const pts: Pt[] = [];
-  for (let i = 0; i <= n; i++) { const x = -w + (2 * w * i) / n; pts.push([x, dm(x) + yOff]); }
-  for (let i = 0; i <= n; i++) { const x = w - (2 * w * i) / n; pts.push([x, yOff + h * Math.sqrt(Math.max(0, 1 - (x / w) * (x / w)))]); }
-  p.poly(col, pts);
-}
-
-/** Horizontal band that follows the dome (bottom at yOff, height h). */
-function band(p: Pen, col: number, w: number, yOff: number, h: number, a = 1): void {
-  const n = 8; const pts: Pt[] = [];
-  for (let i = 0; i <= n; i++) { const x = -w + (2 * w * i) / n; pts.push([x, dm(x) + yOff]); }
-  for (let i = n; i >= 0; i--) { const x = -w + (2 * w * i) / n; pts.push([x, dm(x) + yOff + h]); }
-  p.poly(col, pts, a);
-}
-
-/** A cone from a base (half width w at y0) to a tip at (tx, y1); the axis bends with `bend` (units at the tip). */
-function cone(p: Pen, col: number, w: number, y0: number, tx: number, y1: number, bend: number, t0 = 0, t1 = 1, n = 9): void {
-  const left: Pt[] = []; const right: Pt[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = t0 + ((t1 - t0) * i) / n;
-    const cx = tx * t + bend * t * t;
-    const cy = y0 + (y1 - y0) * t;
-    const hw = w * (1 - t);
-    left.push([cx - hw, cy]); right.push([cx + hw, cy]);
-  }
-  p.poly(col, [...left, ...right.reverse()]);
-}
+import { ArtFx, DARK, Pen, Pt, V, WHITE, band, cone, crown, dm, rot } from './art-kit';
+import { HATS_MORE } from './art-hats';
+import { FACE_MORE, MOUTH_ART } from './art-face';
+import { BACK_MORE, BODY_ART, HAND_ART } from './art-outfit';
+export { Pen, artFx } from './art-kit';
+export type { ArtFx } from './art-kit';
 
 type HatFn = (p: Pen, f: ArtFx) => void;
 
@@ -320,13 +207,13 @@ const HAT_ART: Record<string, HatFn> = {
 };
 
 export function drawHatArt(p: Pen, id: string, f: ArtFx): void {
-  HAT_ART[id]?.(p, f);
+  (HAT_ART[id] ?? HATS_MORE[id])?.(p, f);
 }
 
 /** Draws a hat that came off (rigid piece). */
 export function drawHatPiece(g: Gfx, h: HatPiece, white: boolean, fx: ArtFx): void {
   const up: V = { x: Math.sin(h.a), y: -Math.cos(h.a) };
-  drawHatArt(new Pen(g, h.x, h.y, up.x, up.y, h.f, h.k, white), h.id, fx);
+  drawHatArt(new Pen(g, h.x, h.y, up.x, up.y, h.f, h.k, white, h.tint), h.id, fx);
 }
 
 // ---- face items ------------------------------------------------------------------------------------
@@ -407,15 +294,17 @@ const FACE_ART: Record<string, FaceFn> = {
 };
 
 export function drawFaceArt(p: Pen, id: string, f: ArtFx, s: Skin): void {
-  FACE_ART[id]?.(p, eyes(s), f, s);
+  (FACE_ART[id] ?? FACE_MORE[id])?.(p, eyes(s), f, s);
+}
+
+export function drawMouthArt(p: Pen, id: string, f: ArtFx, s: Skin): void {
+  (MOUTH_ART[id] ?? FACE_ART[id])?.(p, eyes(s), f, s);
 }
 
 // ---- back items ------------------------------------------------------------------------------------
 
 type BackFn = (p: Pen, f: ArtFx) => void;
 
-/** Rotates local points around (cx, cy). */
-const rot = (pts: Pt[], cx: number, cy: number, a: number): Pt[] => pts.map(([x, y]) => [cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)]);
 
 const BACK_ART: Record<string, BackFn> = {
   cape: (p, f) => {
@@ -473,5 +362,13 @@ const BACK_ART: Record<string, BackFn> = {
 };
 
 export function drawBackArt(p: Pen, id: string, f: ArtFx): void {
-  BACK_ART[id]?.(p, f);
+  (BACK_ART[id] ?? BACK_MORE[id])?.(p, f);
+}
+
+export function drawBodyArt(p: Pen, id: string, f: ArtFx): void {
+  BODY_ART[id]?.(p, f);
+}
+
+export function drawHandArt(p: Pen, id: string, f: ArtFx, back: boolean): void {
+  HAND_ART[id]?.(p, f, back);
 }

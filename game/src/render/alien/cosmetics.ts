@@ -1,55 +1,123 @@
 import { SKINS, Skin, skinById } from './skins';
 
-// Cosmetics: strictly visual. A Look = a skin (body) + one hat + one face item + one back item.
-// No stat, no hitbox, no sim input reads any of this. Art is in cosmetics-art.ts (drawn by code, Kenney flat style).
+// Cosmetics: strictly visual. A Look = a skin (body) + one item per slot (hat, eyes-wear, mouth-wear, outfit, back, hands)
+// + a colour swatch per slot. No stat, no hitbox, no sim input reads any of this.
+// Art is in cosmetics-art.ts and art-*.ts (drawn by code, Kenney flat style).
 
-export interface Look { skin: string; hat: string; face: string; back: string; }
-export interface CosItem { id: string; name: string; }
+export type Slot = 'hat' | 'face' | 'mouth' | 'body' | 'back' | 'hands';
+export const SLOTS: Slot[] = ['hat', 'face', 'mouth', 'body', 'back', 'hands'];
+
+export interface Look {
+  skin: string; hat: string; face: string; mouth: string; body: string; back: string; hands: string;
+  /** Swatch index (TINTS) per slot; 0 = the item's own colours. */
+  tint: Record<Slot, number>;
+}
+
+export interface CosItem {
+  id: string; name: string;
+  /** Big head silhouette (random never pairs it with a second head item). */
+  big?: boolean;
+  /** Loud shape or colour: random picks at most one loud item per look. */
+  loud?: boolean;
+}
+
+/** Colour swatches. hue = the target hue of the item's first saturated colour; the other colours shift with it (3-tone kept). */
+export interface Tint { id: string; name: string; hue: number; css: string; mono?: 'dark' | 'light'; }
+export const TINTS: Tint[] = [
+  { id: 'own', name: 'Original', hue: -1, css: '' },
+  { id: 'red', name: 'Red', hue: 4, css: '#e5483f' },
+  { id: 'orange', name: 'Orange', hue: 28, css: '#ff8a2a' },
+  { id: 'yellow', name: 'Yellow', hue: 48, css: '#ffc933' },
+  { id: 'green', name: 'Green', hue: 128, css: '#3fcf6b' },
+  { id: 'cyan', name: 'Cyan', hue: 180, css: '#35c7e8' },
+  { id: 'blue', name: 'Blue', hue: 218, css: '#3f7de8' },
+  { id: 'purple', name: 'Purple', hue: 268, css: '#8a5ac2' },
+  { id: 'pink', name: 'Pink', hue: 328, css: '#ff6fae' },
+  { id: 'black', name: 'Black', hue: -2, css: '#2a2d3c', mono: 'dark' },
+  { id: 'white', name: 'White', hue: -3, css: '#f2f4fb', mono: 'light' },
+];
 
 export const HATS: CosItem[] = [
   { id: 'none', name: 'No hat' },
-  { id: 'cap', name: 'Red cap' }, { id: 'cap2', name: 'Teal cap' },
-  { id: 'beanie', name: 'Beanie' }, { id: 'beanie2', name: 'Pink beanie' },
-  { id: 'tophat', name: 'Top hat' }, { id: 'cowboy', name: 'Cowboy' },
-  { id: 'wizard', name: 'Wizard' }, { id: 'crown', name: 'Crown' },
-  { id: 'party', name: 'Party' }, { id: 'propeller', name: 'Propeller' },
-  { id: 'chef', name: 'Chef' }, { id: 'pirate', name: 'Pirate' },
-  { id: 'santa', name: 'Santa' }, { id: 'viking', name: 'Viking' },
-  { id: 'hardhat', name: 'Hard hat' }, { id: 'halo', name: 'Halo' },
-  { id: 'cat', name: 'Cat ears' }, { id: 'bunny', name: 'Bunny' },
-  { id: 'fez', name: 'Fez' }, { id: 'sprout', name: 'Sprout' },
-  { id: 'duck', name: 'Duck' }, { id: 'mushroom', name: 'Mushroom' },
-  { id: 'cone', name: 'Cone' }, { id: 'headset', name: 'Headset' },
+  { id: 'cap', name: 'Cap' }, { id: 'beanie', name: 'Beanie' }, { id: 'tophat', name: 'Top hat' }, { id: 'cowboy', name: 'Cowboy', big: true },
+  { id: 'wizard', name: 'Wizard', big: true, loud: true }, { id: 'crown', name: 'Crown' }, { id: 'party', name: 'Party', loud: true },
+  { id: 'propeller', name: 'Propeller', loud: true }, { id: 'chef', name: 'Chef', big: true }, { id: 'pirate', name: 'Pirate', big: true },
+  { id: 'santa', name: 'Santa' }, { id: 'viking', name: 'Viking', big: true }, { id: 'hardhat', name: 'Hard hat' },
+  { id: 'halo', name: 'Halo' }, { id: 'cat', name: 'Cat ears' }, { id: 'bunny', name: 'Bunny', loud: true },
+  { id: 'fez', name: 'Fez' }, { id: 'sprout', name: 'Sprout' }, { id: 'duck', name: 'Duck', loud: true },
+  { id: 'mushroom', name: 'Mushroom', big: true }, { id: 'cone', name: 'Cone', loud: true }, { id: 'headset', name: 'Headset' },
+  { id: 'mohawk', name: 'Mohawk', loud: true }, { id: 'afro', name: 'Afro', big: true }, { id: 'spiky', name: 'Spiky hair' },
+  { id: 'pigtails', name: 'Pigtails' }, { id: 'topknot', name: 'Top knot' }, { id: 'knight', name: 'Knight', big: true },
+  { id: 'grad', name: 'Graduate' }, { id: 'beret', name: 'Beret' }, { id: 'sombrero', name: 'Sombrero', big: true },
+  { id: 'witch', name: 'Witch', big: true }, { id: 'antlers', name: 'Antlers', loud: true }, { id: 'unicorn', name: 'Unicorn', loud: true },
+  { id: 'devil', name: 'Devil horns' }, { id: 'flowers', name: 'Flowers' }, { id: 'phones', name: 'Headphones' },
+  { id: 'ribbon', name: 'Ribbon' }, { id: 'tiara', name: 'Tiara' }, { id: 'sailor', name: 'Sailor' }, { id: 'police', name: 'Police' },
+  { id: 'straw', name: 'Straw hat', big: true }, { id: 'bucket', name: 'Bucket hat' }, { id: 'ushanka', name: 'Ushanka', big: true },
 ];
 
 export const FACES: CosItem[] = [
   { id: 'none', name: 'Bare' },
-  { id: 'glasses', name: 'Glasses' }, { id: 'shades', name: 'Shades' },
-  { id: 'hearts', name: 'Hearts' }, { id: 'threed', name: '3D' },
-  { id: 'visor', name: 'Visor' }, { id: 'monocle', name: 'Monocle' },
-  { id: 'eyepatch', name: 'Eyepatch' }, { id: 'mask', name: 'Mask' },
-  { id: 'mustache', name: 'Mustache' }, { id: 'nose', name: 'Clown nose' },
-  { id: 'headband', name: 'Headband' },
+  { id: 'glasses', name: 'Glasses' }, { id: 'shades', name: 'Shades' }, { id: 'hearts', name: 'Hearts', loud: true },
+  { id: 'threed', name: '3D' }, { id: 'visor', name: 'Visor' }, { id: 'monocle', name: 'Monocle' },
+  { id: 'eyepatch', name: 'Eyepatch' }, { id: 'mask', name: 'Mask' }, { id: 'headband', name: 'Headband' },
+  { id: 'goggles', name: 'Goggles', big: true }, { id: 'scouter', name: 'Scouter' }, { id: 'round', name: 'Round specs' },
+  { id: 'nerd', name: 'Nerd specs' }, { id: 'facepaint', name: 'Face paint' }, { id: 'warpaint', name: 'War paint' },
+  { id: 'blush', name: 'Blush' }, { id: 'scar', name: 'Scar' }, { id: 'bandage', name: 'Bandage' },
+];
+
+export const MOUTHS: CosItem[] = [
+  { id: 'none', name: 'Bare' },
+  { id: 'mustache', name: 'Mustache' }, { id: 'handlebar', name: 'Handlebar' }, { id: 'beard', name: 'Beard', big: true },
+  { id: 'goatee', name: 'Goatee' }, { id: 'bandana', name: 'Bandana' }, { id: 'ninja', name: 'Ninja wrap' },
+  { id: 'surgical', name: 'Face mask' }, { id: 'tongue', name: 'Tongue' }, { id: 'nose', name: 'Clown nose', loud: true },
+  { id: 'cigar', name: 'Cigar' }, { id: 'lips', name: 'Lips' }, { id: 'vamp', name: 'Fangs' },
+];
+
+export const BODIES: CosItem[] = [
+  { id: 'none', name: 'Nothing' },
+  { id: 'scarf', name: 'Scarf' }, { id: 'tie', name: 'Tie' }, { id: 'bowtie', name: 'Bow tie' }, { id: 'belt', name: 'Belt' },
+  { id: 'armor', name: 'Armor' }, { id: 'shirt', name: 'Striped shirt' }, { id: 'apron', name: 'Apron' }, { id: 'medal', name: 'Medal' },
+  { id: 'pearls', name: 'Necklace' }, { id: 'sash', name: 'Sash' }, { id: 'bandolier', name: 'Bandolier' }, { id: 'overalls', name: 'Overalls' },
 ];
 
 export const BACKS: CosItem[] = [
   { id: 'none', name: 'Nothing' },
-  { id: 'cape', name: 'Cape' }, { id: 'backpack', name: 'Backpack' },
-  { id: 'jetpack', name: 'Jetpack' }, { id: 'angel', name: 'Wings' },
-  { id: 'bat', name: 'Bat wings' }, { id: 'shell', name: 'Shell' },
+  { id: 'cape', name: 'Cape' }, { id: 'backpack', name: 'Backpack' }, { id: 'jetpack', name: 'Jetpack', loud: true },
+  { id: 'angel', name: 'Wings', big: true }, { id: 'bat', name: 'Bat wings', big: true }, { id: 'shell', name: 'Shell' },
+  { id: 'sword', name: 'Sword' }, { id: 'cattail', name: 'Cat tail' }, { id: 'devtail', name: 'Devil tail' }, { id: 'fox', name: 'Fox tail' },
+  { id: 'quiver', name: 'Quiver' }, { id: 'guitar', name: 'Guitar' }, { id: 'balloon', name: 'Balloons', loud: true },
+  { id: 'fairy', name: 'Fairy wings', big: true, loud: true }, { id: 'dragon', name: 'Dragon wings', big: true }, { id: 'flag', name: 'Flag' },
+  { id: 'umbrella', name: 'Umbrella', loud: true }, { id: 'plates', name: 'Spikes' },
 ];
 
+export const HANDS: CosItem[] = [
+  { id: 'none', name: 'Bare' },
+  { id: 'boxing', name: 'Boxing' }, { id: 'gloves', name: 'Gloves' }, { id: 'mitts', name: 'Mitts' }, { id: 'bands', name: 'Wristbands' },
+  { id: 'bracelet', name: 'Bracelets' }, { id: 'claws', name: 'Claws' }, { id: 'gauntlet', name: 'Gauntlets' }, { id: 'paws', name: 'Paws' },
+];
+
+export const ITEMS: Record<Slot, CosItem[]> = { hat: HATS, face: FACES, mouth: MOUTHS, body: BODIES, back: BACKS, hands: HANDS };
+
 const has = (list: CosItem[], id: unknown): id is string => typeof id === 'string' && list.some((x) => x.id === id);
+
+export function noTints(): Record<Slot, number> { return { hat: 0, face: 0, mouth: 0, body: 0, back: 0, hands: 0 }; }
 
 // ---- storage ------------------------------------------------------------------------------------
 
 const KEY = 'sealed.look.v1';
 
+/** Checks a look (also an older one that has fewer slots); returns it complete, or null. */
 export function validLook(o: unknown): Look | null {
   const l = o as Partial<Look> | null;
   if (!l || typeof l !== 'object') return null;
   if (!skinById(l.skin) || !has(HATS, l.hat) || !has(FACES, l.face) || !has(BACKS, l.back)) return null;
-  return { skin: l.skin as string, hat: l.hat, face: l.face, back: l.back };
+  const pickOr = (list: CosItem[], v: unknown): string => (has(list, v) ? v : 'none');
+  const tint = noTints();
+  for (const s of SLOTS) { const t = (l.tint as Partial<Record<Slot, number>> | undefined)?.[s]; if (typeof t === 'number' && t >= 0 && t < TINTS.length) tint[s] = t | 0; }
+  return {
+    skin: l.skin as string, hat: l.hat, face: l.face, back: l.back,
+    mouth: pickOr(MOUTHS, l.mouth), body: pickOr(BODIES, l.body), hands: pickOr(HANDS, l.hands), tint,
+  };
 }
 
 /** The look the player saved in the builder, or null (never opened it / storage blocked). */
@@ -64,11 +132,54 @@ export function saveLook(l: Look): void {
 // ---- random -------------------------------------------------------------------------------------
 
 const pick = <T,>(a: T[], rnd: () => number): T => a[Math.floor(rnd() * a.length) % a.length];
-const some = (list: CosItem[], chanceNone: number, rnd: () => number): string => (rnd() < chanceNone ? 'none' : pick(list.slice(1), rnd).id);
 
-/** A random look. `skinPool` limits the body (the bot must differ from the player). */
+function hueOf(c: number): number {
+  const r = ((c >> 16) & 255) / 255; const g = ((c >> 8) & 255) / 255; const b = (c & 255) / 255;
+  const mx = Math.max(r, g, b); const d = mx - Math.min(r, g, b);
+  if (d < 0.04) return -1;
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+const hueGap = (a: number, b: number): number => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+
+/**
+ * A random look that looks designed: 2-4 accessories at most, one loud item, one big head item,
+ * and a colour theme (all tinted items share one swatch that does not blend into the body, or all keep their own colours).
+ * `skinPool` limits the body (the bot must differ from the player).
+ */
 export function randomLook(rnd: () => number = Math.random, skinPool: Skin[] = SKINS): Look {
-  return { skin: pick(skinPool, rnd).id, hat: some(HATS, 0.12, rnd), face: some(FACES, 0.45, rnd), back: some(BACKS, 0.55, rnd) };
+  const skin = pick(skinPool, rnd);
+  const look: Look = { skin: skin.id, hat: 'none', face: 'none', mouth: 'none', body: 'none', back: 'none', hands: 'none', tint: noTints() };
+
+  // How many slots to fill, and which: the hat is the most visible, so it comes first.
+  const n = 2 + Math.floor(rnd() * 3); // 2..4
+  const order: Slot[] = ['hat', ...(['face', 'body', 'back', 'mouth', 'hands'] as Slot[]).sort(() => rnd() - 0.5)];
+  const slots = (rnd() < 0.88 ? order : order.slice(1)).slice(0, n);
+
+  let loud = false; let bigHead = false;
+  for (const s of slots) {
+    for (let tries = 0; tries < 6; tries++) {
+      const it = pick(ITEMS[s].slice(1), rnd);
+      if (it.loud && loud) continue;
+      if (it.big && bigHead && (s === 'hat' || s === 'face' || s === 'mouth')) continue;
+      if (it.loud) loud = true;
+      if (it.big && (s === 'hat' || s === 'face' || s === 'mouth')) bigHead = true;
+      look[s] = it.id;
+      break;
+    }
+  }
+  // Goggles and a hat both sit on the forehead: keep one.
+  if (look.face === 'goggles' && look.hat !== 'none') look.face = 'none';
+
+  // Colour theme: 55% one shared swatch, 45% the items' own colours.
+  if (rnd() < 0.55) {
+    const bh = hueOf(skin.accent);
+    const ok = TINTS.map((t, i) => ({ t, i })).filter(({ t, i }) => i > 0 && (t.mono || bh < 0 || hueGap(t.hue, bh) > 55));
+    const theme = pick(ok, rnd).i;
+    for (const s of SLOTS) if (look[s] !== 'none') look.tint[s] = theme;
+  }
+  return look;
 }
 
 function accentDist(a: Skin, b: Skin): number {
@@ -98,7 +209,7 @@ class Sp {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** A hat that left the head after a kill: a small rigid piece with gravity and tile bounce. */
-export interface HatPiece { x: number; y: number; vx: number; vy: number; a: number; av: number; id: string; f: 1 | -1; k: number; still: boolean; }
+export interface HatPiece { x: number; y: number; vx: number; vy: number; a: number; av: number; id: string; f: 1 | -1; k: number; still: boolean; tint: number; }
 
 /** Spring state of the loose cosmetic parts (tassel, ears, cape). Visual only. */
 export class CosmeticFx {
