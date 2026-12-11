@@ -1,4 +1,4 @@
-import { COLS, DT, EDGE, MOVE, PROP, ROWS, TILE, WORLD_H, WORLD_W } from './constants';
+import { COLS, DT, EDGE, ITEM, MOVE, PROP, ROWS, TILE, WORLD_H, WORLD_W } from './constants';
 import { K, MapData, Orbit, Path, PropDef, kindAt, lineOfSight } from './map';
 import { capsuleDist, healLeech, kill, moveAxis, rand } from './world';
 import type { Player, SimEvent, World } from './world';
@@ -195,17 +195,12 @@ export function tilesHit(map: MapData, x: number, y: number, hw: number, hh: num
   return false;
 }
 
-/** Body ignored by collision queries while it is the one doing the pushing. */
-let ghost: Body | null = null;
-/** True while a body moves a fighter: the fighter then does not push other bodies (no push loops). */
-export let nested = false;
-
-/** First live body overlapping the rect (skip = the moving body itself). */
-export function bodyHit(w: World, x: number, y: number, hw: number, hh: number, skip: Body | null = null): Body | null {
+/** First live body overlapping the rect; skip the mover and, during a shove, its pusher. */
+export function bodyHit(w: World, x: number, y: number, hw: number, hh: number, skip?: Body, pusher?: Body): Body | null {
   const bs = w.props.bodies;
   for (let i = 0; i < bs.length; i++) {
     const b = bs[i];
-    if (!b.alive || b === skip || b === ghost) continue;
+    if (!b.alive || b === skip || b === pusher) continue;
     if (overlap(x, y, hw, hh, b.x, b.y, b.hw, b.hh)) return b;
   }
   return null;
@@ -232,21 +227,33 @@ const pOverlap = (p: Player, x: number, y: number, hw: number, hh: number) => p.
 
 /** Moves fighter p by (dx, dy) as a push from body `by` (the pusher is ignored; the fighter pushes nothing). */
 function shove(w: World, p: Player, dx: number, dy: number, by: Body): void {
-  const g0 = ghost;
-  const n0 = nested;
-  ghost = by;
-  nested = true;
-  if (dx) moveAxis(w, p, dx, 0);
-  if (dy) moveAxis(w, p, 0, dy);
-  ghost = g0;
-  nested = n0;
+  if (dx) moveAxis(w, p, dx, 0, by);
+  if (dy) moveAxis(w, p, 0, dy, by);
+}
+
+type PushUndo = Map<Body, Pick<Body, 'x' | 'y' | 'by'>>;
+
+/** A walking microstep either moves the whole chain and clears the destination, or changes nothing. */
+export function tryWalkPush(w: World, b: Body, dx: number, p: Player, clear: () => boolean): boolean {
+  const undo: PushUndo = new Map();
+  const positions = w.players.map(({ x, y }) => ({ x, y }));
+  let accepted = false;
+  try {
+    accepted = pushBody(w, b, dx, 0, p.id, 0, undefined, undo) && clear();
+    return accepted;
+  } finally {
+    if (!accepted) {
+      for (const [body, pos] of undo) Object.assign(body, pos);
+      w.players.forEach((player, i) => Object.assign(player, positions[i]));
+    }
+  }
 }
 
 /**
  * Moves body b by (dx, dy) if it can: other loose bodies in the way are pushed along (up to 3 deep), fighters in the
  * way are shoved sideways (a body coming down rests on a head instead). Returns false when it stopped early.
  */
-export function pushBody(w: World, b: Body, dx: number, dy: number, by: -1 | 0 | 1, depth = 0): boolean {
+function pushBody(w: World, b: Body, dx: number, dy: number, by: -1 | 0 | 1, depth: number, pusher?: Body, undo?: PushUndo): boolean {
   const steps = Math.max(1, Math.ceil((Math.abs(dx) + Math.abs(dy)) / 4));
   const sx = dx / steps;
   const sy = dy / steps;
@@ -255,10 +262,10 @@ export function pushBody(w: World, b: Body, dx: number, dy: number, by: -1 | 0 |
     const ny = b.y + sy;
     if (tilesHit(w.map, nx, ny, b.hw, b.hh)) return false;
     if (sy > 0 && softCrossRect(w.map, nx, b.hw, b.y + b.hh, ny + b.hh) >= 0) return false;
-    let o = bodyHit(w, nx, ny, b.hw, b.hh, b);
+    let o = bodyHit(w, nx, ny, b.hw, b.hh, b, pusher);
     if (o) {
-      if (!o.dyn || depth >= 3 || !pushBody(w, o, sx, sy, by, depth + 1)) return false;
-      o = bodyHit(w, nx, ny, b.hw, b.hh, b);
+      if (!o.dyn || depth >= 3 || !pushBody(w, o, sx, sy, by, depth + 1, pusher, undo)) return false;
+      o = bodyHit(w, nx, ny, b.hw, b.hh, b, pusher);
       if (o) return false;
     }
     for (const p of w.players) {
@@ -267,6 +274,7 @@ export function pushBody(w: World, b: Body, dx: number, dy: number, by: -1 | 0 |
       shove(w, p, sx, sy < 0 ? sy : 0, b);
       if (pOverlap(p, nx, ny, b.hw, b.hh)) return false;
     }
+    if (undo && !undo.has(b)) undo.set(b, { x: b.x, y: b.y, by: b.by });
     b.x = nx;
     b.y = ny;
     if (by >= 0) b.by = by;
@@ -319,12 +327,9 @@ function bodyHitsPlayer(w: World, b: Body, p: Player, speed: number, dirX: numbe
   p.grounded = false;
   p.lockT = Math.max(p.lockT, 0.12);
   p.hp -= dmg;
+  if (b.by >= 0 && b.by !== p.id) p.sinceFoeHit = 0;
   ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'box' });
-  if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev, { cause: 'world' });
-}
-
-function credit(by: -1 | 0 | 1, victim: 0 | 1): 0 | 1 {
-  return by >= 0 && by !== victim ? (by as 0 | 1) : victim === 0 ? 1 : 0;
+  if (p.hp <= 0) kill(w, p, b.by, p.vx, p.vy, ev, { cause: 'world' });
 }
 
 function stepX(w: World, b: Body, dx: number, ev: SimEvent[]): void {
@@ -486,7 +491,6 @@ function stepKinematic(w: World, k: Body, ev: SimEvent[]): void {
   // Riders: what stands on the top face before the move goes with it.
   const riders: Player[] = w.players.filter((p) => p.alive && Math.abs(p.y + p.hh - top) < 2 && p.x + HW > k.x - k.hw && p.x - HW < k.x + k.hw && p.vy >= -1);
   const bodies = w.props.bodies.filter((b) => b.alive && b.dyn && Math.abs(b.y + b.hh - top) < 2 && b.x + b.hw > k.x - k.hw && b.x - b.hw < k.x + k.hw);
-  const guns = w.guns.filter((g) => g.landed && Math.abs(g.y + 6 - top) < 2 && Math.abs(g.x - k.x) < k.hw);
   k.x = tx;
   k.y = ty;
   for (const p of riders) {
@@ -494,16 +498,7 @@ function stepKinematic(w: World, k: Body, ev: SimEvent[]): void {
     if (dy < 0 && !overlapsAny(w, p.x, k.y - k.hh - p.hh, p.hh)) p.y = k.y - k.hh - p.hh;
     p.grounded = true;
   }
-  for (const b of bodies) {
-    const g0 = ghost;
-    ghost = k;
-    pushBody(w, b, dx, dy, -1, 1);
-    ghost = g0;
-  }
-  for (const g of guns) {
-    g.x += dx;
-    g.y = k.y - k.hh - 6;
-  }
+  for (const b of bodies) pushBody(w, b, dx, dy, -1, 1, k);
   // Whatever the part moved into is pushed out along its motion; a fighter that cannot move is squeezed.
   for (const p of w.players) {
     if (!pOverlap(p, k.x, k.y, k.hw, k.hh)) continue;
@@ -514,12 +509,9 @@ function stepKinematic(w: World, k: Body, ev: SimEvent[]): void {
   }
   for (const b of w.props.bodies) {
     if (!b.alive || !b.dyn || !overlap(b.x, b.y, b.hw, b.hh, k.x, k.y, k.hw, k.hh)) continue;
-    const g0 = ghost;
-    ghost = k;
     const ax = Math.abs(dx) >= Math.abs(dy);
     const need = ax ? (dx > 0 ? k.x + k.hw - (b.x - b.hw) : k.x - k.hw - (b.x + b.hw)) : dy > 0 ? k.y + k.hh - (b.y - b.hh) : k.y - k.hh - (b.y + b.hh);
-    pushBody(w, b, ax ? need + Math.sign(need) * 0.05 : 0, ax ? 0 : need + Math.sign(need) * 0.05, -1, 1);
-    ghost = g0;
+    pushBody(w, b, ax ? need + Math.sign(need) * 0.05 : 0, ax ? 0 : need + Math.sign(need) * 0.05, -1, 1, k);
     if (overlap(b.x, b.y, b.hw, b.hh, k.x, k.y, k.hw, k.hh)) breakBody(w, b, 'break', ev);
   }
 }
@@ -774,7 +766,7 @@ export function explode(w: World, b: Body, ev: SimEvent[]): void {
   blastAt(w, b.x, b.y, PROP.blastR, b.by, ev);
 }
 
-export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 1, ev: SimEvent[], damageMul = 1, knockMul = 1, rebound = false): void {
+export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 1, ev: SimEvent[], damageMul = 1, knockMul = 1, rebound = false, ranged = false): void {
   const b = { x, y, by };
   ev.push({ t: 'explode', x: b.x, y: b.y, r: R });
   for (const p of w.players) {
@@ -793,9 +785,10 @@ export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 
     p.lockT = Math.max(p.lockT, 0.15);
     const dmg = blocked ? 0 : Math.round(PROP.blastMin + (PROP.blastMax - PROP.blastMin) * f) * damageMul;
     p.hp -= dmg;
+    if (b.by >= 0 && b.by !== p.id) p.sinceFoeHit = 0;
     healLeech(w, b.by, p.id, dmg);
     ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'blast' });
-    if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev, { cause: 'blast', rebound });
+    if (p.hp <= 0) kill(w, p, b.by, p.vx, p.vy, ev, { cause: 'blast', rebound, ranged });
   }
   for (const o of w.props.bodies) {
     if (!o.alive || !o.dyn) continue;
@@ -893,10 +886,17 @@ function stepRain(w: World): void {
 /** One fixed step of every moving part (before the fighters move). */
 export function stepProps(w: World, ev: SimEvent[]): void {
   const ps = w.props;
+  const gunRiders = w.guns.flatMap(g => {
+    if (!g.landed) return [];
+    const feet = g.y + ITEM.halfH;
+    const b = bodyAtPoint(w, g.x, feet + 1);
+    return b && Math.abs(b.y - b.hh - feet) < 2.5 ? [{ g, b, x: b.x }] : [];
+  });
   stepRain(w);
   for (const b of ps.bodies) if (b.alive && !b.dyn) stepKinematic(w, b, ev);
-  // Loose bodies bottom first, so a support has moved before what rests on it reads its speed.
-  const loose = ps.bodies.filter((b) => b.alive && b.dyn).sort((a, b) => b.y + b.hh - (a.y + a.hh) || a.id - b.id);
+  // Bottom first, then centre-out: the same crate in a mirrored stack moves at the same priority.
+  const loose = ps.bodies.filter((b) => b.alive && b.dyn).sort((a, b) => b.y + b.hh - (a.y + a.hh) ||
+    Math.abs(a.x - WORLD_W / 2) - Math.abs(b.x - WORLD_W / 2) || a.id - b.id);
   for (const b of loose) {
     if (!b.alive) continue;
     unstickBody(w, b);
@@ -904,6 +904,15 @@ export function stepProps(w: World, ev: SimEvent[]): void {
   }
   stepCrumble(w, ev);
   stepHazards(w, ev);
+  for (const { g, b, x } of gunRiders) {
+    if (!b.alive || !g.landed) continue;
+    const nx = g.x + b.x - x;
+    const ny = b.y - b.hh - ITEM.halfH;
+    if (!tilesHit(w.map, nx, ny, 0, ITEM.halfH)) {
+      g.x = nx;
+      g.y = ny;
+    } else g.landed = false;
+  }
   if (ps.bodies.length > 64 || ps.bodies.some((b) => !b.alive)) ps.bodies = ps.bodies.filter((b) => b.alive);
 }
 

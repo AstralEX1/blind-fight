@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#2b2e3b" />
-    <title>Sealed Rounds · MVP</title>
+    <title>BLIND FIGHT</title>
   </head>
   <body>
     <div id="game"></div>
@@ -38,8 +38,10 @@
     </div>
 
     <section id="screen-start" class="screen" hidden>
-      <h1 class="logo">ROUNDS<span>sealed</span></h1>
-      <p class="sub">1v1 · first to 5 rounds · loser picks a card</p>
+      <h1 class="logo">BLIND FIGHT<span id="bf-title-ledger">secret builds</span></h1>
+      <p class="sub bf-pitch">1v1 shooter against a bot. Six fights, a card draft between them. Some of your cards are sealed: only you can read them, and the ledger counts them at the end.</p>
+      <p class="bf-practice" id="bf-practice"></p>
+      <ul id="bf-setup" class="bf-setup" aria-live="polite"></ul>
       <div class="row">
         <select id="difficulty" class="select" aria-label="Bot difficulty"><option value="easy" selected>Bot: easy</option><option value="normal">Bot: normal</option><option value="hard">Bot: hard</option></select>
         <button id="stake-toggle" class="toggle" aria-pressed="false"><i></i><span id="stake-label">No stake</span></button>
@@ -66,7 +68,7 @@
       <button id="btn-jump" class="tbtn">JUMP</button>
       <button id="btn-block" class="tbtn">BLOCK</button>
     </div>
-    <div id="rotate">Rotate your phone</div>
+    <section id="rotate" role="status" hidden><strong>Rotate your phone</strong><span>Turn to landscape to continue the fight.</span></section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

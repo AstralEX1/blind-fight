@@ -1,78 +1,90 @@
 {
- "version": "cards-v1",
- "status": "PROVISIONAL: all numbers to be tuned by A5 (simulation + playtest)",
+ "version": "cards-v2.1",
+ "status": "PROVISIONAL v2.1 (2026-12-11): owner decisions D1-D4 applied (PLAN.md D-log); Upgrade/Curse numbers from A5 pass 2 (BALANCE.md P2.7); re-check in pass 3",
  "source": "context/10-build/cards/CARDS.md",
- "killFactEncoding": "per kill: killer seat (public) + uint16 mask, bits 0-9 below. No cause bit set = gunshot. Self-kills (killer == victim) are reported with mask 0 and ignored. A Phoenix revive is not a kill. Max 4 kill records per round report.",
+ "killFactEncoding": "Wire format (contracts/docs/WIRE.md): one uint16 word per death, in the order the deaths happened. Bits 0-9 = kill-fact mask (bits below); bits 10-13 = reserved, must be 0; bit 14 = selfOut; bit 15 = killer seat credited with the round point (0 = seat A, 1 = seat B; the victim is the other seat). A credited kill has bit 14 = 0; its facts may be 0 (a plain gunshot with no fact) and it still sets lastKiller. No cause bit set = gunshot. A self-kill (killer == victim) or SELF-OUT (arena death with no foe hit in the last 3.0 s) has bit 14 = 1 and facts = 0: the foe named in bit 15 gets the round point, no secret card or hint counts it, and lastKiller does not change; facts other than 0 with bit 14 = 1 revert BadReport. A Phoenix revive is not a death and makes no record. A same-step double kill makes two records. Max 4 kill records per round report. All facts read the state at the START of the kill step (before the killing hit moves anyone).",
  "killFacts": [
   {
    "id": "MELEE",
    "bit": 0,
    "rule": "The killing damage came from a fist or a sword.",
-   "detail": "Fist punch or sword swing; the weapon in hand at the hit is used, not the last gun held.",
-   "estimatedPerKillRate": 0.12
+   "detail": "Unchanged. Weapon in hand at the hit.",
+   "measuredPerKillRate": 0.175,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "BLAST",
    "bit": 1,
    "rule": "The killing damage came from an explosion.",
-   "detail": "Rocket, grenade, barrel, or the Boom upgrade's impact explosion.",
-   "estimatedPerKillRate": 0.1
+   "detail": "Unchanged: rocket, grenade, barrel, Boom upgrade. Rare without an explosive (0.8%); never the only way to complete a card.",
+   "measuredPerKillRate": 0.008,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "WORLD",
    "bit": 2,
-   "rule": "The killing damage came from the arena, not from a weapon.",
-   "detail": "Screen edge, lava, spikes, saw, laser, crushing or flying body, slab, bar. Credited to the opponent (existing rule).",
-   "estimatedPerKillRate": 0.33
+   "rule": "The foe knocked the victim into the arena: an arena death with a foe hit in the last 3.0 s.",
+   "detail": "Arena = screen edge, lava, spikes, saw, laser, crush, ball, slab, bar. 'Foe hit' = any damage or knockback from the foe (bullet, pellet, punch, sword, blast, Shockwave push, reflected bullet). An arena death with no foe hit in 3.0 s is a SELF-OUT: mask 0.",
+   "measuredPerKillRate": 0.174,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "CLOSE",
    "bit": 3,
-   "rule": "Killer and victim were close: centres at most 240 px (6 tiles) apart.",
-   "detail": "Measured centre to centre at the kill tick.",
-   "estimatedPerKillRate": 0.32
+   "rule": "Point-blank: killer and victim centres at most 64 px apart (one body height). Not set on arena deaths.",
+   "detail": "Measured centre to centre at the START of the kill step.",
+   "measuredPerKillRate": 0.298,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "LONG",
    "bit": 4,
-   "rule": "Killer and victim were far: centres at least 640 px (16 tiles, half the screen) apart.",
-   "detail": "Measured centre to centre at the kill tick.",
-   "estimatedPerKillRate": 0.09
+   "rule": "Ranged: a bullet, pellet, rocket or grenade kill from at least 120 px (3 tiles, about two body heights). Not set on melee or arena deaths.",
+   "detail": "Label in the UI: 'from range'. Measured at the START of the kill step.",
+   "measuredPerKillRate": 0.156,
+   "label": "ranged",
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "VICTIM_AIR",
    "bit": 5,
-   "rule": "The victim was in the air (not grounded) when it died.",
-   "detail": "Player.grounded == false at the kill tick. Wall sliding counts as in the air.",
-   "estimatedPerKillRate": 0.47
+   "rule": "The victim had been off the ground for at least 0.25 s, not wall sliding, at the start of the kill step.",
+   "detail": "Pre-step state: the killing hit itself does not count as lifting the victim.",
+   "measuredPerKillRate": 0.336,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "KILLER_AIR",
    "bit": 6,
-   "rule": "The killer was in the air (not grounded) at the kill.",
-   "detail": "Player.grounded == false at the kill tick, also when the killer is already dead (trade).",
-   "estimatedPerKillRate": 0.33
+   "rule": "The killer had been off the ground for at least 0.25 s, not wall sliding, at the start of the kill step.",
+   "detail": "Pre-step state.",
+   "measuredPerKillRate": 0.313,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "REBOUND",
    "bit": 7,
-   "rule": "The killing projectile had bounced off a wall, or a block reflected it.",
-   "detail": "Bullet, pellet or rocket with bounced == true or reflected == true. A grenade's normal floor bounce does not count.",
-   "estimatedPerKillRate": 0.07
+   "rule": "The killing bullet or pellet had bounced off a wall, or a block reflected it.",
+   "detail": "Unchanged. Needs a 'reflected' flag on projectiles. Rare without Ricochet (2.5%); never the only way to complete a card.",
+   "measuredPerKillRate": 0.025,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "BLOCK",
    "bit": 8,
-   "rule": "The killer's block was active or ended at most 1.0 s before the kill.",
-   "detail": "Player.sinceBlock <= 1.0 (existing AFTER_BLOCK_WINDOW).",
-   "estimatedPerKillRate": 0.25
+   "rule": "The killer's block was active or ended at most 3.0 s before the kill.",
+   "detail": "sinceBlock <= 3.0 (was 1.0).",
+   "measuredPerKillRate": 0.327,
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   },
   {
    "id": "FLAWLESS",
    "bit": 9,
-   "rule": "The killer was at full health at the kill.",
-   "detail": "killer.hp >= killer.stats.maxHp. A Phoenix revive does not restore full health.",
-   "estimatedPerKillRate": 0.28
+   "rule": "Barely hurt: the killer has lost at most 35 HP (one hit) at the kill.",
+   "detail": "killer.maxHp - killer.hp <= 35. Absolute HP, so Huge and Glass Bones do not move the line. Label in the UI: 'taken at most one hit'.",
+   "measuredPerKillRate": 0.28,
+   "label": "barely hurt",
+   "rateSource": "A5 pass-1 raw records (main, 28,327 kills) re-evaluated with v2 rules by cards/v2_analysis.py; self-outs count in the denominator"
   }
  ],
  "scoring": {
@@ -85,11 +97,10 @@
   "missionCap": 3,
   "missionCapSabotaged": 1,
   "bountyBonus": 1,
-  "allInFail": 4,
+  "allInFail": 2,
   "comeback": 4,
   "finalBlow": 3,
-  "cleanSheet": 4,
-  "jackpotMax": 7,
+  "cleanSheet": 5,
   "safetyNet": 3,
   "copycat": 2,
   "tieBreak": [
@@ -97,7 +108,11 @@
    "winner of round 6"
   ],
   "total": "total[p] = roundWin*wins[p] + vuln[p] + mission[p] + bonus[p]",
-  "note": "roundWin trades hidden share against how often the fight winner loses; toy sweep in CARDS.md §6.3 (toy_model.py sweep)"
+  "note": "v2: hidden points come only from kills the foe caused (self-outs carry mask 0).",
+  "roundWinStatus": "DECIDED by owner (PLAN.md D2, 2026-12-11); hidden-share target about 45%",
+  "cleanSheetMaxHits": 1,
+  "jackpot": 4,
+  "allInWindow": "round 6 only"
  },
  "draft": {
   "vulnerability": {
@@ -117,7 +132,8 @@
    "rule": "secret pick; same pick = public BURN, each seat gets a hidden replacement from the reserve",
    "rand": "FHE.randEuint8(4) per seat, drawn at setup for both seats every match (constant work)",
    "poolSource": "seed shuffle: first 4 shown, last 4 reserve; or r=FHE.randEuint8(8), shown={r,r+1,r+3,r+4}, reserve={r+2,r+5,r+6,r+7} mod 8",
-   "activeFrom": "round 2 fight"
+   "activeFrom": "round 2 fight",
+   "botNote": "bot styles: careful = Skeet, Trick Shot, Riposte, Untouched; aggressive = Dive Bomb, Brawler, No Bullets, Daredevil"
   },
   "upgrade": {
    "rounds": [
@@ -143,7 +159,7 @@
    "catalogue": 8,
    "shown": 4,
    "rule": "secret pick; same pick = public BURN, neither gets it",
-   "rand": "pool from seed shuffle; Jackpot roll FHE.randEuint8(8) per seat at setup",
+   "rand": "pool from seed; Jackpot coin FHE.randEbool() per seat at setup",
    "activeFrom": "settlement; reads the whole match"
   },
   "bot": {
@@ -177,7 +193,7 @@
    "visibility": "secret",
    "dealIndex": 1,
    "name": "Glass Jaw",
-   "text": "Dying up close pays your foe.",
+   "text": "Dying point-blank pays your foe.",
    "pattern": {
     "anyOf": [
      "CLOSE"
@@ -194,15 +210,16 @@
    "visibility": "secret",
    "dealIndex": 2,
    "name": "Vertigo",
-   "text": "Dying to the arena pays your foe.",
+   "text": "Dying in the air or to the arena pays your foe.",
    "pattern": {
     "anyOf": [
-     "WORLD"
+     "WORLD",
+     "VICTIM_AIR"
     ]
    },
    "evaluatedOn": "victim",
    "payout": "vulnHit to the killer per matching kill (settlement)",
-   "fun": "Edges, lava and saws become scary for you; the foe starts pushing you toward them.",
+   "fun": "Falling is your fear: edges, lava and long jumps. Overlaps Clipped Wings, so a ● on an air kill does not prove which.",
    "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
   },
   {
@@ -210,17 +227,18 @@
    "category": "vulnerability",
    "visibility": "secret",
    "dealIndex": 3,
-   "name": "Brittle",
-   "text": "Dying to a punch, blade or blast pays your foe.",
+   "name": "Bulletproof",
+   "text": "Dying to anything but a bullet pays your foe.",
    "pattern": {
     "anyOf": [
      "MELEE",
-     "BLAST"
+     "BLAST",
+     "WORLD"
     ]
    },
    "evaluatedOn": "victim",
    "payout": "vulnHit to the killer per matching kill (settlement)",
-   "fun": "Fear of swords and rockets: you start ignoring those weapon drops, which is a tell.",
+   "fun": "Ironic name, one rule to read: fists, swords, blasts and ring-outs hurt you. You avoid melee range and edges.",
    "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
   },
   {
@@ -229,16 +247,17 @@
    "visibility": "secret",
    "dealIndex": 4,
    "name": "Blindside",
-   "text": "Dying to a long shot or ricochet pays your foe.",
+   "text": "Dying to a ranged shot, ricochet or the arena pays.",
    "pattern": {
     "anyOf": [
      "LONG",
-     "REBOUND"
+     "REBOUND",
+     "WORLD"
     ]
    },
    "evaluatedOn": "victim",
    "payout": "vulnHit to the killer per matching kill (settlement)",
-   "fun": "You hug the foe and avoid open lanes; Ricochet and Railgun users hunt you.",
+   "fun": "The kill you never saw coming. You hug the foe; Railgun and Ricochet users hunt you.",
    "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
   },
   {
@@ -247,7 +266,7 @@
    "visibility": "secret",
    "dealIndex": 5,
    "name": "Outclassed",
-   "text": "Dying to an unhurt foe pays your foe.",
+   "text": "Dying to a barely hurt foe pays your foe.",
    "pattern": {
     "anyOf": [
      "FLAWLESS"
@@ -264,7 +283,7 @@
    "visibility": "secret",
    "dealIndex": 6,
    "name": "Parried",
-   "text": "Dying right after your foe blocks pays them.",
+   "text": "Dying within 3 s after your foe blocks pays them.",
    "pattern": {
     "anyOf": [
      "BLOCK"
@@ -334,7 +353,7 @@
    "visibility": "secret",
    "dealIndex": 2,
    "name": "Brawler",
-   "text": "Kill with a punch, a blade or up close.",
+   "text": "Kill with melee or point-blank.",
    "pattern": {
     "anyOf": [
      "MELEE",
@@ -352,18 +371,19 @@
    "category": "mission",
    "visibility": "secret",
    "dealIndex": 3,
-   "name": "Ring Out",
-   "text": "Kill with the arena or an explosion.",
+   "name": "No Bullets",
+   "text": "Kill with anything but a bullet.",
    "pattern": {
     "anyOf": [
-     "WORLD",
-     "BLAST"
+     "MELEE",
+     "BLAST",
+     "WORLD"
     ]
    },
    "evaluatedOn": "killer",
    "botStyle": "aggressive",
    "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
-   "fun": "Knock the foe into lava, edges and saws; Stick Fight's best kills.",
+   "fun": "Fists, swords, rockets and ring-outs. Mirror of Bulletproof; overlaps Brawler on melee and Daredevil on the arena.",
    "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
   },
   {
@@ -372,18 +392,18 @@
    "visibility": "secret",
    "dealIndex": 4,
    "name": "Trick Shot",
-   "text": "Kill with a ricochet, blast or long shot.",
+   "text": "Kill from range, from mid-air or with a ricochet.",
    "pattern": {
     "anyOf": [
-     "REBOUND",
      "LONG",
-     "BLAST"
+     "KILLER_AIR",
+     "REBOUND"
     ]
    },
    "evaluatedOn": "killer",
    "botStyle": "careful",
    "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
-   "fun": "Bank shots and rockets from afar; overlaps Ring Out on blasts.",
+   "fun": "Show-off shots. Ricochet only adds to it; range and air kills complete it without any Upgrade.",
    "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
   },
   {
@@ -392,10 +412,11 @@
    "visibility": "secret",
    "dealIndex": 5,
    "name": "Riposte",
-   "text": "Kill within 1 s after you block.",
+   "text": "Kill within 3 s after you block.",
    "pattern": {
     "anyOf": [
-     "BLOCK"
+     "BLOCK",
+     "REBOUND"
     ]
    },
    "evaluatedOn": "killer",
@@ -409,17 +430,18 @@
    "category": "mission",
    "visibility": "secret",
    "dealIndex": 6,
-   "name": "Flawless",
-   "text": "Kill while you are at full health.",
+   "name": "Untouched",
+   "text": "Kill from range or after at most one hit taken.",
    "pattern": {
     "anyOf": [
-     "FLAWLESS"
+     "FLAWLESS",
+     "LONG"
     ]
    },
    "evaluatedOn": "killer",
    "botStyle": "careful",
    "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
-   "fun": "Patient, clean play; the first hit you take kills the plan for that fight.",
+   "fun": "Patient play: keep your distance and your health. Overlaps Trick Shot on range.",
    "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
   },
   {
@@ -428,17 +450,17 @@
    "visibility": "secret",
    "dealIndex": 7,
    "name": "Daredevil",
-   "text": "Kill up close or while in the air.",
+   "text": "Kill in mid-air, or knock your foe into the arena.",
    "pattern": {
     "anyOf": [
-     "CLOSE",
-     "KILLER_AIR"
+     "KILLER_AIR",
+     "WORLD"
     ]
    },
    "evaluatedOn": "killer",
    "botStyle": "aggressive",
    "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
-   "fun": "Wild style; overlaps Brawler and Dive Bomb so it hides well.",
+   "fun": "Jump in, push out. Overlaps Dive Bomb and No Bullets.",
    "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
   },
   {
@@ -483,9 +505,9 @@
    "dealIndex": 2,
    "inDealTable": true,
    "name": "Leech",
-   "text": "Hits heal you for half the damage.",
+   "text": "Hits heal you for a third of the damage.",
    "params": {
-    "leech": 0.5
+    "leech": 0.33
    },
    "engine": "draft-port",
    "feedsFacts": "FLAWLESS",
@@ -660,15 +682,16 @@
    "dealIndex": 12,
    "inDealTable": true,
    "name": "Phoenix",
-   "text": "Once per fight, revive at half health.",
+   "text": "One revive per fight at 30% health, but -35% max health.",
    "params": {
     "revive": 1,
-    "reviveHp": 0.5,
-    "reviveInvuln": 0.6
+    "reviveHp": 0.3,
+    "reviveInvuln": 0.3,
+    "maxHpMul": 0.65
    },
    "engine": "draft-port",
    "feedsFacts": "-",
-   "fun": "Second life per fight; the foe must kill you twice.",
+   "fun": "Second life with a visible price: a short health bar. The 0.3 s revive flash shows the foe it came back. v2.1: pass 2 measured 76% fight win at v2 numbers.",
    "reference": "ROUNDS Phoenix, Vampire Survivors Tirajisu"
   },
   {
@@ -679,14 +702,15 @@
    "dealIndex": 13,
    "inDealTable": true,
    "name": "Huge",
-   "text": "+50% health, but a bigger body.",
+   "text": "+20% health, but bigger and slower.",
    "params": {
-    "hpMul": 1.5,
-    "bodyScale": 1.3
+    "hpMul": 1.2,
+    "bodyScale": 1.3,
+    "speedMul": 0.9
    },
    "engine": "draft-port",
-   "feedsFacts": "FLAWLESS",
-   "fun": "Tank; visible at once.",
+   "feedsFacts": "-",
+   "fun": "Tank; the bigger body is the visible cost. v2.1: pass 2 measured 61% fight win at hpMul 1.25.",
    "reference": "ROUNDS Huge"
   },
   {
@@ -697,9 +721,9 @@
    "dealIndex": 14,
    "inDealTable": true,
    "name": "Haymaker",
-   "text": "Punches and swords hit twice as hard.",
+   "text": "Punches and swords hit 50% harder.",
    "params": {
-    "meleeDmgMul": 2
+    "meleeDmgMul": 1.5
    },
    "engine": "new-small",
    "feedsFacts": "MELEE",
@@ -870,9 +894,9 @@
    "visibility": "public",
    "dealIndex": 0,
    "name": "Glass Bones",
-   "text": "-30% max health.",
+   "text": "-20% max health.",
    "params": {
-    "maxHpMul": 0.7
+    "maxHpMul": 0.8
    },
    "engine": "main",
    "fun": "Every fight is shorter for you; a clear, fair weakness.",
@@ -912,12 +936,12 @@
    "visibility": "public",
    "dealIndex": 3,
    "name": "Kickback",
-   "text": "Your shots push you back twice as hard.",
+   "text": "Your shots push you back three times as hard.",
    "params": {
-    "recoilMul": 2
+    "recoilMul": 3
    },
    "engine": "new-small",
-   "fun": "Funny near edges; shooting can ring yourself out.",
+   "fun": "Shooting near an edge can throw you out (a self-out: the foe gets the round, no secret pays).",
    "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
   },
   {
@@ -926,12 +950,13 @@
    "visibility": "public",
    "dealIndex": 4,
    "name": "Small Mag",
-   "text": "-1 bullet in every magazine.",
+   "text": "Every magazine holds half the bullets.",
    "params": {
-    "ammo": "-1"
+    "ammoMul": 0.5,
+    "ammoMin": 1
    },
-   "engine": "main",
-   "fun": "Pistol drops to 2 shots; every miss hurts.",
+   "engine": "new-small",
+   "fun": "Hits every gun, not only the pistol (pass 1: ammo -1 had no effect).",
    "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
   },
   {
@@ -940,9 +965,9 @@
    "visibility": "public",
    "dealIndex": 5,
    "name": "Rusty Shield",
-   "text": "Block recharges 50% slower.",
+   "text": "Block takes twice as long to recharge.",
    "params": {
-    "blockCdMul": 1.5
+    "blockCdMul": 2
    },
    "engine": "new-small",
    "fun": "Fewer blocks; you must dodge more.",
@@ -954,12 +979,12 @@
    "visibility": "public",
    "dealIndex": 6,
    "name": "Sluggish",
-   "text": "Run 20% slower.",
+   "text": "Run 30% slower.",
    "params": {
-    "speedMul": 0.8
+    "speedMul": 0.7
    },
    "engine": "main",
-   "fun": "Harder to chase or flee; readable at once.",
+   "fun": "People chase, flee and long-jump with run speed; bots do not (pass 2: no bot effect). Kept for playtest.",
    "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
   },
   {
@@ -1009,10 +1034,10 @@
    "dealIndex": 2,
    "inDealTable": true,
    "name": "All In",
-   "text": "Mission pays double. No Mission kill: foe gets +4.",
-   "scoreFormula": "mission[p] *= select(isHeld(p,ALL_IN), 2, 1); bonus[q] += select(isHeld(p,ALL_IN) AND missionKills[p] == 0, allInFail, 0)",
-   "fheNote": "no subtraction: the penalty is paid to the foe",
-   "fun": "Big swing; drafted in round 6 when you already know your Mission progress.",
+   "text": "Mission kill in round 6: Mission x2. Else foe +2.",
+   "scoreFormula": "r6Kills[p] counts p's Mission kills in round 6 only (round is public, so the report step adds hitM only when round == 6); ok[p] = ge(r6Kills[p], 1); mission[p] *= select(isHeld(p,ALL_IN) AND ok[p], 2, 1); bonus[q] += select(isHeld(p,ALL_IN) AND NOT ok[p], allInFail, 0)",
+   "fheNote": "one extra euint8 counter per seat, updated only in the round-6 report; no subtraction",
+   "fun": "A live bet on the final fight, made with the knowledge of your Mission. The foe does not know why you suddenly play differently.",
    "reference": "arch §4.3; poker all-in"
   },
   {
@@ -1061,10 +1086,10 @@
    "dealIndex": 6,
    "inDealTable": true,
    "name": "Clean Sheet",
-   "text": "+4 if your Vulnerability is never hit.",
-   "scoreFormula": "bonus[p] += select(isHeld(p,CLEAN_SHEET) AND hitsOn[p] == 0, cleanSheet, 0)",
+   "text": "+5 if your Vulnerability is hit at most once.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,CLEAN_SHEET) AND le(hitsOn[p], 1), cleanSheet, 0)",
    "fheNote": "hitsOn[p] is encrypted; eq + and + select",
-   "fun": "You know from the hints whether it is still clean: a safe pick or a bluff.",
+   "fun": "You know how often you were hit (the victim's notice). Zero or one hit after 5 rounds: a safe pick or a bluff.",
    "reference": "Slay the Spire 'no damage' style goals"
   },
   {
@@ -1074,9 +1099,9 @@
    "dealIndex": 7,
    "inDealTable": true,
    "name": "Jackpot",
-   "text": "Gain 0 to 7 points, rolled on chain.",
-   "scoreFormula": "bonus[p] += select(isHeld(p,JACKPOT), jackpotRoll[p], 0); jackpotRoll = FHE.randEuint8(8) drawn at setup",
-   "fheNote": "shows on-chain randomness (Fairness criterion)",
+   "text": "50% chance of +4, flipped on chain.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,JACKPOT) AND jackpotCoin[p], jackpot, 0); jackpotCoin = FHE.randEbool() drawn at setup",
+   "fheNote": "randEbool, no bound needed; listed on /verify (Fairness criterion)",
    "fun": "Pure gamble; the roll is fixed at match start and listed on /verify.",
    "reference": "Balatro / Brotato luck items"
   },

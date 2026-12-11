@@ -53,7 +53,6 @@ export interface MatchOptions {
 
 export type Picks = [number | null | undefined, number | null | undefined];
 
-const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
 
 export class Match {
   readonly seed: number;
@@ -74,6 +73,8 @@ export class Match {
   private battlePts: [number, number] = [0, 0];
   private firstScorer: Seat | null = null;
   private roundRecords: KillRecord[] = [];
+  private battlesPlayed = 0;
+  get nextBattleNumber(): number { return this.battlesPlayed + 1; }
   private readonly botRng: [() => number, () => number];
   private readonly view: Set<Seat>;
   private readonly ledger: SecretLedger;
@@ -184,6 +185,7 @@ export class Match {
    */
   async recordBattle(b: BattleResult): Promise<Seat | null> {
     if (this.phase !== 'fight') throw new Error('not in a fight');
+    this.battlesPlayed++;
     for (const r of b.records) {
       this.roundRecords.push(r);
       this.killLog.push({ round: this.round, record: r });
@@ -203,8 +205,7 @@ export class Match {
 
   private async endRound(winner: Seat): Promise<void> {
     const round = this.round;
-    // Self-kills are reported as a record of the foe with mask 0 (the contract ignores them; the foe is credited).
-    const packed = this.roundRecords.map((r) => packRecord(r.killer === r.victim ? { killer: other(r.victim), mask: 0 } : r));
+    const packed = this.roundRecords.map(packRecord);
     await this.ledger.reportFight(round, packed);
     for (const s of this.view) {
       for (const h of await this.ledger.hintsOf(s, round)) {

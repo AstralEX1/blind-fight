@@ -164,7 +164,8 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
 
 export function magazine(kind: WeaponId, stats: Stats): number {
   const ammo = WEAPONS[kind].ammo;
-  return Math.min(Math.ceil(ammo * stats.ammo / GUN.ammo), kind === 'pistol' ? Infinity : Math.floor(ammo * 1.5));
+  const adjusted = Math.min(ammo * stats.ammo / GUN.ammo, kind === 'pistol' ? Infinity : Math.floor(ammo * 1.5));
+  return Math.max(stats.ammoMin, Math.ceil(adjusted * stats.ammoMul));
 }
 
 /** Gun items that fall into the arena. */
@@ -186,6 +187,8 @@ export interface Stats {
   damageMul: number;
   bounces: number;
   ammo: number;
+  ammoMul: number;
+  ammoMin: number;
   reloadMul: number;
   speedMul: number;
   maxHp: number;
@@ -243,12 +246,14 @@ export function baseStats(): Stats {
     damageMul: 1,
     bounces: 0,
     ammo: GUN.ammo,
+    ammoMul: 1,
+    ammoMin: 1,
     reloadMul: 1,
     speedMul: 1,
     maxHp: MOVE.hp,
     bulletSpeedMul: 1,
     knockMul: 1,
-    airJumps: 0, // extra jumps from cards; base game has one stored jump
+    airJumps: 1, // base double jump (Alex 2026-12-11); cards may add more
     extraShots: 0, spreadDeg: 0, bulletScale: 1, bulletGravityMul: 1,
     explodeR: 0, explodeDmg: 0, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0,
     growRate: 0, growCap: 1, drill: false, leech: 0, homing: 0,

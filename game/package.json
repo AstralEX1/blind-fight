@@ -10,12 +10,14 @@
     "typecheck": "tsc --noEmit",
     "test:cards": "tsx scripts/cards-test.ts",
     "test:killfacts": "tsx scripts/killfacts-test.ts",
-    "test:match": "tsx scripts/match-test.ts"
+    "test:match": "tsx scripts/match-test.ts",
+    "test:journey": "tsx scripts/journey.ts"
   },
   "dependencies": {
     "phaser": "^4.2.1"
   },
   "devDependencies": {
+    "playwright": "^1.66.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.4.2"

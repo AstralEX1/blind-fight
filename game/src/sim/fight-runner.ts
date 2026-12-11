@@ -9,8 +9,18 @@ import type { BattleResult } from './match';
 
 export const BATTLE_TIMEOUT_S = 60;
 
-export function playBattle(map: MapData, stats: [Stats, Stats], seed: number, skill: [Difficulty, Difficulty] = ['normal', 'normal']): BattleResult {
-  const w = makeWorld(map, stats, seed);
+/** Seat 0 starts left on odd battles and right on even battles. Stats and IDs stay with their seats. */
+export function makeBattleWorld(map: MapData, stats: [Stats, Stats], seed: number, battleNumber: number) {
+  const left = map.spawns[0].x <= map.spawns[1].x ? 0 : 1;
+  const firstSpawn = battleNumber % 2 === 1 ? left : (1 - left) as 0 | 1;
+  const w = makeWorld(map, stats, seed, firstSpawn);
+  w.players[0].aim = battleNumber % 2 === 1 ? 0 : Math.PI;
+  w.players[1].aim = battleNumber % 2 === 1 ? Math.PI : 0;
+  return w;
+}
+
+export function playBattle(map: MapData, stats: [Stats, Stats], seed: number, skill: [Difficulty, Difficulty] = ['normal', 'normal'], battleNumber = 1): BattleResult {
+  const w = makeBattleWorld(map, stats, seed, battleNumber);
   const bots = [new Bot(0, seed * 2 + 1, BOT_PRESETS[skill[0]]), new Bot(1, seed * 2 + 2, BOT_PRESETS[skill[1]])];
   const maxSteps = Math.round(BATTLE_TIMEOUT_S / DT);
   for (let i = 0; i < maxSteps; i++) {

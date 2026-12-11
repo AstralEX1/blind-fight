@@ -3,7 +3,7 @@ import { baseStats, BLOCK, COLS, DT, GUN, magazine, PROP, TILE } from '../src/si
 import { parseMap, withRules } from '../src/sim/map';
 import { blastAt } from '../src/sim/props';
 import { grenadeAim, safeRecoil } from '../src/sim/bot-weapons';
-import { IDLE_INPUT, makeWorld, step } from '../src/sim/world';
+import { IDLE_INPUT, makeWorld, step, winnerOf } from '../src/sim/world';
 import type { World } from '../src/sim/world';
 
 const map = parseMap('weapon lab', [...Array(16).fill('.'.repeat(32)), '....A.....................B.....', '#'.repeat(32)]);
@@ -214,4 +214,48 @@ assert.ok(grenadeAim(grenadier, lobber, mark, 1)! < 0);
 mark.x = lobber.x + 450;
 assert.equal(grenadeAim(grenadier, lobber, mark, 1), null);
 console.log('PASS  review P2: separated RNG, seeded pickup ties, ammo/knock caps, and bot reach/recoil checks');
+const mutualRocket = (seed: number) => {
+  const w = makeWorld(map, [baseStats(), baseStats()], seed);
+  for (const p of w.players) {
+    p.hp = 1;
+    w.bullets.push({ id: p.id + 1, owner: p.id === 0 ? 1 : 0, kind: 'rocket', weapon: 'rocket', x: p.x, y: p.y,
+      vx: 0, vy: 0, gravity: 0, bounces: 0, bounced: false, life: DT / 2, damage: 100, knock: 100 });
+  }
+  assert.equal(tick(w).filter(e => e.t === 'death').length, 2);
+  assert.equal(w.players[0].deadAt, w.players[1].deadAt);
+  const winner = winnerOf(w);
+  assert.equal(winnerOf(w), winner);
+  return winner;
+};
+const rocketWinners = Array.from({ length: 12 }, (_, i) => mutualRocket(i));
+assert.deepEqual(rocketWinners, Array.from({ length: 12 }, (_, i) => mutualRocket(i)));
+assert.deepEqual(new Set(rocketWinners), new Set([0, 1]));
+console.log('PASS  simultaneous rocket KOs score with a reproducible seed, not seat order');
+
+for (const seat of [0, 1] as const) {
+  const w = lab();
+  const blade = w.players[seat], sniper = w.players[1 - seat];
+  const dir = seat === 0 ? 1 : -1;
+  blade.x = seat === 0 ? 600 : 680;
+  sniper.x = seat === 0 ? 900 : 380;
+  Object.assign(blade, { weapon: 'sword', ammo: 2, punchDir: seat === 0 ? 0 : Math.PI, punchT: DT / 2 });
+  w.bullets.push({ id: 1, owner: sniper.id, kind: 'bullet', weapon: 'sniper', x: blade.x + dir * 50, y: blade.y, vx: -dir * 1800, vy: 0,
+    gravity: 0, bounces: 0, bounced: false, life: 1, damage: 70, knock: 560 });
+  const ev = tick(w);
+  assert.ok(ev.some(e => e.t === 'reflect' && e.p === seat), `parry from seat ${seat}`);
+  assert.equal(blade.hp, blade.stats.maxHp);
+  assert.equal(w.bullets[0]?.owner, seat);
+}
+console.log('PASS  a sword parry beats a sniper bullet on the same tick from either seat');
+{
+  const w = lab();
+  const [a, b] = w.players;
+  a.x = 600; b.x = 622;
+  Object.assign(a, { hp: 1, punchT: DT / 2, punchDir: 0 });
+  Object.assign(b, { hp: 1, punchT: DT / 2, punchDir: Math.PI });
+  const ev = tick(w);
+  assert.equal(ev.filter(e => e.t === 'death').length, 2, 'both swings land');
+  assert.equal(a.deadAt, b.deadAt);
+}
+console.log('PASS  two punches landing on the same tick trade, whatever the seat');
 console.log('ALL PASSED');

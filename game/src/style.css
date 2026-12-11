@@ -17,8 +17,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #1c1e28; color: var(--ink); overflow: hidden;
-  font-family: 'Rubik', system-ui, sans-serif; -webkit-user-select: none; user-select: none; touch-action: none; }
-#game { position: fixed; inset: 0; }
+  font-family: 'Rubik', system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+#game { position: fixed; inset: 0; touch-action: none; }
 #game canvas { display: block; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 
@@ -194,10 +194,28 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 .tbtn { position: absolute; pointer-events: auto; width: 68px; height: 68px; border-radius: 50%; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.2); font-size: 11px; font-weight: 700; touch-action: none; }
 #btn-jump { right: 176px; bottom: 36px; }
 #btn-block { right: 176px; bottom: 116px; }
-#rotate { display: none; }
-@media (pointer: coarse) and (orientation: portrait) {
-  #rotate { display: grid; place-items: center; position: fixed; inset: 0; background: #1c1e28; font-family: 'Lilita One', sans-serif; font-size: 28px; z-index: 10; }
+/* Phone landscape: the arena keeps side gutters and every touch control sits in them, so no control covers a fighter.
+   --tg = gutter width (at least 116 px plus the notch inset), --ts = stick size, --tb = button size. */
+@media (max-height: 490px) and (orientation: landscape) {
+  body.touch {
+    --sa: max(env(safe-area-inset-left), env(safe-area-inset-right));
+    --tg: max(calc(116px + var(--sa)), calc((100vw - (100vh - 64px) * 16 / 9) / 2));
+    --ts: min(118px, calc(var(--tg) - var(--sa) - 14px));
+    --tb: min(58px, calc(var(--ts) * .52));
+  }
+  body.touch #game { left: var(--tg); right: var(--tg); }
+  body.touch .stick { width: var(--ts); height: var(--ts); bottom: max(12px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.14); }
+  body.touch #stick-move { left: calc(var(--sa) + (var(--tg) - var(--sa) - var(--ts)) / 2); }
+  body.touch #stick-aim { right: calc(var(--sa) + (var(--tg) - var(--sa) - var(--ts)) / 2); }
+  body.touch .knob { width: calc(var(--ts) * .42); height: calc(var(--ts) * .42); margin: calc(var(--ts) * -.21) 0 0 calc(var(--ts) * -.21); }
+  body.touch .tbtn { width: var(--tb); height: var(--tb); font-size: 10px; background: rgba(255,255,255,.08); }
+  body.touch :is(#btn-jump, #btn-block) { right: calc(var(--sa) + (var(--tg) - var(--sa) - var(--tb)) / 2); }
+  body.touch #btn-jump { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ts) + 10px); }
+  body.touch #btn-block { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ts) + 18px + var(--tb)); }
 }
+#rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: #1c1e28; }
+#rotate strong { font: 32px/1 'Lilita One', sans-serif; }
+#rotate span { color: #c9cde0; }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(.4); opacity: 0; } }

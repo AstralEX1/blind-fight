@@ -51,6 +51,7 @@ export class LocalInput {
   private mountTouch(): void {
     const root = document.getElementById('touch')!;
     root.hidden = false;
+    document.body.classList.add('touch'); // phone landscape CSS keeps arena gutters for the controls
     const stick = (el: HTMLElement, cb: (x: number, y: number, active: boolean) => void) => {
       const knob = el.querySelector('.knob') as HTMLElement;
       let id: number | null = null;
@@ -61,7 +62,8 @@ export class LocalInput {
         let y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
         const l = Math.hypot(x, y);
         if (l > 1) { x /= l; y /= l; }
-        knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+        const travel = r.width * 0.26; // knob travel scales with the stick (smaller sticks in phone landscape)
+        knob.style.transform = `translate(${x * travel}px, ${y * travel}px)`;
         cb(x, y, true);
       };
       el.addEventListener('pointerdown', (e) => { id = e.pointerId; el.setPointerCapture(e.pointerId); move(e); });

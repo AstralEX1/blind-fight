@@ -44,10 +44,11 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   const w = makeWorld(FLAT, [baseStats(), baseStats()]);
   run(w, 30, () => [inp(), inp()]);
   const p = w.players[0];
-  check('player stands on floor', p.grounded && p.jumpsLeft === 1);
+  check('player stands on floor', p.grounded && p.jumpsLeft === 2);
   let jumps = 0;
-  run(w, 40, (i) => [inp({ jumpPressed: i === 0 || i === 12, jumpHeld: i < 20 }), inp()], (e) => { if (e.t === 'jump' && e.p === 0) jumps++; });
-  check('ground jump spends the jump, no double jump', jumps === 1, `jumps=${jumps}`);
+  const kinds: string[] = [];
+  run(w, 40, (i) => [inp({ jumpPressed: i === 0 || i === 12 || i === 24, jumpHeld: i < 30 }), inp()], (e) => { if (e.t === 'jump' && e.p === 0) { jumps++; kinds.push(e.kind); } });
+  check('double jump: ground + one air jump, no third', jumps === 2 && kinds[1] === 'air', `jumps=${jumps} kinds=${kinds.join(',')}`);
   // Walk off a ledge keeps the jump.
   const w2 = makeWorld(OPEN, [baseStats(), baseStats()]);
   run(w2, 5, () => [inp(), inp()]);
@@ -57,12 +58,12 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   let left = -1;
   const w3 = makeWorld(FLAT, [baseStats(), baseStats()]);
   const z = w3.players[0];
-  z.x = 400; z.y = 200; z.grounded = false; z.jumpsLeft = 1; // falling without having jumped = walked off a ledge
+  z.x = 400; z.y = 200; z.grounded = false; z.jumpsLeft = 2; // falling without having jumped = walked off a ledge
   run(w3, 3, () => [inp(), inp()]);
   let air = 0;
-  run(w3, 6, (i) => [inp({ jumpPressed: i === 0 }), inp()], (e) => { if (e.t === 'jump' && e.kind !== 'wall') air++; });
+  run(w3, 20, (i) => [inp({ jumpPressed: i === 0 || i === 12 }), inp()], (e) => { if (e.t === 'jump' && e.kind !== 'wall') air++; });
   left = z.jumpsLeft;
-  check('stored jump usable in mid-air after walking off a ledge', air === 1 && left === 0, `air=${air} left=${left}`);
+  check('both stored jumps usable in mid-air after walking off a ledge', air === 2 && left === 0, `air=${air} left=${left}`);
 }
 
 // ---- 2. Wall climb: rhythmic beats mashing -------------------------------

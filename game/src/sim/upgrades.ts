@@ -16,7 +16,7 @@ const max = (k: keyof Stats): Rule => (s, v) => { (s[k] as number) = Math.max(s[
 const flag = (k: keyof Stats): Rule => (s, v) => { (s[k] as boolean) = (s[k] as boolean) || v === true; };
 
 const RULES: Record<string, Rule> = {
-  airJumps: add('airJumps'), bounces: add('bounces'), ammo: add('ammo'), shots: add('extraShots'), spreadDeg: add('spreadDeg'),
+  airJumps: add('airJumps'), bounces: add('bounces'), ammo: add('ammo'), ammoMul: mul('ammoMul'), ammoMin: max('ammoMin'), shots: add('extraShots'), spreadDeg: add('spreadDeg'),
   leech: add('leech'), revive: add('revive'), explodeDmg: add('explodeDmg'), growRate: add('growRate'), burnDps: add('burnDps'),
   damageMul: mul('damageMul'), bulletSpeedMul: mul('bulletSpeedMul'), bulletGravityMul: mul('bulletGravityMul'), knockMul: mul('knockMul'),
   speedMul: mul('speedMul'), reloadMul: mul('reloadMul'), blockCdMul: mul('blockCdMul'), reflectDmgMul: mul('reflectDmgMul'),

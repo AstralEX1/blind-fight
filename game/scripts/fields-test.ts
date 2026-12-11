@@ -34,7 +34,7 @@ function park(w: World): void {
   f.vx = f.vy = 0;
 }
 function bullet(w: World, x: number, y: number, vx: number, vy: number): Bullet {
-  const b: Bullet = { id: w.nextBulletId++, owner: 1, x, y, vx, vy, bounces: 0, bounced: false, life: 3, damage: 1, knock: 0 };
+  const b: Bullet = { id: w.nextBulletId++, kind: 'bullet', weapon: 'pistol', gravity: 0, owner: 1, x, y, vx, vy, bounces: 0, bounced: false, life: 3, damage: 1, knock: 0 };
   w.bullets.push(b);
   return b;
 }

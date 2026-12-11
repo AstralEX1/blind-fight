@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { LIVE_BATTLE_TIMEOUT_S } from '../match-config';
+import { makeBattleWorld } from '../sim/fight-runner';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { drawPickups } from '../render/pickups';
@@ -9,7 +11,7 @@ import { initBuilder } from '../ui/builder';
 import { Fx } from '../render/fx';
 import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
-import { Card, drawCards } from '../sim/cards';
+import { Flow } from '../flow/flow';
 import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
@@ -23,10 +25,10 @@ import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } f
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 
-// ROUNDS match rules (rounds-reference.md): both players pick 1 of 5 cards before the first fight;
-// a fight ends on one death; first to 2 fight wins takes the round; the round loser picks 1 of 5 cards;
-// first to 5 rounds wins the match; every fight is on a new random arena; duplicate cards are allowed.
-export const RULES = { battlesPerRound: 2, roundsToWin: 5 };
+// BLIND FIGHT match rules: 6 rounds, each a first-to-2 of single-kill battles on a new random arena. Between rounds the
+// players draft cards (flow/flow.ts, sim/match.ts); the match is decided by the ledger at settlement, not by round count.
+// `roundsToWin` is only the number of score pips (one per round).
+export const RULES = { battlesPerRound: 2, roundsToWin: 6 };
 
 export const PALETTE = {
   bg: 0x2b2e3b,
@@ -40,7 +42,7 @@ export const PALETTE = {
   ],
 };
 
-type Phase = 'intro' | 'fight' | 'dying' | 'pick' | 'over';
+type Phase = 'intro' | 'fight' | 'dying' | 'pick' | 'over' | 'draft' | 'between';
 
 /** Flat colours per world theme (used only with ?skin=flat). */
 const FLAT_THEME: Record<ThemeId, { bg: number; ground: number; accent: number }> = {
@@ -67,8 +69,20 @@ const FILTERED: WorldDef[] = WORLDS.filter((w) => !ONLY_WORLDS.length || ONLY_WO
   .filter((w) => w.maps.length > 0);
 const PLAY_WORLDS = FILTERED.length ? FILTERED : WORLDS;
 const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
+/** Dev flags: ?autoplay=1 the human fighter is bot-controlled and drafts pick by themselves; ?speed=N runs the sim N times faster. */
+const AUTOPLAY = PARAMS.get('autoplay') === '1';
+const SPEED = Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1));
+const PORTRAIT_FIGHT = matchMedia('(max-width: 760px) and (orientation: portrait)');
+const DEV_FIGHT_RESULT = import.meta.env.DEV && AUTOPLAY ? PARAMS.get('journeyResult') : null;
 /** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
 const END_DIM_AT = 0.45;
+// Shot sound per weapon (render/audio.ts maps each to the Landfall clip or a CC0 fallback).
+const SHOT_SFX: Record<WeaponId, string> = {
+  pistol: 'shot_light', shotgun: 'shot_shotgun', sniper: 'shot_sniper', uzi: 'shot_rifle', minigun: 'shot_minigun',
+  rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing',
+};
+// Extra sound of a hazard hit by source (on top of the body hit).
+const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
 
 export class Arena extends Phaser.Scene {
   private world!: World;
@@ -92,7 +106,9 @@ export class Arena extends Phaser.Scene {
   private ambient!: AmbientFx;
   private light!: Lighting;
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
-  private picked: [Card[], Card[]] = [[], []];
+  private flow!: Flow;
+  private bot0: Bot | null = null;
+  private holdBanners = false;
   private views!: [FighterView, FighterView];
   private fx!: Fx;
   private camRig!: CameraRig;
@@ -115,6 +131,7 @@ export class Arena extends Phaser.Scene {
   private acc = 0;
   private phase: Phase = 'intro';
   private phaseT = 0;
+  private rotate = document.getElementById('rotate')!;
   private battle = [0, 0];
   private rounds = [0, 0];
   private lastInput: PlayerInput = IDLE_INPUT;
@@ -161,9 +178,19 @@ export class Arena extends Phaser.Scene {
     this.fx.onLight = (x, y, r, c, i, life) => this.light.light(x, y, r, c, i, life);
     this.fx.onShock = (x, y, s) => { this.light.shock(x, y, s); this.light.pulse(s); };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
+    this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY }, location.search);
+    // Read-only probe for the journey test (scripts/journey.ts): round, phase, and the Stats the live fighter really has.
+    (window as unknown as { __bf: unknown }).__bf = {
+      round: () => this.flow.round,
+      phase: () => this.phase,
+      wins: () => this.flow.wins,
+      live: () => ({ flow: this.flow.statsOf(0), world: this.world.players[0].stats, kills: this.world.kills.length }),
+      spawns: () => this.map.spawns.map((s) => ({ x: s.x, y: s.y })),
+      fighters: () => this.world.players.map((p) => ({ x: p.x, y: p.y })),
+    };
     this.ui = new Ui({
       onStart: () => this.startMatch(),
-      onPick: (card) => this.onPlayerPick(card),
+      onPick: () => undefined,
       onRematch: () => this.startMatch(),
       sound: (n) => this.audio.play(n, { volume: 0.35 }),
     });
@@ -188,6 +215,7 @@ export class Arena extends Phaser.Scene {
     this.drawMap();
     this.phase = 'over';
     this.ui.showStart();
+    if (AUTOPLAY) window.setTimeout(() => (document.getElementById('btn-play') as HTMLButtonElement).click(), 400);
     // Dev hook for map previews and screenshots: __showArena('Meadow') swaps the arena behind the start screen.
     if (import.meta.env.DEV) {
       (window as unknown as { __arena: Arena }).__arena = this; // dev: inspect world state (lava, phase) from the console
@@ -224,28 +252,33 @@ export class Arena extends Phaser.Scene {
 
   private startMatch(): void {
     this.applyLooks(true); // a new random bot look every match
+    this.flow.newMatch();
     this.stats = [baseStats(), baseStats()];
-    this.picked = [[], []];
     this.battle = [0, 0];
     this.rounds = [0, 0];
     this.battleN = 0;
     // Worlds: tier 1 first, then a random world of the next tier after each round. One seed per match drives the
     // world and map order through pure sub-streams (worlds.ts subSeed); an online match will take the seed from the
-    // lobby so both clients agree.
-    this.matchSeed = (Math.random() * 2 ** 32) >>> 0;
+    // lobby so both clients agree. Here it is the match seed of the card deal.
+    this.matchSeed = this.flow.seed;
     this.visited = new Set();
     this.worldN = 0;
     this.enterWorld(nextWorld(null, this.visited, rng(subSeed(this.matchSeed, 1, 0)), PLAY_WORLDS));
     this.ui.setScore(this.rounds, this.battle, RULES);
-    // Starting cards are dealt at random, no click: Play goes straight into the first fight (Alex, 2026-12-10:
-    // "minimum clicks"). The map is random too (world pool).
-    for (const p of [0, 1] as const) {
-      const options = drawCards();
-      const card = options[Math.floor(Math.random() * options.length)];
-      card.apply(this.stats[p]);
-      this.picked[p].push(card);
+    void this.runDraft();
+  }
+
+  /** The draft of the current round (FLOW.md), then the next fight. The draft never blocks on the chain after the first deal. */
+  private async runDraft(): Promise<void> {
+    this.phase = 'draft';
+    this.ui.clearEnd(0);
+    try {
+      await this.flow.draft(this.cur.name);
+    } catch (err) {
+      console.error('draft failed', err);
     }
-    this.ui.setChips(this.picked);
+    this.flow.closeScreens();
+    this.stats = [this.flow.statsOf(0), this.flow.statsOf(1)];
     this.startBattle();
   }
 
@@ -264,19 +297,12 @@ export class Arena extends Phaser.Scene {
     return m;
   }
 
-  private botPick(): void {
-    const options = drawCards();
-    const card = options[Math.floor(Math.random() * options.length)];
-    card.apply(this.stats[1]);
-    this.picked[1].push(card);
-    this.ui.setChips(this.picked);
-  }
-
   private startBattle(): void {
-    this.battleN++;
+    this.battleN = this.flow.nextBattleNumber;
     this.map = this.randomMap();
-    this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN));
+    this.world = makeBattleWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN), this.battleN);
     this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
+    this.bot0 = AUTOPLAY ? new Bot(0, 2000 + this.battleN, BOT_PRESETS.normal) : null;
     this.fx.clear();
     this.pendingEnd = null;
     this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
@@ -302,37 +328,32 @@ export class Arena extends Phaser.Scene {
     this.ui.setWorld(this.worldN, this.cur.name, THEMES[this.cur.theme].css);
   }
 
-  private endBattle(winner: 0 | 1): void {
-    this.battle[winner]++;
+  private endBattle(winner: 0 | 1, draw = false): void {
+    const w = this.world;
+    const points: [number, number] = draw ? [0, 0] : !w.players[0].alive && !w.players[1].alive ? [1, 1] : winner === 0 ? [1, 0] : [0, 1];
     this.audio.play('round_win', { volume: 0.4, jitter: 0 });
-    if (this.battle[winner] >= RULES.battlesPerRound) {
-      this.rounds[winner]++;
-      this.battle = [0, 0];
-      this.ui.setScore(this.rounds, this.battle, RULES);
-      if (this.rounds[winner] >= RULES.roundsToWin) {
-        this.phase = 'over';
-        this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
-        this.ui.showMatchOver(winner, PALETTE.p[winner].name, PALETTE.p[winner].css, this.picked);
+    this.phase = 'between';
+    void this.flow.battle({ records: [...w.kills], points }).then(async (roundWinner) => {
+      this.battle[0] += points[0];
+      this.battle[1] += points[1];
+      if (roundWinner === null) {
+        this.ui.setScore(this.rounds, this.battle, RULES);
+        this.startBattle();
         return;
       }
-      // Next world (research/13), then the round loser picks a card (ROUNDS rule).
-      this.enterWorld(nextWorld(this.cur, this.visited, rng(subSeed(this.matchSeed, 1, this.worldN)), PLAY_WORLDS));
-      const loser = (1 - winner) as 0 | 1;
-      this.phase = 'pick';
-      if (loser === 0) {
-        this.ui.showPick(drawCards(), PALETTE.p[0].css, 'PICK A CARD');
-      } else {
-        this.ui.showBotPicking(PALETTE.p[1].css);
-        this.time.delayedCall(1300, () => {
-          this.botPick();
-          this.ui.hidePick();
-          this.startBattle();
-        });
+      this.rounds = this.flow.wins;
+      this.battle = [0, 0];
+      this.ui.setScore(this.rounds, this.battle, RULES);
+      if (this.flow.phase === 'settle') {
+        this.phase = 'over';
+        this.ui.clearEnd(220);
+        this.flow.settlement(() => this.startMatch());
+        return;
       }
-      return;
-    }
-    this.ui.setScore(this.rounds, this.battle, RULES);
-    this.startBattle();
+      // Next world (research/13), then the draft of the next round.
+      this.enterWorld(nextWorld(this.cur, this.visited, rng(subSeed(this.matchSeed, 1, this.worldN)), PLAY_WORLDS));
+      await this.runDraft();
+    }).catch((err) => console.error('round end failed', err));
   }
 
   /** Skin name (the fighter's name in the score text); 'YOU' only as a last resort. */
@@ -342,16 +363,16 @@ export class Arena extends Phaser.Scene {
   }
 
   /** The killing blow just landed: announcer word, kill dim and ROUNDS score circles (all timing in CSS / ui.ts). endBattle() books the score later. */
-  private beginEnd(): void {
+  private beginEnd(selfOut = false): void {
     const w = winnerOf(this.world);
     const n = this.battle[w] + 1;
     const full = n >= RULES.battlesPerRound;
-    const match = full && this.rounds[w] + 1 >= RULES.roundsToWin;
+    const match = full && this.flow.round >= this.flow.rounds;
     const frac = (v: number) => Math.min(1, v / RULES.battlesPerRound);
     const before: [number, number] = [frac(this.battle[0]), frac(this.battle[1])];
     const after: [number, number] = [...before];
     after[w] = frac(n);
-    this.ui.announce(PALETTE.p[w].css, w === 0);
+    this.ui.announce(PALETTE.p[w].css, w === 0, selfOut);
     // The dim + score circles wait until the death explosion has peaked (it would be hidden under the dim otherwise).
     this.pendingEnd = {
       winner: w,
@@ -362,19 +383,14 @@ export class Arena extends Phaser.Scene {
     };
   }
 
-  private onPlayerPick(card: Card): void {
-    card.apply(this.stats[0]);
-    this.picked[0].push(card);
-    this.ui.setChips(this.picked);
-    this.audio.play('card_pick', { volume: 0.5 });
-    this.ui.hidePick();
-    this.startBattle();
-  }
-
   // ---------- loop ----------
 
   update(_t: number, deltaMs: number): void {
     const realDt = Math.min(0.05, deltaMs / 1000);
+    const inBattle = this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
+    const rotate = inBattle && PORTRAIT_FIGHT.matches;
+    this.rotate.hidden = !rotate;
+    if (rotate) return;
     this.phaseT += realDt;
 
     // Idle moments (menu, card pick): build the backdrop textures of the worlds one part per 50 ms, so a round start never has to.
@@ -397,16 +413,18 @@ export class Arena extends Phaser.Scene {
 
     const p0 = this.world.players[0];
     const inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y) : IDLE_INPUT;
+    const hold = this.phase === 'dying' || this.phase === 'intro';
+    if (hold !== this.holdBanners) { this.holdBanners = hold; this.flow.setHold(hold); }
     this.lastInput = inp;
 
     if (this.camRig.hitStop > 0) {
       // sim frozen (hit-stop)
-    } else if (this.phase === 'fight' || this.phase === 'dying') {
-      this.acc += realDt * this.camRig.timeScale;
+    } else if ((this.phase === 'fight' || this.phase === 'dying') && !DEV_FIGHT_RESULT) {
+      this.acc += realDt * this.camRig.timeScale * SPEED;
       let jp = inp.jumpPressed;
       while (this.acc >= DT) {
         this.acc -= DT;
-        const i0 = { ...inp, jumpPressed: jp };
+        const i0 = this.bot0 ? this.bot0.think(this.world, DT) : { ...inp, jumpPressed: jp };
         jp = false;
         const i1 = this.bot.think(this.world, DT);
         const events = step(this.world, [i0, i1]);
@@ -426,6 +444,13 @@ export class Arena extends Phaser.Scene {
     this.light.update(realDt, this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
     this.light.propShadows(this.world.props, this.camRig.mapOffsetY); // moving parts cast wedges from the same light
 
+    if (this.phase === 'fight' && DEV_FIGHT_RESULT && this.phaseT > 1.7) {
+      // Exercise the real round booking, settlement and verdict with a deterministic fight score.
+      const forcedWinner = DEV_FIGHT_RESULT === 'tie' ? this.flow.round % 2 : DEV_FIGHT_RESULT === 'lose' ? 1 : 0;
+      this.world.players[forcedWinner === 0 ? 1 : 0].hp = 0;
+      this.timeoutBattle();
+    }
+    if (this.phase === 'fight' && this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;
@@ -435,6 +460,26 @@ export class Arena extends Phaser.Scene {
     }
 
     this.render();
+  }
+
+  /** No kill within LIVE_BATTLE_TIMEOUT_S: the fighter with more health wins; a tie is replayed with no point. */
+  private timeoutBattle(): void {
+    const [a, b] = this.world.players;
+    if (a.hp === b.hp) {
+      this.phase = 'dying';
+      this.phaseT = 10; // skip the dying delay: nothing exploded
+      this.pendingEnd = null;
+      this.endBattle(0, true);
+      return;
+    }
+    const loser = a.hp > b.hp ? b : a;
+    loser.hp = 0;
+    loser.alive = false;
+    loser.deadAt = this.world.time;
+    this.views[loser.id].die(0, 0);
+    this.phase = 'dying';
+    this.phaseT = 0;
+    this.beginEnd();
   }
 
   // ---------- events → juice ----------
@@ -449,7 +494,7 @@ export class Arena extends Phaser.Scene {
           this.fx.shot(e.p, m.x, m.y, e.a, e.recoil, e.weapon);
           view.onShot(e.recoil, e.a, e.weapon);
           const auto = WEAPONS[e.weapon].auto;
-          this.audio.play('shot_light', { volume: auto ? 0.14 : 0.32 });
+          this.audio.play(SHOT_SFX[e.weapon], { volume: auto ? 0.16 : e.weapon === 'pistol' ? 0.32 : 0.42 });
           break;
         }
         case 'bounce':
@@ -479,7 +524,7 @@ export class Arena extends Phaser.Scene {
           if (this.phase === 'fight') {
             this.phase = 'dying';
             this.phaseT = 0;
-            this.beginEnd();
+            this.beginEnd(e.selfOut);
           }
           break;
         }
@@ -521,21 +566,25 @@ export class Arena extends Phaser.Scene {
         case 'punch':
           this.views[e.p].onPunch(e.dir);
           this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main, e.weapon === 'sword');
+          this.audio.play(e.weapon === 'sword' ? 'sword_swing' : 'swing', { volume: e.weapon === 'sword' ? 0.35 : 0.22 });
           break;
         case 'punchHit':
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.fx.punchHit(e.x, e.y, e.vx, e.vy, PALETTE.p[e.p].main); // shockwave ring, star, streaks, specks
+          this.audio.play(this.world.players[e.by].weapon === 'sword' ? 'sword_hit' : 'punch_hit', { volume: 0.5 });
           if (e.p === 0) this.ui.hurtFlash();
           break;
         case 'pickup':
           this.views[e.p].onPickup(e.weapon);
           this.fx.pickup(e.x, e.y, WEAPON_ART[e.weapon].color);
+          this.audio.play(e.weapon === 'sword' ? 'sword_draw' : 'pickup', { volume: 0.35 });
           break;
         case 'throw':
-          this.audio.play('reload_rack', { volume: 0.15 });
+          this.audio.play('throw', { volume: 0.3 });
           break;
         case 'reflect':
           this.fx.bounce(e.x, e.y, 0, -1);
+          this.audio.play('parry', { volume: 0.35, pitch: 1.2 });
           break;
         case 'gunSpawn':
           this.fx.gunSpawn(e.x, e.y);
@@ -555,10 +604,12 @@ export class Arena extends Phaser.Scene {
           if (e.k === K.CRATE) {
             // Crate cracked (hp 1) or broke (hp 0): wood chips + dust.
             this.fx.crate(x, y, e.hp === 0, TILE / 2);
-            this.audio.play(e.hp === 0 ? 'hit_body_heavy' : 'hit_wall', { volume: e.hp === 0 ? 0.35 : 0.25, pitch: 0.8 });
+            this.audio.play('crate', { volume: e.hp === 0 ? 0.45 : 0.3, pitch: e.hp === 0 ? 0.85 : 1 });
           } else if (e.k === K.GLASS && !e.solid) {
             this.fx.glass(x, y);
-            this.audio.play('hit_wall', { volume: 0.25, pitch: 1.6 }); // not in sources: chosen
+            this.audio.play('glass_break', { volume: 0.4 });
+          } else if (e.k === K.CRUMBLE && !e.solid) {
+            this.audio.play('crumble', { volume: 0.25, pitch: 1.2 });
           } else if (e.solid) {
             this.fx.halo(x, y, e.k === K.PHASE_R ? 0xff5050 : 0x60e070, 26, 0.15);
           }
@@ -573,6 +624,7 @@ export class Arena extends Phaser.Scene {
         case 'hazard':
           this.fx.hazard(e.x, e.y, PALETTE.p[e.p].main, e.blocked);
           this.audio.play(e.blocked ? 'block' : 'hit_body_heavy', { volume: 0.45 });
+          if (!e.blocked && e.src && HAZARD_SFX[e.src]) this.audio.play(HAZARD_SFX[e.src], { volume: 0.4 });
           if (e.p === 0 && !e.blocked) this.ui.hurtFlash();
           break;
         case 'empty':
@@ -582,15 +634,15 @@ export class Arena extends Phaser.Scene {
         case 'body':
           if (e.what === 'punch') {
             this.fx.ring(e.x, e.y, 0xffffff, 26, 0.15);
-            this.audio.play('hit_wall', { volume: 0.35, pitch: 0.7 });
+            this.audio.play('crate', { volume: 0.4 });
           } else if (e.what === 'bump' || e.what === 'land') {
             const k = Math.min(1, (e.speed - 300) / 700);
             this.fx.land(e.x, e.y, 300 + k * 600);
-            if (k > 0.15) this.audio.play('land', { volume: 0.12 + 0.2 * k, pitch: 0.75 });
+            if (k > 0.15) this.audio.play(e.kind === 'platform' || e.kind === 'crusher' ? 'land' : 'crate', { volume: 0.1 + 0.25 * k, pitch: 0.8 });
           } else if (e.what === 'break' || e.what === 'cut') {
             if (e.kind === 'debris') this.fx.shatter(e.x, e.y, TILE, TILE, 0xc9a26a);
             else this.fx.crate(e.x, e.y, true, TILE / 2);
-            this.audio.play('hit_body_heavy', { volume: 0.3, pitch: e.what === 'cut' ? 1.3 : 0.8 });
+            this.audio.play(e.what === 'cut' ? 'saw_cut' : 'crate', { volume: 0.4, pitch: e.what === 'cut' ? 1 : 0.8 });
           } else if (e.what === 'burn') {
             this.fx.puffs(e.x, e.y, 4, -Math.PI / 2, 0.8, 90, 9, 0x555555);
           }
@@ -600,7 +652,7 @@ export class Arena extends Phaser.Scene {
           this.fx.glow(e.x, e.y - 20, 0xffc040, 40, 0.3);
           this.fx.burst(e.x, e.y - 30, 6, { color: 0xffd060, speed: 260, dir: -Math.PI / 2, spread: 1.6, size: 1.5, life: 0.25, drag: 3, grav: 700, kind: 'spark', add: true });
           this.fx.light(e.x, e.y - 20, 70, 0xffb040, 0.5, 0.3);
-          this.audio.play('reload_rack', { volume: 0.3, pitch: 2, jitter: 0 });
+          this.audio.play('fuse', { volume: 0.35 });
           break;
         case 'explode': {
           this.fx.blast(e.x, e.y, e.r); // flash, fire blobs, capsules, crescents, black smoke, embers, shards, rings, light
@@ -610,14 +662,13 @@ export class Arena extends Phaser.Scene {
           for (const pl of this.world.players) {
             if (pl.alive && Math.hypot(pl.x - e.x, pl.y - e.y) < e.r + 20) this.views[pl.id].flash = Math.max(this.views[pl.id].flash, 0.07);
           }
-          this.audio.play('death', { volume: 0.55, pitch: 0.6 });
-          this.audio.play('hit_body_heavy', { volume: 0.6, pitch: 0.5 });
+          this.audio.play('explosion', { volume: 0.7, jitter: 0.06 });
           break;
         }
         case 'laser': {
           const l = this.world.props.lasers[e.i];
           if (l) this.fx.laserOn(l.sx, l.sy, l.ex, l.ey, l.dx, l.dy);
-          this.audio.play('shot_light', { volume: 0.12, pitch: 0.45 });
+          if (e.on) this.audio.play('laser_fire', { volume: 0.3 });
           break;
         }
         // Field mechanics (sim/fields.ts): something went through a gate, or a black hole ate a bullet.
@@ -625,8 +676,11 @@ export class Arena extends Phaser.Scene {
           this.fieldView.gate(e.x, e.y, e.x2, e.y2, e.who);
           if (e.who === 0 || e.who === 1) {
             this.views[e.who].reset(e.x2, e.y2); // the rig snaps to the exit (no limbs stretched across the arena)
-            this.audio.play('double_jump', { volume: 0.3, pitch: 0.6 });
-          } else if (e.who === -3) this.fx.glow(e.x2, e.y2, 0xb07cff, 30, 0.15);
+            this.audio.play('teleport', { volume: 0.35 });
+          } else if (e.who === -3) {
+            this.fx.glow(e.x2, e.y2, 0xb07cff, 30, 0.15);
+            this.audio.play('implosion', { volume: 0.15, pitch: 1.5 });
+          }
           break;
       }
     }
