@@ -24,6 +24,7 @@ import {
   NONE,
   botPublicStyle,
   lastKillerOf,
+  botVulnBan,
   MAX_KILLS,
 } from "../client/blindfight";
 
@@ -190,8 +191,7 @@ describe("BlindFight (mock)", function () {
     const seats = await Promise.all([c.getSeat(id, 0), c.getSeat(id, 1)]);
     const pools = secretPools(secretSeed);
     const humanVuln = cardAt(secretSeed, 0, banResult(1, privateDraws & 1));
-    const botBanRaw = (privateDraws >>> 6) & 3;
-    const botVuln = cardAt(secretSeed, 0, banResult(botBanRaw === 3 ? 0 : botBanRaw, (privateDraws >>> 1) & 1));
+    const botVuln = cardAt(secretSeed, 0, banResult(botVulnBan(privateDraws), (privateDraws >>> 1) & 1));
     expect(await user8(seats[0].vulnCard, alice)).to.eq(humanVuln);
     expect(await dbg8(seats[1].vulnCard)).to.eq(botVuln);
     expect(pools.vulnerability).to.include(humanVuln);
@@ -284,7 +284,7 @@ describe("BlindFight (mock)", function () {
       const pdw = await dbg32(m.privateDraws);
       // Every other trial copies the bot pick to force a collision.
       const force = trial % 2 === 0;
-      const ban = force ? ((pdw >>> 6) & 3) % 3 : Math.floor(r() * 3);
+      const ban = force ? botVulnBan(pdw) : Math.floor(r() * 3);
       const mSlot = force ? (pdw >>> 8) & 3 : Math.floor(r() * 4);
       const iSlot = force ? (pdw >>> 10) & 3 : Math.floor(r() * 4);
       const reports: { round: number; kills: Kill[] }[] = [];

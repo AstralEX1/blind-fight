@@ -144,6 +144,9 @@ export const missionStyleOf = (card: number) => CARDS.styles[missionStyleIndex(c
 /** Contract-only bits 18-19 of privateDraws; both set (p = 1/4) flips the public bot style (S4). */
 export const STYLE_FLIP_OFF = 18;
 export const styleFlipOf = (privateDraws: number) => ((privateDraws >>> STYLE_FLIP_OFF) & 3) === 3;
+/** The bot's sealed Vulnerability ban: bits 20-31 of privateDraws mod 3 (S9: 1366/1365/1365 of 4096). */
+export const BOT_BAN_OFF = 20;
+export const botVulnBan = (privateDraws: number) => ((privateDraws >>> BOT_BAN_OFF) & 0xfff) % 3;
 /** The public bot style index the contract publishes after the Mission draft. */
 export const botPublicStyle = (botMission: number, privateDraws: number) =>
   missionStyleIndex(botMission) ^ (styleFlipOf(privateDraws) ? 1 : 0);

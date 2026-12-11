@@ -38,13 +38,12 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     // privateDraws bit layout (contract only)
     uint8 internal constant PD_VULN_COIN = 0; // + seat
     uint8 internal constant PD_MISSION_REP = 2; // + 2*seat, 2 bits
-    uint8 internal constant PD_BOT_BAN = 6; // 2 bits
     uint8 internal constant PD_BOT_MISSION = 8; // 2 bits
     uint8 internal constant PD_BOT_INTRIGUE = 10; // 2 bits
     uint8 internal constant PD_CURSE_COIN = 12; // + seat
-    uint8 internal constant PD_BOT_CURSE_BAN = 14; // 2 bits
     uint8 internal constant PD_JACKPOT_COIN = 16; // + seat
     uint8 internal constant PD_STYLE_FLIP = 18; // 2 bits; both set = flip the public bot style
+    uint8 internal constant PD_BOT_BAN = 20; // 12 bits; bot Vulnerability ban = value % 3 (S9)
 
     bytes32 public constant REPORT_TYPEHASH =
         keccak256("FightReport(uint256 matchId,uint8 round,uint8 winner,bytes32 killsHash)");
@@ -287,7 +286,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         euint8[2] memory slot;
         for (uint8 s = 0; s < 2; s++) {
             if (ss[s].locked) slot[s] = _unmask(ss[s].pad[d], ss[s].masked);
-            else if (forced) slot[s] = FHE.randEuint8(4);
+            else if (forced) slot[s] = round == 1 ? _mod3(FHE.randEuint16()) : FHE.randEuint8(4);
             else revert NotReady();
             ss[s].locked = false;
             ss[s].masked = 0;
@@ -307,8 +306,13 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     }
 
     function _botPick(Match storage m, uint8 round) internal returns (euint8) {
-        uint8 off = round == 1 ? PD_BOT_BAN : (round == 2 ? PD_BOT_MISSION : PD_BOT_INTRIGUE);
-        return _bits(m.privateDraws, off, 3);
+        if (round == 1) return _mod3(FHE.asEuint16(FHE.shr(m.privateDraws, PD_BOT_BAN))); // 12 bits left
+        return _bits(m.privateDraws, round == 2 ? PD_BOT_MISSION : PD_BOT_INTRIGUE, 3);
+    }
+
+    /// @dev A 3-way ban from a uniform 12- or 16-bit value: x % 3 (bias at most 1/4096; S9).
+    function _mod3(euint16 x) internal returns (euint8) {
+        return FHE.asEuint8(FHE.rem(x, uint16(3)));
     }
 
     function _resolve(Match storage m, uint256 id, uint8 round, euint8 slotA, euint8 slotB) internal {
@@ -429,10 +433,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         if (ban > 2) revert BadValue();
         uint8 seat = _seatOf(m, msg.sender);
         _curse(m, id, seat, ban, FHE.asEuint8(ban));
-        if (m.mode == Mode.Bot) {
-            euint8 raw = _bits(m.privateDraws, PD_BOT_CURSE_BAN, 3);
-            _curse(m, id, 1, NONE, FHE.select(FHE.eq(raw, uint8(3)), FHE.asEuint8(0), raw));
-        }
+        if (m.mode == Mode.Bot) _curse(m, id, 1, NONE, _mod3(FHE.randEuint16()));
     }
 
     function _curse(Match storage m, uint256 id, uint8 seat, uint8 banPublic, euint8 ban) internal {
@@ -453,8 +454,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     function _autoCurse(Match storage m, uint256 id) internal {
         for (uint8 s = 0; s < 2; s++) {
             if (_s[id][s].curseLocked) continue;
-            euint8 raw = s == 1 && m.mode == Mode.Bot ? _bits(m.privateDraws, PD_BOT_CURSE_BAN, 3) : FHE.randEuint8(4);
-            _curse(m, id, s, NONE, FHE.select(FHE.eq(raw, uint8(3)), FHE.asEuint8(0), raw));
+            _curse(m, id, s, NONE, _mod3(FHE.randEuint16()));
         }
     }
 
