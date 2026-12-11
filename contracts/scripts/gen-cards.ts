@@ -3,6 +3,7 @@
 // numbers, deal order, bot styles) is a pure data swap: copy the JSON, run `npm run gen:cards`, run the tests.
 // Outputs: contracts/CardTable.sol and client/cards.gen.ts. Fails on any value the contract cannot represent.
 // A new Intrigue rule (a new scoreFormula) is code, not data: the generator rejects unknown Intrigue ids.
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
@@ -22,7 +23,7 @@ export const KINDS = {
 export type KindName = keyof typeof KINDS;
 
 export const SIZES = { vulnerability: 8, mission: 8, intrigue: 8, upgrade: 16, curse: 8 } as const;
-export const MAX_KILLS_PER_FIGHT = 8; // contract bound; the game sends at most 4 (cards.json killFactEncoding)
+export const MAX_KILLS_PER_FIGHT = 8; // = BlindFight.MAX_KILLS (test/BlindFight.ts checks both); the game sends at most 4
 export const ROUNDS = 6;
 export const KILLER_BIT = 15; // kill word: uint16 = mask | killerSeat << 15
 
@@ -35,6 +36,7 @@ type Card = {
   name: string;
   text?: string;
   pattern?: { anyOf?: string[]; [k: string]: unknown };
+  scoreFormula?: string;
   botStyle?: string;
 };
 export type CardsJson = {
@@ -127,10 +129,10 @@ export function packTable(j: CardsJson) {
     comeback: num(j, "comeback", 0, 100),
     finalBlow: num(j, "finalBlow", 0, 100),
     cleanSheet: num(j, "cleanSheet", 0, 100),
-    cleanSheetMaxHits: j.scoring.cleanSheetMaxHits === undefined ? 0 : num(j, "cleanSheetMaxHits", 0, 48),
+    cleanSheetMaxHits: num(j, "cleanSheetMaxHits", 0, 48),
     jackpot: num(j, "jackpot", 0, 100),
-    safetyNet: j.scoring.safetyNet === undefined ? 0 : num(j, "safetyNet", 0, 100),
-    allInRound6Only: String(j.scoring.allInWindow ?? "").toLowerCase().includes("round 6") ? 1 : 0,
+    safetyNet: num(j, "safetyNet", 0, 100),
+    allInRound6Only: allInWindow(j),
   };
   const rounds = j.scoring.rounds;
   if (rounds !== undefined && rounds !== ROUNDS) fail(`scoring.rounds must be ${ROUNDS}`);
@@ -143,6 +145,36 @@ export function packTable(j: CardsJson) {
     s.comeback + s.finalBlow + s.cleanSheet + s.jackpot + s.safetyNet + s.allInFail;
   if (maxTotal >= 1 << 15) fail(`score bound ${maxTotal} >= 2^15`);
   return { vuln, mission, intrigue, styles, factMask: fb.all, factBits: fb.bits, s, maxTotal };
+}
+
+function allInWindow(j: CardsJson): number {
+  const w = String(j.scoring.allInWindow ?? "").trim().toLowerCase();
+  if (w === "round 6 only") return 1;
+  if (w === "whole match") return 0;
+  return fail(`scoring.allInWindow must be "round 6 only" or "whole match", got ${JSON.stringify(j.scoring.allInWindow)}`);
+}
+
+/**
+ * Intrigue rules are contract code. cards/formulas.lock.json pins a hash of each Intrigue scoreFormula that the
+ * contract implements. A changed formula fails generation until a person checks BlindFight.sol prepareScore/finalize
+ * and client scoreModel against it, then runs `npm run gen:cards -- --accept-formulas`.
+ */
+function checkFormulas(j: CardsJson, lockFile: string, accept: boolean) {
+  const now: Record<string, string> = {};
+  for (const c of j.cards.filter((x) => x.category === "intrigue")) {
+    now[c.id] = crypto.createHash("sha256").update(c.scoreFormula ?? "").digest("hex").slice(0, 16);
+  }
+  if (accept || !fs.existsSync(lockFile)) {
+    fs.writeFileSync(lockFile, JSON.stringify(now, null, 2) + "\n");
+    return;
+  }
+  const locked = JSON.parse(fs.readFileSync(lockFile, "utf8")) as Record<string, string>;
+  const changed = Object.keys(now).filter((id) => locked[id] !== undefined && locked[id] !== now[id]);
+  if (changed.length) {
+    fail(`Intrigue scoreFormula changed for ${changed.join(", ")}: check the contract rule, then run with --accept-formulas`);
+  }
+  const fresh = Object.keys(now).filter((id) => locked[id] === undefined);
+  if (fresh.length) fail(`new Intrigue ${fresh.join(", ")}: a contract rule is needed, then run with --accept-formulas`);
 }
 
 const hex = (n: number) => "0x" + n.toString(16).padStart(4, "0");
@@ -229,8 +261,11 @@ export const CARDS: CardsData = ${JSON.stringify(data, null, 2)};
 
 if (require.main === module) {
   const root = path.join(__dirname, "..");
-  const src = process.argv[2] ?? path.join(root, "cards", "cards.json");
+  const args = process.argv.slice(2);
+  const accept = args.includes("--accept-formulas");
+  const src = args.find((a) => !a.startsWith("--")) ?? path.join(root, "cards", "cards.json");
   const j = JSON.parse(fs.readFileSync(src, "utf8")) as CardsJson;
+  checkFormulas(j, path.join(root, "cards", "formulas.lock.json"), accept);
   fs.writeFileSync(path.join(root, "contracts", "CardTable.sol"), renderSol(j));
   fs.writeFileSync(path.join(root, "client", "cards.gen.ts"), renderTs(j));
   console.log(`gen-cards: wrote contracts/CardTable.sol and client/cards.gen.ts from ${path.relative(root, src)} (version ${j.version}, max total ${packTable(j).maxTotal})`);

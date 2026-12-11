@@ -14,12 +14,12 @@ library CardTable {
     uint16 internal constant MISSION_KILL = 2;
     uint16 internal constant MISSION_CAP = 3;
     uint16 internal constant MISSION_CAP_SABOTAGED = 1;
-    uint16 internal constant ALL_IN_FAIL = 4;
+    uint16 internal constant ALL_IN_FAIL = 2;
     uint16 internal constant COMEBACK = 4;
     uint16 internal constant FINAL_BLOW = 3;
     uint16 internal constant CLEAN_SHEET = 5;
     uint16 internal constant CLEAN_SHEET_MAX_HITS = 1;
-    uint16 internal constant JACKPOT = 5;
+    uint16 internal constant JACKPOT = 4;
     uint16 internal constant SAFETY_NET = 3;
     bool internal constant ALL_IN_ROUND6_ONLY = true;
     uint8 internal constant UPGRADE_CATALOG = 16;

@@ -632,4 +632,12 @@ describe("BlindFight (mock)", function () {
     console.log(`      Intrigue rules covered: ${[...seen].sort()}`);
     expect(seen.size).to.eq(8);
   });
+  it("generator and contract share the kill bound", async function () {
+    const { MAX_KILLS_PER_FIGHT } = await import("../scripts/gen-cards");
+    const { id } = await newBotMatch(alice, [0, 0, 0]);
+    await (await c.connect(alice).draft(id, 1, maskPick(0, 0))).wait();
+    await (await c.connect(alice).report(id, 1, 0, new Array(MAX_KILLS_PER_FIGHT).fill(1), "0x", "0x")).wait();
+    await (await c.connect(alice).draft(id, 2, maskPick(0, 0))).wait();
+    await expect(c.connect(alice).report(id, 2, 0, new Array(MAX_KILLS_PER_FIGHT + 1).fill(1), "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
+  });
 });
