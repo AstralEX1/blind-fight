@@ -1,0 +1,48 @@
+seat 0 wins 54.3% of 9400 fights; double kills 0.5%
+Binary           seat0 70%  dbl 0.0%  spawn dx 1160
+Castle 2         seat0 67%  dbl 0.0%  spawn dx 600
+Mushroom Hill    seat0 67%  dbl 0.0%  spawn dx 1160
+Wormhole         seat0 67%  dbl 0.0%  spawn dx 1160
+Lianas           seat0 66%  dbl 0.0%  spawn dx 1160
+Lifts            seat0 64%  dbl 0.0%  spawn dx 1160
+Laser Hall       seat0 64%  dbl 2.0%  spawn dx 1160
+Rooms            seat0 63%  dbl 0.0%  spawn dx 1080
+Ladder           seat0 61%  dbl 0.0%  spawn dx 1080
+Relay            seat0 59%  dbl 0.0%  spawn dx 1160
+Church           seat0 58%  dbl 0.5%  spawn dx 600
+Whiteout         seat0 57%  dbl 0.5%  spawn dx 1160
+Gauntlet         seat0 57%  dbl 0.0%  spawn dx 1000
+Glass Bridge     seat0 57%  dbl 0.0%  spawn dx 760
+Twin Rotors      seat0 56%  dbl 0.5%  spawn dx 1000
+Caldera          seat0 56%  dbl 0.0%  spawn dx 1160
+Hailstorm        seat0 56%  dbl 0.5%  spawn dx 1000
+Canopy           seat0 56%  dbl 0.0%  spawn dx 1160
+Powder           seat0 56%  dbl 0.5%  spawn dx 1160
+Forge            seat0 55%  dbl 0.0%  spawn dx 1160
+Snow             seat0 54%  dbl 0.0%  spawn dx 600
+Meadow           seat0 54%  dbl 0.0%  spawn dx 1080
+Haystacks        seat0 54%  dbl 0.0%  spawn dx 1160
+Crumble          seat0 54%  dbl 0.0%  spawn dx 1160
+Pendulum         seat0 54%  dbl 0.0%  spawn dx 1160
+Balance          seat0 53%  dbl 0.5%  spawn dx 1080
+Hollow           seat0 52%  dbl 0.0%  spawn dx 1000
+Assembly         seat0 52%  dbl 0.0%  spawn dx 1160
+Sawmill          seat0 52%  dbl 0.0%  spawn dx 1160
+Loopback         seat0 52%  dbl 0.0%  spawn dx 1160
+Singularity      seat0 52%  dbl 0.5%  spawn dx 1160
+Sinkhole         seat0 52%  dbl 0.0%  spawn dx 1160
+Sandbridge       seat0 52%  dbl 0.0%  spawn dx 1160
+Press            seat0 50%  dbl 0.0%  spawn dx 1160
+Chain Sweep      seat0 50%  dbl 2.0%  spawn dx 1080
+Pistons          seat0 50%  dbl 0.0%  spawn dx 1160
+Pit              seat0 50%  dbl 0.0%  spawn dx 920
+Depot            seat0 50%  dbl 0.5%  spawn dx 1160
+Collapse         seat0 49%  dbl 1.0%  spawn dx 1160
+Crossfire        seat0 49%  dbl 0.0%  spawn dx 1160
+Crystals         seat0 49%  dbl 0.0%  spawn dx 840
+Stacks           seat0 49%  dbl 0.0%  spawn dx 1160
+Quarry           seat0 47%  dbl 0.0%  spawn dx 1160
+Station          seat0 47%  dbl 0.0%  spawn dx 1160
+Drawbridge       seat0 43%  dbl 9.5%  spawn dx 1160
+Dynamite         seat0 41%  dbl 3.5%  spawn dx 1160
+Drift            seat0 37%  dbl 1.0%  spawn dx 1160

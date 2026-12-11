@@ -1,0 +1,48 @@
+seat 0 wins 50.8% of 9400 fights; double kills 0.5%
+Gauntlet         seat0 68%  dbl 0.0%  spawn dx -1000
+Castle 2         seat0 65%  dbl 0.0%  spawn dx -600
+Hailstorm        seat0 64%  dbl 0.5%  spawn dx -1000
+Rooms            seat0 64%  dbl 0.0%  spawn dx -1080
+Hollow           seat0 63%  dbl 0.0%  spawn dx -1000
+Laser Hall       seat0 62%  dbl 1.0%  spawn dx -1160
+Lifts            seat0 60%  dbl 0.0%  spawn dx -1160
+Snow             seat0 58%  dbl 0.5%  spawn dx -600
+Dynamite         seat0 58%  dbl 1.0%  spawn dx -1160
+Quarry           seat0 57%  dbl 0.5%  spawn dx -1160
+Powder           seat0 57%  dbl 0.0%  spawn dx -1160
+Chain Sweep      seat0 56%  dbl 2.5%  spawn dx -1080
+Singularity      seat0 56%  dbl 0.0%  spawn dx -1160
+Meadow           seat0 55%  dbl 0.0%  spawn dx -1080
+Ladder           seat0 55%  dbl 0.0%  spawn dx -1080
+Sinkhole         seat0 55%  dbl 0.0%  spawn dx -1160
+Haystacks        seat0 54%  dbl 0.0%  spawn dx -1160
+Press            seat0 53%  dbl 0.0%  spawn dx -1160
+Glass Bridge     seat0 53%  dbl 0.0%  spawn dx -760
+Caldera          seat0 53%  dbl 0.0%  spawn dx -1160
+Loopback         seat0 53%  dbl 0.0%  spawn dx -1160
+Crystals         seat0 52%  dbl 0.0%  spawn dx -840
+Crumble          seat0 52%  dbl 0.0%  spawn dx -1160
+Stacks           seat0 51%  dbl 0.5%  spawn dx -1160
+Pistons          seat0 51%  dbl 1.5%  spawn dx -1160
+Church           seat0 50%  dbl 0.0%  spawn dx -600
+Crossfire        seat0 50%  dbl 0.0%  spawn dx -1160
+Depot            seat0 49%  dbl 0.0%  spawn dx -1160
+Pendulum         seat0 49%  dbl 0.0%  spawn dx -1160
+Pit              seat0 49%  dbl 0.5%  spawn dx -920
+Assembly         seat0 48%  dbl 0.5%  spawn dx -1160
+Station          seat0 48%  dbl 0.0%  spawn dx -1160
+Sandbridge       seat0 47%  dbl 0.0%  spawn dx -1160
+Drift            seat0 47%  dbl 0.5%  spawn dx -1160
+Collapse         seat0 46%  dbl 0.5%  spawn dx -1160
+Relay            seat0 46%  dbl 0.5%  spawn dx -1160
+Forge            seat0 46%  dbl 0.0%  spawn dx -1160
+Balance          seat0 46%  dbl 0.5%  spawn dx -1080
+Canopy           seat0 46%  dbl 0.0%  spawn dx -1160
+Sawmill          seat0 44%  dbl 0.0%  spawn dx -1160
+Whiteout         seat0 42%  dbl 0.0%  spawn dx -1160
+Twin Rotors      seat0 42%  dbl 0.5%  spawn dx -1000
+Drawbridge       seat0 42%  dbl 9.5%  spawn dx -1160
+Wormhole         seat0 38%  dbl 0.5%  spawn dx -1160
+Mushroom Hill    seat0 37%  dbl 0.0%  spawn dx -1160
+Lianas           seat0 36%  dbl 0.0%  spawn dx -1160
+Binary           seat0 26%  dbl 0.5%  spawn dx -1160
