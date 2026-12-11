@@ -2,7 +2,7 @@ import { BLOCK, DT, EDGE, GUN, ITEM, MECH, MOVE, PUNCH, Stats, WORLD_H, WORLD_W,
 import { COLS, ROWS, TILE } from './constants';
 import { K, MapData, cloneMap, kindAt, lineOfSight, solidAt } from './map';
 import { hopDistances, standable } from './nav';
-import { Body, BodyKind, HazardSrc, blastAt, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, nested, playerHazards, punchBody, pushBody, stepProps } from './props';
+import { Body, BodyKind, HazardSrc, blastAt, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, playerHazards, punchBody, stepProps, tryWalkPush } from './props';
 import { PROP } from './constants';
 import { fieldsPre, gatePlayer, stepFields } from './fields';
 import { WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
@@ -37,7 +37,7 @@ export interface Player {
   wallDir: -1 | 0 | 1;
   coyote: number;
   buffer: number;
-  /** Stored jumps (ROUNDS: one; restored by floor or wall contact). */
+  /** Stored jumps (ground jump + air jumps; restored by floor or wall contact). */
   jumpsLeft: number;
   /** Half height of the hitbox (MOVE.radius standing, MOVE.crouchHalf crouched). */
   hh: number;
@@ -195,6 +195,8 @@ export interface World {
   nextGunT: number;
   /** Seeded stream for drops (mulberry32 state), so a round is reproducible from its seed. */
   rngState: number;
+  /** Fixed per fight: breaks a same-tick double KO (winnerOf). */
+  tieSeed: number;
   shotRngState: number;
   pickupRngState: number;
   /** Hop distances from both spawns, filled at the first drop. */
@@ -249,6 +251,7 @@ export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1, fi
     nextGunId: 1,
     nextGunT: ITEM.firstDelay,
     rngState: seed >>> 0,
+    tieSeed: seed >>> 0,
     shotRngState: (seed ^ 0x9e3779b9) >>> 0,
     pickupRngState: (seed ^ 0x85ebca6b) >>> 0,
     reach: null,
@@ -328,22 +331,19 @@ function groundKinds(map: MapData, p: Player): number[] {
 }
 
 /** A body the fighter box at (x, y) runs into, ignoring bodies it already overlaps at its current spot (no trap). */
-function bodyBlock(w: World, p: Player, x: number, y: number): Body | null {
-  const b = bodyHit(w, x, y, HW, p.hh);
+function bodyBlock(w: World, p: Player, x: number, y: number, pusher?: Body): Body | null {
+  const b = bodyHit(w, x, y, HW, p.hh, undefined, pusher);
   if (!b) return null;
-  if (bodyHit(w, p.x, p.y, HW, p.hh) === b) {
+  if (bodyHit(w, p.x, p.y, HW, p.hh, undefined, pusher) === b) {
     // Already inside this one: only the moves that do not go deeper are blocked by other bodies.
-    const ex = bodyHit(w, x, y, HW, p.hh, b);
-    return ex && bodyHit(w, p.x, p.y, HW, p.hh, ex) !== ex ? ex : null;
+    const ex = bodyHit(w, x, y, HW, p.hh, b, pusher);
+    return ex && bodyHit(w, p.x, p.y, HW, p.hh, undefined, pusher) !== ex ? ex : null;
   }
   return b;
 }
 
-/** Heaviest body pushed by a fighter in this step (the walk speed drops), 0 = none. */
-let pushedMass = 0;
-
 /** Moves along one axis in small steps and stops at the first solid contact (or a soft platform top when falling). */
-export function moveAxis(w: World, p: Player, dx: number, dy: number): boolean {
+export function moveAxis(w: World, p: Player, dx: number, dy: number, pusher?: Body, onPush?: (mass: number) => void): boolean {
   const map = w.map;
   const dist = Math.abs(dx) + Math.abs(dy);
   if (dist === 0) return false;
@@ -363,24 +363,25 @@ export function moveAxis(w: World, p: Player, dx: number, dy: number): boolean {
       for (let k = 0; k < 4; k++) {
         const fx = Math.sign(sx);
         const fy = Math.sign(sy);
-        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh) || bodyBlock(w, p, p.x + fx, p.y + fy)) break;
+        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh) || bodyBlock(w, p, p.x + fx, p.y + fy, pusher)) break;
         p.x += fx;
         p.y += fy;
       }
       return true;
     }
-    const b = bodyBlock(w, p, p.x + sx, p.y + sy);
+    const b = bodyBlock(w, p, p.x + sx, p.y + sy, pusher);
     if (b) {
-      // Walking into a loose body shoves it (a chain of up to 3); a body moving the fighter never pushes others.
-      if (sy === 0 && b.dyn && !nested && p.alive && pushBody(w, b, sx, 0, p.id) && !bodyBlock(w, p, p.x + sx, p.y)) {
-        pushedMass = Math.max(pushedMass, b.mass);
+      // A body moving the fighter never pushes others. Do not slide into a rejected walking push.
+      if (sy === 0 && b.dyn && !pusher && p.alive) {
+        if (!tryWalkPush(w, b, sx, p, () => !bodyBlock(w, p, p.x + sx, p.y))) return true;
+        onPush?.(b.mass);
         p.x += sx;
         continue;
       }
       for (let k = 0; k < 4; k++) {
         const fx = Math.sign(sx);
         const fy = Math.sign(sy);
-        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh) || bodyBlock(w, p, p.x + fx, p.y + fy)) break;
+        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh) || bodyBlock(w, p, p.x + fx, p.y + fy, pusher)) break;
         p.x += fx;
         p.y += fy;
       }
@@ -402,10 +403,16 @@ function groundBody(w: World, p: Player): Body | null {
 export function winnerOf(w: World): 0 | 1 {
   const [a, b] = w.players;
   if (a.alive !== b.alive) return a.alive ? 0 : 1;
-  return a.deadAt > b.deadAt ? 0 : 1;
+  if (a.deadAt !== b.deadAt) return a.deadAt > b.deadAt ? 0 : 1;
+  // Same-tick double KO: a seeded coin (pure hash of the fight seed), never the seat.
+  let t = (w.tieSeed ^ 0x2545f491) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) & 1 ? 1 : 0;
 }
 
 export function kill(w: World, p: Player, by: -1 | 0 | 1, vx: number, vy: number, ev: SimEvent[], src: KillSrc): void {
+  if (!p.alive) return; // a fighter killed earlier this tick still steps: one death, one record
   if (p.invulnT > 0) { p.hp = p.invulnHp; return; } // Phoenix window: damage cannot kill
   if (p.revivesLeft > 0) {
     // Phoenix: not a death, so no kill record.
@@ -418,7 +425,7 @@ export function kill(w: World, p: Player, by: -1 | 0 | 1, vx: number, vy: number
     return;
   }
   const record = makeKillRecord(w, by, p.id, src);
-  if (p.alive) w.kills.push(record);
+  w.kills.push(record);
   p.hp = 0;
   p.alive = false;
   p.deadAt = w.time;
@@ -494,8 +501,21 @@ function spikeCheck(w: World, p: Player, ev: SimEvent[]): void {
   if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev, { cause: 'world' });
 }
 
-function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
+function stepBlock(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
   if (!p.alive) return;
+  p.blockT = Math.max(0, p.blockT - DT);
+  p.blockCd = Math.max(0, p.blockCd - DT);
+  if (inp.block && p.blockCd <= 0) {
+    p.blockT = BLOCK.duration;
+    p.blockCd = BLOCK.cooldown * p.stats.blockCdMul;
+    ev.push({ t: 'block', p: p.id, x: p.x, y: p.y });
+    onBlockCards(w, p, ev);
+  }
+  p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
+}
+
+function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
+  if (!p.alive && p.deadAt !== w.time) return; // a fighter killed this tick still finishes it (seat-neutral trades)
   const s = p.stats;
   const map = w.map;
   const x0 = p.x; // research/17: start of the step, for gate crossings (gatePlayer, before the edge check)
@@ -508,20 +528,11 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.buffer = inp.jumpPressed ? MOVE.buffer : Math.max(0, p.buffer - DT);
   p.aim = inp.aim;
   p.lockT = Math.max(0, p.lockT - DT);
-  p.blockT = Math.max(0, p.blockT - DT);
-  p.blockCd = Math.max(0, p.blockCd - DT);
   p.wallRestoreT = Math.max(0, p.wallRestoreT - DT);
   p.edgeCd = Math.max(0, p.edgeCd - DT);
   p.dropT = Math.max(0, p.dropT - DT);
   p.slowT = Math.max(0, p.slowT - DT);
   const gm = map.rules.gravity;
-  if (inp.block && p.blockCd <= 0) {
-    p.blockT = BLOCK.duration;
-    p.blockCd = BLOCK.cooldown * s.blockCdMul;
-    ev.push({ t: 'block', p: p.id, x: p.x, y: p.y });
-    onBlockCards(w, p, ev);
-  }
-  p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
 
   // Down on a soft platform (and no solid ground under the feet): drop through it instead of crouching.
   if (inp.crouch && p.grounded && !p.crouching && onSoft(map, p) && groundKinds(map, p).length === 0) {
@@ -568,7 +579,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   if (overlapsSolid(map, p.x - 2, p.y, p.hh)) p.wallDir = -1;
   else if (overlapsSolid(map, p.x + 2, p.y, p.hh)) p.wallDir = 1;
 
-  // One stored jump: floor contact restores it; wall contact restores it after a short delay.
+  // Stored jumps (ground jump + air jumps): floor contact restores them; wall contact restores them after a short delay.
   const maxJumps = 1 + s.airJumps;
   if (p.grounded) p.jumpsLeft = maxJumps;
   else if (p.wallDir !== 0 && p.wallRestoreT <= 0) p.jumpsLeft = maxJumps;
@@ -582,8 +593,9 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
       p.jumpsLeft--;
       p.wallRestoreT = MOVE.wallRestore;
       ev.push({ t: 'jump', p: p.id, x: p.x, y: p.y + p.hh, kind: 'ground' });
-    } else if (p.wallDir !== 0 && inp.jumpPressed) {
+    } else if (p.wallDir !== 0 && inp.jumpPressed && p.wallRestoreT <= 0) {
       // Wall climb: upward impulse, stays on the wall when holding toward it. Needs a fresh press, so rhythmic taps beat mashing.
+      // One climb per restore window, however many jumps are stored (the air jump must not double the climb rate).
       const toward = Math.sign(inp.mx) === p.wallDir;
       p.vy = -MOVE.wallClimb * s.jumpMul;
       p.vx = toward ? p.wallDir * MOVE.wallStick : -p.wallDir * MOVE.wallPush;
@@ -592,7 +604,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
       p.wallRestoreT = MOVE.wallRestore;
       ev.push({ t: 'jump', p: p.id, x: p.x + p.wallDir * HW, y: p.y, kind: 'wall' });
     } else if (p.wallDir === 0) {
-      // The stored jump used in mid-air (walked off a ledge) or an extra jump from a card.
+      // Double jump (base air jump), the stored ground jump used in mid-air (walked off a ledge), or an extra jump from a card.
       // Not at a wall: there a buffered press waits for a fresh press (else mashing gets the full jump impulse).
       p.vy = -MOVE.jump * s.jumpMul;
       p.jumpsLeft--;
@@ -625,8 +637,8 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     const gb = groundBody(w, p);
     if (gb && gb.dyn && Math.abs(gb.vx) > 1) moveAxis(w, p, gb.vx * DT, 0);
   }
-  pushedMass = 0;
-  if (moveAxis(w, p, p.vx * DT, 0)) p.vx = 0;
+  let pushedMass = 0;
+  if (moveAxis(w, p, p.vx * DT, 0, undefined, (m) => { pushedMass = Math.max(pushedMass, m); })) p.vx = 0;
   if (pushedMass > 0) {
     // Pushing a body: the walk slows down (heavier bodies more).
     const cap = PROP.pushSpeed / Math.sqrt(pushedMass);
@@ -654,6 +666,16 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
 
   p.wallSliding = pushingWall && !p.grounded && p.vy >= MOVE.wallSlide;
   p.airTime = p.grounded || p.wallSliding ? 0 : p.airTime + DT;
+
+  // Killed earlier this tick: no edge or hazard checks, but a swing that lands this tick still lands (seat-neutral trade).
+  if (!p.alive) {
+    if (p.punchT > 0) {
+      p.punchT = Math.max(0, p.punchT - DT);
+      if (p.punchT === 0) punchLand(w, p, ev);
+    }
+    return;
+  }
+
   // Gates first (research/17): a gate near a screen edge wraps the fighter before the edge can hurt it.
   gatePlayer(w, p, x0, y0, ev);
   // Screen edges and lava: damage + push back (or bounce with a block). No instant death.
@@ -730,7 +752,7 @@ export function healLeech(w: World, by: -1 | 0 | 1, victim: 0 | 1, dmg: number):
 }
 
 function stepAttack(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
-  if (!p.alive) return;
+  if (!p.alive && p.deadAt !== w.time) return;
   const pressed = inp.fire && !p.prevFire;
   p.prevFire = inp.fire;
   const weapon = p.weapon;
@@ -806,7 +828,7 @@ function punchLand(w: World, p: Player, ev: SimEvent[]): void {
   foe.vy = cy * knock * 0.4 - PUNCH.lift;
   foe.grounded = false;
   foe.lockT = Math.max(foe.lockT, PUNCH.stun);
-  foe.punchT = 0; // a hit interrupts the foe's swing
+  if (foe.punchT > DT + 1e-9) foe.punchT = 0; // a hit interrupts the foe's swing, unless that swing lands this same tick (seat-neutral trade)
   ev.push({ t: 'punchHit', p: foe.id, by: p.id, x: fx, y: fy, vx: cx, vy: cy, dmg });
   if (foe.hp <= 0) kill(w, foe, p.id, cx * 900 + foe.vx * 0.3, cy * 900 - 300, ev, { cause: 'melee' });
 }
@@ -892,11 +914,17 @@ function stepGuns(w: World, ev: SimEvent[]): void {
     const under = bodyAtPoint(w, g.x, g.y + ITEM.halfH + 1);
     if (g.landed) {
       if (under && Math.abs(under.y - under.hh - (g.y + ITEM.halfH)) < 2.5) {
-        g.x += under.vx * DT;
+        // stepProps already moved the gun once with its support.
         g.y = under.y - under.hh - ITEM.halfH;
         return g.y + ITEM.halfH < w.lavaY;
       }
-      if (supported(Math.floor((g.y + ITEM.halfH + 1) / TILE))) return g.y + ITEM.halfH < w.lavaY;
+      if (supported(Math.floor((g.y + ITEM.halfH + 1) / TILE))) {
+        const k = kindAt(w.map, c, Math.floor((g.y + ITEM.halfH + 1) / TILE));
+        if (w.map.solid[Math.floor((g.y + ITEM.halfH + 1) / TILE) * COLS + c] === 1 && (k === K.BELT_L || k === K.BELT_R)) {
+          g.x += (k === K.BELT_R ? 1 : -1) * PROP.belt * DT;
+        }
+        return g.y + ITEM.halfH < w.lavaY;
+      }
       g.landed = false;
     }
     g.vy = Math.min(ITEM.maxFall, g.vy + ITEM.gravity * gm * DT);
@@ -1182,6 +1210,8 @@ export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
     p.sinceFoeHit += DT;
   }
   stepMap(w, ev);
+  stepBlock(w, w.players[0], inputs[0], ev);
+  stepBlock(w, w.players[1], inputs[1], ev);
   stepProps(w, ev);
   const fpre = fieldsPre(w); // research/17: gates, black holes, wind
   stepPlayer(w, w.players[0], inputs[0], ev);

@@ -110,7 +110,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   };
   const base = jumps(baseStats());
   const withCard = jumps(buildStats(['upg_double_jump']));
-  card('upg_double_jump', 'two jumps in the air instead of one', w.players[0].jumpsLeft === 2 && withCard === base + 1, `base ${base}, card ${withCard}`);
+  card('upg_double_jump', 'one more jump in the air than the base double jump', w.players[0].jumpsLeft === 2 + baseStats().airJumps && withCard === base + 1, `base ${base}, card ${withCard}`);
 }
 {
   const bounces = (s: Stats): number => {

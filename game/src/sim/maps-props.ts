@@ -254,11 +254,17 @@ export const GAUNTLET = half('Gauntlet', [
   { t: 'ball', c: 15.5, r: 2, len: 7.6, amp: 0.9, period: 3 },
 ]);
 
-/** Counter-rotating bars on an open deck; the centre and the spawn bays sit outside their sweeps. */
+/** Belt lanes feed the rotors; side steps lead to an overhead bypass. */
 export const TWIN_ROTORS = half('Twin Rotors', [
-  E, E, E, E, E, E, E, E, E, E, E, E, E, E,
-  '...A............',
-  '..##############',
+  E, E, E, E, E, E,
+  '...o............',
+  '...=====........',
+  '.............===',
+  E, E,
+  '..#####.........',
+  E, E,
+  '...A.o..........',
+  '..#####>>>>>>###', // not in sources: chosen (side steps, overhead route and inward belt)
   '..##############',
   E,
 ], [

@@ -147,7 +147,15 @@ fact('WORLD', () => {
   const w = duel(baseStats(), baseStats(), 50);
   for (const p of w.players) { p.hp = 1; p.punchT = 0.001; p.punchDir = p.id === 0 ? 0 : Math.PI; }
   idle(w, 1);
-  check('simultaneous lethal melee swings resolve seat 0 first', one(w.kills).killer === 0);
+  // Seat-neutral rule (main 2188915): both lethal swings land in the same tick, both fighters die, one record per killer.
+  const neutral = w.kills.length === 2 && new Set(w.kills.map((k) => k.killer)).size === 2 && !w.players[0].alive && !w.players[1].alive && w.players[0].deadAt === w.players[1].deadAt;
+  // Mirror: seat 1 on the left, seat 0 on the right gives the same outcome.
+  const m = duel(baseStats(), baseStats(), 50);
+  [m.players[0].x, m.players[1].x] = [m.players[1].x, m.players[0].x];
+  for (const p of m.players) { p.hp = 1; p.punchT = 0.001; p.punchDir = p.id === 0 ? Math.PI : 0; }
+  idle(m, 1);
+  const mirrored = m.kills.length === 2 && new Set(m.kills.map((k) => k.killer)).size === 2;
+  check('simultaneous lethal melee swings are seat-neutral: both land, two records, same death tick (also mirrored)', neutral && mirrored, `records ${w.kills.length}/${m.kills.length}`);
 }
 // 3 CLOSE (<= 64 px) and 4 LONG (>= 120 px), centre to centre
 fact('CLOSE', () => one(lethal(duel(noG, baseStats(), 64), 0)), () => one(lethal(duel(noG, baseStats(), 65), 0)), 'at 64 px yes, at 65 px no');

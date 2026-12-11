@@ -1,9 +1,9 @@
 // Tests for moving parts and hazards (research/16): loose crates, pushing, punching, stacking, platforms, crushers,
 // conveyors, crumbling blocks, lasers, saws, spike balls, barrels, crate rain, determinism.
 // Run: npx tsx scripts/props-test.ts
-import { COLS, DT, TILE, WORLD_W, baseStats } from '../src/sim/constants';
+import { COLS, DT, ITEM, MOVE, PROP, TILE, WORLD_W, baseStats } from '../src/sim/constants';
 import { K, MapRules, PropDef, parseMap, symProps } from '../src/sim/map';
-import { GLASS_BRIDGE } from '../src/sim/maps-props';
+import { GLASS_BRIDGE, TWIN_ROTORS } from '../src/sim/maps-props';
 import { bfs } from '../src/sim/nav';
 import { dangerAt } from '../src/sim/props';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step } from '../src/sim/world';
@@ -292,6 +292,100 @@ for (const armed of [true, false]) {
   const w = makeWorld(layout, W());
   check('bot: danger sees the slab and the bar, not the safe lane', dangerAt(w, 420, 620, 32) !== null &&
     dangerAt(w, 180, 530, 32) !== null && dangerAt(w, WORLD_W / 2, 620, 32) === null);
+}
+
+// The rotor deck has elevated routes and safe spawn bays.
+{
+  const m = parseMap(TWIN_ROTORS.name, TWIN_ROTORS.rows, TWIN_ROTORS.rules, TWIN_ROTORS.props);
+  const w = makeWorld(m, W());
+  const levels = new Set<number>();
+  m.kind.forEach((k, i) => { if (Math.floor(i / COLS) < 15 && (k === K.SOFT || k === K.SOLID)) levels.add(Math.floor(i / COLS)); });
+  run(w, 240);
+  check('Twin Rotors: elevated routes, cover and safe mirrored spawn bays', levels.size >= 2 && m.bodies.length >= 2 &&
+    w.props.bars.length === 2 && w.players.every(p => p.hp === p.stats.maxHp) && w.players[0].x + w.players[1].x === WORLD_W);
+}
+
+{
+  const pl: PropDef = { t: 'platform', c: 6, r: 12, w: 3, path: { dx: 10, dy: 2, period: 4 } };
+  const w = makeWorld(map([row({ 1: 'A', 30: 'B' }), FLOOR], {}, [pl]), W());
+  run(w, 30);
+  const k = w.props.bodies[0];
+  const gun = { id: 99, kind: 'pistol' as const, x: k.x, y: k.y - k.hh - ITEM.halfH, vy: 0, landed: true, expiresAt: 12 };
+  w.guns.push(gun);
+  run(w, 1);
+  check('carry: a gun moves once with its moving platform', Math.abs(gun.x - k.x) < 1e-9 && gun.y === k.y - k.hh - ITEM.halfH);
+}
+{
+  const w = makeWorld(map([row({ 1: 'A', 30: 'B' }), '>>>>>>>>>>>>>>>>################']), W());
+  const p = w.players[0];
+  run(w, 30);
+  const gun = { id: 99, kind: 'pistol' as const, x: 9.5 * TILE, y: 17 * TILE - ITEM.halfH, vy: 0, landed: true, expiresAt: 12 };
+  w.guns.push(gun);
+  const [x, gx] = [p.x, gun.x];
+  run(w, 1);
+  check('carry: a conveyor moves an idle fighter every supported tick', p.grounded && Math.abs(p.x - x - PROP.belt * DT) < 1e-9, `dx ${(p.x - x).toFixed(3)}`);
+  check('carry: a conveyor moves a lying gun once', Math.abs(gun.x - gx - PROP.belt * DT) < 1e-9, `dx ${(gun.x - gx).toFixed(3)}`);
+}
+
+for (const src of ['crush', 'box', 'blast'] as const) {
+  const contact = (block: boolean) => {
+    const cr: PropDef = { t: 'crusher', c: 8, r: 10, w: 3, h: 2, path: { dx: 0, dy: 5, period: 2 } };
+    const w = makeWorld(map([row({ 1: 'A', 30: 'B' }), row({ 7: src === 'blast' ? 'e' : 'o' }), FLOOR], {}, src === 'crush' ? [cr] : []), W());
+    const p = w.players[0];
+    if (src === 'crush') p.x = 9.5 * TILE;
+    else if (src === 'blast') {
+      w.props.bodies[0].fuse = DT / 2;
+      p.x = w.props.bodies[0].x + TILE;
+    } else {
+      w.props.bodies[0].vx = 900;
+      p.x = w.props.bodies[0].x + w.props.bodies[0].hw + MOVE.hw + 2;
+      p.y = 17 * TILE - p.hh;
+    }
+    for (let f = 0; f < 90; f++) {
+      const ev = step(w, [{ ...IDLE_INPUT, block: block && f === contactFrame }, IDLE_INPUT]);
+      const hit = ev.find(e => e.t === 'hazard' && e.src === src);
+      if (hit?.t === 'hazard') return { f, hit };
+    }
+  };
+  let contactFrame = -1;
+  const first = contact(false);
+  contactFrame = first?.f ?? -1;
+  const guarded = contact(true);
+  check(`first-contact block: ${src}`, !!first && first.hit.dmg > 0 && guarded?.f === first.f && guarded.hit.blocked && guarded.hit.dmg === 0);
+}
+
+{
+  const w = makeWorld(map([row({ 1: 'A', 30: 'B' }), row({ 8: 'o', 9: 'o', 10: '#' }), FLOOR]), W());
+  const [a, b] = w.props.bodies;
+  b.x = 10 * TILE - b.hw;
+  a.x = b.x - b.hw - a.hw;
+  const p = w.players[0];
+  p.x = a.x - a.hw - MOVE.hw - 0.3;
+  p.y = 17 * TILE - p.hh;
+  p.vx = 150;
+  const initial = [p.x, a.x, b.x];
+  run(w, 1, { mx: 0.4 });
+  check('push: a rejected crate chain commits no movement', [p.x, a.x, b.x].every((x, i) => x === initial[i]));
+}
+
+{
+  const make = () => {
+    const w = makeWorld(map([row({ 1: 'A', 30: 'B' }), row({ 7: 'o', 8: 'o', 23: 'o', 24: 'o' }), FLOOR]), W());
+    const [a, b, c, d] = w.props.bodies;
+    a.vx = 600;
+    d.vx = -600;
+    return { w, pairs: [[a, d], [b, c]] };
+  };
+  const a = make(), b = make();
+  let mirrored = true, isolated = true;
+  for (let i = 0; i < 4; i++) {
+    run(a.w, 1);
+    run(b.w, 1);
+    mirrored &&= a.pairs.every(([l, r]) => Math.abs(l.x + r.x - WORLD_W) < 1e-9 && l.vx === -r.vx);
+    isolated &&= JSON.stringify(a.w.props) === JSON.stringify(b.w.props);
+  }
+  check('contacts: equal-height mirrored pairs stay mirrored', mirrored);
+  check('contacts: interleaved worlds match tick for tick', isolated);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
