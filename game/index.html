@@ -45,9 +45,25 @@
         <button id="stake-toggle" class="toggle" aria-pressed="false"><i></i><span id="stake-label">No stake</span></button>
         <button id="btn-customize" class="btn alt" aria-label="Customize your fighter (optional)">CUSTOMIZE</button>
         <button id="btn-play" class="btn">PLAY VS BOT</button>
+        <button id="btn-friend" class="btn alt2">PLAY A FRIEND</button>
       </div>
       <p class="keys">A D move · W / Space jump (hold toward a wall to climb) · S crouch / drop through ledges · Mouse aim · Click shoot · Right click / Shift block</p>
     </section>
+
+    <section id="screen-lobby" class="screen dim" hidden>
+      <h2 id="lobby-title">PLAY A FRIEND</h2>
+      <p id="lobby-sub" class="sub">Send this link. The fight starts when your friend opens it.</p>
+      <div id="lobby-link-row" class="row">
+        <input id="lobby-link" class="lobby-link" readonly aria-label="Invite link" />
+        <button id="btn-lobby-copy" class="btn alt2">COPY</button>
+        <button id="btn-lobby-share" class="btn alt2" hidden>SHARE</button>
+      </div>
+      <button id="btn-lobby-join" class="btn" hidden>JOIN FIGHT</button>
+      <p id="lobby-status" class="lobby-status" role="status" aria-live="polite">Connecting…</p>
+      <button id="btn-lobby-cancel" class="btn alt2">BACK</button>
+    </section>
+
+    <div id="net-status" hidden></div>
 
     <section id="screen-pick" class="screen dim" hidden>
       <h2 id="pick-title">PICK A CARD</h2>

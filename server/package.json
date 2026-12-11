@@ -1,0 +1,24 @@
+{
+  "name": "blind-fight-server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test": "tsx test/run-all.ts",
+    "determinism": "tsx test/determinism.ts",
+    "harness": "tsx test/harness.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
