@@ -190,4 +190,9 @@
   .bf-pop { left: 160px; top: 80px; }
   .bf-pop .cv { --cw: 130px; }
 }
+@media (max-width: 760px) {
+  .bf-screen { padding-top: 34px; }
+  .bf-foot { position: sticky; bottom: 0; z-index: 6; margin-top: auto; padding: 8px 6px; background: linear-gradient(transparent, #1f2130 22%); }
+  .bf-cards { padding-bottom: 14px; }
+}
 @media (prefers-reduced-motion: reduce) { .bf-spin, .bf-chip.busy, .bf-chip.err { animation-duration: 2s; } }

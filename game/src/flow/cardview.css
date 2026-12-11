@@ -69,3 +69,5 @@
 .cv.my-pick::after { content: 'YOU'; position: absolute; top: -12px; left: 6px; z-index: 3; padding: 2px 8px; border-radius: 6px; background: var(--p0); color: #14151d; font: 800 11px/14px 'Rubik', sans-serif; }
 .bf-draft.shuffle .cv.is-sealed:not(.gone) { animation: bf-shuf .55s ease-in-out infinite alternate; }
 @keyframes bf-shuf { from { transform: translateX(-70%) rotate(-5deg); } to { transform: translateX(70%) rotate(5deg); } }
+.cv-top > span { white-space: nowrap; }
+@media (max-width: 760px) { .cv-top { letter-spacing: .02em; font-size: 9px; } .cv-lock { font-size: 0; } .cv-lock::first-letter { font-size: 11px; } .cv-lock::after { content: 'YOU'; font-size: 9px; } }

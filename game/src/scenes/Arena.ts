@@ -169,7 +169,13 @@ export class Arena extends Phaser.Scene {
     this.fx.onShock = (x, y, s) => { this.light.shock(x, y, s); this.light.pulse(s); };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
     this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY }, location.search);
-    (window as unknown as { __bf: unknown }).__bf = { round: () => this.flow.round, phase: () => this.phase, wins: () => this.flow.wins };
+    // Read-only probe for the journey test (scripts/journey.ts): round, phase, and the Stats the live fighter really has.
+    (window as unknown as { __bf: unknown }).__bf = {
+      round: () => this.flow.round,
+      phase: () => this.phase,
+      wins: () => this.flow.wins,
+      live: () => ({ flow: this.flow.statsOf(0), world: this.world.players[0].stats, kills: this.world.kills.length }),
+    };
     this.ui = new Ui({
       onStart: () => this.startMatch(),
       onPick: () => undefined,
