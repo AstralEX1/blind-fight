@@ -192,6 +192,50 @@ export interface Stats {
   bulletSpeedMul: number;
   knockMul: number;
   airJumps: number;
+  /** Bullets added to every shot (Buckshot +2) and the total fan angle in degrees they spread over. */
+  extraShots: number;
+  spreadDeg: number;
+  /** Bullet radius multiplier (hit size) and gravity multiplier (0 = straight). */
+  bulletScale: number;
+  bulletGravityMul: number;
+  /** Boom: bullets explode on impact (radius px, 0 = off) with this centre damage. */
+  explodeR: number;
+  explodeDmg: number;
+  /** Burn / Freeze: applied to the foe by a bullet hit (seconds 0 = off). */
+  burnDps: number;
+  burnTime: number;
+  slowMul: number;
+  slowTime: number;
+  /** Grow: bullet size and damage x min(growCap, 1 + growRate * seconds of flight). growRate 0 = off. */
+  growRate: number;
+  growCap: number;
+  /** Drill: bullets fly through walls. */
+  drill: boolean;
+  /** Share of dealt damage healed to the dealer. */
+  leech: number;
+  /** Homing: max bullet turn rate toward the foe, rad/s (0 = off). */
+  homing: number;
+  /** Phoenix: revives per fight, share of max HP after it, invulnerable seconds. */
+  revive: number;
+  reviveHp: number;
+  reviveInvuln: number;
+  /** Huge: multiplier on the radius that bullets hit (map collision unchanged). */
+  bodyScale: number;
+  /** Block abilities (active upgrades): teleport px along the aim, shockwave radius and push, magazine refill. */
+  teleport: number;
+  shockR: number;
+  shockPushX: number;
+  shockPushY: number;
+  onBlockRefill: boolean;
+  /** Block cooldown multiplier, damage multiplier of a bullet reflected by a block. */
+  blockCdMul: number;
+  reflectDmgMul: number;
+  /** Fist and sword damage multiplier. */
+  meleeDmgMul: number;
+  /** Jump launch speed multiplier (a jump 25% lower = sqrt(0.75)), recoil multiplier, knockback taken multiplier. */
+  jumpMul: number;
+  recoilMul: number;
+  knockTakenMul: number;
 }
 
 export function baseStats(): Stats {
@@ -205,5 +249,11 @@ export function baseStats(): Stats {
     bulletSpeedMul: 1,
     knockMul: 1,
     airJumps: 0, // extra jumps from cards; base game has one stored jump
+    extraShots: 0, spreadDeg: 0, bulletScale: 1, bulletGravityMul: 1,
+    explodeR: 0, explodeDmg: 0, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0,
+    growRate: 0, growCap: 1, drill: false, leech: 0, homing: 0,
+    revive: 0, reviveHp: 0, reviveInvuln: 0, bodyScale: 1,
+    teleport: 0, shockR: 0, shockPushX: 0, shockPushY: 0, onBlockRefill: false,
+    blockCdMul: 1, reflectDmgMul: 1, meleeDmgMul: 1, jumpMul: 1, recoilMul: 1, knockTakenMul: 1,
   };
 }

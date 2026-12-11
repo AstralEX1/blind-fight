@@ -7,12 +7,16 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:cards": "tsx scripts/cards-test.ts",
+    "test:killfacts": "tsx scripts/killfacts-test.ts",
+    "test:match": "tsx scripts/match-test.ts"
   },
   "dependencies": {
     "phaser": "^4.2.1"
   },
   "devDependencies": {
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.4.2"
   }

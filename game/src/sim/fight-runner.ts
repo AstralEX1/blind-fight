@@ -1,0 +1,28 @@
+// Headless battle runner: plays one battle of a round with the shared sim and the existing bots (no Phaser).
+// The UI can use the same function for bot mode; it only needs Stats, a map and a seed.
+import { DT, type Stats } from './constants';
+import { Bot, BOT_PRESETS, type Difficulty } from './bot';
+import type { MapData } from './map';
+import type { KillRecord } from './killfacts';
+import { makeWorld, step } from './world';
+import type { BattleResult } from './match';
+
+export const BATTLE_TIMEOUT_S = 60;
+
+export function playBattle(map: MapData, stats: [Stats, Stats], seed: number, skill: [Difficulty, Difficulty] = ['normal', 'normal']): BattleResult {
+  const w = makeWorld(map, stats, seed);
+  const bots = [new Bot(0, seed * 2 + 1, BOT_PRESETS[skill[0]]), new Bot(1, seed * 2 + 2, BOT_PRESETS[skill[1]])];
+  const maxSteps = Math.round(BATTLE_TIMEOUT_S / DT);
+  for (let i = 0; i < maxSteps; i++) {
+    step(w, [bots[0].think(w, DT), bots[1].think(w, DT)]);
+    if (!w.players[0].alive || !w.players[1].alive) break;
+  }
+  const [a, b] = w.players;
+  const points: [number, number] = [0, 0];
+  if (a.alive && !b.alive) points[0] = 1;
+  else if (b.alive && !a.alive) points[1] = 1;
+  else if (!a.alive && !b.alive) points[0] = points[1] = 1; // double kill: one point each
+  else if (a.hp !== b.hp) points[a.hp > b.hp ? 0 : 1] = 1; // timeout: more HP wins, a tie is replayed
+  const records: KillRecord[] = [...w.kills];
+  return { records, points };
+}

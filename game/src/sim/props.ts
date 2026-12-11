@@ -1,6 +1,6 @@
 import { COLS, DT, EDGE, MOVE, PROP, ROWS, TILE, WORLD_H, WORLD_W } from './constants';
 import { K, MapData, Orbit, Path, PropDef, kindAt, lineOfSight } from './map';
-import { capsuleDist, kill, moveAxis, rand } from './world';
+import { capsuleDist, healLeech, kill, moveAxis, rand } from './world';
 import type { Player, SimEvent, World } from './world';
 
 // Moving parts and hazards (research/16-dynamic-maps.md). Pure and deterministic: positions of kinematic parts are
@@ -320,7 +320,7 @@ function bodyHitsPlayer(w: World, b: Body, p: Player, speed: number, dirX: numbe
   p.lockT = Math.max(p.lockT, 0.12);
   p.hp -= dmg;
   ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'box' });
-  if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev);
+  if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev, { cause: 'world' });
 }
 
 function credit(by: -1 | 0 | 1, victim: 0 | 1): 0 | 1 {
@@ -564,7 +564,7 @@ function squeeze(w: World, p: Player, k: Body, ev: SimEvent[]): void {
   const side = Math.abs(p.x - k.x) < 2 ? 0 : Math.sign(p.x - k.x);
   if (!placed && k.kind === 'crusher') {
     // No free spot left: an explicit crush (the foe gets the credit), never a fighter left inside the part.
-    kill(w, p, p.id === 0 ? 1 : 0, side * 300, -700, ev);
+    kill(w, p, p.id === 0 ? 1 : 0, side * 300, -700, ev, { cause: 'world' });
     return;
   }
   if (k.kind === 'crusher') hazardHit(w, p, 'crush', PROP.crushDamage, side * 300, -700, ev);
@@ -584,7 +584,7 @@ export function hazardHit(w: World, p: Player, src: HazardSrc, dmg: number, vx: 
   const d = blocked ? 0 : dmg;
   p.hp -= d;
   ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg: d, blocked, src });
-  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
+  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev, { cause: 'world' });
 }
 
 export type HazardSrc = 'spikes' | 'laser' | 'saw' | 'ball' | 'slab' | 'bar' | 'crush' | 'box' | 'blast';
@@ -774,7 +774,7 @@ export function explode(w: World, b: Body, ev: SimEvent[]): void {
   blastAt(w, b.x, b.y, PROP.blastR, b.by, ev);
 }
 
-export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 1, ev: SimEvent[], damageMul = 1, knockMul = 1): void {
+export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 1, ev: SimEvent[], damageMul = 1, knockMul = 1, rebound = false): void {
   const b = { x, y, by };
   ev.push({ t: 'explode', x: b.x, y: b.y, r: R });
   for (const p of w.players) {
@@ -786,15 +786,16 @@ export function blastAt(w: World, x: number, y: number, R: number, by: -1 | 0 | 
     const ny = p.y - 16 - b.y;
     const n = Math.hypot(nx, ny) || 1;
     const blocked = p.blockT > 0;
-    const k = PROP.blastKnock * knockMul * (0.45 + 0.55 * f);
+    const k = PROP.blastKnock * knockMul * (0.45 + 0.55 * f) * p.stats.knockTakenMul;
     p.vx += (nx / n) * k;
     p.vy = Math.min(p.vy, (ny / n) * k * 0.7 - 320);
     p.grounded = false;
     p.lockT = Math.max(p.lockT, 0.15);
     const dmg = blocked ? 0 : Math.round(PROP.blastMin + (PROP.blastMax - PROP.blastMin) * f) * damageMul;
     p.hp -= dmg;
+    healLeech(w, b.by, p.id, dmg);
     ev.push({ t: 'hazard', p: p.id, x: p.x, y: p.y, dmg, blocked, src: 'blast' });
-    if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev);
+    if (p.hp <= 0) kill(w, p, credit(b.by, p.id), p.vx, p.vy, ev, { cause: 'blast', rebound });
   }
   for (const o of w.props.bodies) {
     if (!o.alive || !o.dyn) continue;
