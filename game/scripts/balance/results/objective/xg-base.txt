@@ -1,0 +1,37 @@
+
+== xg-base: N=4 M=3 K=3 q20=nothing q21=gone firstTo=3 kills/round=2 reward=round A=xray B=greedy n=800 seed=1 (102 s, sha 263c101)
+A match win rate 58.8% [55.3%, 62.1%] n=800
+collision: build 71.5% [69.9%, 73.0%] n=3259 | objective 93.6% [92.8%, 94.4%] n=3259 | any 98.1% [97.5%, 98.5%] n=3259
+objective completion (given one carried) 25.4% [21.4%, 29.8%] n=414
+rounds/match 4.07 +-0.05; round fight time 35.1 s; match fight time 143 s; modelled with 28 s drafts mean 257 s p90 347 s
+snowball P(win match | won R1) 68.5% [65.2%, 71.6%] n=800; P(win next round | obj met) 59.2% [48.0%, 69.6%] n=76; (| obj not met) 46.9% [40.4%, 53.4%] n=224
+fights 8114, timeouts 3.6% [3.2%, 4.0%] n=8114, draws 0.5% [0.3%, 0.6%] n=8114
+card          pick rate (offered)         round win rate when held        visibility
+big_shot       25.2% ( 2022)    46.3% [42.6%, 50.1%] n=  667   91.1%
+railgun         0.4% ( 2298)    33.3% [17.2%, 54.6%] n=   21   86.8%
+boom           65.6% ( 2074)    58.8% [55.2%, 62.3%] n=  750   85.4%
+buckshot       12.2% ( 2228)    43.4% [38.9%, 48.1%] n=  435   89.8%
+spray           0.0% ( 2388)      n/a [n/a, n/a] n=    0   n/a
+bouncy         35.4% ( 2000)    48.3% [44.7%, 52.0%] n=  726   77.8%
+huge           93.7% ( 2232)    66.1% [61.2%, 70.7%] n=  381   58.8%
+leech          47.2% ( 1936)    50.1% [46.6%, 53.5%] n=  799   51.7%
+shockwave       2.6% ( 2310)    43.4% [35.3%, 51.8%] n=  136   87.6%
+wave            4.3% ( 2210)    49.0% [42.1%, 55.9%] n=  196   52.4%
+freeze         18.0% ( 2098)    44.8% [40.8%, 49.0%] n=  553   44.1%
+double_jump     5.3% ( 2276)    41.2% [34.9%, 47.7%] n=  226   90.0%
+phoenix       100.0% (   43)    62.8% [47.9%, 75.6%] n=   43   58.5%
+homing         53.7% (   41)    54.5% [34.7%, 73.1%] n=   22   92.3%
+barrage         0.0% (   45)      n/a [n/a, n/a] n=    0   n/a
+drill          22.5% (   40)    55.6% [26.7%, 81.1%] n=    9   86.4%
+trickster       6.1% (   33)    50.0% [9.5%, 90.5%] n=    2   0.0%
+teleport        0.0% (   26)      n/a [n/a, n/a] n=    0   n/a
+flags:
+  - card railgun: DEAD pick rate 0.4%
+  - card spray: DEAD pick rate 0.0%
+  - card huge: DOMINANT pick rate 93.7%
+  - card huge: round win rate 66.1% when held (delta 16.1 pts, CI excludes 50%)
+  - card shockwave: DEAD pick rate 2.6%
+  - card wave: DEAD pick rate 4.3%
+  - reward phoenix: round win rate 62.8% when held (delta 12.8 pts, CI includes 50%)
+  - objective 4 Airborne: completion 47.5% outside 10-40%
+  - x-ray vs greedy: x-ray match win rate 58.8% [55.3, 62.1] -> inside 58-70%

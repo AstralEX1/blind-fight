@@ -152,10 +152,11 @@ export class Agg {
       if (a.got >= THRESH.minOffers && (completion.p < THRESH.objLo || completion.p > THRESH.objHi)) flags.push(`objective ${o.id} ${o.name}: completion ${(100 * completion.p).toFixed(1)}% outside 10-40%`);
     }
     const collision = { build: wilson(this.buildColl, this.buildDrafts), obj: wilson(this.objColl, this.objDrafts), any: wilson(this.anyColl, this.anyDrafts) };
-    if (this.cfg.policies.every((p) => p === 'greedy') && collision.build.p > THRESH.herdCollision) flags.push(`herding: build collision ${(100 * collision.build.p).toFixed(1)}% > 60% (greedy)`);
+    if (this.cfg.policies.every((p) => p === 'greedy' || p === 'greedy-objective') && collision.build.p > THRESH.herdCollision) flags.push(`herding: build collision ${(100 * collision.build.p).toFixed(1)}% > 60% (greedy)`);
     const winA = wilson(this.winsA, this.matches);
-    const xray = this.cfg.policies.includes('xray');
-    const xraySide = this.cfg.policies[0] === 'xray' ? 0 : 1;
+    const isX = (p: string) => p.startsWith('xray');
+    const xray = this.cfg.policies.some(isX);
+    const xraySide = isX(this.cfg.policies[0]) ? 0 : 1;
     const xrayWin = xray ? (xraySide === 0 ? winA : wilson(this.matches - this.winsA, this.matches)) : null;
     if (xrayWin) {
       const other = this.cfg.policies[xraySide === 0 ? 1 : 0];

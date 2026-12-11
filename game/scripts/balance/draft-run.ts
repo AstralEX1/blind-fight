@@ -2,7 +2,8 @@
 //   npx tsx scripts/balance/draft-run.ts calibrate --fights 200 --seed 1
 //   npx tsx scripts/balance/draft-run.ts match --name default --N 4 --M 3 --q20 nothing --q21 gone --n 400 --seed 1
 // Flags (match): --N --M --K --q20 nothing|leftover|backup|loser --q21 gone|loser_wins_ties|loser_second_build|loser_extra_card|loser_only_build
-//   --firstTo 3 --kills 2 --reward round|match --pa random|greedy|xray --pb random|greedy|xray --skillA --skillB easy|normal|hard
+//   --firstTo 3 --kills 2 --reward round|match --pa/--pb random|greedy|xray|greedy-objective|xray-objective|xray-objective-deny --skillA --skillB easy|normal|hard
+//   --objStrength 0..1 (objective layer of the *-objective policies, default 1)
 //   --maxTime 60 --n 400 --seed 1 --out scripts/balance/results --calib scripts/balance/results/calibration.json
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -62,6 +63,7 @@ if (cmd === 'calibrate') {
     policies: [oneOf<PolicyName>('pa', 'greedy', POLICY_NAMES), oneOf<PolicyName>('pb', 'greedy', POLICY_NAMES)],
     skills: [oneOf<Difficulty>('skillA', 'normal', ['easy', 'normal', 'hard']), oneOf<Difficulty>('skillB', 'normal', ['easy', 'normal', 'hard'])],
     maxFightTime: num('maxTime', 60),
+    objStrength: num('objStrength', 1),
   };
   const n = num('n', 400);
   const seed = num('seed', 1);

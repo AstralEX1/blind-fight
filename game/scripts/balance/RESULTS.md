@@ -83,6 +83,81 @@ Greedy vs greedy pick rates: huge 87.5% (dominant), boom 59.5%, leech 40.6%, bou
 - Card values come from a single fight vs no card. Interactions (e.g. huge vs buckshot) are only seen in the match runs.
 - Reward cards are rarely seen (only after a met objective), hence small n.
 - x-ray does not change how the fight bot plays; it only sees sealed picks.
-- The bots pick the objective but do not steer the fight toward it, so completion rates are what a bot achieves by accident plus its skill. A human who tries for the objective would complete more. Treat completion rates as a lower bound.
+- The bots pick the objective but the baseline policies (`random`, `greedy`, `xray`) do not steer the fight toward it, so their completion rates are what a bot achieves by accident plus its skill. The `*-objective` policies do (see "Objective-aware bots" below).
 - Match length uses the modelled 28 s draft, not measured. Judge mode (first to 2) was not run.
 - The old `balance` element cards (boom, wave, freeze, leech) are used for the element slots; the v2 counter rule is not applied in the draft runner.
+
+## Objective-aware bots
+
+Change: `src/sim/bot.ts` takes an optional `ObjectivePlay {obj, deny, strength}`. With it, the bot plays toward its own objective (`obj`), and an x-ray bot also plays against the opponent's (`deny`). Without it the bot is unchanged (baseline `xg-base` reproduces 58.8% [55.3, 62.1] exactly). The layer re-rolls each 0.4 s with probability `strength` (default 1). It has its own RNG stream, so the sim stays deterministic. Policies: `greedy-objective` (own objective), `xray-objective` (own), `xray-objective-deny` (own + deny). Files: `results/objective/`.
+
+Tactics per objective (all on the bot, no sim change): zone = push the foe toward the zone and hold the killing shot until the predicted hit point is in it; airborne = jump when the killing bullet is already in flight; close range = close in to 200 px and hold the killing shot until <= 230 px; bounced = search a bank shot (needs a bounce card); after block = block when a killing shot is lined up, then fire inside the 0.9 s window; edge kill = push the foe to the nearest side edge; last bullet = burn shots so the kill is the last of the magazine; long shot = keep >= 720 px, hold the killing shot until >= 660 px; untouched = keep away and dodge/block more while at full health. A held killing shot is released after 2.5 s so fights still end.
+
+Commands (from `game/`):
+
+```
+npx tsx scripts/balance/objective-run.ts --n 400 --seed 1 --out scripts/balance/results/objective     # 231 s
+sh scripts/balance/objective-matches.sh 800 1                                                            # 4 configs in parallel, ~105 s
+```
+
+### Objective completion per fight (n = 400 fights per cell, seed 1, normal skill, strength 1, 95% Wilson CI)
+
+A holds objective o and fights a plain bot B; same maps, seeds and sides with the layer off and on. Completion = share of fights where A's kill meets o. A win = A wins the fight.
+
+| id | objective | A cards | completion off | completion on | A win off | A win on |
+|---|---|---|---|---|---|---|
+| 0 | Zone NW | none | 4.3% [2.7, 6.7] | 5.8% [3.9, 8.5] | 48.8% | 42.5% |
+| 1 | Zone NE | none | 8.0% [5.7, 11.1] | 4.8% [3.1, 7.3] | 52.5% | 39.3% |
+| 2 | Zone SW | none | 10.0% [7.4, 13.3] | 10.8% [8.1, 14.2] | 53.3% | 45.3% |
+| 3 | Zone SE | none | 11.8% [9.0, 15.3] | 11.3% [8.5, 14.7] | 53.0% | 39.8% |
+| 4 | Airborne | none | 19.8% [16.1, 23.9] | 21.8% [18.0, 26.1] | 48.5% | 45.3% |
+| 5 | Close range | none | 8.0% [5.7, 11.1] | 29.3% [25.0, 33.9] | 51.5% | 53.5% |
+| 6 | Bounced bullet | none | 0.0% [0.0, 1.0] | 0.0% [0.0, 1.0] | 49.5% | 49.5% |
+| 6 | Bounced bullet | bouncy | 8.5% [6.1, 11.6] | 22.0% [18.2, 26.3] | 49.3% | 49.0% |
+| 7 | After block | none | 16.5% [13.2, 20.5] | 26.0% [21.9, 30.5] | 51.0% | 51.5% |
+| 8 | Edge kill | none | 20.5% [16.8, 24.7] | 21.8% [18.0, 26.1] | 53.5% | 46.5% |
+| 9 | Last bullet | none | 8.3% [5.9, 11.4] | 12.3% [9.4, 15.8] | 49.3% | 42.5% |
+| 10 | Long shot | none | 0.5% [0.1, 1.8] | 4.8% [3.1, 7.3] | 48.0% | 46.5% |
+| 11 | Untouched | none | 14.5% [11.4, 18.3] | 18.5% [15.0, 22.6] | 52.8% | 51.7% |
+
+Clear gains (CIs do not overlap): Close range 8.0 -> 29.3, Bounced bullet with a bounce card 8.5 -> 22.0, After block 16.5 -> 26.0, Long shot 0.5 -> 4.8. No measurable gain: Zone NW/NE/SW/SE, Airborne (19.8 -> 21.8), Edge kill. Bounced bullet is 0% with and without the layer when no bounce card is held. The zone, last-bullet and edge-kill tactics cost the bot 4-13 pts of fight win rate (A win off -> on); the other rows stay inside noise (+-5 pts). Fight timeouts are not tabulated per cell.
+
+### Deny (n = 400 fights per cell)
+
+F holds objective o with the layer on. X is a plain bot or a bot that denies o.
+
+| id | objective | F completion, X plain | F completion, X denies | X win, plain | X win, denies |
+|---|---|---|---|---|---|
+| 0 | Zone NW | 4.0% [2.5, 6.4] | 2.0% [1.0, 3.9] | 55.8% | 58.0% |
+| 1 | Zone NE | 5.0% [3.3, 7.6] | 2.3% [1.2, 4.2] | 53.3% | 56.8% |
+| 2 | Zone SW | 8.8% [6.4, 11.9] | 8.3% [5.9, 11.4] | 56.3% | 52.0% |
+| 3 | Zone SE | 12.5% [9.6, 16.1] | 6.3% [4.3, 9.1] | 53.3% | 54.3% |
+| 4 | Airborne | 23.0% [19.1, 27.4] | 19.5% [15.9, 23.7] | 46.0% | 50.5% |
+| 5 | Close range | 22.3% [18.4, 26.6] | 25.5% [21.5, 30.0] | 57.5% | 52.8% |
+| 6 | Bounced bullet | 0.0% | 0.0% | 49.5% | 49.5% |
+| 7 | After block | 21.8% [18.0, 26.1] | 15.0% [11.8, 18.8] | 47.3% | 54.0% |
+| 8 | Edge kill | 24.5% [20.5, 28.9] | 15.0% [11.8, 18.8] | 53.3% | 58.0% |
+| 9 | Last bullet | 15.0% [11.8, 18.8] | 12.0% [9.2, 15.6] | 58.3% | 62.5% |
+| 10 | Long shot | 1.3% [0.5, 2.9] | 1.3% [0.5, 2.9] | 52.5% | 53.0% |
+| 11 | Untouched | 19.3% [15.7, 23.4] | 18.0% [14.5, 22.1] | 46.5% | 48.0% |
+
+Denial lowers the holder's completion for Zone SE, After block and Edge kill (CIs do not overlap); it does not for Close range (it rose, 22.3 -> 25.5, within noise) or Long shot.
+
+### Draft matches (N=4, M=3, Q20=nothing, Q21=gone, n = 800 matches, seed 1)
+
+| config | A / B | A match win | objective completion (given one carried) | rounds/match | timeouts |
+|---|---|---|---|---|---|
+| xg-base | xray / greedy | 58.8% [55.3, 62.1] | 25.4% [21.4, 29.8] | 4.07 | 3.6% |
+| xgo-own | xray-objective / greedy-objective | 60.4% [56.9, 63.7] | 41.9% [37.2, 46.6] | 4.09 | 3.8% |
+| xgo-deny | xray-objective-deny / greedy-objective | 61.3% [57.8, 64.6] | 39.5% [34.9, 44.2] | 4.09 | 4.0% |
+| ggo | greedy-objective / greedy | 51.2% [47.8, 54.7] | 30.4% [27.1, 34.0] | 4.11 | 3.9% |
+
+(Baseline greedy vs greedy `gg-N4M3`: 51.6% [48.2, 55.1], completion 27.9% [24.7, 31.4].)
+
+Facts:
+- X-ray vs greedy with objective play on: 60.4% own-only, 61.3% with deny, against 58.8% without the layer. The intervals overlap; the deny step adds +0.9 pts, which is inside noise. In this measurement the objective layer does not move the x-ray advantage outside its earlier CI.
+- Match-level objective completion rose from 25.4% to 39.5-41.9% (CIs do not overlap), at the top of the 10-40% target band. Per objective in the xgo-deny run: Airborne 41.5%, Close range 74.0%, After block 51.4%, Edge kill 62.2%, Last bullet 46.0% are above the band (see `results/objective/xgo-deny.txt`). In the match the objective carrier also fights with cards that were drafted for it, which the fight table above does not.
+- `greedy-objective` vs greedy: 51.2%, so the layer by itself gives no match edge to the bot that uses it.
+- Checks: `npx tsc --noEmit` clean, `scripts/smoke.ts` ALL PASSED (bot fights end within 60 s on all 10 maps), `scripts/killfacts-check.ts` ALL PASSED.
+
+Limits: n = 400 per fight cell gives +-5 pts on a 20% rate. Zone, Airborne and Edge kill tactics show no gain at this n. The bounced-bullet tactic needs a bounce card. Only `normal` skill, strength 1, Q20=nothing / Q21=gone were run. `--objStrength` was not swept.

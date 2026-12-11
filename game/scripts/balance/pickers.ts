@@ -36,11 +36,13 @@ export interface Policy {
   name: PolicyName;
   /** The runner computes the opponent's picks first and passes them in ctx.oppPicks. */
   xray: boolean;
+  /** Fight bot plays toward its own objective (bot.ts objective layer); `deny` also plays against the opponent's (x-ray only). */
+  play?: { obj: boolean; deny: boolean };
   pick(ctx: PickCtx): Picks;
 }
 
-export type PolicyName = 'random' | 'greedy' | 'xray';
-export const POLICY_NAMES: PolicyName[] = ['random', 'greedy', 'xray'];
+export type PolicyName = 'random' | 'greedy' | 'xray' | 'greedy-objective' | 'xray-objective' | 'xray-objective-deny';
+export const POLICY_NAMES: PolicyName[] = ['random', 'greedy', 'xray', 'greedy-objective', 'xray-objective', 'xray-objective-deny'];
 
 const cardValue = (c: Calib, id: string): number => (c.card[id] ?? 0.5) - 0.5;
 /** Completion chance of an objective in a round with 2 kills, from the per-kill rate. */
@@ -171,4 +173,13 @@ export const xrayPolicy: Policy = {
   },
 };
 
-export const POLICIES: Record<PolicyName, Policy> = { random: randomPolicy, greedy: greedyPolicy, xray: xrayPolicy };
+/** Same picks as `xray`, but the fight bot plays toward its own objective (`xray-objective`) and also against the opponent's (`xray-objective-deny`). */
+export const xrayObjectivePolicy: Policy = { ...xrayPolicy, name: 'xray-objective', play: { obj: true, deny: false } };
+export const xrayObjectiveDenyPolicy: Policy = { ...xrayPolicy, name: 'xray-objective-deny', play: { obj: true, deny: true } };
+/** Same picks as `greedy`; the fight bot plays toward its own objective. */
+export const greedyObjectivePolicy: Policy = { ...greedyPolicy, name: 'greedy-objective', play: { obj: true, deny: false } };
+
+export const POLICIES: Record<PolicyName, Policy> = {
+  random: randomPolicy, greedy: greedyPolicy, xray: xrayPolicy,
+  'greedy-objective': greedyObjectivePolicy, 'xray-objective': xrayObjectivePolicy, 'xray-objective-deny': xrayObjectiveDenyPolicy,
+};

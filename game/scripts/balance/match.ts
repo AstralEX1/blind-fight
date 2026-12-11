@@ -2,7 +2,7 @@
 // Match = first to `firstTo` rounds; round = first to `killsPerRound` kills; every kill is one fight on a new map.
 // Build cards stay for the match; an objective lives for one round; a reward (earned last round) is active for the
 // next round (rewardDuration 'round') or for the rest of the match ('match').
-import { BOT_PRESETS, Bot, Difficulty, rng } from '../../src/sim/bot';
+import { BOT_PRESETS, Bot, Difficulty, ObjectivePlay, rng } from '../../src/sim/bot';
 import { BUILD_CARDS, REWARD_CARDS } from '../../src/sim/cards';
 import { DT } from '../../src/sim/constants';
 import { DraftCfg, Offer, Picks, buildPickCounts, dealExtra, dealOffer, fulfilled, hitSlots, resolveDraft } from '../../src/sim/draft';
@@ -27,6 +27,8 @@ export interface MatchCfg extends DraftCfg {
   skills: [Difficulty, Difficulty];
   /** A fight with no death by this time ends on HP share (timeouts are counted). */
   maxFightTime: number;
+  /** Strength 0..1 of the bots' objective layer (policies with `play`). Default 1. */
+  objStrength?: number;
 }
 
 export const REWARD_IDS: string[] = REWARD_CARDS.map((c) => c.id);
@@ -45,14 +47,14 @@ export interface FightOut {
   fired: [Set<string>, Set<string>];
 }
 
-/** One fight. `swap` puts player 0 in world slot 1 (spawn side), so neither player always starts on the same side. */
-export function fightKill(builds: [string[], string[]], swap: boolean, map: MapData, seed: number, skills: [Difficulty, Difficulty], maxTime: number, round: number): FightOut {
+/** One fight. `swap` puts player 0 in world slot 1 (spawn side), so neither player always starts on the same side. `plays` (per player) switches on the bot's objective layer. */
+export function fightKill(builds: [string[], string[]], swap: boolean, map: MapData, seed: number, skills: [Difficulty, Difficulty], maxTime: number, round: number, plays?: [ObjectivePlay | null, ObjectivePlay | null]): FightOut {
   const stats = [buildStats(builds[0]), buildStats(builds[1])];
   const w = makeWorld(map, [stats[swap ? 1 : 0], stats[swap ? 0 : 1]]);
   w.round = round;
   const bots = [
-    new Bot(0, mix(seed, 1), BOT_PRESETS[skills[swap ? 1 : 0]]),
-    new Bot(1, mix(seed, 2), BOT_PRESETS[skills[swap ? 0 : 1]]),
+    new Bot(0, mix(seed, 1), BOT_PRESETS[skills[swap ? 1 : 0]], plays?.[swap ? 1 : 0] ?? null),
+    new Bot(1, mix(seed, 2), BOT_PRESETS[skills[swap ? 0 : 1]], plays?.[swap ? 0 : 1] ?? null),
   ];
   const fired: [Set<string>, Set<string>] = [new Set(), new Set()];
   const maxSteps = Math.round(maxTime / DT);
@@ -144,6 +146,12 @@ export function playMatch(cfg: MatchCfg, matchSeed: number, calib: Calib): Match
       [...builds[1], ...(cfg.rewardDuration === 'round' && res.reward[1] ? [res.reward[1]] : [])],
     ];
 
+    const plays: [ObjectivePlay | null, ObjectivePlay | null] = [null, null];
+    for (const p of [0, 1] as const) {
+      const pp = pol[p].play;
+      if (pp) plays[p] = { obj: res.obj[p], deny: pp.deny ? res.obj[p === 0 ? 1 : 0] : null, strength: cfg.objStrength ?? 1 };
+    }
+
     // ---- fights ----
     const kills: [number, number] = [0, 0];
     const facts: KillFact[] = [];
@@ -151,7 +159,7 @@ export function playMatch(cfg: MatchCfg, matchSeed: number, calib: Calib): Match
     const firedFights: [Record<string, number>, Record<string, number>] = [{}, {}];
     while (kills[0] < cfg.killsPerRound && kills[1] < cfg.killsPerRound) {
       const seed = mix(matchSeed, round, k);
-      const f = fightKill(active, (mix(seed, 7) & 1) === 1, ALL_MAPS[seed % ALL_MAPS.length], seed, cfg.skills, cfg.maxFightTime, round);
+      const f = fightKill(active, (mix(seed, 7) & 1) === 1, ALL_MAPS[seed % ALL_MAPS.length], seed, cfg.skills, cfg.maxFightTime, round, plays);
       kills[f.winner]++;
       facts.push(...f.facts);
       seconds += f.seconds;

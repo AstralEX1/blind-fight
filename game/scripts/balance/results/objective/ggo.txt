@@ -1,0 +1,37 @@
+
+== ggo: N=4 M=3 K=3 q20=nothing q21=gone firstTo=3 kills/round=2 reward=round A=greedy-objective B=greedy n=800 seed=1 (101 s, sha 263c101)
+A match win rate 51.2% [47.8%, 54.7%] n=800
+collision: build 61.0% [59.3%, 62.6%] n=3284 | objective 89.7% [88.7%, 90.7%] n=3284 | any 95.8% [95.1%, 96.5%] n=3284
+objective completion (given one carried) 30.4% [27.1%, 34.0%] n=674
+rounds/match 4.11 +-0.05; round fight time 34.7 s; match fight time 142 s; modelled with 28 s drafts mean 257 s p90 347 s
+snowball P(win match | won R1) 65.1% [61.8%, 68.3%] n=800; P(win next round | obj met) 50.3% [42.7%, 57.9%] n=161; (| obj not met) 49.9% [44.7%, 55.0%] n=355
+fights 8175, timeouts 3.9% [3.5%, 4.3%] n=8175, draws 0.5% [0.4%, 0.7%] n=8175
+card          pick rate (offered)         round win rate when held        visibility
+big_shot       29.4% ( 2018)    47.2% [43.9%, 50.5%] n=  881   90.5%
+railgun         1.1% ( 2458)    36.2% [25.1%, 49.1%] n=   58   93.7%
+boom           59.1% ( 1942)    60.2% [57.0%, 63.2%] n=  931   86.4%
+buckshot       16.2% ( 2180)    45.7% [42.0%, 49.4%] n=  685   90.6%
+spray           0.0% ( 2538)      n/a [n/a, n/a] n=    0   n/a
+bouncy         36.6% ( 1934)    48.5% [45.4%, 51.7%] n=  958   77.0%
+huge           87.4% ( 2218)    62.3% [58.4%, 66.1%] n=  600   59.2%
+leech          40.9% ( 2026)    44.5% [41.3%, 47.7%] n=  924   53.0%
+shockwave       4.9% ( 2364)    46.7% [40.0%, 53.4%] n=  210   88.7%
+wave            7.7% ( 2264)    50.3% [45.0%, 55.6%] n=  342   52.5%
+freeze         24.2% ( 2038)    47.5% [44.2%, 50.9%] n=  850   46.4%
+double_jump     8.1% ( 2292)    45.9% [40.8%, 51.1%] n=  353   89.4%
+phoenix       100.0% (   78)    59.0% [47.9%, 69.2%] n=   78   56.6%
+homing         62.5% (   88)    43.6% [31.4%, 56.7%] n=   55   86.7%
+barrage         0.0% (   81)      n/a [n/a, n/a] n=    0   n/a
+drill          27.6% (   87)    41.7% [24.5%, 61.2%] n=   24   84.2%
+trickster       5.7% (   70)    25.0% [4.6%, 69.9%] n=    4   70.0%
+teleport        0.0% (   79)      n/a [n/a, n/a] n=    0   n/a
+flags:
+  - card railgun: DEAD pick rate 1.1%
+  - card railgun: round win rate 36.2% when held (delta -13.8 pts, CI excludes 50%)
+  - card boom: round win rate 60.2% when held (delta 10.2 pts, CI excludes 50%)
+  - card spray: DEAD pick rate 0.0%
+  - card huge: DOMINANT pick rate 87.4%
+  - card huge: round win rate 62.3% when held (delta 12.3 pts, CI excludes 50%)
+  - card shockwave: DEAD pick rate 4.9%
+  - objective 8 Edge kill: completion 46.0% outside 10-40%
+  - herding: build collision 61.0% > 60% (greedy)
