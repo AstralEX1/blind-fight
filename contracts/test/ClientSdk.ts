@@ -74,6 +74,9 @@ class FakeChain implements ChainPort {
   async latestBlock() {
     return this.block;
   }
+  async chainTime() {
+    return 1_700_000_000 + this.block;
+  }
   async receiptOf(hash: Hex): Promise<TxReceipt | null> {
     const fn = this.txs.get(hash);
     return fn ? this.rc(hash, fn) : null;

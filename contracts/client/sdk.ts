@@ -57,6 +57,8 @@ export interface ChainPort {
   /** Current max fee per gas the wallet would pay (wei). */
   gasPrice(): Promise<bigint>;
   latestBlock(): Promise<number>;
+  /** Timestamp (s) of the latest block: contract windows run on chain time, not on the wall clock. */
+  chainTime(): Promise<number>;
   /** Encrypt euint8 values in one input proof for (contract, burner). */
   encrypt8(values: readonly number[]): Promise<{ handles: Hex[]; proof: Hex }>;
   /** Submit a contract call; resolves with the tx hash once the RPC accepted it. */
@@ -771,7 +773,7 @@ export class BlindFightClient {
           await this.tx(`pick${round}`, "lockPick", [this.id(), round, masked], { done: drafted, doneOnError: /AlreadyDone/, prefix: "pick", round });
           // The second lock resolves the draft; after the lock window anyone may force it (missing pick = sealed random).
           await this.waitFor(`the other seat's pick r${round}`, drafted, (LOCK_WINDOW_S + 180) * 1000, async (m) => {
-            if (Date.now() / 1000 > num(m.openedAt) + LOCK_WINDOW_S + 5) {
+            if ((await this.rpc(() => this.port.chainTime())) > num(m.openedAt) + LOCK_WINDOW_S) {
               await this.tx(`force${round}`, "forceLock", [this.id(), round], { done: drafted });
             }
           });

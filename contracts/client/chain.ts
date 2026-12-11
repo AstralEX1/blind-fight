@@ -52,6 +52,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       return f.maxFeePerGas ?? f.gasPrice ?? 0n;
     },
     latestBlock: async () => Number(await publicClient.getBlockNumber()),
+    chainTime: async () => Number((await publicClient.getBlock()).timestamp),
     async encrypt8(values) {
       const e = await encryptBuild(fhe, opts.contract, address, values);
       return { handles: e.handles, proof: e.inputProof };
