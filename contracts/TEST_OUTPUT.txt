@@ -1,24 +1,22 @@
-npm notice run zama-s5-contracts@0.1.0 npx
-npm notice run 'hardhat' test
 
 
   BlindFight (mock)
-    ✔ TS shuffle and deal helpers agree with the contract (484ms)
-      outcome 2, totals 20/24
-    ✔ plays a full bot match end to end and matches the plaintext score model (1155ms)
-    ✔ scores match the model over many random matches (collisions included) (2272ms)
-    ✔ keeps bot secrets and contract-only draws away from every account (205ms)
-    ✔ gives the killer an encrypted hint only for its own kills (84ms)
-    ✔ enforces phase, round order, seat binding and pad single use (161ms)
-    ✔ PvP: locks, collision burn, signed reports, replay and wrong-signer rejection (305ms)
-    ✔ PvP: forceLock draws a sealed pick after the window; abort only after the report window (158ms)
-      auto Curse slots over 8 matches: 0,6,2
-    ✔ no public handle equals a private seat handle; skipped Curse bans are auto-locked at fight 4 (1467ms)
-    ✔ PvP: abort is closed once all six fights are reported (350ms)
+    ✔ TS shuffle and deal helpers agree with the contract (359ms)
+      outcome 2, totals 16/30
+    ✔ plays a full bot match end to end and matches the plaintext score model (705ms)
+    ✔ scores match the model over many random matches (collisions included) (1434ms)
+    ✔ keeps bot secrets and contract-only draws away from every account (193ms)
+    ✔ gives the killer an encrypted hint only for its own kills (74ms)
+    ✔ enforces phase, round order, seat binding and pad single use (136ms)
+    ✔ PvP: locks, collision burn, signed reports, replay and wrong-signer rejection (292ms)
+    ✔ PvP: forceLock draws a sealed pick after the window; abort only after the report window (169ms)
+      auto Curse slots over 8 matches: 3,4,1
+    ✔ no public handle equals a private seat handle; skipped Curse bans are auto-locked at fight 4 (1236ms)
+    ✔ PvP: abort is closed once all six fights are reported (495ms)
       Intrigue rules covered: 1,2,3,4,5,6,7,8
-    ✔ every Intrigue rule scores as the plaintext model (CARDS.md 5.2) (2578ms)
-    ✔ S5: cards.json, generator, contract and client share one kill record cap (107ms)
-    ✔ S6: a zero-fact kill is the last kill; a self-out after it does not move lastKiller (123ms)
+    ✔ every Intrigue rule scores as the plaintext model (CARDS.md 5.2) (2237ms)
+    ✔ S5: cards.json, generator, contract and client share one kill record cap (100ms)
+    ✔ S6: a zero-fact kill is the last kill; a self-out after it does not move lastKiller (86ms)
     ✔ S10: pads need a nonempty input proof and nonzero handles
     ✔ S5/S8: a late PvP report reverts (only abort is valid); bot seat A can abort an Active practice match
 
@@ -29,18 +27,18 @@ npm notice run 'hardhat' test
     ✔ with the contract's 1/4 flip at least 2 Missions stay possible for every deal, pick and burn
 
   BlindFightClient on the FHEVM mock (real contract)
-    ✔ bot match end to end through the SDK reaches Settled with a verified outcome (1014ms)
-    ✔ PvP match between two SDK clients settles; each seat sees only its own rows (1479ms)
-    ✔ PvP: a seat that does not pick is forced after the lock window by the waiting SDK (667ms)
+    ✔ bot match end to end through the SDK reaches Settled with a verified outcome (664ms)
+    ✔ PvP match between two SDK clients settles; each seat sees only its own rows (750ms)
+    ✔ PvP: a seat that does not pick is forced after the lock window by the waiting SDK (449ms)
 
   BlindFightClient (fake ChainPort)
-    ✔ bot match happy path: tx order, event order, payloads (51ms)
+    ✔ bot match happy path: tx order, event order, payloads
     ✔ replacement flag is set when a Mission was burned
     ✔ holds out-of-order commands and releases them in contract order
     ✔ a tx that fails once emits tx.retry, then mines
     ✔ a tx that fails for good emits tx.failed, stalls later jobs, and retry(jobId) recovers
     ✔ a decrypt that fails N times emits decrypt.retry, then hint.ready
-    ✔ a decrypt that exhausts its budget reports tx.failed (kind decrypt) and can be retried (41ms)
+    ✔ a decrypt that exhausts its budget reports tx.failed (kind decrypt) and can be retried
     ✔ commands never throw: bad input, wrong order, hostile listeners, throwing port
     ✔ S1: a lost receipt is reconciled from contract state, never re-sent
     ✔ S1: settle is sent only after publishPublicDeals is confirmed (slow public decrypt)
@@ -59,14 +57,14 @@ npm notice run 'hardhat' test
     ✔ fresh 16-bit draw % 3 (forced PvP ban, bot and skipped Curse bans): 21846/21845/21845
 
   SealedBuildRegistry (mock)
-    ✔ submits two builds and exposes players, handles and events (68ms)
-    ✔ each player can user-decrypt their own build (all 5 slots) (404ms)
-    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger (93ms)
-    ✔ ACL: owner slot decrypts, other player is refused on the same slot (143ms)
-    ✔ rejects an input proof made for another user (158ms)
-    ✔ rejects a double submit, a third player and an unknown match (119ms)
+    ✔ submits two builds and exposes players, handles and events (42ms)
+    ✔ each player can user-decrypt their own build (all 5 slots) (184ms)
+    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger (59ms)
+    ✔ ACL: owner slot decrypts, other player is refused on the same slot (59ms)
+    ✔ rejects an input proof made for another user (67ms)
+    ✔ rejects a double submit, a third player and an unknown match (84ms)
     ✔ buildHandles reverts for a non-player
 
 
-  46 passing (14s)
+  46 passing (10s)
 
