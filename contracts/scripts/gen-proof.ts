@@ -24,7 +24,21 @@ async function main() {
   const pc = createPublicClient({ chain: sepolia, transport: http(RPC) });
   const code = (await pc.getCode({ address: dep.address as Hex })) ?? "0x";
   const onChainBytes = (code.length - 2) / 2;
-  const sameCode = code.toLowerCase() === String(dep.deployedBytecode).toLowerCase();
+  // Immutables (OpenZeppelin EIP712 domain: chain id, address, hashes) are zero placeholders in the artifact
+  // and filled at deploy, so compare every byte except where the artifact byte is a zero placeholder.
+  const live = Buffer.from(code.slice(2), "hex");
+  const built = Buffer.from(String(dep.deployedBytecode).slice(2), "hex");
+  let diffs = 0;
+  let nonPlaceholder = 0;
+  for (let i = 0; i < Math.max(live.length, built.length); i++)
+    if (live[i] !== built[i]) {
+      diffs++;
+      if (built[i] !== 0) nonPlaceholder++;
+    }
+  const sameCode =
+    live.length === built.length && nonPlaceholder === 0
+      ? `yes (${diffs} bytes differ, all at zero immutable placeholders)`
+      : `NO (${nonPlaceholder} bytes differ outside placeholders)`;
   const abi = art.abi as Abi;
   const read = (fn: string, args: unknown[]) => pc.readContract({ address: dep.address as Hex, abi, functionName: fn, args }) as Promise<readonly number[]>;
   const id = BigInt(m.matchId);
