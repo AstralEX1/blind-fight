@@ -73,7 +73,8 @@
     "match:browser": "ts-node -T scripts/browser-match.ts",
     "web:dev": "vite --config web/vite.config.ts",
     "web:build": "vite build --config web/vite.config.ts",
-    "test:save": "hardhat test 2>&1 | tee TEST_OUTPUT.txt"
+    "test:save": "hardhat test 2>&1 | tee TEST_OUTPUT.txt",
+    "pvp:sepolia": "hardhat run scripts/sepolia-pvp.ts --network sepolia"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",
