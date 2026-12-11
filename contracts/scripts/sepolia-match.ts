@@ -174,12 +174,12 @@ async function main() {
   const pd = await timed("publicDecrypt outcome", () => retry("outcome", () => fhevm.publicDecrypt([mf.outcomeHandle])));
   const outcome = Number(pd.clearValues[mf.outcomeHandle as `0x${string}`]);
   out.outcome = outcome;
-  await send("discloseBreakdown", c.discloseBreakdown(id));
   await send("settle (checkSignatures)", c.settle(id, outcome, pd.decryptionProof));
+  await send("discloseBreakdown", c.discloseBreakdown(id)); // after Settled only (S11)
   const s0 = await read("getSeat", () => c.getSeat(id, 0, at()));
   const s1 = await read("getSeat", () => c.getSeat(id, 1, at()));
   out.myTotal = await user16("userDecrypt my total", s0.total);
-  out.botTotal = Number(await timed("publicDecrypt bot total", () => retry("bot total", () => fhevm.publicDecryptEuint(FhevmType.euint16, s1.total))));
+  out.botTotal = await user16("userDecrypt bot total (granted to seat A, S11)", s1.total);
   const bv = await pub8("publicDecrypt bot Vulnerability", s1.vulnCard);
   out.botCards = {
     vulnerability: CARDS.ids.vulnerability[bv],

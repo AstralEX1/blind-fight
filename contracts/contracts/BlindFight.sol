@@ -198,8 +198,11 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     }
 
     function _importPads(SeatState storage st, externalEuint8[3] calldata pads, bytes calldata proof) internal {
+        // S10: an empty proof would accept the zero sentinel or any euint8 already allowed to the sender.
+        if (proof.length == 0) revert BadValue();
         for (uint256 d = 0; d < 3; d++) {
             bytes32 h = externalEuint8.unwrap(pads[d]);
+            if (h == bytes32(0)) revert BadValue();
             if (usedPad[h]) revert PadReused();
             usedPad[h] = true;
             euint8 p = FHE.fromExternal(pads[d], proof);
@@ -658,24 +661,23 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         emit MatchFinalized(id, euint8.unwrap(outcome));
     }
 
-    /// @notice Grant each human seat its own score rows; in bot mode make the bot's cards and rows public.
+    /// @notice After Settled only (S11): grant each human seat its own score rows. Bot mode: the bot's three cards
+    ///         become public; the bot's score rows depend on the human's cards, so only the human gets them.
     function discloseBreakdown(uint256 id) external {
         Match storage m = _match(id);
-        if (m.phase != Phase.Finalized && m.phase != Phase.Settled) revert BadPhase();
+        if (m.phase != Phase.Settled) revert BadPhase();
         if (m.breakdownDisclosed) revert AlreadyDone();
         m.breakdownDisclosed = true;
         SeatState[2] storage ss = _s[id];
         for (uint8 s = 0; s < 2; s++) {
             SeatState storage st = ss[s];
             if (_isHuman(m, s)) {
-                address o = m.seat[s];
-                FHE.allow(st.vulnPts, o);
-                FHE.allow(st.missionPts, o);
-                FHE.allow(st.bonus, o);
-                FHE.allow(st.total, o);
-                FHE.allow(st.paidHitsOn, o);
+                _allowRows(st, m.seat[s]);
             } else {
-                _makeSeatPublic(st);
+                FHE.makePubliclyDecryptable(st.vulnCard);
+                FHE.makePubliclyDecryptable(st.missionCard);
+                FHE.makePubliclyDecryptable(st.intrigueCard);
+                _allowRows(st, m.seat[0]);
             }
         }
         emit BreakdownDisclosed(id);
@@ -698,15 +700,13 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         emit SeatDisclosed(id, seat);
     }
 
-    function _makeSeatPublic(SeatState storage st) internal {
-        FHE.makePubliclyDecryptable(st.vulnCard);
-        FHE.makePubliclyDecryptable(st.missionCard);
-        FHE.makePubliclyDecryptable(st.intrigueCard);
-        FHE.makePubliclyDecryptable(st.vulnPts);
-        FHE.makePubliclyDecryptable(st.missionPts);
-        FHE.makePubliclyDecryptable(st.bonus);
-        FHE.makePubliclyDecryptable(st.total);
-        FHE.makePubliclyDecryptable(st.paidHitsOn);
+
+    function _allowRows(SeatState storage st, address o) internal {
+        FHE.allow(st.vulnPts, o);
+        FHE.allow(st.missionPts, o);
+        FHE.allow(st.bonus, o);
+        FHE.allow(st.total, o);
+        FHE.allow(st.paidHitsOn, o);
     }
 
     // ================================================================ KMS-verified results

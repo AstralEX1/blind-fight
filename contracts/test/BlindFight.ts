@@ -232,20 +232,8 @@ describe("BlindFight (mock)", function () {
     const outcome = Number(pd.clearValues[m2.outcomeHandle as `0x${string}`]);
     expect(outcome).to.eq(model.outcome);
 
-    // Breakdown: human user-decrypts own values; bot values become public.
-    await send("discloseBreakdown", c.discloseBreakdown(id));
-    const s0 = await c.getSeat(id, 0);
-    const s1 = await c.getSeat(id, 1);
-    const u16 = async (h: string) => Number(await fhevm.userDecryptEuint(FhevmType.euint16, h, addr, alice));
-    expect(await u16(s0.total)).to.eq(model.seats[0].total);
-    expect(await u16(s0.vulnPts)).to.eq(model.seats[0].vulnPts);
-    expect(await u16(s0.missionPts)).to.eq(model.seats[0].missionPts);
-    expect(await u16(s0.bonus)).to.eq(model.seats[0].bonus);
-    expect(await user8(s0.paidHitsOn, alice)).to.eq(model.seats[0].paidHitsOn);
-    await expectRejected(fhevm.userDecryptEuint(FhevmType.euint16, s1.total, addr, bob));
-    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint16, s1.total))).to.eq(model.seats[1].total);
-    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint16, s1.missionPts))).to.eq(model.seats[1].missionPts);
-    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint8, s1.vulnCard))).to.eq(botVuln);
+    // S11: no breakdown before Settled.
+    await expect(c.discloseBreakdown(id)).to.be.revertedWithCustomError(c, "BadPhase");
 
     // Settlement needs the public deals published first.
     await expect(c.settle(id, outcome, pd.decryptionProof)).to.be.revertedWithCustomError(c, "NotReady");
@@ -265,6 +253,22 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(carol).settle(id, outcome, pd.decryptionProof)).to.emit(c, "MatchSettled");
     await expect(c.settle(id, outcome, pd.decryptionProof)).to.be.revertedWithCustomError(c, "BadPhase");
     expect((await c.getMatch(id)).outcome).to.eq(BigInt(outcome));
+
+    // Breakdown after Settled: the human user-decrypts both rows; only the bot cards become public (S11).
+    await send("discloseBreakdown", c.discloseBreakdown(id));
+    const s0 = await c.getSeat(id, 0);
+    const s1 = await c.getSeat(id, 1);
+    const u16 = async (h: string) => Number(await fhevm.userDecryptEuint(FhevmType.euint16, h, addr, alice));
+    expect(await u16(s0.total)).to.eq(model.seats[0].total);
+    expect(await u16(s0.vulnPts)).to.eq(model.seats[0].vulnPts);
+    expect(await u16(s0.missionPts)).to.eq(model.seats[0].missionPts);
+    expect(await u16(s0.bonus)).to.eq(model.seats[0].bonus);
+    expect(await user8(s0.paidHitsOn, alice)).to.eq(model.seats[0].paidHitsOn);
+    await expectRejected(fhevm.userDecryptEuint(FhevmType.euint16, s1.total, addr, bob));
+    expect(await u16(s1.total)).to.eq(model.seats[1].total);
+    expect(await u16(s1.missionPts)).to.eq(model.seats[1].missionPts);
+    await expectRejected(fhevm.publicDecrypt([s1.missionPts]));
+    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint8, s1.vulnCard))).to.eq(botVuln);
     console.log(`      outcome ${outcome}, totals ${model.seats[0].total}/${model.seats[1].total}`);
   });
 
@@ -568,13 +572,14 @@ describe("BlindFight (mock)", function () {
     await expect(c.abort(id)).to.be.revertedWithCustomError(c, "BadPhase");
     await (await c.prepareScore(id)).wait();
     await (await c.finalize(id)).wait();
-    await (await c.discloseBreakdown(id)).wait();
     const h = (await c.getMatch(id)).outcomeHandle;
     const pd = await fhevm.publicDecrypt([h]);
     const ps = await fhevm.publicDecrypt([(await c.getMatch(id)).publicSeed]);
     const seed = Number(ps.clearValues[(await c.getMatch(id)).publicSeed as `0x${string}`]);
     await (await c.publishPublicDeals(id, seed, ps.decryptionProof)).wait();
     await (await c.settle(id, Number(pd.clearValues[h as `0x${string}`]), pd.decryptionProof)).wait();
+    await expect(c.connect(bob).disclose(id)).to.be.revertedWithCustomError(c, "NotReady");
+    await (await c.discloseBreakdown(id)).wait();
     await (await c.connect(bob).disclose(id)).wait();
     const sB = await c.getSeat(id, 1);
     const sA = await c.getSeat(id, 0);
@@ -671,5 +676,13 @@ describe("BlindFight (mock)", function () {
     // A self-out with facts is malformed.
     await expect(c.connect(alice).report(id, 3, 0, [0x4000 | 1], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
     expect(() => encodeKill({ facts: 1, killer: 0, selfOut: true })).to.throw();
+  });
+
+  it("S10: pads need a nonempty input proof and nonzero handles", async function () {
+    const enc = await fhevm.createEncryptedInput(addr, alice.address).add8(1).add8(2).add8(3).encrypt();
+    const [h0, h1, h2] = enc.handles;
+    await expect(c.connect(alice).createBotMatch([h0, h1, h2], "0x")).to.be.revertedWithCustomError(c, "BadValue");
+    await expect(c.connect(alice).createBotMatch([ethers.ZeroHash, h1, h2], enc.inputProof)).to.be.revertedWithCustomError(c, "BadValue");
+    await (await c.connect(alice).createBotMatch([h0, h1, h2], enc.inputProof)).wait();
   });
 });
