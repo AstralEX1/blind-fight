@@ -103,15 +103,32 @@ export function banResult(ban: number, coin: number) {
 
 // ---------------------------------------------------------------- kills, hints
 
-/** One kill record. facts = 0 marks a self-kill or self-out: the record counts for no secret card. */
-export type Kill = { facts: number; killer: 0 | 1 };
+/**
+ * One kill record (docs/WIRE.md). `selfOut`: a self-kill or self-out; facts must be 0, the record counts for no
+ * secret card and not for Final Blow (`killer` is the seat credited with the round point). A credited kill may
+ * have facts = 0 (a plain gunshot): it matches no card but it is still the last kill.
+ */
+export type Kill = { facts: number; killer: 0 | 1; selfOut?: boolean };
 
 export const KILLER_BIT = 0x8000;
+export const SELF_OUT_BIT = 0x4000;
 export const encodeKill = (k: Kill) => {
   if (k.facts & ~CARDS.factMask) throw new Error(`facts 0x${k.facts.toString(16)} use undefined bits`);
-  return (k.facts | (k.killer << 15)) & 0xffff;
+  if (k.selfOut && k.facts !== 0) throw new Error("a self-out carries no facts");
+  return (k.facts | (k.selfOut ? SELF_OUT_BIT : 0) | (k.killer << 15)) & 0xffff;
 };
-export const decodeKill = (w: number): Kill => ({ facts: w & 0x7fff, killer: ((w >>> 15) & 1) as 0 | 1 });
+export const decodeKill = (w: number): Kill => {
+  const k: Kill = { facts: w & 0x3fff, killer: ((w >>> 15) & 1) as 0 | 1 };
+  if (w & SELF_OUT_BIT) k.selfOut = true;
+  return k;
+};
+
+/** The contract's public lastKiller after these reports: 2 = no credited kill yet. Self-outs do not count. */
+export function lastKillerOf(reports: { round: number; kills: Kill[] }[]): 0 | 1 | 2 {
+  let last: 0 | 1 | 2 = 2;
+  for (const r of [...reports].sort((a, b) => a.round - b.round)) for (const k of r.kills) if (!k.selfOut) last = k.killer;
+  return last;
+}
 
 /** Kill-fact mask from fact names, e.g. factMask("CLOSE", "VICTIM_AIR"). */
 export function factMask(...names: FactName[]) {

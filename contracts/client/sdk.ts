@@ -572,7 +572,7 @@ export class BlindFightClient {
       }
       const bits: boolean[] = [];
       kills.forEach((k, i) => {
-        if (k.killer === 0) bits.push(((mask >>> i) & 1) === 1);
+        if (k.killer === 0 && !k.selfOut) bits.push(((mask >>> i) & 1) === 1);
       });
       this.ev.emit("hint.ready", { round, bits, mask });
     }, round);

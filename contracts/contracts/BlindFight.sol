@@ -32,7 +32,8 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     uint8 internal constant K_CLEAN_SHEET = 7;
     uint8 internal constant K_JACKPOT = 8;
     uint8 internal constant K_SAFETY_NET = 9;
-    uint16 internal constant KILLER_BIT = 0x8000; // kill word: uint16 = facts | killerSeat << 15
+    uint16 internal constant KILLER_BIT = 0x8000; // kill word (docs/WIRE.md): facts | selfOut << 14 | killerSeat << 15
+    uint16 internal constant SELF_OUT_BIT = 0x4000;
 
     // privateDraws bit layout (contract only)
     uint8 internal constant PD_VULN_COIN = 0; // + seat
@@ -523,8 +524,9 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         }
     }
 
-    /// @dev One kill record. Hint bit k (kill order) = this kill hit the foe's Vulnerability; only the killer
-    ///      (a human seat) gets the hint. A record with facts == 0 is ignored, also for Final Blow.
+    /// @dev One kill record (docs/WIRE.md). Hint bit k (kill order) = this kill hit the foe's Vulnerability; only the
+    ///      killer (a human seat) gets the hint. A self-out (bit 14, facts must be 0) counts for nothing, also not for
+    ///      Final Blow. A credited kill with facts == 0 (a plain gunshot) moves lastKiller and matches no card.
     function _scoreKill(
         Match storage m,
         SeatState[2] storage ss,
@@ -533,10 +535,15 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         uint8 k,
         uint16 w
     ) internal {
-        uint16 facts = w & ~KILLER_BIT;
+        uint16 facts = w & ~(KILLER_BIT | SELF_OUT_BIT);
         if (facts & ~CardTable.FACT_MASK != 0) revert BadReport();
-        if (facts == 0) return;
+        if (w & SELF_OUT_BIT != 0) {
+            if (facts != 0) revert BadReport();
+            return;
+        }
         uint8 killer = (w & KILLER_BIT) != 0 ? 1 : 0;
+        m.lastKiller = killer;
+        if (facts == 0) return;
         uint8 victim = 1 - killer;
         ebool hitV = FHE.ne(FHE.and(ss[victim].vulnProps, uint32(facts)), uint32(0));
         ss[victim].hitsOn = FHE.add(ss[victim].hitsOn, FHE.asEuint8(hitV));
@@ -552,7 +559,6 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             ss[killer].missionKills = FHE.add(ss[killer].missionKills, FHE.asEuint8(hitM));
             acc.touchedK[killer] = true;
         }
-        m.lastKiller = killer;
     }
 
     // ================================================================ scoring (cards.json scoring, CARDS.md 5.2)

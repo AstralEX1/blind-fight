@@ -118,7 +118,7 @@ async function main() {
   const plan: { winner: 0 | 1; kills: Kill[] }[] = [
     { winner: 0, kills: [K(0, "CLOSE", "VICTIM_AIR"), K(1, "WORLD"), K(0, "MELEE", "CLOSE", "FLAWLESS")] },
     { winner: 1, kills: [K(1, "LONG"), K(1, "BLOCK", "KILLER_AIR")] },
-    { winner: 0, kills: [K(0, "BLAST", "VICTIM_AIR"), { killer: 1, facts: 0 }, K(0, "REBOUND", "LONG")] },
+    { winner: 0, kills: [K(0, "BLAST", "VICTIM_AIR"), { killer: 1, facts: 0, selfOut: true }, K(0, "REBOUND", "LONG")] },
     { winner: 1, kills: [K(1, "CLOSE"), K(0, "WORLD", "VICTIM_AIR"), K(1, "MELEE", "CLOSE")] },
     { winner: 0, kills: [K(0, "KILLER_AIR", "VICTIM_AIR"), K(0, "FLAWLESS")] },
     { winner: 1, kills: [K(1, "VICTIM_AIR"), K(0, "CLOSE", "BLOCK"), K(1, "WORLD", "BLAST")] },

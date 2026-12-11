@@ -23,6 +23,7 @@ import {
   unmask,
   NONE,
   botPublicStyle,
+  lastKillerOf,
 } from "../client/blindfight";
 
 const N_CURSE = Number(process.env.N_CURSE ?? 8);
@@ -56,8 +57,12 @@ function randomKills(r: () => number, n: number, allowSelf = true): Kill[] {
     const killer = (r() < 0.5 ? 0 : 1) as 0 | 1;
     let facts = 0;
     for (const b of bits) if (r() < 0.25) facts |= 1 << b;
-    if (facts === 0 || (allowSelf && r() < 0.1)) facts = allowSelf ? 0 : 1 << bits[0];
-    out.push({ facts, killer });
+    if (allowSelf && r() < 0.1) {
+      out.push({ facts: 0, killer, selfOut: true }); // self-out: counts for nothing
+      continue;
+    }
+    if (facts === 0 && !allowSelf) facts = 1 << bits[0];
+    out.push({ facts, killer }); // facts may be 0: a credited plain kill (S6)
   }
   return out;
 }
@@ -174,7 +179,7 @@ describe("BlindFight (mock)", function () {
       const winner = round % 3 === 0 ? 2 : round % 2;
       if (winner < 2) wins[winner]++;
       if (round === 6) round6Winner = winner as 0 | 1 | 2;
-      for (const k of kills) if (k.facts !== 0) lastKiller = k.killer;
+      for (const k of kills) if (!k.selfOut) lastKiller = k.killer;
       allKills.push({ round, kills });
       await send(`report r${round} (8 kills)`, c.connect(alice).report(id, round, winner, kills.map(encodeKill), "0x", "0x"));
     }
@@ -296,7 +301,7 @@ describe("BlindFight (mock)", function () {
         const winner = Math.floor(r() * 3);
         if (winner < 2) wins[winner]++;
         if (round === 6) r6 = winner as 0 | 1 | 2;
-        for (const k of kills) if (k.facts !== 0) last = k.killer;
+        for (const k of kills) if (!k.selfOut) last = k.killer;
         reports.push({ round, kills });
         await (await c.connect(alice).report(id, round, winner, kills.map(encodeKill), "0x", "0x")).wait();
       }
@@ -373,7 +378,7 @@ describe("BlindFight (mock)", function () {
       { facts: hitBit, killer: 0 },
       { facts: missBit & -missBit, killer: 0 },
       { facts: 1, killer: 1 },
-      { facts: 0, killer: 0 }, // self-out: ignored
+      { facts: 0, killer: 0, selfOut: true }, // self-out: ignored
       { facts: hitBit | (missBit & -missBit), killer: 0 },
     ];
     await (await c.connect(alice).report(id, 1, 0, kills.map(encodeKill), "0x", "0x")).wait();
@@ -401,7 +406,7 @@ describe("BlindFight (mock)", function () {
       c,
       "BadReport",
     );
-    const undefinedBit = 1 << 14; // above the defined kill facts
+    const undefinedBit = 1 << 13; // reserved bits 10-13 (docs/WIRE.md)
     expect(CARDS.factMask & undefinedBit).to.eq(0);
     await expect(c.connect(alice).report(id, 1, 0, [undefinedBit], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
     await expect(c.connect(bob).report(id, 1, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "NotSeat");
@@ -611,7 +616,7 @@ describe("BlindFight (mock)", function () {
         const winner = Math.floor(r() * 3);
         if (winner < 2) wins[winner]++;
         if (round === 6) r6 = winner as 0 | 1 | 2;
-        for (const k of kills) if (k.facts !== 0) last = k.killer;
+        for (const k of kills) if (!k.selfOut) last = k.killer;
         reports.push({ round, kills });
         await (await c.connect(alice).report(id, round, winner, kills.map(encodeKill), "0x", "0x")).wait();
       }
@@ -642,5 +647,24 @@ describe("BlindFight (mock)", function () {
     await (await c.connect(alice).report(id, 1, 0, new Array(MAX_KILLS_PER_FIGHT).fill(1), "0x", "0x")).wait();
     await (await c.connect(alice).draft(id, 2, maskPick(0, 0))).wait();
     await expect(c.connect(alice).report(id, 2, 0, new Array(MAX_KILLS_PER_FIGHT + 1).fill(1), "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
+  });
+
+  it("S6: a zero-fact kill is the last kill; a self-out after it does not move lastKiller", async function () {
+    const { id, pads: p } = await newBotMatch();
+    await (await c.connect(alice).draft(id, 1, maskPick(0, p[0]))).wait();
+    // Credited plain gunshot by the bot (facts 0) after a fact kill by the human.
+    const r1: Kill[] = [{ facts: 1, killer: 0 }, { facts: 0, killer: 1 }];
+    await (await c.connect(alice).report(id, 1, 1, r1.map(encodeKill), "0x", "0x")).wait();
+    expect((await c.getMatch(id)).lastKiller).to.eq(1n);
+    expect(lastKillerOf([{ round: 1, kills: r1 }])).to.eq(1);
+    await (await c.connect(alice).draft(id, 2, maskPick(0, p[1]))).wait();
+    // A self-out (round point to the human) after it: lastKiller stays with the bot.
+    const r2: Kill[] = [{ facts: 0, killer: 0, selfOut: true }];
+    await (await c.connect(alice).report(id, 2, 0, r2.map(encodeKill), "0x", "0x")).wait();
+    expect((await c.getMatch(id)).lastKiller).to.eq(1n);
+    expect(lastKillerOf([{ round: 1, kills: r1 }, { round: 2, kills: r2 }])).to.eq(1);
+    // A self-out with facts is malformed.
+    await expect(c.connect(alice).report(id, 3, 0, [0x4000 | 1], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
+    expect(() => encodeKill({ facts: 1, killer: 0, selfOut: true })).to.throw();
   });
 });
