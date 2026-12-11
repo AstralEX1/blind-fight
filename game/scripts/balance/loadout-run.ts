@@ -8,7 +8,8 @@ import { Bot, BOT_PRESETS } from '../../src/sim/bot';
 import { DT } from '../../src/sim/constants';
 import { ALL_CARDS } from '../../src/sim/carddata';
 import { buildStats, hasRule } from '../../src/sim/upgrades';
-import { makeWorld, step } from '../../src/sim/world';
+import { step } from '../../src/sim/world';
+import { makeBattleWorld } from '../../src/sim/fight-runner';
 import { ALL_MAPS, mixSeed } from './facts-run';
 
 function arg(name: string, d: string): string {
@@ -41,16 +42,34 @@ C('combo_boom_buckshot', ['upg_boom', 'upg_buckshot'], []);
 C('combo_doublejump_blink', ['upg_double_jump', 'upg_blink'], []);
 C('combo_leech_phoenix', ['upg_leech', 'upg_phoenix'], []);
 C('combo_huge_phoenix_leech', ['upg_huge', 'upg_phoenix', 'upg_leech'], []);
+// Pass 3 additions (cards v2.1).
+C('combo_huge_leech_phoenix_vs_glass', ['upg_huge', 'upg_leech', 'upg_phoenix'], ['cur_glass_bones']);
+C('combo_kickback_vs_knockout', ['cur_kickback'], ['upg_knockout']);
+C('combo_featherweight_vs_knockout', ['cur_featherweight'], ['upg_knockout']);
 
 function oneFight(i: number, base: number, a: string[], b: string[]) {
   const map = ALL_MAPS[i % ALL_MAPS.length];
   const seed = mixSeed(base, i);
   const aSeat = (i & 1) as 0 | 1; // seat of fighter A
   const ids: [string[], string[]] = aSeat === 0 ? [a, b] : [b, a];
-  const w = makeWorld(map, [buildStats(ids[0]), buildStats(ids[1])], seed);
+  // Pass 3: product battle world; the battle number changes every 2 fights, so spawn side and A's seat vary independently.
+  const w = makeBattleWorld(map, [buildStats(ids[0]), buildStats(ids[1])], seed, (i >> 1) + 1);
   const bots = [new Bot(0, (seed * 2 + 1) >>> 0, BOT_PRESETS.normal), new Bot(1, (seed * 2 + 2) >>> 0, BOT_PRESETS.normal)];
   const maxSteps = Math.round(60 / DT);
-  for (let n = 0; n < maxSteps && w.players[0].alive && w.players[1].alive; n++) step(w, [bots[0].think(w, DT), bots[1].think(w, DT)]);
+  // Mechanism counters for A and B: shots, blocks, jumps, reloads, empties, revives, edge hits, ground distance run (px).
+  const c = [{ shot: 0, block: 0, jump: 0, reload: 0, empty: 0, revive: 0, edge: 0, run: 0, air: 0 }, { shot: 0, block: 0, jump: 0, reload: 0, empty: 0, revive: 0, edge: 0, run: 0, air: 0 }];
+  const side = (p: number) => (p === aSeat ? 0 : 1);
+  for (let n = 0; n < maxSteps && w.players[0].alive && w.players[1].alive; n++) {
+    const x0 = [w.players[0].x, w.players[1].x];
+    const ev = step(w, [bots[0].think(w, DT), bots[1].think(w, DT)]);
+    for (const e of ev) {
+      if (e.t === 'shot' || e.t === 'block' || e.t === 'jump' || e.t === 'reload' || e.t === 'empty' || e.t === 'revive' || e.t === 'edge') (c[side(e.p)] as Record<string, number>)[e.t]++;
+    }
+    for (const p of w.players) {
+      const s = c[side(p.id)];
+      if (p.grounded) s.run += Math.abs(p.x - x0[p.id]); else s.air += DT;
+    }
+  }
   const p = w.players;
   const timeout = p[0].alive && p[1].alive;
   let res: number; // A's result: 1 win, 0 loss, 0.5 draw
@@ -58,7 +77,10 @@ function oneFight(i: number, base: number, a: string[], b: string[]) {
   if (sa.alive && !sb.alive) res = 1; else if (sb.alive && !sa.alive) res = 0; else if (!sa.alive && !sb.alive) res = 0.5;
   else res = sa.hp === sb.hp ? 0.5 : sa.hp > sb.hp ? 1 : 0;
   const k = w.kills[0];
-  return { res, time: w.time, timeout, cause: k ? k.cause : 'none', killerA: k ? (k.killer === aSeat ? 1 : 0) : -1, mask: k ? k.mask : 0, map: map.name };
+  const selfOutA = w.kills.some((r) => r.selfOut && r.victim === aSeat) ? 1 : 0;
+  const selfOutB = w.kills.some((r) => r.selfOut && r.victim !== aSeat) ? 1 : 0;
+  const round = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([kk, v]) => [kk, Math.round(v * 100) / 100]));
+  return { res, time: w.time, timeout, cause: k ? k.cause : 'none', killerA: k ? (k.killer === aSeat ? 1 : 0) : -1, mask: k ? k.mask : 0, map: map.name, selfOutA, selfOutB, cA: round(c[0]), cB: round(c[1]) };
 }
 
 /** Tuned parameter sets for the proposal checks (applied to the in-memory card table of this process only; no product file changes). */
@@ -81,6 +103,20 @@ export const TUNES: Record<string, { set: Record<string, Record<string, number>>
   t_phoenix_m60_r25: { set: { upg_phoenix: { maxHpMul: 0.6, reviveHp: 0.25, reviveInvuln: 0.05 } }, cfg: [['upg_phoenix'], []] },
   t_combo_new: { set: { upg_phoenix: { reviveHp: 0.35 }, upg_huge: { hpMul: 1.25 }, upg_leech: { leech: 0.35 } }, cfg: [['upg_huge', 'upg_phoenix', 'upg_leech'], []] },
   t_phoenix_mirror_new: { set: { upg_phoenix: { reviveHp: 0.35 } }, cfg: [['upg_phoenix'], ['upg_phoenix']] },
+  // Pass 3 (base is cards v2.1 data).
+  p3_phoenix_inv005: { set: { upg_phoenix: { reviveInvuln: 0.05 } }, cfg: [['upg_phoenix'], []] },
+  p3_huge_115: { set: { upg_huge: { hpMul: 1.15 } }, cfg: [['upg_huge'], []] },
+  p3_huge_110: { set: { upg_huge: { hpMul: 1.1 } }, cfg: [['upg_huge'], []] },
+  p3_haymaker_13: { set: { upg_haymaker: { meleeDmgMul: 1.3 } }, cfg: [['upg_haymaker'], []] },
+  p3_leech_025: { set: { upg_leech: { leech: 0.25 } }, cfg: [['upg_leech'], []] },
+  p3_sluggish_060: { set: { cur_sluggish: { speedMul: 0.6 } }, cfg: [['cur_sluggish'], []] },
+  p3_sluggish_050: { set: { cur_sluggish: { speedMul: 0.5 } }, cfg: [['cur_sluggish'], []] },
+  p3_leadboots_050: { set: { cur_lead_boots: { jumpHeightMul: 0.5 } }, cfg: [['cur_lead_boots'], []] },
+  p3_feather_3: { set: { cur_featherweight: { knockTakenMul: 3 } }, cfg: [['cur_featherweight'], []] },
+  p3_rusty_4: { set: { cur_rusty_shield: { blockCdMul: 4 } }, cfg: [['cur_rusty_shield'], []] },
+  p3_kickback_5: { set: { cur_kickback: { recoilMul: 5 } }, cfg: [['cur_kickback'], []] },
+  p3_slowhands_3: { set: { cur_slow_hands: { reloadMul: 3 } }, cfg: [['cur_slow_hands'], []] },
+  p3_smallmag_033: { set: { cur_small_mag: { ammoMul: 0.34 } }, cfg: [['cur_small_mag'], []] },
 };
 
 if (process.argv[1]?.endsWith('loadout-run.ts')) {

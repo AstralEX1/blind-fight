@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 # pass 2 raw run output (about 400 MB); regenerate with scripts/balance/pass2*.sh. Reports and tables stay tracked.
 scripts/balance/results/pass2/**/*.jsonl
+# pass 3 raw run output; regenerate with scripts/balance/pass3.sh
+scripts/balance/results/pass3/**/*.jsonl
+__pycache__/

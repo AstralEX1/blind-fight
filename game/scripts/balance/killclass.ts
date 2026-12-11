@@ -52,10 +52,35 @@ export interface KillRecord {
   /** Seconds since the killer last damaged the victim with a hit or a punch, before this step (99 = never). */
   sinceFoeHit: number;
   t: number;
+  /** Pass 3 (v2 rules): state at the START of the kill step. */
+  pre2?: { dist: number; kHp: number; kMaxHp: number; vAirT2: number; kAirT2: number; kBlockActive: boolean; kSinceBlock: number; ranged: boolean };
+}
+
+/** Pass 3: cards-v2 rules (CARDS.md section 2) applied to harness records. `sinceFoeHit` here is foe DAMAGE only (the product also counts pushes). */
+export const V2 = { close: 64, long: 120, air: 0.25, block: 3, hpLoss: 35, foeHit: 3 };
+export function selfOutV2(r: KillRecord): boolean {
+  return r.cause === 'self' || r.self || r.selfBlastCredited || ((r.cause === 'world') && r.sinceFoeHit > V2.foeHit + 1e-9);
+}
+export function maskV2(r: KillRecord): number {
+  if (selfOutV2(r) || !r.pre2) return 0;
+  const p = r.pre2;
+  const arena = r.cause === 'world';
+  let m = 0;
+  if (r.cause === 'melee') m |= 1 << BIT.MELEE;
+  if (r.cause === 'blast') m |= 1 << BIT.BLAST;
+  if (arena) m |= 1 << BIT.WORLD;
+  if (!arena && p.dist <= V2.close) m |= 1 << BIT.CLOSE;
+  if (!arena && p.ranged && p.dist >= V2.long) m |= 1 << BIT.LONG;
+  if (p.vAirT2 + 1e-9 >= V2.air) m |= 1 << BIT.VICTIM_AIR;
+  if (p.kAirT2 + 1e-9 >= V2.air) m |= 1 << BIT.KILLER_AIR;
+  if (r.cause === 'gun' && (r.bounced || r.reflected)) m |= 1 << BIT.REBOUND;
+  if (p.kBlockActive || p.kSinceBlock <= V2.block + 1e-9) m |= 1 << BIT.BLOCK;
+  if (p.kMaxHp - p.kHp <= V2.hpLoss) m |= 1 << BIT.FLAWLESS;
+  return m;
 }
 
 interface BulletPre { owner: 0 | 1; bounced: boolean; kind: Bullet['kind']; weapon: WeaponId; x: number; y: number; vx: number; vy: number }
-interface PlayerPre { grounded: boolean; weapon: WeaponId | null; wall: boolean; airT: number }
+interface PlayerPre { grounded: boolean; weapon: WeaponId | null; wall: boolean; airT: number; x: number; y: number; hp: number; maxHp: number; airT2: number; blockActive: boolean; sinceBlock: number }
 
 /** Mask of the 10 kill facts for one record (the version the contract would receive). Self-kills give 0. */
 export function maskOf(r: KillRecord, t = DEFAULTS, airMode: 'pre' | 'post' = 'pre'): number {
@@ -82,12 +107,14 @@ export class KillWatcher {
   private reflected = new Set<number>();
   private bouncedEver = new Set<number>();
   private airT: [number, number] = [0, 0];
+  /** Pass 3: air time that resets on ground OR wall slide (own count, not the product field). */
+  private airT2: [number, number] = [0, 0];
   private hurtAt: [number, number] = [-99, -99];
 
   before(w: World): void {
     const bullets = new Map<number, BulletPre>();
     for (const b of w.bullets) bullets.set(b.id, { owner: b.owner, bounced: b.bounced, kind: b.kind, weapon: b.weapon, x: b.x, y: b.y, vx: b.vx, vy: b.vy });
-    const pl = w.players.map((p, i) => ({ grounded: p.grounded, weapon: p.weapon, wall: p.wallDir !== 0, airT: this.airT[i] })) as [PlayerPre, PlayerPre];
+    const pl = w.players.map((p, i) => ({ grounded: p.grounded, weapon: p.weapon, wall: p.wallDir !== 0, airT: this.airT[i], x: p.x, y: p.y, hp: p.hp, maxHp: p.stats.maxHp, airT2: this.airT2[i], blockActive: p.blockT > 0, sinceBlock: p.sinceBlock })) as [PlayerPre, PlayerPre];
     this.pre = { pl, bullets };
   }
 
@@ -105,6 +132,7 @@ export class KillWatcher {
     this.classifyAll(w, ev, pre, alive, deaths);
     // State for the next step (after classification, so a hit in the death step does not count as an earlier hit).
     for (let i = 0; i < 2; i++) this.airT[i] = w.players[i].grounded ? 0 : this.airT[i] + DT;
+    for (let i = 0; i < 2; i++) this.airT2[i] = w.players[i].grounded || w.players[i].wallSliding ? 0 : this.airT2[i] + DT;
     for (const e of ev) if ((e.t === 'hit' || e.t === 'punchHit') && e.by !== e.p) this.hurtAt[e.p] = w.time;
   }
 
@@ -185,6 +213,9 @@ export class KillWatcher {
       vAirT: pre.pl[d.p].airT, kAirT: pre.pl[d.by].airT, vWall: pre.pl[d.p].wall, kWall: pre.pl[d.by].wall,
       sinceFoeHit: self ? 99 : w.time - this.hurtAt[d.p] > 90 ? 99 : w.time - this.hurtAt[d.p],
       t: w.time,
+      pre2: { dist: Math.hypot(pre.pl[d.p].x - pre.pl[d.by].x, pre.pl[d.p].y - pre.pl[d.by].y), kHp: pre.pl[d.by].hp, kMaxHp: pre.pl[d.by].maxHp,
+        vAirT2: pre.pl[d.p].airT2, kAirT2: pre.pl[d.by].airT2, kBlockActive: pre.pl[d.by].blockActive, kSinceBlock: pre.pl[d.by].sinceBlock,
+        ranged: cause === 'gun' || (cause === 'blast' && (src === 'rocket' || src === 'grenade')) },
     };
   }
 }

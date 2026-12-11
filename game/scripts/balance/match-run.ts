@@ -6,7 +6,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Bot, BOT_PRESETS, type Difficulty } from '../../src/sim/bot';
 import { DT } from '../../src/sim/constants';
-import { makeWorld, step } from '../../src/sim/world';
+import { step } from '../../src/sim/world';
+import { makeBattleWorld } from '../../src/sim/fight-runner';
+import { packRecord } from '../../src/sim/killfacts';
 import { WORLDS as WORLDS_POOL, nextWorld, pickMap, subSeed, type WorldDef } from '../../src/sim/worlds';
 import { rng } from '../../src/sim/bot';
 import type { MapData } from '../../src/sim/map';
@@ -16,7 +18,8 @@ import type { Seat, SettleLines } from '../../src/sim/ledger';
 import { POLICIES } from './policies';
 import { KillWatcher } from './killclass';
 
-export interface BattleLine { round: number; n: number; map: string; world: string; time: number; timeout: boolean; kills: number; points: [number, number]; masks: number[]; killers: number[]; victims: number[]; causes: string[]; ticks: number[]; raw?: unknown[] }
+export interface BattleLine { round: number; n: number; battleNumber: number; spawnLeft0: boolean; selfOut: boolean[]; firstDeathTick: number; map: string; world: string; time: number; timeout: boolean; kills: number; points: [number, number]; masks: number[]; killers: number[]; victims: number[]; causes: string[]; ticks: number[]; raw?: unknown[] }
+export interface ReportLine { round: number; packed: number[] }
 
 export interface MatchLine {
   i: number; seed: number; policy: string; skills: [Difficulty, Difficulty];
@@ -27,14 +30,18 @@ export interface MatchLine {
   burns: Record<string, string>; upgrades: [string[], string[]]; curse: [string | null, string | null];
   battles: BattleLine[];
   capped: boolean;
+  /** Pass 3: the packed uint16 records of each round report as the ledger got them, and the round winners decided by the first-scorer rule on a 2-2 double kill. */
+  reports: ReportLine[]; firstScorerTies: { round: number; winner: number }[];
 }
 
 export interface Rules { timeout: number; target: number; hp: number; raw?: boolean }
 export const DEFAULT_RULES: Rules = { timeout: 60, target: 2, hp: 1 };
 
-export function playBattleT(map: MapData, stats: [ReturnType<Match['statsOf']>, ReturnType<Match['statsOf']>], seed: number, skill: [Difficulty, Difficulty], rules: Rules = DEFAULT_RULES): BattleResult & { time: number; timeout: boolean; raw?: unknown[] } {
+/** Pass 3: the product battle world (fight-runner makeBattleWorld: spawn side alternates with the battle number). */
+export function playBattleT(map: MapData, stats: [ReturnType<Match['statsOf']>, ReturnType<Match['statsOf']>], seed: number, skill: [Difficulty, Difficulty], rules: Rules = DEFAULT_RULES, battleNumber = 1): BattleResult & { time: number; timeout: boolean; raw?: unknown[]; spawnLeft0: boolean } {
   if (rules.hp !== 1) for (const st of stats) st.maxHp = st.maxHp * rules.hp;
-  const w = makeWorld(map, stats, seed);
+  const w = makeBattleWorld(map, stats, seed, battleNumber);
+  const spawnLeft0 = w.players[0].x < w.players[1].x;
   const bots = [new Bot(0, seed * 2 + 1, BOT_PRESETS[skill[0]]), new Bot(1, seed * 2 + 2, BOT_PRESETS[skill[1]])];
   const maxSteps = Math.round(rules.timeout / DT);
   const kw = rules.raw ? new KillWatcher() : null;
@@ -50,7 +57,7 @@ export function playBattleT(map: MapData, stats: [ReturnType<Match['statsOf']>, 
   else if (b.alive && !a.alive) points[1] = 1;
   else if (!a.alive && !b.alive) points[0] = points[1] = 1;
   else if (a.hp !== b.hp) points[a.hp > b.hp ? 0 : 1] = 1;
-  return { records: [...w.kills], points, time: w.time, timeout: a.alive && b.alive, raw: kw ? kw.records : undefined };
+  return { records: [...w.kills], points, time: w.time, timeout: a.alive && b.alive, raw: kw ? kw.records : undefined, spawnLeft0 };
 }
 
 export async function playMatch(i: number, seed: number, policySpec: string, skills: [Difficulty, Difficulty], rules: Rules = DEFAULT_RULES): Promise<MatchLine> {
@@ -70,6 +77,10 @@ export async function playMatch(i: number, seed: number, policySpec: string, ski
   const picks: Record<string, [number | null, number | null]> = {};
   let capped = false;
   let lastMap: MapData | null = null;
+  const reports: ReportLine[] = [];
+  const firstScorerTies: { round: number; winner: number }[] = [];
+  const roundRecs: import('../../src/sim/killfacts').KillRecord[] = [];
+  const roundPts = [0, 0];
   while (m.phase !== 'settle' && m.phase !== 'done') {
     const round = m.round;
     if (m.phase === 'draft') {
@@ -92,11 +103,22 @@ export async function playMatch(i: number, seed: number, policySpec: string, ski
       const map: MapData = pickMap(cur, newWorld ? null : lastMap, rng(subSeed(seed, 2, battleN)));
       newWorld = false;
       lastMap = map;
-      const r = playBattleT(map, [m.statsOf(0), m.statsOf(1)], subSeed(seed, 3, battleN), skills, rules);
-      battles.push({ round, n: battleN, map: map.name, world: cur.id, time: r.time, timeout: r.timeout, kills: r.records.length, points: r.points, masks: r.records.map((k) => k.mask), killers: r.records.map((k) => k.killer), victims: r.records.map((k) => k.victim), causes: r.records.map((k) => k.cause), ticks: r.records.map((k) => k.tick), raw: r.raw });
+      const bn = m.nextBattleNumber;
+      if (bn !== battleN) throw new Error(`battle number drift ${bn} vs ${battleN}`);
+      const r = playBattleT(map, [m.statsOf(0), m.statsOf(1)], subSeed(seed, 3, battleN), skills, rules, bn);
+      battles.push({ round, n: battleN, battleNumber: bn, spawnLeft0: r.spawnLeft0, selfOut: r.records.map((k) => k.selfOut), firstDeathTick: r.records.length ? r.records[0].tick : -1, map: map.name, world: cur.id, time: r.time, timeout: r.timeout, kills: r.records.length, points: r.points, masks: r.records.map((k) => k.mask), killers: r.records.map((k) => k.killer), victims: r.records.map((k) => k.victim), causes: r.records.map((k) => k.cause), ticks: r.records.map((k) => k.tick), raw: r.raw });
       const scale = 2 / rules.target; // Match ends a round at 2 points: a target of T battles gives 2/T points per win
+      const before = [...roundRecs];
+      for (const k of r.records) roundRecs.push(k);
+      for (const s2 of [0, 1]) roundPts[s2] += r.points[s2] * scale;
       const done = await m.recordBattle({ records: r.records, points: [r.points[0] * scale, r.points[1] * scale] });
-      if (done !== null) break;
+      if (done !== null) {
+        void before;
+        reports.push({ round, packed: roundRecs.map(packRecord) });
+        if (roundPts[0] === roundPts[1]) firstScorerTies.push({ round, winner: done });
+        roundRecs.length = 0; roundPts[0] = roundPts[1] = 0;
+        break;
+      }
       if (++guard > 30) { capped = true; throw new Error('round never ends'); }
     }
   }
@@ -112,7 +134,7 @@ export async function playMatch(i: number, seed: number, policySpec: string, ski
   return {
     i, seed, policy: policyName, skills, wins: [m.wins[0], m.wins[1]], roundWinners: m.roundWinners, winner: out.winner, lines: out.debug as SettleLines,
     held: [peek[0], peek[1]], jackpot: peek.jackpot, lastKiller: lastRec ? lastRec.record.killer : -1,
-    shown, picks, burns, upgrades: m.upgrades, curse: m.curse, battles, capped,
+    shown, picks, burns, upgrades: m.upgrades, curse: m.curse, battles, capped, reports, firstScorerTies,
   };
 }
 

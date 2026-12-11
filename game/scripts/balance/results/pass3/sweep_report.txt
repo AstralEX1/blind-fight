@@ -1,0 +1,12 @@
+Sweep: 2843 kills. Product masks with VICTIM_AIR, KILLER_AIR, BLOCK recomputed from harness timers (first row = product thresholds).
+PRODUCT MASKS: vul_clipped_wings=44.0 vul_vertigo=49.1 vul_blindside=42.2 vul_dive_bombed=39.6 vul_parried=38.0 mis_skeet=44.0 mis_trick_shot=51.8 mis_daredevil=48.0 mis_dive_bomb=39.6 mis_riposte=38.1
+AIR_MIN 0.25 BLOCK_WINDOW 3: vul_clipped_wings=44.0 vul_vertigo=49.1 vul_blindside=42.2 vul_dive_bombed=39.7 vul_parried=38.0 mis_skeet=44.0 mis_trick_shot=51.8 mis_daredevil=48.0 mis_dive_bomb=39.7 mis_riposte=38.1
+AIR_MIN 0.35 BLOCK_WINDOW 3: vul_clipped_wings=38.0 vul_vertigo=44.8 vul_blindside=42.2 vul_dive_bombed=33.3 vul_parried=38.0 mis_skeet=38.0 mis_trick_shot=47.2 mis_daredevil=43.3 mis_dive_bomb=33.3 mis_riposte=38.1
+AIR_MIN 0.4 BLOCK_WINDOW 3: vul_clipped_wings=35.0 vul_vertigo=42.6 vul_blindside=42.2 vul_dive_bombed=30.4 vul_parried=38.0 mis_skeet=35.0 mis_trick_shot=45.0 mis_daredevil=41.2 mis_dive_bomb=30.4 mis_riposte=38.1
+AIR_MIN 0.4 BLOCK_WINDOW 2: vul_clipped_wings=35.0 vul_vertigo=42.6 vul_blindside=42.2 vul_dive_bombed=30.4 vul_parried=30.1 mis_skeet=35.0 mis_trick_shot=45.0 mis_daredevil=41.2 mis_dive_bomb=30.4 mis_riposte=30.3
+AIR_MIN 0.45 BLOCK_WINDOW 2: vul_clipped_wings=32.1 vul_vertigo=40.5 vul_blindside=42.2 vul_dive_bombed=27.3 vul_parried=30.1 mis_skeet=32.1 mis_trick_shot=42.7 mis_daredevil=39.0 mis_dive_bomb=27.3 mis_riposte=30.3
+AIR_MIN 0.5 BLOCK_WINDOW 2: vul_clipped_wings=28.8 vul_vertigo=37.9 vul_blindside=42.2 vul_dive_bombed=24.4 vul_parried=30.1 mis_skeet=28.8 mis_trick_shot=40.5 mis_daredevil=36.9 mis_dive_bomb=24.4 mis_riposte=30.3
+LONG_RANGE 120: LONG=17.1 vul_blindside=40.9 mis_trick_shot=51.1 mis_flawless(FLAWLESS|LONG)=43.7
+LONG_RANGE 160: LONG=10.9 vul_blindside=35.6 mis_trick_shot=48.7 mis_flawless(FLAWLESS|LONG)=40.5
+LONG_RANGE 200: LONG=7.2 vul_blindside=32.3 mis_trick_shot=46.8 mis_flawless(FLAWLESS|LONG)=38.5
+LONG_RANGE 240: LONG=4.7 vul_blindside=30.0 mis_trick_shot=45.8 mis_flawless(FLAWLESS|LONG)=37.0
