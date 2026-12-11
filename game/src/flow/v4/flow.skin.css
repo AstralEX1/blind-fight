@@ -1,0 +1,95 @@
+/* BLIND FIGHT flow skin V4: carries the V4 card look to the draft screen, HUD card slots, hint ticker, banners and result screen.
+   Loads AFTER flow.css and cardview.skin.css. Same tokens as the card: dark body #22262f, category edge colour, white "rules box"
+   panels, Titan One for titles and numbers, Nunito for text, dark number stickers. Markup additions: CARDVIEW-MARKUP.md section 4. */
+
+:root { --v4-body: #22262f; --v4-ink: #2a2d38; --v4-sticker: #1d1f29; --priv: #8f78e0; --priv-bg: #2b2540; --pub: #ff9f1c; }
+.bf-screen { background: radial-gradient(ellipse at 50% 28%, #2c3040, #15161d 78%); font-family: 'Nunito', 'Rubik', sans-serif; }
+.bf-screen .bf-body, .bf-screen .bf-head, .bf-screen .bf-foot { position:relative; z-index:1; }
+.bf-screen .bf-cards { position:relative; z-index:2; }
+.bf-screen .bf-head h2 { color:#fff; }
+.bf-screen .bf-rule { font-size:14px; color:#dfe2f0; }
+.bf-screen .bf-ticker { max-width:520px; padding:12px 14px; }
+.bf-screen .bf-ticker h3 { margin:0 0 8px; }
+.bf-screen .bf-facts { margin-bottom:7px; }
+.bf-screen .bf-tk-row { margin:4px 0 0; font-size:12px; }
+.bf-screen .bf-cards .cv.is-picked { z-index:5; }
+.bf-screen .bf-foot { color:#fff; }
+.bf-screen .bf-timer b { color:#fff; }
+.bf-screen .bf-opp { color:#dfe2f0; }
+.bf-head h2, .bf-settle h2 { font-family: 'Titan One', 'Lilita One', sans-serif; font-weight: 400; letter-spacing: .02em; text-shadow: 0 .09em 0 #0b0c12; }
+.bf-tag { font: 900 12px/1.2 'Nunito', sans-serif; letter-spacing: .14em; border-radius: 99px; padding: 5px 12px 5px 10px; display: inline-flex; align-items: center; gap: 6px; }
+.bf-tag.sec { background: #6a4fc4; border: 0; color: #fff; box-shadow: 0 3px 0 #0b0c12; }
+.bf-tag.pub { background: #fff; border: 0; color: #2a2d38; box-shadow: 0 3px 0 #0b0c12; }
+.bf-tag svg { width: 14px; height: 14px; }
+.bf-rule, .bf-status, .bf-opp { font-family: 'Nunito', sans-serif; font-weight: 800; }
+.bf-onboard { background: #fff; color: var(--v4-ink); border: 0; border-radius: 12px; font-family: 'Nunito', sans-serif; font-weight: 800; box-shadow: 0 4px 0 rgba(0, 0, 0, .35); }
+
+/* timer + lock button: sticker style */
+.bf-timer { height: 36px; border-radius: 12px; background: var(--v4-sticker); box-shadow: inset 0 0 0 3px #3a3e52, 0 4px 0 #0b0c12; }
+.bf-timer i { background: linear-gradient(90deg, #2f8fe6, #59b0ff); }
+.bf-timer b { font-family: 'Titan One', sans-serif; font-weight: 400; }
+.bf-draft.hurry .bf-timer i { background: linear-gradient(90deg, #e5484d, #ff7b5c); }
+.bf-lock { font: 400 20px/1 'Titan One', sans-serif; letter-spacing: .03em; padding: 12px 22px; border: 0; border-radius: 14px; background: #2fb36b; color: #fff; box-shadow: 0 5px 0 #0b0c12; cursor: pointer; }
+.bf-ban .bf-lock { background: #e5484d; }
+
+/* hint ticker: white panel, kill facts as icon chips */
+.bf-ticker { background: #fff; border: 0; border-radius: 14px; color: var(--v4-ink); box-shadow: 0 5px 0 rgba(0, 0, 0, .4); }
+.bf-ticker h3 { font: 400 17px/1 'Titan One', sans-serif; letter-spacing: .02em; color: #6a4fc4; display: flex; align-items: center; gap: 6px; }
+.bf-ticker h3 svg { width: 16px; height: 16px; }
+.bf-tk-row, .bf-tk-note, .bf-tk-foot, .bf-tk-legend { font-family: 'Nunito', sans-serif; font-weight: 800; color: var(--v4-ink); }
+.bf-tk-row.dim, .bf-tk-foot { color: #7b8094; }
+.bf-tk-legend { color: #6a4fc4; }
+.bf-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bf-fact { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 5px; border-radius: 99px; background: var(--v4-sticker); color: #fff;
+  font: 900 12px/1.1 'Nunito', sans-serif; letter-spacing: .04em; text-transform: uppercase; box-shadow: 0 2px 0 rgba(0, 0, 0, .35); animation: bf-fact-in .45s cubic-bezier(.2, 1.5, .4, 1) both; animation-delay: var(--d, 0ms); }
+.bf-fact svg { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: #ff9f1c; color: #1d1f29; }
+@keyframes bf-fact-in { from { opacity: 0; transform: translateY(12px) scale(.6); } }
+
+/* HUD card slots: one dark plate per slot, category edge on the left, icon + name */
+.bf-hud-me, .bf-hud-bot { background: rgba(21, 22, 29, .82); border-radius: 12px; box-shadow: 0 4px 0 rgba(0, 0, 0, .35); }
+.bf-hud-h { font: 900 10px/1 'Nunito', sans-serif; letter-spacing: .14em; }
+.bf-slot { --c: #3a3e52; position: relative; gap: 7px; min-height: 30px; padding: 3px 8px 3px 4px; border: 0; border-radius: 8px; background: #22262f;
+  box-shadow: inset 4px 0 0 var(--c); font: 800 12px/1.15 'Nunito', sans-serif; color: #fff; }
+.bf-slot .bf-ic { width: 22px; height: 22px; flex: none; padding: 2px; margin-left: 4px; border-radius: 6px; background: var(--c); color: #fff; }
+.bf-slot.cat-vulnerability { --c: #e5484d; } .bf-slot.cat-mission { --c: #2fb36b; } .bf-slot.cat-upgrade { --c: #2f8fe6; }
+.bf-slot.cat-curse { --c: #717784; } .bf-slot.cat-intrigue { --c: #f0b429; } .bf-slot.cat-intrigue .bf-ic { color: #2a2110; }
+.bf-slot em { width: auto; font: 900 9px/1 'Nunito', sans-serif; letter-spacing: .1em; color: #9ea3b8; }
+.bf-slot b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 900; }
+.bf-slot.sealed { --c: #6a4fc4; background: #22262f; animation: none; }
+.bf-slot.sealed .bf-ic { background: #6a4fc4; }
+.bf-slot.burned { --c: #ff8a1f; color: #ffb36b; }
+.bf-slot.burned::after { content: 'BURNED'; margin-left: auto; padding: 2px 6px; border-radius: 5px; background: #ff8a1f; color: #1d1f29; font: 400 10px/1.2 'Titan One', sans-serif; }
+
+/* banners: private = purple card plate with a lock, public = white plate with orange edge */
+.bf-banner { position:relative; padding:14px 18px; display:flex; flex-direction:column; gap:5px; border-radius: 14px; animation: bf-banner-in .5s cubic-bezier(.2, 1.4, .4, 1) both; }
+.bf-banner b { font-family: 'Titan One', sans-serif; font-weight: 400; letter-spacing: .02em; }
+.bf-banner span { font-family: 'Nunito', sans-serif; font-weight: 800; }
+.bf-banner.private, .bf-banner.hint { min-width:280px; background: #2b2540; border: 0; box-shadow: inset 0 0 0 4px #6a4fc4, 0 6px 0 #0b0c12; color: #f2efff; }
+.bf-banner.private b, .bf-banner.hint b { color: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.bf-banner.private b svg { width: 18px; height: 18px; }
+.bf-banner.public { min-width:280px; background: #fff; color: var(--v4-ink); border: 0; box-shadow: inset 0 0 0 5px var(--pub), 0 6px 0 #0b0c12; }
+.bf-banner.public b { color: #e8590c; }
+.bf-banner.hit { animation: bf-banner-in .5s cubic-bezier(.2, 1.4, .4, 1) both, bf-banner-hit .7s ease-out .5s; }
+@keyframes bf-banner-in { from { opacity: 0; transform: translateY(-24px); } }
+@keyframes bf-banner-hit { 40% { transform: scale(1.06); box-shadow: inset 0 0 0 4px #6a4fc4, 0 6px 0 #0b0c12, 0 0 0 6px #ffd24a; } }
+
+/* result screen: ledger rows as plates, revealed foe cards, +N point stickers */
+.bf-ledger { font-family: 'Nunito', sans-serif; font-weight: 800; }
+.bf-ledger thead th { font: 900 11px/1 'Nunito', sans-serif; }
+.bf-ledger td { background: #22262f; border-radius: 10px; }
+.bf-ledger td.tot { font-family: 'Titan One', sans-serif; font-weight: 400; color: #fff; }
+.bf-ledger td.cipher { color: #b9a8ff; background: #2b2540; }
+.bf-reveal { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding-top: 22px; }
+.bf-reveal .cv { --cw: 150px; }
+.bf-pts { position: absolute; left: 50%; top: -16px; z-index: 5; translate: -50% 0; padding: 3px 10px; border-radius: 10px; background: #ffd24a; color: #1d1f29;
+  font: 400 20px/1.2 'Titan One', sans-serif; box-shadow: 0 3px 0 #0b0c12; opacity: 0; transform: scale(.4) rotate(-6deg); pointer-events: none; }
+.bf-pts.on { opacity: 1; transform: scale(1) rotate(-6deg); transition: opacity .2s, transform .45s cubic-bezier(.2, 1.7, .4, 1); transition-delay: var(--d, 0ms); }
+.bf-verdict { font-family: 'Titan One', sans-serif; font-weight: 400; }
+
+@media (prefers-reduced-motion: reduce) { .bf-fact, .bf-banner, .bf-banner.hit { animation: none; } .bf-pts.on { transition: none; } }
+
+/* Flow components in the project use their base font clamp; V4 normalises key copy. */
+.bf-hud .bf-slot { font-size:12px; }
+.bf-hud .bf-hud-h { color:#d4d7e5; }
+.bf-screen .bf-lock:hover { filter:brightness(1.08); transform:translateY(-2px); }
+.bf-screen .bf-lock:focus-visible, .rp:focus-visible { outline:3px solid #ffd24a; outline-offset:3px; }

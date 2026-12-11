@@ -2,8 +2,47 @@ import { cardRule } from '../match-config';
 // CardView: the ONE card component of the game. Front = public card, back = sealed (secret) card.
 // All card visuals live here and in cardview.css, so the final art is a re-skin of this file and that CSS only.
 // A sealed back never carries card data: an opponent's secret card is always the same element with the same timing.
-import { CARD_BY_ID, type CardCategory } from '../sim/carddata';
+import { CARD_BY_ID, SCORING, type CardCategory } from '../sim/carddata';
 import './cardview.css';
+import './v4/fonts.css';
+import './v4/cardview.skin.css';
+import COPY from './v4/copy-overrides.json';
+
+// V4 skin: game-icons.net SVGs inlined at build time (CC BY 3.0, see v4/CREDITS.md).
+const ICONS = import.meta.glob('./v4/assets/icons/game-icons/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const iconSvg = (name: string, cls: string): string => {
+  const raw = ICONS[`./v4/assets/icons/game-icons/${name}.svg`];
+  return raw ? raw.replace(/<\?xml[^>]*>/, '').replace('<svg', `<svg class="${cls}" aria-hidden="true" focusable="false"`) : '';
+};
+const COPY_BY_ID = COPY as Record<string, { name: string; rule: string }>;
+const cardName = (c: { id: string; name: string }): string => COPY_BY_ID[c.id]?.name ?? c.name;
+const cardText = (c: { id: string; text: string }): string => COPY_BY_ID[c.id]?.rule ?? c.text;
+
+/** The one number on the sticker: points at stake on secret cards, the main stat on public cards. */
+function sticker(c: { id: string; category: CardCategory; text: string }): { num: string; kind: string } | null {
+  const cat = c.category;
+  if (cat === 'vulnerability') return { num: `+${SCORING.vulnHit}`, kind: 'bad' };
+  if (cat === 'mission') return { num: `+${SCORING.missionKill}`, kind: 'good' };
+  if (cat === 'intrigue') {
+    const key = ({ int_comeback: 'comeback', int_final_blow: 'finalBlow', int_clean_sheet: 'cleanSheet', int_jackpot: 'jackpot', int_bounty: 'bountyBonus' } as Record<string, keyof typeof SCORING>)[c.id];
+    if (key && key in SCORING) return { num: `+${SCORING[key]}`, kind: 'good' };
+    if (c.id === 'int_all_in') return { num: 'x2', kind: 'good' };
+    return null;
+  }
+  const kind = cat === 'curse' ? 'bad' : '';
+  if (c.id === 'upg_phoenix') return { num: '+1', kind };
+  const t = c.text;
+  const words: Array<[string, string]> = [['three times', 'x3'], ['twice', 'x2'], ['half', '1/2'], ['a third', '1/3'], ['a quarter', '1/4']];
+  const m = /([+-]?\d+(?:\.\d+)?)\s?(%|s\b)?/.exec(t);
+  const w = words.map(([a, b]) => [t.indexOf(a), b] as [number, string]).find(([i]) => i >= 0);
+  if (m && (!w || m.index < w[0])) {
+    let v = m[1];
+    if (m[2] === '%' && v[0] !== '+' && v[0] !== '-') v = (cat === 'curse' ? '-' : '+') + v;
+    return { num: v + (m[2] ?? ''), kind };
+  }
+  return w ? { num: w[1], kind } : null;
+}
+const hl = (text: string): string => esc(text).replace(/(\+\d+|\d+%|\b\d+\s+seconds?\b)/g, '<em>$1</em>');
 
 export type CardState = 'idle' | 'hover' | 'picked' | 'banned' | 'burned' | 'revealing';
 
@@ -48,7 +87,7 @@ export class CardView {
     el.innerHTML = `
       <span class="cv-flip">
         <span class="cv-face cv-front"></span>
-        <span class="cv-face cv-back"><span class="cv-seal"><i></i></span><span class="cv-back-txt">SEALED</span></span>
+        <span class="cv-face cv-back"><span class="cv-seal">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-back-txt">SEALED</span><span class="cv-back-sub">ENCRYPTED CARD</span></span>
         <span class="cv-x" aria-hidden="true">✕</span>
         <span class="cv-fire" aria-hidden="true">BURNED</span>
       </span>
@@ -70,15 +109,24 @@ export class CardView {
     const c = this._id ? CARD_BY_ID[this._id] : null;
     if (!c) { this.front.innerHTML = ''; return; }
     const tag = c.tag ? `<span class="cv-tag">${c.tag === 'active' ? 'ACTIVE' : 'PASSIVE'}</span>` : '';
+    const secret = SECRET[this.category];
+    const st = sticker(c);
+    const rule = cardRule(cardText(c), this.opts.ledgerKind ?? 'simulated');
+    const name = cardName(c);
+    const top = (secret
+      ? `<span class="cv-lock" aria-hidden="true">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-cat">${CAT_LABEL[this.category]}</span><span class="cv-only">· Only you</span>`
+      : `<span class="cv-cat">${CAT_LABEL[this.category]}</span><span class="cv-pub">PUBLIC</span>`)
+      + (st ? `<span class="cv-num ${st.kind}">${esc(st.num)}</span>` : '');
     this.front.innerHTML = `
-      <span class="cv-top"><span class="cv-cat">${CAT_LABEL[this.category]}</span>${SECRET[this.category] ? '<span class="cv-lock">🔒 ONLY YOU</span>' : '<span class="cv-pub">PUBLIC</span>'}</span>
-      <span class="cv-name">${esc(c.name)}</span>
-      <span class="cv-text">${esc(cardRule(c.text, this.opts.ledgerKind ?? 'simulated'))}</span>
+      <span class="cv-top">${top}</span>
+      <span class="cv-name" style="--n:${name.length}">${esc(name)}</span>
+      <span class="cv-win">${iconSvg(c.id, 'cv-art')}</span>
+      <span class="cv-text">${hl(rule)}</span>
       ${tag}
       <span class="cv-key"></span>`;
     const k = this.el.dataset.hotkey;
     (this.front.querySelector('.cv-key') as HTMLElement).textContent = k ? k : '';
-    this.el.setAttribute('aria-label', `${CAT_LABEL[this.category]}: ${c.name}. ${cardRule(c.text, this.opts.ledgerKind ?? 'simulated')}`);
+    this.el.setAttribute('aria-label', `${CAT_LABEL[this.category]}: ${name}. ${rule}`);
   }
   private sync(): void {
     this.el.classList.toggle('is-sealed', this._sealed);

@@ -1,0 +1,143 @@
+/* BLIND FIGHT card skin V4: dark card, thick category edge, colour art window, number sticker, white rules box.
+   Loads AFTER the base cardview.css and restyles .cv only (markup: CARDVIEW-MARKUP.md).
+   Icons are game-icons.net SVGs (CC BY 3.0, see CREDITS.md); fonts Titan One + Nunito (OFL 1.1).
+   1em on a card = card width / 26 (10 px on a 260 px draft card, 6.15 px on a 160 px phone card).
+   Text never goes below 12 px (rules) / 9 px (labels): sizes use max(Npx, Xem). */
+
+.cv { --cw: 260px; --c: #2f8fe6; --c-ink: #fff; --em-num: #1f78d6; font-size: max(9px, calc(var(--cw) / 26)); color: #fff; }
+/* the card measures itself: .cv-flip is the size container, so the skin also works when the game sets --cw to a % or the card is stretched */
+.cv { container-type: inline-size; }
+.cv .cv-face { container-type: normal; font-size: calc(var(--cw) / 26); }
+.cv .cv-face { font-size: calc(100cqi / 26); }
+.cv-vulnerability { --c: #e5484d; --em-num: #d8343a; }
+.cv-mission { --c: #2fb36b; }
+.cv-upgrade { --c: #2f8fe6; }
+.cv-curse { --c: #717784; --em-num: #d8343a; }
+.cv-intrigue { --c: #f0b429; --c-ink: #2a2110; }
+
+/* ---------- faces ---------- */
+.cv .cv-face { border: 0; border-radius: 1.4em; padding: 1.3em; gap: .55em; background: #22262f;
+  box-shadow: inset 0 0 0 .6em var(--c), 0 .7em 0 #0b0c12; }
+.cv .cv-front { background: #22262f; }
+.cv .cv-face .cv-name { display: block; margin: 0; padding: .25em 0 0; text-align: center; text-transform: none; white-space: nowrap; overflow: hidden;
+  font: 400 max(12px, min(2.5em, calc(100cqi * 1.0 / var(--n, 10)))) / 1.1 'Titan One', 'Lilita One', sans-serif; letter-spacing: .01em; color: #fff;
+  overflow-wrap: normal; flex: none; }
+.cv-win { position: relative; flex: 1 1 0; min-height: 0; display: grid; place-items: center; border-radius: 1em; color: var(--c-ink);
+  padding: .5em .5em calc(max(12px, 2.1em) * .9); container-type: size;
+  background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--c) 72%, #fff), var(--c) 72%);
+  box-shadow: inset 0 -.4em 0 rgba(0, 0, 0, .2); }
+.cv-art { display: block; width: min(92cqh, 72cqw); height: min(92cqh, 72cqw); filter: drop-shadow(0 .25em 0 rgba(0, 0, 0, .25)); }
+.cv-top { display: flex; align-items: center; justify-content: flex-start; gap: .4em; min-height: 1.4em; padding: 0 .2em; flex: none;
+  font: 900 max(9px, 1.1em) / 1.1 'Nunito', 'Rubik', sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
+.cv-curse .cv-top { color: #aab0bf; }
+.cv-top > span { white-space: nowrap; }
+.cv .cv-lock { display: inline-flex; flex: none; width: 1.35em; height: 1.35em; color: #fff; font-size: inherit; letter-spacing: 0; }
+.cv .cv-lock::after, .cv .cv-lock::first-letter { content: none; font-size: inherit; }
+.cv-lock svg, .cv-ui { width: 100%; height: 100%; display: block; }
+.cv-only, .cv-mode { color: #c9cde0; }
+.cv-num { margin: -.85em 0 0 auto; align-self: flex-end; flex: none; position: relative; z-index: 1;
+  font: 400 max(12px, calc(100cqi / 26 * 2.1)) / 1.5 'Titan One', 'Lilita One', sans-serif; letter-spacing: .02em; text-transform: none;
+  min-width: 1.5em; height: 1.5em; padding: 0 .32em; box-sizing: border-box; border-radius: .38em; text-align: center;
+  background: #1d1f29; color: #fff; box-shadow: 0 .12em 0 rgba(0, 0, 0, .45), 0 0 0 .1em rgba(255, 255, 255, .14); transform: rotate(-4deg); }
+.cv-num.bad { color: #ff7b7f; }
+.cv-num.good { color: #7fe08a; }
+.cv .cv-face .cv-text { display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; margin: 0;
+  min-height: 4.7em; padding: .55em .6em; border-radius: .8em; background: #fff; color: #2a2d38; text-align: center; text-wrap: balance;
+  font: 800 max(12px, 1.6em) / 1.2 'Nunito', 'Rubik', sans-serif; box-shadow: 0 .25em 0 rgba(0, 0, 0, .35); }
+.cv-text em { font-style: normal; color: var(--em-num); white-space: nowrap; }
+.cv .cv-cat { color: inherit; }
+.cv-rule { display: block; max-width: 100%; }
+.cv-tag { display: none; }
+.cv-key { right: auto; left: -.2em; top: -.2em; bottom: auto; width: max(16px, calc(100cqi / 26 * 2.2)); height: max(16px, calc(100cqi / 26 * 2.2)); border-radius: 22%;
+  background: #fff; color: #1d1f29; font: 400 max(11px, calc(100cqi / 26 * 1.4)) / max(16px, calc(100cqi / 26 * 2.2)) 'Titan One', sans-serif; box-shadow: 0 .15em 0 rgba(0, 0, 0, .45); z-index: 2; }
+
+/* label words that need room: "Only you" on cards wider than about 276 px (the lock icon says it on smaller cards); "Passive" on cards wider than about 200 px */
+@container (max-width: 275px) { .cv-only { display: none; } }
+@container (max-width: 199px) { .cv-mode.passive { display: none; } }
+
+/* ---------- sealed back: one look for every secret card, nothing depends on the hidden face ---------- */
+.cv .cv-back { --c: #6a4fc4; justify-content: flex-start; align-items: stretch; background: #22262f;
+  box-shadow: inset 0 0 0 .6em #6a4fc4, 0 .7em 0 #0b0c12; }
+.cv-back-txt { order: -1; padding: .25em 0 0; text-align: center; letter-spacing: .01em; color: #fff;
+  font: 400 max(13px, 2.5em) / 1.1 'Titan One', 'Lilita One', sans-serif; }
+.cv .cv-seal { flex: 1 1 0; width: auto; aspect-ratio: auto; min-height: 0; border: 0; border-radius: 1em; animation: none; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 38%, #8f78e0, #6a4fc4 72%); box-shadow: inset 0 -.4em 0 rgba(0, 0, 0, .2); color: #fff; container-type: size; position: relative; overflow: hidden; }
+.cv .cv-seal i { display: none; }
+.cv-seal .cv-ui { width: min(70cqh, 60cqw); height: min(70cqh, 60cqw); filter: drop-shadow(0 .25em 0 rgba(0, 0, 0, .25)); }
+.cv-back-sub { flex: none; text-align: center; font: 900 max(9px, 1.1em) / 1.4 'Nunito', 'Rubik', sans-serif; letter-spacing: .14em; color: #b9a8ff; }
+.cv-back-sub + .cv-back-sub { display: none; }
+/* light sweep while sealed (deal / reroll) */
+.cv-seal::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .45) 50%, transparent 65%);
+  transform: translateX(-120%); }
+.cv.shimmer .cv-seal::after { animation: v4-sweep 1.1s ease-in-out infinite; }
+.cv.shimmer .cv-back { animation: none; }
+
+/* ---------- overlays: ban cross and burn stamp ---------- */
+.cv .cv-x { font-size: 0; color: transparent; text-shadow: none; }
+.cv .cv-x::before { content: ''; width: 62%; aspect-ratio: 1; background: #ff4d55; -webkit-mask: var(--ic-cancel) center / contain no-repeat; mask: var(--ic-cancel) center / contain no-repeat;
+  filter: drop-shadow(0 .3em 0 #0b0c12); }
+.cv .cv-fire { inset: auto 6% 40% 6%; height: auto; padding: .35em .3em; border-radius: .5em; background: #ff8a1f; color: #1d1f29; text-shadow: none;
+  font: 400 max(14px, 2.6em) / 1 'Titan One', sans-serif; letter-spacing: .06em; box-shadow: 0 .2em 0 #0b0c12, 0 0 0 .18em #1d1f29; display: flex; gap: .2em; justify-content: center; align-items: center; }
+.cv .cv-fire::before { content: ''; width: .95em; height: .95em; background: currentColor; -webkit-mask: var(--ic-flame) center / contain no-repeat; mask: var(--ic-flame) center / contain no-repeat; }
+
+/* ---------- states ---------- */
+.cv:not(:disabled):hover .cv-face, .cv.is-hover .cv-face { box-shadow: inset 0 0 0 .6em var(--c), 0 .7em 0 #0b0c12, 0 0 0 .3em rgba(255, 255, 255, .9); }
+.cv-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .22) 50%, transparent 62%); transform: translateX(-130%); }
+.cv:not(:disabled):hover .cv-front::after, .cv.is-hover .cv-front::after { animation: v4-sweep .7s ease-out 1; }
+/* picked: white ring + check sticker on the top edge */
+.cv.is-picked .cv-face { box-shadow: inset 0 0 0 .6em var(--c), 0 .7em 0 #0b0c12, 0 0 0 .4em #fff, 0 0 2.6em .4em var(--c); }
+.cv.is-picked .cv-back { box-shadow: inset 0 0 0 .6em #6a4fc4, 0 .7em 0 #0b0c12, 0 0 0 .4em #fff, 0 0 2.6em .4em #6a4fc4; }
+.cv-flip::after { content: ''; position: absolute; z-index: 4; right: -.9em; top: -.9em; width: max(26px, 4.2em); height: max(26px, 4.2em); border-radius: 50%;
+  background: #fff var(--ic-check-dark) center / 62% no-repeat; box-shadow: 0 .2em 0 #0b0c12, 0 0 0 .25em #1d1f29; opacity: 0; transform: translateZ(3px) scale(1.8) rotate(-25deg); pointer-events: none;
+  transition: opacity .12s, transform .22s cubic-bezier(.2, 1.6, .4, 1); }
+.cv.is-picked .cv-flip::after { opacity: 1; transform: translateZ(3px) scale(1) rotate(8deg); }
+.cv.is-sealed .cv-flip::after { right: auto; left: -.9em; transform: translateZ(-3px) rotateY(180deg) scale(1.8) rotate(-25deg); }
+.cv.is-sealed.is-picked .cv-flip::after { transform: translateZ(-3px) rotateY(180deg) rotate(8deg); }
+.bf-ban .cv.is-picked .cv-face { box-shadow: inset 0 0 0 .6em var(--c), 0 .7em 0 #0b0c12, 0 0 0 .4em #ff4d55, 0 0 2.6em .4em #ff4d55; }
+.bf-ban .cv.is-picked .cv-flip::after { opacity: 0; }
+/* banned: grey, red cross */
+.cv.is-banned { filter: grayscale(.9) brightness(.55); }
+.cv.is-banned .cv-x { filter: none; }
+/* burned: char from the edge + stamp */
+.cv.is-burned { filter: sepia(.45) brightness(.78); }
+.cv.is-burned .cv-face { animation: v4-char .9s ease-out both; }
+/* revealing: flip (base) + gold flash */
+.cv.is-revealing .cv-front::after { background: radial-gradient(circle at 50% 45%, rgba(255, 214, 90, .95), rgba(255, 214, 90, 0) 70%); transform: none; animation: v4-flash .65s ease-out both; }
+
+/* ---------- mini (HUD, settlement rows): icon + name only ---------- */
+.cv-mini { --cw: 74px; }
+.cv-mini .cv-face { container-type: inline-size; }
+.cv-mini .cv-face { padding: 4px; gap: 3px; border-radius: 9px; box-shadow: inset 0 0 0 3px var(--c), 0 3px 0 #0b0c12; }
+.cv-mini .cv-back { box-shadow: inset 0 0 0 3px #6a4fc4, 0 3px 0 #0b0c12; }
+.cv-mini .cv-face .cv-text, .cv-mini .cv-top, .cv-mini .cv-tag, .cv-mini .cv-back-sub, .cv-mini .cv-key { display: none; }
+.cv-mini .cv-face .cv-name, .cv-mini .cv-back-txt { order: 2; font-size: 10px; padding: 0 0 2px; text-overflow: ellipsis; }
+.cv-mini .cv-win, .cv-mini .cv-seal { border-radius: 6px; padding: 4px; }
+.cv-mini .cv-flip::after { width: 22px; height: 22px; right: -7px; top: -7px; }
+.cv-flip::after { backface-visibility: hidden; }
+.cv-mini .cv-fire { font-size: 10px; }
+
+@keyframes v4-sweep { to { transform: translateX(130%); } }
+@keyframes v4-char { 0% { box-shadow: inset 0 0 0 .6em var(--c), 0 .7em 0 #0b0c12; }
+  100% { box-shadow: inset 0 0 0 .6em #3a1d0c, inset 0 0 2.2em 1.2em rgba(255, 110, 20, .75), 0 .7em 0 #0b0c12; } }
+@keyframes v4-flash { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cv-face::after, .cv-seal::after, .cv.shimmer .cv-seal::after { animation: none !important; }
+  .cv-flip::after { transition: none; }
+}
+
+/* ---------- UI icon variables (game-icons.net; the builder inlines these as data URIs) ---------- */
+.cv, .bf-v4 { --ic-cancel: url(assets/icons/ui/cancel.svg); --ic-flame: url(assets/icons/ui/flame.svg); --ic-check-dark: url(assets/icons/ui/check-dark.svg); }
+
+/* draft pick tags (base classes .my-pick / .bot-pick): sticker look, kept clear of the check sticker on the right */
+.cv.bot-pick::before, .cv.my-pick::after { top: -1.1em; padding: .25em .7em; border-radius: .45em; font: 400 max(11px, 1.3em) / 1.2 'Titan One', sans-serif; box-shadow: 0 .15em 0 #0b0c12; }
+.cv.bot-pick::before { right: auto; left: 50%; translate: -50% 0; }
+.cv.bot-pick .cv-face { box-shadow: inset 0 0 0 .6em #6a4fc4, 0 .7em 0 #0b0c12, 0 0 0 .4em var(--p1, #ffd24a); }
+
+/* live CardView markup compatibility: same design, no preview-only wrappers */
+.cv .cv-front .cv-text { font-size: max(12px, calc(var(--cw) / 26 * 1.6)); }
+.cv .cv-front .cv-name { font-size: max(12px, min(2.5em, calc(var(--cw) * 1.0 / var(--n, 10)))); }
+.cv .cv-front .cv-pub, .cv .cv-front .cv-tag { display: inline-flex; align-items:center; }
+.cv .cv-front .cv-pub { color:#d5d8e4; }
+.cv .cv-front .cv-tag { position:absolute; right:5%; bottom:5%; padding:.25em .7em; border-radius:.5em; background:#1d1f29; color:#fff; font:900 max(9px, 1.1em)/1.2 'Nunito',sans-serif; text-transform:uppercase; }
+

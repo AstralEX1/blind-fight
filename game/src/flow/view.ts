@@ -7,6 +7,7 @@ import type { SecretKind } from '../sim/sim-chain-ledger';
 import { CardView, isSecretCategory } from './cardview';
 import type { Banner, FlowModel, ModelEvent } from './model';
 import './flow.css';
+import './v4/flow.skin.css';
 
 export interface ViewHost { sound(name: string): void; autoplay: boolean }
 
