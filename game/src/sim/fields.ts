@@ -261,7 +261,7 @@ export function stepFields(w: World, pre: FieldsPre | null, ev: SimEvent[]): voi
         const dmg = blocked ? 0 : FIELD.wellDamage;
         p.hp -= dmg;
         ev.push({ t: 'hazard', p: p.id, x: h.x, y: h.y, dmg, blocked });
-        if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
+        if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev, { cause: 'world' });
         break;
       }
     }

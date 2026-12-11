@@ -1,0 +1,1110 @@
+{
+ "version": "cards-v1",
+ "status": "PROVISIONAL: all numbers to be tuned by A5 (simulation + playtest)",
+ "source": "context/10-build/cards/CARDS.md",
+ "killFactEncoding": "per kill: killer seat (public) + uint16 mask, bits 0-9 below. No cause bit set = gunshot. Self-kills (killer == victim) are reported with mask 0 and ignored. A Phoenix revive is not a kill. Max 4 kill records per round report.",
+ "killFacts": [
+  {
+   "id": "MELEE",
+   "bit": 0,
+   "rule": "The killing damage came from a fist or a sword.",
+   "detail": "Fist punch or sword swing; the weapon in hand at the hit is used, not the last gun held.",
+   "estimatedPerKillRate": 0.12
+  },
+  {
+   "id": "BLAST",
+   "bit": 1,
+   "rule": "The killing damage came from an explosion.",
+   "detail": "Rocket, grenade, barrel, or the Boom upgrade's impact explosion.",
+   "estimatedPerKillRate": 0.1
+  },
+  {
+   "id": "WORLD",
+   "bit": 2,
+   "rule": "The killing damage came from the arena, not from a weapon.",
+   "detail": "Screen edge, lava, spikes, saw, laser, crushing or flying body, slab, bar. Credited to the opponent (existing rule).",
+   "estimatedPerKillRate": 0.33
+  },
+  {
+   "id": "CLOSE",
+   "bit": 3,
+   "rule": "Killer and victim were close: centres at most 240 px (6 tiles) apart.",
+   "detail": "Measured centre to centre at the kill tick.",
+   "estimatedPerKillRate": 0.32
+  },
+  {
+   "id": "LONG",
+   "bit": 4,
+   "rule": "Killer and victim were far: centres at least 640 px (16 tiles, half the screen) apart.",
+   "detail": "Measured centre to centre at the kill tick.",
+   "estimatedPerKillRate": 0.09
+  },
+  {
+   "id": "VICTIM_AIR",
+   "bit": 5,
+   "rule": "The victim was in the air (not grounded) when it died.",
+   "detail": "Player.grounded == false at the kill tick. Wall sliding counts as in the air.",
+   "estimatedPerKillRate": 0.47
+  },
+  {
+   "id": "KILLER_AIR",
+   "bit": 6,
+   "rule": "The killer was in the air (not grounded) at the kill.",
+   "detail": "Player.grounded == false at the kill tick, also when the killer is already dead (trade).",
+   "estimatedPerKillRate": 0.33
+  },
+  {
+   "id": "REBOUND",
+   "bit": 7,
+   "rule": "The killing projectile had bounced off a wall, or a block reflected it.",
+   "detail": "Bullet, pellet or rocket with bounced == true or reflected == true. A grenade's normal floor bounce does not count.",
+   "estimatedPerKillRate": 0.07
+  },
+  {
+   "id": "BLOCK",
+   "bit": 8,
+   "rule": "The killer's block was active or ended at most 1.0 s before the kill.",
+   "detail": "Player.sinceBlock <= 1.0 (existing AFTER_BLOCK_WINDOW).",
+   "estimatedPerKillRate": 0.25
+  },
+  {
+   "id": "FLAWLESS",
+   "bit": 9,
+   "rule": "The killer was at full health at the kill.",
+   "detail": "killer.hp >= killer.stats.maxHp. A Phoenix revive does not restore full health.",
+   "estimatedPerKillRate": 0.28
+  }
+ ],
+ "scoring": {
+  "provisional": true,
+  "rounds": 6,
+  "battlesPerRound": "first to 2 kills (main game RULES.battlesPerRound = 2)",
+  "roundWin": 4,
+  "vulnHit": 2,
+  "missionKill": 2,
+  "missionCap": 3,
+  "missionCapSabotaged": 1,
+  "bountyBonus": 1,
+  "allInFail": 4,
+  "comeback": 4,
+  "finalBlow": 3,
+  "cleanSheet": 4,
+  "jackpotMax": 7,
+  "safetyNet": 3,
+  "copycat": 2,
+  "tieBreak": [
+   "more round wins",
+   "winner of round 6"
+  ],
+  "total": "total[p] = roundWin*wins[p] + vuln[p] + mission[p] + bonus[p]",
+  "note": "roundWin trades hidden share against how often the fight winner loses; toy sweep in CARDS.md §6.3 (toy_model.py sweep)"
+ },
+ "draft": {
+  "vulnerability": {
+   "round": 1,
+   "catalogue": 8,
+   "shown": 3,
+   "rule": "each seat bans 1 secretly; gets a random 1 of its 2 unbanned",
+   "rand": "FHE.randEbool() per seat",
+   "poolSource": "public match seed shuffle (preferred) or r=FHE.randEuint8(8), pool={r, r+3, r+5} mod 8",
+   "activeFrom": "round 1 fight"
+  },
+  "mission": {
+   "round": 2,
+   "catalogue": 8,
+   "shown": 4,
+   "reserve": 4,
+   "rule": "secret pick; same pick = public BURN, each seat gets a hidden replacement from the reserve",
+   "rand": "FHE.randEuint8(4) per seat, drawn at setup for both seats every match (constant work)",
+   "poolSource": "seed shuffle: first 4 shown, last 4 reserve; or r=FHE.randEuint8(8), shown={r,r+1,r+3,r+4}, reserve={r+2,r+5,r+6,r+7} mod 8",
+   "activeFrom": "round 2 fight"
+  },
+  "upgrade": {
+   "rounds": [
+    3,
+    5
+   ],
+   "catalogue": 16,
+   "shown": 4,
+   "rule": "pick 1; same pick = public BURN, neither gets it",
+   "rand": "public seed shuffle of 16; draft 3 = cards 0-3, draft 5 = cards 4-7 (8 distinct per match)",
+   "activeFrom": "the next fight"
+  },
+  "curse": {
+   "round": 4,
+   "catalogue": 8,
+   "shown": 3,
+   "rule": "each seat bans 1; gets a random 1 of its 2 unbanned",
+   "rand": "coin per seat (FHE.randEbool), see risk R1 on when it may be decrypted",
+   "activeFrom": "round 4 fight to the end"
+  },
+  "intrigue": {
+   "round": 6,
+   "catalogue": 8,
+   "shown": 4,
+   "rule": "secret pick; same pick = public BURN, neither gets it",
+   "rand": "pool from seed shuffle; Jackpot roll FHE.randEuint8(8) per seat at setup",
+   "activeFrom": "settlement; reads the whole match"
+  },
+  "bot": {
+   "vulnerabilityBan": "published policy over FHE.randEuint8(4) (values 0-2 = slot, 3 = no preference -> slot 0); uniform is not required for a choice",
+   "missionPick": "FHE.randEuint8(4) or policy",
+   "intriguePick": "FHE.randEuint8(4) or policy",
+   "upgradeAndCurse": "local, public data only (arch §9)"
+  }
+ },
+ "cards": [
+  {
+   "id": "vul_clipped_wings",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 0,
+   "name": "Clipped Wings",
+   "text": "Dying in the air pays your foe.",
+   "pattern": {
+    "anyOf": [
+     "VICTIM_AIR"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "Classic Stick Fight death: launched and shot mid-jump. Makes you play low and grounded once you know it.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_glass_jaw",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 1,
+   "name": "Glass Jaw",
+   "text": "Dying up close pays your foe.",
+   "pattern": {
+    "anyOf": [
+     "CLOSE"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "Forces you to keep distance; the foe tests it by rushing you.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_vertigo",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 2,
+   "name": "Vertigo",
+   "text": "Dying to the arena pays your foe.",
+   "pattern": {
+    "anyOf": [
+     "WORLD"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "Edges, lava and saws become scary for you; the foe starts pushing you toward them.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_brittle",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 3,
+   "name": "Brittle",
+   "text": "Dying to a punch, blade or blast pays your foe.",
+   "pattern": {
+    "anyOf": [
+     "MELEE",
+     "BLAST"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "Fear of swords and rockets: you start ignoring those weapon drops, which is a tell.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_blindside",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 4,
+   "name": "Blindside",
+   "text": "Dying to a long shot or ricochet pays your foe.",
+   "pattern": {
+    "anyOf": [
+     "LONG",
+     "REBOUND"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "You hug the foe and avoid open lanes; Ricochet and Railgun users hunt you.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_outclassed",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 5,
+   "name": "Outclassed",
+   "text": "Dying to an unhurt foe pays your foe.",
+   "pattern": {
+    "anyOf": [
+     "FLAWLESS"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "You must chip the foe first; trading damage early becomes a priority.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_parried",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 6,
+   "name": "Parried",
+   "text": "Dying right after your foe blocks pays them.",
+   "pattern": {
+    "anyOf": [
+     "BLOCK"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "You stop shooting into a raised block; the foe baits with blocks.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "vul_dive_bombed",
+   "category": "vulnerability",
+   "visibility": "secret",
+   "dealIndex": 7,
+   "name": "Dive-Bombed",
+   "text": "Dying to a foe in mid-air pays them.",
+   "pattern": {
+    "anyOf": [
+     "KILLER_AIR"
+    ]
+   },
+   "evaluatedOn": "victim",
+   "payout": "vulnHit to the killer per matching kill (settlement)",
+   "fun": "You watch the sky; jumping foes become a threat.",
+   "reference": "Coup/Love Letter hidden role + Mysterium 'hints not proof'; arch §4.3"
+  },
+  {
+   "id": "mis_skeet",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 0,
+   "name": "Skeet",
+   "text": "Kill a foe who is in the air.",
+   "pattern": {
+    "anyOf": [
+     "VICTIM_AIR"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "careful",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Shoot people out of the sky; reads as normal play, so it is a good bluff.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_dive_bomb",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 1,
+   "name": "Dive Bomb",
+   "text": "Kill while you are in the air.",
+   "pattern": {
+    "anyOf": [
+     "KILLER_AIR"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "aggressive",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Jump-shots and aerial sword strikes: flashy and visible.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_brawler",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 2,
+   "name": "Brawler",
+   "text": "Kill with a punch, a blade or up close.",
+   "pattern": {
+    "anyOf": [
+     "MELEE",
+     "CLOSE"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "aggressive",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Rush the foe, grab the sword. Loud, but Daredevil looks the same.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_ring_out",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 3,
+   "name": "Ring Out",
+   "text": "Kill with the arena or an explosion.",
+   "pattern": {
+    "anyOf": [
+     "WORLD",
+     "BLAST"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "aggressive",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Knock the foe into lava, edges and saws; Stick Fight's best kills.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_trick_shot",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 4,
+   "name": "Trick Shot",
+   "text": "Kill with a ricochet, blast or long shot.",
+   "pattern": {
+    "anyOf": [
+     "REBOUND",
+     "LONG",
+     "BLAST"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "careful",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Bank shots and rockets from afar; overlaps Ring Out on blasts.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_riposte",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 5,
+   "name": "Riposte",
+   "text": "Kill within 1 s after you block.",
+   "pattern": {
+    "anyOf": [
+     "BLOCK"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "careful",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Block, reflect, punish: the ROUNDS duel rhythm.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_flawless",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 6,
+   "name": "Flawless",
+   "text": "Kill while you are at full health.",
+   "pattern": {
+    "anyOf": [
+     "FLAWLESS"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "careful",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Patient, clean play; the first hit you take kills the plan for that fight.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "mis_daredevil",
+   "category": "mission",
+   "visibility": "secret",
+   "dealIndex": 7,
+   "name": "Daredevil",
+   "text": "Kill up close or while in the air.",
+   "pattern": {
+    "anyOf": [
+     "CLOSE",
+     "KILLER_AIR"
+    ]
+   },
+   "evaluatedOn": "killer",
+   "botStyle": "aggressive",
+   "payout": "missionKill per matching kill, at most missionCap kills (settlement)",
+   "fun": "Wild style; overlaps Brawler and Dive Bomb so it hides well.",
+   "reference": "Lords of Waterdeep secret Lord (hidden end-game bonus); Love Letter deduction; arch §4.3"
+  },
+  {
+   "id": "upg_double_jump",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 0,
+   "inDealTable": true,
+   "name": "Double Jump",
+   "text": "+1 jump in the air.",
+   "params": {
+    "airJumps": "+1"
+   },
+   "engine": "main",
+   "feedsFacts": "KILLER_AIR",
+   "fun": "Instant feel change; the base game already has one air jump, this makes two.",
+   "reference": "Soul Knight / ROUNDS movement buffs"
+  },
+  {
+   "id": "upg_ricochet",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 1,
+   "inDealTable": true,
+   "name": "Ricochet",
+   "text": "Bullets bounce off walls twice.",
+   "params": {
+    "bounces": "+2"
+   },
+   "engine": "main",
+   "feedsFacts": "REBOUND",
+   "fun": "Bank shots around cover; the only main source of REBOUND besides a block reflect.",
+   "reference": "ROUNDS Bouncy, Soul Knight Bouncing Bullets"
+  },
+  {
+   "id": "upg_leech",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 2,
+   "inDealTable": true,
+   "name": "Leech",
+   "text": "Hits heal you for half the damage.",
+   "params": {
+    "leech": 0.5
+   },
+   "engine": "draft-port",
+   "feedsFacts": "FLAWLESS",
+   "fun": "Trades turn into wins; green beam reads at once.",
+   "reference": "ROUNDS Leech, Brotato life steal"
+  },
+  {
+   "id": "upg_shockwave",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "active",
+   "dealIndex": 3,
+   "inDealTable": true,
+   "name": "Shockwave",
+   "text": "Blocking blasts the foe away.",
+   "params": {
+    "shockR": 200,
+    "shockPushX": 650,
+    "shockPushY": 350
+   },
+   "engine": "draft-port",
+   "feedsFacts": "WORLD, VICTIM_AIR",
+   "fun": "Block next to an edge = ring out. The best combo with Ring Out.",
+   "reference": "ROUNDS Shockwave"
+  },
+  {
+   "id": "upg_blink",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "active",
+   "dealIndex": 4,
+   "inDealTable": true,
+   "name": "Blink",
+   "text": "Blocking teleports you 6 tiles forward.",
+   "params": {
+    "teleport": 240
+   },
+   "engine": "draft-port",
+   "feedsFacts": "CLOSE, BLOCK",
+   "fun": "Dash through bullets into melee range.",
+   "reference": "ROUNDS Teleport (block ability)"
+  },
+  {
+   "id": "upg_quick_shield",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "active",
+   "dealIndex": 5,
+   "inDealTable": true,
+   "name": "Quick Shield",
+   "text": "Block recharges twice as fast.",
+   "params": {
+    "blockCdMul": 0.5
+   },
+   "engine": "new-small",
+   "feedsFacts": "BLOCK",
+   "fun": "More blocks, more reflects; pure duel skill.",
+   "reference": "ROUNDS Defender (-30% block cooldown)"
+  },
+  {
+   "id": "upg_overcharge",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "active",
+   "dealIndex": 6,
+   "inDealTable": true,
+   "name": "Overcharge",
+   "text": "Blocking reloads your gun.",
+   "params": {
+    "onBlockRefill": true
+   },
+   "engine": "new-small",
+   "feedsFacts": "BLOCK",
+   "fun": "Block, then answer with a full magazine at once.",
+   "reference": "ROUNDS Tactical Reload"
+  },
+  {
+   "id": "upg_mirror",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "active",
+   "dealIndex": 7,
+   "inDealTable": true,
+   "name": "Mirror",
+   "text": "Blocked bullets fly back twice as hard.",
+   "params": {
+    "reflectDmgMul": 2
+   },
+   "engine": "new-small",
+   "feedsFacts": "REBOUND, BLOCK",
+   "fun": "Shooting a raised block becomes a real risk.",
+   "reference": "ROUNDS block reflect; Soul Knight Reflexive Edge"
+  },
+  {
+   "id": "upg_railgun",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 8,
+   "inDealTable": true,
+   "name": "Railgun",
+   "text": "Bullets fly very fast and straight.",
+   "params": {
+    "bulletSpeedMul": 1.8,
+    "bulletGravityMul": 0,
+    "damageMul": 0.9
+   },
+   "engine": "draft-port",
+   "feedsFacts": "LONG",
+   "fun": "Snipe across the map; makes LONG kills possible.",
+   "reference": "ROUNDS Fastball / Quick Shot"
+  },
+  {
+   "id": "upg_buckshot",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 9,
+   "inDealTable": true,
+   "name": "Buckshot",
+   "text": "Each shot fires 3 bullets in a fan.",
+   "params": {
+    "shots": "+2",
+    "spreadDeg": 24,
+    "damageMul": 0.65
+   },
+   "engine": "draft-port",
+   "feedsFacts": "CLOSE",
+   "fun": "Shotgun on every gun; deadly up close.",
+   "reference": "ROUNDS Buckshot, Soul Knight Shotgun Barrage"
+  },
+  {
+   "id": "upg_boom",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 10,
+   "inDealTable": true,
+   "name": "Boom",
+   "text": "Bullets explode on impact.",
+   "params": {
+    "explodeR": 70,
+    "explodeDmg": 30
+   },
+   "engine": "draft-port",
+   "feedsFacts": "BLAST",
+   "fun": "Every shot is a little rocket; splash around cover.",
+   "reference": "ROUNDS Explosive Bullet"
+  },
+  {
+   "id": "upg_homing",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 11,
+   "inDealTable": true,
+   "name": "Homing",
+   "text": "Bullets curve toward your foe.",
+   "params": {
+    "homing": 1.8
+   },
+   "engine": "draft-port",
+   "feedsFacts": "LONG",
+   "fun": "Bullets that find people; easy power for new players.",
+   "reference": "ROUNDS Homing"
+  },
+  {
+   "id": "upg_phoenix",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 12,
+   "inDealTable": true,
+   "name": "Phoenix",
+   "text": "Once per fight, revive at half health.",
+   "params": {
+    "revive": 1,
+    "reviveHp": 0.5,
+    "reviveInvuln": 0.6
+   },
+   "engine": "draft-port",
+   "feedsFacts": "-",
+   "fun": "Second life per fight; the foe must kill you twice.",
+   "reference": "ROUNDS Phoenix, Vampire Survivors Tirajisu"
+  },
+  {
+   "id": "upg_huge",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 13,
+   "inDealTable": true,
+   "name": "Huge",
+   "text": "+50% health, but a bigger body.",
+   "params": {
+    "hpMul": 1.5,
+    "bodyScale": 1.3
+   },
+   "engine": "draft-port",
+   "feedsFacts": "FLAWLESS",
+   "fun": "Tank; visible at once.",
+   "reference": "ROUNDS Huge"
+  },
+  {
+   "id": "upg_haymaker",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 14,
+   "inDealTable": true,
+   "name": "Haymaker",
+   "text": "Punches and swords hit twice as hard.",
+   "params": {
+    "meleeDmgMul": 2
+   },
+   "engine": "new-small",
+   "feedsFacts": "MELEE",
+   "fun": "Two-punch kills; makes fists a real choice before a gun drops.",
+   "reference": "Brotato melee damage items"
+  },
+  {
+   "id": "upg_knockout",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": 15,
+   "inDealTable": true,
+   "name": "Knockout",
+   "text": "Your hits knock the foe much farther.",
+   "params": {
+    "knockMul": 2.5
+   },
+   "engine": "main",
+   "feedsFacts": "WORLD, VICTIM_AIR",
+   "fun": "Knock people into edges and lava. Was a dead card in the old pure-damage sim; edges and hazards now make it live.",
+   "reference": "ROUNDS Thruster; Brotato knockback"
+  },
+  {
+   "id": "upg_big_shot",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Big Shot",
+   "text": "Huge, slow bullets that hit harder.",
+   "params": {
+    "bulletScale": 2.5,
+    "bulletSpeedMul": 0.75,
+    "damageMul": 1.3
+   },
+   "engine": "draft-port",
+   "feedsFacts": "-",
+   "fun": "Easy to hit with, easy to see.",
+   "reference": "ROUNDS Big bullets"
+  },
+  {
+   "id": "upg_freeze",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Freeze",
+   "text": "Hits slow your foe for 1.5 s.",
+   "params": {
+    "slowMul": 0.5,
+    "slowTime": 1.5
+   },
+   "engine": "draft-port",
+   "feedsFacts": "-",
+   "fun": "Chase tool.",
+   "reference": "ROUNDS Cold Bullets"
+  },
+  {
+   "id": "upg_burn",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Burn",
+   "text": "Hits set your foe on fire.",
+   "params": {
+    "burnDps": 10,
+    "burnTime": 3
+   },
+   "engine": "draft-port",
+   "feedsFacts": "-",
+   "fun": "Damage over time; a burn kill counts as a gunshot (no cause bit).",
+   "reference": "ROUNDS Poison"
+  },
+  {
+   "id": "upg_sprinter",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Sprinter",
+   "text": "Run 25% faster.",
+   "params": {
+    "speedMul": 1.25
+   },
+   "engine": "main",
+   "feedsFacts": "-",
+   "fun": "Plain and readable.",
+   "reference": "Vampire Survivors Wings"
+  },
+  {
+   "id": "upg_big_mag",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Big Mag",
+   "text": "+2 bullets in every magazine.",
+   "params": {
+    "ammo": "+2"
+   },
+   "engine": "main",
+   "feedsFacts": "-",
+   "fun": "More shots before reload.",
+   "reference": "Brotato / ROUNDS ammo"
+  },
+  {
+   "id": "upg_quick_reload",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Quick Reload",
+   "text": "Reload twice as fast.",
+   "params": {
+    "reloadMul": 0.5
+   },
+   "engine": "main",
+   "feedsFacts": "-",
+   "fun": "Plain and readable.",
+   "reference": "ROUNDS Quick Reload"
+  },
+  {
+   "id": "upg_drill",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Drill",
+   "text": "Bullets fly through walls.",
+   "params": {
+    "drill": true
+   },
+   "engine": "draft-port",
+   "feedsFacts": "-",
+   "fun": "Cover stops working; strong, so bench.",
+   "reference": "ROUNDS Drill Ammo"
+  },
+  {
+   "id": "upg_grow",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Grow",
+   "text": "Bullets grow bigger as they fly.",
+   "params": {
+    "growRate": 1,
+    "growCap": 2.5
+   },
+   "engine": "draft-port",
+   "feedsFacts": "LONG",
+   "fun": "Long shots get scary.",
+   "reference": "ROUNDS Grow"
+  },
+  {
+   "id": "cur_glass_bones",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 0,
+   "name": "Glass Bones",
+   "text": "-30% max health.",
+   "params": {
+    "maxHpMul": 0.7
+   },
+   "engine": "main",
+   "fun": "Every fight is shorter for you; a clear, fair weakness.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_lead_boots",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 1,
+   "name": "Lead Boots",
+   "text": "Jump 25% lower.",
+   "params": {
+    "jumpHeightMul": 0.75
+   },
+   "engine": "new-small",
+   "fun": "Platforms you used to reach are gone; you replan routes.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_slow_hands",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 2,
+   "name": "Slow Hands",
+   "text": "Reload takes twice as long.",
+   "params": {
+    "reloadMul": 2
+   },
+   "engine": "main",
+   "fun": "Count your shots; the foe punishes empty guns.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_kickback",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 3,
+   "name": "Kickback",
+   "text": "Your shots push you back twice as hard.",
+   "params": {
+    "recoilMul": 2
+   },
+   "engine": "new-small",
+   "fun": "Funny near edges; shooting can ring yourself out.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_small_mag",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 4,
+   "name": "Small Mag",
+   "text": "-1 bullet in every magazine.",
+   "params": {
+    "ammo": "-1"
+   },
+   "engine": "main",
+   "fun": "Pistol drops to 2 shots; every miss hurts.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_rusty_shield",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 5,
+   "name": "Rusty Shield",
+   "text": "Block recharges 50% slower.",
+   "params": {
+    "blockCdMul": 1.5
+   },
+   "engine": "new-small",
+   "fun": "Fewer blocks; you must dodge more.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_sluggish",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 6,
+   "name": "Sluggish",
+   "text": "Run 20% slower.",
+   "params": {
+    "speedMul": 0.8
+   },
+   "engine": "main",
+   "fun": "Harder to chase or flee; readable at once.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "cur_featherweight",
+   "category": "curse",
+   "visibility": "public",
+   "dealIndex": 7,
+   "name": "Featherweight",
+   "text": "Hits knock you twice as far.",
+   "params": {
+    "knockTakenMul": 2
+   },
+   "engine": "new-small",
+   "fun": "Edges and lava become deadly for you: a public risk that interacts with secret Vertigo.",
+   "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
+  },
+  {
+   "id": "int_comeback",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 0,
+   "inDealTable": true,
+   "name": "Comeback",
+   "text": "+4 if you won fewer rounds than your foe.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,COMEBACK) AND wins[p] < wins[q], comeback, 0)",
+   "fheNote": "wins are public: the condition is a plaintext scalar; only 'held' is encrypted",
+   "fun": "Insurance against losing fights; feeds the 'won the fights, lost the match' moment.",
+   "reference": "Dune: Imperium endgame intrigue"
+  },
+  {
+   "id": "int_insurance",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 1,
+   "inDealTable": true,
+   "name": "Insurance",
+   "text": "The first hit on your Vulnerability pays nothing.",
+   "scoreFormula": "paidHits[q->p] = hitsOn[p] - select(isHeld(p,INSURANCE) AND hitsOn[p] > 0, 1, 0)",
+   "fheNote": "sub is safe: guarded by hitsOn[p] > 0",
+   "fun": "Cancels one ● the foe was proud of; they never learn it.",
+   "reference": "arch §4.3; Lords of Waterdeep utility intrigue"
+  },
+  {
+   "id": "int_all_in",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 2,
+   "inDealTable": true,
+   "name": "All In",
+   "text": "Mission pays double. No Mission kill: foe gets +4.",
+   "scoreFormula": "mission[p] *= select(isHeld(p,ALL_IN), 2, 1); bonus[q] += select(isHeld(p,ALL_IN) AND missionKills[p] == 0, allInFail, 0)",
+   "fheNote": "no subtraction: the penalty is paid to the foe",
+   "fun": "Big swing; drafted in round 6 when you already know your Mission progress.",
+   "reference": "arch §4.3; poker all-in"
+  },
+  {
+   "id": "int_sabotage",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 3,
+   "inDealTable": true,
+   "name": "Sabotage",
+   "text": "Your foe's Mission pays for one kill at most.",
+   "scoreFormula": "cap[q] = select(isHeld(p,SABOTAGE), missionCapSabotaged, missionCap)",
+   "fheNote": "min(missionKills, cap) via select(lt)",
+   "fun": "Quietly cuts the foe's best source of hidden points.",
+   "reference": "Lords of Waterdeep attack intrigue; arch §4.3"
+  },
+  {
+   "id": "int_final_blow",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 4,
+   "inDealTable": true,
+   "name": "Final Blow",
+   "text": "+3 if you make the last kill of the match.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,FINAL_BLOW) AND lastKiller == p, finalBlow, 0)",
+   "fheNote": "lastKiller is public",
+   "fun": "Makes the final fight matter twice.",
+   "reference": "arch §4.3"
+  },
+  {
+   "id": "int_bounty",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 5,
+   "inDealTable": true,
+   "name": "Bounty",
+   "text": "+1 more per hit on your foe's Vulnerability.",
+   "scoreFormula": "vuln[p] = paidHits[p->q] * select(isHeld(p,BOUNTY), vulnHit + bountyBonus, vulnHit)",
+   "fheNote": "two scalar products, one select",
+   "fun": "Rewards a player who already found the weakness (● hints).",
+   "reference": "Dune: Imperium conditional VP"
+  },
+  {
+   "id": "int_clean_sheet",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 6,
+   "inDealTable": true,
+   "name": "Clean Sheet",
+   "text": "+4 if your Vulnerability is never hit.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,CLEAN_SHEET) AND hitsOn[p] == 0, cleanSheet, 0)",
+   "fheNote": "hitsOn[p] is encrypted; eq + and + select",
+   "fun": "You know from the hints whether it is still clean: a safe pick or a bluff.",
+   "reference": "Slay the Spire 'no damage' style goals"
+  },
+  {
+   "id": "int_jackpot",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": 7,
+   "inDealTable": true,
+   "name": "Jackpot",
+   "text": "Gain 0 to 7 points, rolled on chain.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,JACKPOT), jackpotRoll[p], 0); jackpotRoll = FHE.randEuint8(8) drawn at setup",
+   "fheNote": "shows on-chain randomness (Fairness criterion)",
+   "fun": "Pure gamble; the roll is fixed at match start and listed on /verify.",
+   "reference": "Balatro / Brotato luck items"
+  },
+  {
+   "id": "int_safety_net",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Safety Net",
+   "text": "+3 if your Mission never paid.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,SAFETY_NET) AND missionKills[p] == 0, safetyNet, 0)",
+   "fheNote": "",
+   "fun": "Opposite of All In.",
+   "reference": "Lords of Waterdeep"
+  },
+  {
+   "id": "int_copycat",
+   "category": "intrigue",
+   "visibility": "secret",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Copycat",
+   "text": "+2 per kill of yours that fits your foe's Mission.",
+   "scoreFormula": "bonus[p] += select(isHeld(p,COPYCAT), crossMission[p] * copycat, 0)",
+   "fheNote": "needs one more per-kill counter crossMission[p] (and/ne per kill), kept for both seats all match",
+   "fun": "Steal the foe's style.",
+   "reference": "Coup (claim the other role)"
+  }
+ ]
+}

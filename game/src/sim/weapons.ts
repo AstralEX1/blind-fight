@@ -2,6 +2,7 @@ import { DT, GUN, MOVE, WEAPONS, type WeaponId } from './constants';
 import { lineOfSight, solidAt } from './map';
 import { blastAt, bodyAtPoint } from './props';
 import { capsuleDist, rand, type Bullet, type Player, type SimEvent, type World } from './world';
+import type { Stats } from './constants';
 
 const kinds = Object.keys(WEAPONS) as WeaponId[];
 const weight = kinds.reduce((sum, k) => sum + WEAPONS[k].weight, 0);
@@ -28,16 +29,20 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
     }
   }
   const speed = a.speed * p.stats.bulletSpeedMul;
-  const count = a.pellets ?? 1;
+  const base = a.pellets ?? 1;
+  const count = base + p.stats.extraShots;
+  // Buckshot: extra bullets widen the fan by spreadDeg in total.
+  const fan = (a.spread ?? 0) + (p.stats.extraShots > 0 ? (p.stats.spreadDeg * Math.PI) / 360 : 0);
   const shotId = w.nextBulletId;
   for (let i = 0; i < count; i++) {
-    const spread = a.spread ?? 0;
+    const spread = fan;
     const off = count > 1 ? (2 * i / (count - 1) - 1) * spread : spread ? (rand(w, 'shotRngState') * 2 - 1) * spread : 0;
     const ang = p.aim + off;
     w.bullets.push({
       id: w.nextBulletId++, shotId, owner: p.id, kind: a.projectile, weapon, x: mx, y: my,
       vx: Math.cos(ang) * speed + p.vx * (a.inherit ?? 0), vy: Math.sin(ang) * speed + p.vy * (a.inherit ?? 0),
-      gravity: a.gravity, bounces: p.stats.bounces, bounced: false, life: a.life,
+      gravity: a.gravity * p.stats.bulletGravityMul, bounces: p.stats.bounces, bounced: false, life: a.life,
+      ...bulletMods(p.stats, a.projectile === 'bullet' || a.projectile === 'pellet'),
       damage: Math.min(weapon === 'sniper' ? 90 : Infinity, a.damage * p.stats.damageMul), knock: a.knock * p.stats.knockMul,
     });
   }
@@ -45,7 +50,7 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
   p.cooldown = a.cooldown;
   p.sinceShot = 0;
   if (weapon === 'pistol' && p.ammo === 0) p.reloadT = GUN.reload * p.stats.reloadMul;
-  const k = weapon === 'pistol' && p.grounded ? a.recoil * 0.35 : a.recoil;
+  const k = (weapon === 'pistol' && p.grounded ? a.recoil * 0.35 : a.recoil) * p.stats.recoilMul;
   if (weapon === 'minigun') {
     const backward = -(p.vx * c + p.vy * s);
     const push = Math.min(k, Math.max(0, 650 - backward));
@@ -69,6 +74,19 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
   if (weapon !== 'pistol' && p.ammo === 0) tossWeapon(w, p, weapon, ev, shotId);
 }
 
+/** Per-bullet card effects fixed at the shot. `shaped` = ordinary bullets and pellets (rockets, grenades and thrown guns keep the base shape). */
+export function bulletMods(s: Stats, shaped: boolean): Pick<Bullet, 'reflected' | 'r' | 'age' | 'growRate' | 'growCap' | 'burnDps' | 'burnTime' | 'slowMul' | 'slowTime' | 'drill' | 'boomR' | 'boomDmg'> {
+  return {
+    reflected: false, age: 0,
+    r: GUN.bulletR * (shaped ? s.bulletScale : 1),
+    growRate: shaped ? s.growRate : 0, growCap: s.growCap,
+    burnDps: shaped ? s.burnDps : 0, burnTime: shaped ? s.burnTime : 0,
+    slowMul: s.slowMul, slowTime: shaped ? s.slowTime : 0,
+    drill: shaped && s.drill,
+    boomR: shaped ? s.explodeR : 0, boomDmg: s.explodeDmg,
+  };
+}
+
 export function tossWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[], shotId?: number): void {
   const a = p.aim, c = Math.cos(a), s = Math.sin(a);
   const x = p.x, y = shoulderY(p);
@@ -76,7 +94,7 @@ export function tossWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
   const speed = 640 * p.stats.bulletSpeedMul;
   w.bullets.push({ id: w.nextBulletId++, shotId, owner: p.id, kind: 'thrown', weapon, x, y,
     vx: c * speed, vy: s * speed - 75, gravity: MOVE.gravity, life: 1.5,
-    damage: 10, knock: 420 * p.stats.knockMul, bounces: 0, bounced: false });
+    damage: 10, knock: 420 * p.stats.knockMul, bounces: 0, bounced: false, ...bulletMods(p.stats, false) });
   p.weapon = null;
   p.spinT = 0;
   ev.push({ t: 'throw', p: p.id, weapon, x, y, a });
@@ -84,7 +102,7 @@ export function tossWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
 
 export function projectileBlast(w: World, b: Bullet, ev: SimEvent[]): void {
   const a = WEAPONS[b.kind === 'grenade' ? 'grenade' : 'rocket'];
-  blastAt(w, b.x, b.y, a.blast!, b.owner, ev, b.damage / a.damage, b.knock / a.knock);
+  blastAt(w, b.x, b.y, a.blast!, b.owner, ev, b.damage / a.damage, b.knock / a.knock, b.kind !== 'grenade' && (b.bounced || b.reflected));
 }
 
 /** Grenades bounce until the same fixed timer expires, even when they meet a body. */

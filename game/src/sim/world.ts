@@ -2,11 +2,12 @@ import { BLOCK, DT, EDGE, GUN, ITEM, MECH, MOVE, PUNCH, Stats, WORLD_H, WORLD_W,
 import { COLS, ROWS, TILE } from './constants';
 import { K, MapData, cloneMap, kindAt, lineOfSight, solidAt } from './map';
 import { hopDistances, standable } from './nav';
-import { Body, BodyKind, HazardSrc, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, nested, playerHazards, punchBody, pushBody, stepProps } from './props';
+import { Body, BodyKind, HazardSrc, blastAt, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, nested, playerHazards, punchBody, pushBody, stepProps } from './props';
 import { PROP } from './constants';
 import { fieldsPre, gatePlayer, stepFields } from './fields';
 import { WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
 import { bladeMeets, fireWeapon, projectileBlast, rollWeapon, shoulderY, stepGrenade, tossWeapon } from './weapons';
+import { makeKillRecord, type KillRecord, type KillSrc } from './killfacts';
 
 export interface PlayerInput {
   /** -1..1 horizontal move */
@@ -68,6 +69,18 @@ export interface Player {
   punchT: number;
   /** Aim of the swing in progress. */
   punchDir: number;
+  /** Not grounded after this tick's movement (the in-air kill facts read this, not the state after a knock). */
+  airSnap: boolean;
+  /** Phoenix: revives left this fight, invulnerable seconds left and the HP held during them. */
+  revivesLeft: number;
+  invulnT: number;
+  invulnHp: number;
+  /** Burn (damage per second, seconds left, who set it) and Freeze (speed multiplier, seconds left). */
+  burnDps: number;
+  burnT: number;
+  burnBy: 0 | 1;
+  slowMul: number;
+  slowT: number;
 }
 
 /** A gun lying on the floor or falling toward it. */
@@ -98,6 +111,21 @@ export interface Bullet {
   life: number;
   damage: number;
   knock: number;
+  /** A block or a sword reflected it (REBOUND kill fact). `bounced` is reset by a reflect, this is not. */
+  reflected: boolean;
+  /** Hit radius (px) and flight time (s). */
+  r: number;
+  age: number;
+  /** Card effects fixed at the shot (see Stats). */
+  growRate: number;
+  growCap: number;
+  burnDps: number;
+  burnTime: number;
+  slowMul: number;
+  slowTime: number;
+  drill: boolean;
+  boomR: number;
+  boomDmg: number;
 }
 
 export type SimEvent =
@@ -127,6 +155,10 @@ export type SimEvent =
   /** A laser beam switched on (i = index in w.props.lasers). */
   | { t: 'laser'; i: number; x: number; y: number; on: boolean }
   | { t: 'empty'; p: 0 | 1 }
+  /** Phoenix: a fighter came back instead of dying. */
+  | { t: 'revive'; p: 0 | 1; x: number; y: number }
+  /** Block abilities (Shockwave, Blink). */
+  | { t: 'ability'; p: 0 | 1; kind: 'shockwave' | 'teleport'; x: number; y: number }
   /** Swing start (dir = radians). */
   | { t: 'punch'; p: 0 | 1; x: number; y: number; dir: number; weapon: 'sword' | null }
   /** A punch landed (p = victim). */
@@ -167,6 +199,8 @@ export interface World {
   reach: [Int16Array, Int16Array] | null;
   /** Loose bodies, moving parts and hazards (sim/props.ts). */
   props: PropState;
+  /** Public kill records of this fight, in order (sim/killfacts.ts). A Phoenix revive makes none. */
+  kills: KillRecord[];
 }
 
 export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseStats()): Player {
@@ -181,6 +215,8 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     alive: true,
     dropT: 0, launched: false,
     weapon: null, prevFire: false, pickupFire: false, spinT: 0, punchT: 0, punchDir: 0,
+    airSnap: true, revivesLeft: stats.revive, invulnT: 0, invulnHp: 0,
+    burnDps: 0, burnT: 0, burnBy: id, slowMul: 1, slowT: 0,
   };
 }
 
@@ -213,6 +249,7 @@ export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1): W
     pickupRngState: (seed ^ 0x85ebca6b) >>> 0,
     reach: null,
     props: emptyProps(),
+    kills: [],
   };
   initProps(w);
   return w;
@@ -363,7 +400,19 @@ export function winnerOf(w: World): 0 | 1 {
   return a.deadAt > b.deadAt ? 0 : 1;
 }
 
-export function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[]): void {
+export function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[], src: KillSrc): void {
+  if (p.invulnT > 0) { p.hp = p.invulnHp; return; } // Phoenix window: damage cannot kill
+  if (p.revivesLeft > 0) {
+    // Phoenix: not a death, so no kill record.
+    p.revivesLeft--;
+    p.hp = p.stats.maxHp * p.stats.reviveHp;
+    p.invulnHp = p.hp;
+    p.invulnT = p.stats.reviveInvuln;
+    p.burnT = 0;
+    ev.push({ t: 'revive', p: p.id, x: p.x, y: p.y });
+    return;
+  }
+  if (p.alive) w.kills.push(makeKillRecord(w, by, p.id, src));
   p.hp = 0;
   p.alive = false;
   p.deadAt = w.time;
@@ -403,7 +452,7 @@ function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
   }
   p.hp -= EDGE.damage;
   ev.push({ t: 'edge', p: p.id, side, x: p.x, y: p.y, dmg: EDGE.damage });
-  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
+  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev, { cause: 'world' });
 }
 
 /** Spikes: touching the lower part of a spike cell hurts and launches up; a block turns it into a free bounce. */
@@ -436,7 +485,7 @@ function spikeCheck(w: World, p: Player, ev: SimEvent[]): void {
   const dmg = blocked ? 0 : MECH.spikeDamage;
   p.hp -= dmg;
   ev.push({ t: 'hazard', p: p.id, x: p.x, y: feet, dmg, blocked });
-  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
+  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev, { cause: 'world' });
 }
 
 function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
@@ -458,11 +507,13 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.wallRestoreT = Math.max(0, p.wallRestoreT - DT);
   p.edgeCd = Math.max(0, p.edgeCd - DT);
   p.dropT = Math.max(0, p.dropT - DT);
+  p.slowT = Math.max(0, p.slowT - DT);
   const gm = map.rules.gravity;
   if (inp.block && p.blockCd <= 0) {
     p.blockT = BLOCK.duration;
-    p.blockCd = BLOCK.cooldown;
+    p.blockCd = BLOCK.cooldown * s.blockCdMul;
     ev.push({ t: 'block', p: p.id, x: p.x, y: p.y });
+    onBlockCards(w, p, ev);
   }
   p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
 
@@ -489,7 +540,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   // Horizontal
   const slow = inp.fire && p.weapon ? WEAPONS[p.weapon].slow ?? 1 : 1;
   const gatling = p.weapon === 'minigun' && inp.fire && p.spinT + 1e-9 >= WEAPONS.minigun.spin!;
-  const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul * slow;
+  const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul * slow * (p.slowT > 0 ? p.slowMul : 1);
   // Ice: low grip when every solid cell under the feet is ice.
   const under = p.grounded ? groundKinds(map, p) : [];
   const ice = under.length > 0 && under.every((k) => k === K.ICE);
@@ -518,7 +569,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
 
   if (p.buffer > 0 && p.jumpsLeft > 0) {
     if (p.coyote > 0) {
-      p.vy = -MOVE.jump;
+      p.vy = -MOVE.jump * s.jumpMul;
       p.coyote = 0;
       p.buffer = 0;
       p.grounded = false;
@@ -528,7 +579,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     } else if (p.wallDir !== 0 && inp.jumpPressed) {
       // Wall climb: upward impulse, stays on the wall when holding toward it. Needs a fresh press, so rhythmic taps beat mashing.
       const toward = Math.sign(inp.mx) === p.wallDir;
-      p.vy = -MOVE.wallClimb;
+      p.vy = -MOVE.wallClimb * s.jumpMul;
       p.vx = toward ? p.wallDir * MOVE.wallStick : -p.wallDir * MOVE.wallPush;
       p.buffer = 0;
       p.jumpsLeft--;
@@ -537,7 +588,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     } else if (p.wallDir === 0) {
       // The stored jump used in mid-air (walked off a ledge) or an extra jump from a card.
       // Not at a wall: there a buffered press waits for a fresh press (else mashing gets the full jump impulse).
-      p.vy = -MOVE.jump;
+      p.vy = -MOVE.jump * s.jumpMul;
       p.jumpsLeft--;
       p.buffer = 0;
       p.wallRestoreT = MOVE.wallRestore;
@@ -595,6 +646,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh) || onSoft(map, p) || !!groundBody(w, p);
   }
 
+  p.airSnap = !p.grounded;
   // Gates first (research/17): a gate near a screen edge wraps the fighter before the edge can hurt it.
   gatePlayer(w, p, x0, y0, ev);
   // Screen edges and lava: damage + push back (or bounce with a block). No instant death.
@@ -604,6 +656,12 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   if (!p.alive) return;
   playerHazards(w, p, ev);
   if (!p.alive) return;
+  if (p.burnT > 0) {
+    // Burn: damage over time; a burn kill counts as a gunshot (no cause bit) credited to the one who lit it.
+    p.burnT = Math.max(0, p.burnT - DT);
+    p.hp -= p.burnDps * DT;
+    if (p.hp <= 0) { kill(w, p, p.burnBy, p.vx, p.vy, ev, { cause: 'gun' }); return; }
+  }
 
   // Reload: only when the magazine is empty.
   if (p.reloadT > 0) {
@@ -620,6 +678,46 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     if (p.punchT === 0) punchLand(w, p, ev);
   }
   if (p.punchT === 0 && p.weapon === 'sword' && p.ammo === 0) tossWeapon(w, p, 'sword', ev);
+}
+
+/** Active upgrades that fire when the block starts: Shockwave, Blink, Overcharge. */
+function onBlockCards(w: World, p: Player, ev: SimEvent[]): void {
+  const s = p.stats;
+  const foe = w.players[p.id === 0 ? 1 : 0];
+  if (s.shockR > 0) {
+    ev.push({ t: 'ability', p: p.id, kind: 'shockwave', x: p.x, y: p.y });
+    const dx = foe.x - p.x;
+    if (foe.alive && Math.hypot(dx, foe.y - p.y) <= s.shockR) {
+      foe.vx += (Math.sign(dx) || (p.id === 0 ? 1 : -1)) * s.shockPushX;
+      foe.vy -= s.shockPushY;
+      foe.grounded = false;
+    }
+  }
+  if (s.teleport > 0) {
+    // Jump forward along the aim until a wall, the screen edge or the foe's body is in the way.
+    const cx = Math.cos(p.aim), cy = Math.sin(p.aim);
+    const x0 = p.x, y0 = p.y;
+    for (let d = 8; d <= s.teleport; d += 8) {
+      const nx = x0 + cx * d, ny = y0 + cy * d;
+      if (nx < HW || nx > WORLD_W - HW || ny < p.hh || ny > WORLD_H - p.hh || overlapsSolid(w.map, nx, ny, p.hh)) break;
+      if (foe.alive && Math.abs(nx - foe.x) < 2 * HW && Math.abs(ny - foe.y) < p.hh + foe.hh) break;
+      p.x = nx;
+      p.y = ny;
+    }
+    if (p.x !== x0 || p.y !== y0) ev.push({ t: 'ability', p: p.id, kind: 'teleport', x: p.x, y: p.y });
+  }
+  if (s.onBlockRefill) {
+    p.ammo = p.weapon ? magazine(p.weapon, s) : s.ammo;
+    p.reloadT = 0;
+  }
+}
+
+/** Leech: the dealer heals a share of the damage dealt to the foe. */
+export function healLeech(w: World, by: -1 | 0 | 1, victim: 0 | 1, dmg: number): void {
+  if (by < 0 || by === victim || dmg <= 0) return;
+  const a = w.players[by as 0 | 1];
+  if (!a.alive || a.stats.leech <= 0) return;
+  a.hp = Math.min(a.stats.maxHp, a.hp + dmg * a.stats.leech);
 }
 
 function stepAttack(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
@@ -690,16 +788,17 @@ function punchLand(w: World, p: Player, ev: SimEvent[]): void {
     ev.push({ t: 'blocked', p: foe.id, x: fx, y: fy });
     return;
   }
-  const dmg = (sword ? WEAPONS.sword.damage : PUNCH.damage) * p.stats.damageMul;
-  const knock = (sword ? WEAPONS.sword.knock : PUNCH.knock) * p.stats.knockMul;
+  const dmg = (sword ? WEAPONS.sword.damage : PUNCH.damage) * p.stats.damageMul * p.stats.meleeDmgMul;
+  const knock = (sword ? WEAPONS.sword.knock : PUNCH.knock) * p.stats.knockMul * foe.stats.knockTakenMul;
   foe.hp -= dmg;
+  healLeech(w, p.id, foe.id, dmg);
   foe.vx += cx * knock;
   foe.vy = cy * knock * 0.4 - PUNCH.lift;
   foe.grounded = false;
   foe.lockT = Math.max(foe.lockT, PUNCH.stun);
   foe.punchT = 0; // a hit interrupts the foe's swing
   ev.push({ t: 'punchHit', p: foe.id, by: p.id, x: fx, y: fy, vx: cx, vy: cy, dmg });
-  if (foe.hp <= 0) kill(w, foe, p.id, cx * 900 + foe.vx * 0.3, cy * 900 - 300, ev);
+  if (foe.hp <= 0) kill(w, foe, p.id, cx * 900 + foe.vx * 0.3, cy * 900 - 300, ev, { cause: 'melee' });
 }
 
 function pickUp(w: World, inputs: [PlayerInput, PlayerInput], ev: SimEvent[]): void {
@@ -813,7 +912,10 @@ function stepBullets(w: World, ev: SimEvent[]): void {
   const keep: Bullet[] = [];
   for (const b of w.bullets) {
     b.life -= DT;
+    b.age += DT;
     b.vy += b.gravity * map.rules.gravity * DT;
+    const turn = w.players[b.owner].stats.homing;
+    if (turn > 0 && (b.kind === 'bullet' || b.kind === 'pellet')) homeIn(w, b, turn);
     if (b.kind === 'grenade') {
       if (stepGrenade(w, b, ev)) keep.push(b);
       continue;
@@ -826,7 +928,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
     for (let i = 0; i < steps && !dead; i++) {
       const nx = b.x + (b.vx * DT) / steps;
       const ny = b.y + (b.vy * DT) / steps;
-      if (solidAt(map, nx, ny)) {
+      if (!b.drill && solidAt(map, nx, ny)) {
         if (rocket) { projectileBlast(w, b, ev); dead = true; break; }
         // Which axis did we cross? Check before a breakable tile is damaged.
         const hitX = solidAt(map, nx, b.y);
@@ -848,6 +950,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
           ev.push({ t: 'bounce', x: b.x, y: b.y, nx: nX, ny: nY, owner: b.owner });
         } else {
           ev.push({ t: 'impact', x: b.x, y: b.y, nx: nX, ny: nY, owner: b.owner });
+          boom(w, b, ev);
           dead = true;
         }
         continue;
@@ -859,6 +962,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
         const nX = Math.abs(b.x - body.x) >= body.hw - 1 ? Math.sign(b.x - body.x) : 0;
         const nY = nX === 0 ? Math.sign(b.y - body.y) : 0;
         ev.push({ t: 'impact', x: b.x, y: b.y, nx: nX, ny: nY, owner: b.owner });
+        boom(w, b, ev);
         dead = true;
         continue;
       }
@@ -868,13 +972,13 @@ function stepBullets(w: World, ev: SimEvent[]): void {
       for (const p of w.players) {
         if (!p.alive) continue;
         if (p.id === b.owner && !b.bounced) continue;
-        if (capsuleDist(p, b.x, b.y) <= HW + GUN.bulletR) {
+        if (capsuleDist(p, b.x, b.y) <= HW * p.stats.bodyScale + b.r * growOf(b)) {
           if (p.blockT > 0 && !rocket) {
             reflect(w, p, b, ev);
             break;
           }
           if (rocket) projectileBlast(w, b, ev);
-          else hitPlayer(w, p, b, ev);
+          else { hitPlayer(w, p, b, ev); boom(w, b, ev); }
           dead = true;
           break;
         }
@@ -884,6 +988,31 @@ function stepBullets(w: World, ev: SimEvent[]): void {
     if (!dead) keep.push(b);
   }
   w.bullets = keep;
+}
+
+/** Grow card: size and damage multiplier from the flight time. */
+function growOf(b: Bullet): number {
+  return b.growRate > 0 ? Math.min(b.growCap, 1 + b.growRate * b.age) : 1;
+}
+
+/** Homing: turn the velocity toward the foe by at most `turn` rad/s. */
+function homeIn(w: World, b: Bullet, turn: number): void {
+  const foe = w.players[b.owner === 0 ? 1 : 0];
+  if (!foe.alive) return;
+  const sp = Math.hypot(b.vx, b.vy);
+  const cur = Math.atan2(b.vy, b.vx);
+  let d = Math.atan2(foe.y - b.y, foe.x - b.x) - cur;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  const a = cur + Math.max(-turn * DT, Math.min(turn * DT, d));
+  b.vx = Math.cos(a) * sp;
+  b.vy = Math.sin(a) * sp;
+}
+
+/** Boom: a bullet explodes where it ends (a player, a wall without bounces left, a body). The kill fact is BLAST. */
+function boom(w: World, b: Bullet, ev: SimEvent[]): void {
+  if (b.boomR <= 0) return;
+  blastAt(w, b.x, b.y, b.boomR, b.owner, ev, b.boomDmg / PROP.blastMax, 0.3, b.bounced || b.reflected);
 }
 
 /** Block: the bullet flies back toward its shooter, now owned by the blocker; the block lasts longer. */
@@ -905,10 +1034,12 @@ function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[], block = true): 
   b.vx = dx * speed;
   b.vy = dy * speed;
   b.bounced = false;
+  b.reflected = true;
+  if (block) b.damage *= p.stats.reflectDmgMul;
   b.life = Math.max(b.life, 1);
   // Move the bullet just outside the blocker so it does not hit again.
   let t = HW;
-  while (t < 80 && capsuleDist(p, p.x + dx * t, p.y + dy * t) <= HW + GUN.bulletR + 2) t += 2;
+  while (t < 80 && capsuleDist(p, p.x + dx * t, p.y + dy * t) <= HW + b.r + 2) t += 2;
   const ox = p.x + dx * t;
   const oy = p.y + dy * t;
   if (!solidAt(w.map, ox, oy)) {
@@ -931,18 +1062,25 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   const sp = Math.hypot(b.vx, b.vy) || 1;
   const dirX = b.vx / sp;
   const dirY = b.vy / sp;
-  p.hp -= b.damage;
+  const dmg = b.damage * growOf(b);
+  p.hp -= dmg;
+  healLeech(w, b.owner, p.id, dmg);
   const pellets = b.kind === 'pellet' ? WEAPONS.shotgun.pellets! : 1;
   const kx = dirX * b.knock;
   const ky = dirY * b.knock * 0.6 - 140 / pellets;
   // Divide one finite impulse budget across the shot, including the lift.
-  const scale = b.kind === 'pellet' ? Math.min(1, (1.5 * GUN.knock) / (pellets * (Math.hypot(kx, ky) || 1))) : 1;
+  const scale = (b.kind === 'pellet' ? Math.min(1, (1.5 * GUN.knock) / (pellets * (Math.hypot(kx, ky) || 1))) : 1) * p.stats.knockTakenMul;
   p.vx += kx * scale;
   p.vy += ky * scale;
   p.grounded = false;
-  ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg: b.damage });
+  ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg });
   if (p.hp <= 0) {
-    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev);
+    kill(w, p, b.owner, dirX * 900 + p.vx * 0.3, dirY * 900 - 300, ev, { cause: 'gun', rebound: b.bounced || b.reflected });
+    return;
+  }
+  if (b.owner !== p.id) {
+    if (b.burnTime > 0) { p.burnT = b.burnTime; p.burnDps = b.burnDps; p.burnBy = b.owner; }
+    if (b.slowTime > 0) { p.slowT = b.slowTime; p.slowMul = b.slowMul; }
   }
 }
 
@@ -1039,6 +1177,13 @@ export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
   stepGuns(w, ev);
   stepBullets(w, ev);
   stepFields(w, fpre, ev);
+  for (const p of w.players) {
+    // Phoenix window: the revived fighter holds its HP and cannot die.
+    if (p.invulnT > 0 && p.alive) {
+      p.hp = p.invulnHp;
+      p.invulnT = Math.max(0, p.invulnT - DT);
+    }
+  }
   w.time += DT;
   return ev;
 }
