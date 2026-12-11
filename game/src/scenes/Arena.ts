@@ -185,6 +185,8 @@ export class Arena extends Phaser.Scene {
       phase: () => this.phase,
       wins: () => this.flow.wins,
       live: () => ({ flow: this.flow.statsOf(0), world: this.world.players[0].stats, kills: this.world.kills.length }),
+      spawns: () => this.map.spawns.map((s) => ({ x: s.x, y: s.y })),
+      fighters: () => this.world.players.map((p) => ({ x: p.x, y: p.y })),
     };
     this.ui = new Ui({
       onStart: () => this.startMatch(),

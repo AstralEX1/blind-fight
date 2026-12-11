@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WORLD_H, WORLD_W } from '../src/sim/constants';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
@@ -162,6 +163,20 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
             return body.bottom <= foot.top && (chip.bottom <= head.top || head.right <= chip.left) && clear && b.bottom <= innerHeight;
           });
           check(`${cfg.name}: draft footer tappable and header clear`, layout);
+          if (cfg.viewport.height > cfg.viewport.width) {
+            // Narrow portrait: every card is fully inside the viewport and above the footer (no scrolling), text >= 12 px.
+            const fit = await page.evaluate(() => {
+              const foot = document.querySelector('.bf-foot')!.getBoundingClientRect();
+              const cards = [...document.querySelectorAll('.bf-cards .cv')].map((c) => c.getBoundingClientRect());
+              const inside = cards.every((r) => r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= Math.min(innerHeight, foot.top) && r.height > 0);
+              const fonts = [...document.querySelectorAll('.bf-cards .cv-text')].map((e) => parseFloat(getComputedStyle(e).fontSize));
+              const lock = document.querySelector('.bf-lock')!.getBoundingClientRect();
+              const timer = document.querySelector('.bf-timer')!.getBoundingClientRect();
+              return { n: cards.length, inside, minFont: Math.min(...fonts), bars: lock.bottom <= innerHeight && timer.bottom <= innerHeight && lock.top >= 0 };
+            });
+            check(`${cfg.name}: four cards inside the ${cfg.viewport.width}x${cfg.viewport.height} viewport without scrolling, text >= 12px, timer and LOCK IN visible`,
+              fit.n === 4 && fit.inside && fit.minFont >= 12 && fit.bars, JSON.stringify(fit));
+          }
           if (cfg.viewport.width === 1920) {
             const hints = await page.evaluate(() => {
               const panel = document.querySelector('.bf-ticker')!;
@@ -187,6 +202,29 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
               .every((sel) => rect(sel).bottom <= rect('#game canvas').top);
           });
           check(`${cfg.name}: landscape HUD above arena`, clear);
+          // Touch controls sit in the side gutters: none covers either spawn area or a fighter, none overlaps the arena.
+          const sizes = cfg.name === 'phone-land' ? [[844, 390], [740, 360], [932, 430]] : [[page.viewportSize()!.width, page.viewportSize()!.height]];
+          for (const [vw, vh] of sizes) {
+            if (page.viewportSize()!.width !== vw || page.viewportSize()!.height !== vh) { await page.setViewportSize({ width: vw, height: vh }); await page.waitForTimeout(400); }
+            const t = await page.evaluate(([W, H]) => {
+              const bf = (window as unknown as { __bf: { spawns(): { x: number; y: number }[]; fighters(): { x: number; y: number }[] } }).__bf;
+              const c = document.querySelector('#game canvas')!.getBoundingClientRect();
+              const sx = c.width / W, sy = c.height / H;
+              // Spawn area: 2 tiles wide, 3.5 tiles tall around the spawn point (a standing fighter plus its name tag).
+              const box = (p: { x: number; y: number }) => ({ l: c.left + (p.x - 40) * sx, r: c.left + (p.x + 40) * sx, t: c.top + (p.y - 100) * sy, b: c.top + (p.y + 40) * sy });
+              const areas = [...bf.spawns(), ...bf.fighters()].map(box);
+              const ctrls = [...document.querySelectorAll('#touch .stick, #touch .tbtn')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+              const hit = (r: DOMRect, a: { l: number; r: number; t: number; b: number }) => r.left < a.r && r.right > a.l && r.top < a.b && r.bottom > a.t;
+              return {
+                n: ctrls.length,
+                spawnHits: ctrls.filter((r) => areas.some((a) => hit(r, a))).length,
+                arenaHits: ctrls.filter((r) => hit(r, { l: c.left, r: c.right, t: c.top, b: c.bottom })).length,
+              };
+            }, [WORLD_W, WORLD_H]);
+            check(`${cfg.name}: at ${vw}x${vh} no touch control covers a spawn area or a fighter, none overlaps the arena`, t.n === 4 && t.spawnHits === 0 && t.arenaHits === 0, JSON.stringify(t));
+            if (cfg.name === 'phone-land' && vw !== cfg.viewport.width) await page.screenshot({ path: join(OUT, `${cfg.name}-${vw}x${vh}-fight-touch.png`) });
+          }
+          if (page.viewportSize()!.width !== sizes[0][0]) await page.setViewportSize({ width: sizes[0][0], height: sizes[0][1] });
         }
       }
     }

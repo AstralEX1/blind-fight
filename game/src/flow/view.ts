@@ -268,7 +268,7 @@ export class FlowView {
         <h2>${NAMES[cat]}</h2>
         <p class="bf-rule">${this.simulated && cat === 'vulnerability' ? 'Ban 1 of 3. The local ledger randomly gives you one of the other two.' : RULES[cat]}</p>
         <p class="bf-next">NEXT: ${esc(o.worldName)}</p>
-        ${o.onboard.map((l) => `<p class="bf-onboard">${esc(l)}</p>`).join('')}
+        ${o.onboard.map((l) => { const m = /^(New layer — [^:]+:)\s*(.*)$/.exec(l); return `<p class="bf-onboard">${m ? `<span class="bf-ob-pre">${esc(m[1])} </span>${esc(m[2])}` : esc(l)}</p>`; }).join('')}
       </header>
       <div class="bf-body"><aside class="bf-ticker" aria-label="Hints from the last fight"></aside><div class="bf-cards" role="group" aria-label="Choose a card"></div></div>
       <footer class="bf-foot">
@@ -279,6 +279,13 @@ export class FlowView {
       <p class="bf-status" role="status" aria-live="polite"></p>`;
     this.status = s.querySelector('.bf-status') as HTMLElement;
     this.tickerEl = s.querySelector('.bf-ticker') as HTMLElement;
+    // Narrow portrait CSS shows the hints as one line; a tap (or Enter) opens the full panel.
+    const tk = this.tickerEl;
+    tk.tabIndex = 0;
+    tk.setAttribute('aria-expanded', 'false');
+    const toggleHints = () => { const open = tk.classList.toggle('open'); tk.setAttribute('aria-expanded', String(open)); };
+    tk.addEventListener('click', toggleHints);
+    tk.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleHints(); } });
     this.tickerRound = round - 1;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     const opp = s.querySelector('#bf-opp') as HTMLElement;
