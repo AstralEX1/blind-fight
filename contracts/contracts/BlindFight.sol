@@ -360,6 +360,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             FHE.allowThis(props);
             ss[s].missionProps = props;
         }
+        // Operand order differs from the card select above on purpose: distinct handles, no ACL aliasing (r2 P3-2).
         euint8 burned = FHE.select(same, _cardAt(r, step, x, slotA), FHE.asEuint8(NONE));
         FHE.allowThis(burned);
         FHE.makePubliclyDecryptable(burned);
@@ -395,6 +396,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             FHE.allowThis(props);
             ss[s].intrigueProps = props;
         }
+        // Swapped operands versus the seat card select: distinct handles, no ACL aliasing (r2 P3-2).
         euint8 burned = FHE.select(same, rawA, FHE.asEuint8(NONE));
         FHE.allowThis(burned);
         FHE.makePubliclyDecryptable(burned);

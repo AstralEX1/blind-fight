@@ -1,47 +1,47 @@
 
 
   BlindFight (mock)
-    ✔ TS shuffle and deal helpers agree with the contract (346ms)
-      outcome 2, totals 22/44
-    ✔ plays a full bot match end to end and matches the plaintext score model (668ms)
-    ✔ scores match the model over many random matches (collisions included) (1244ms)
-    ✔ keeps bot secrets and contract-only draws away from every account (128ms)
-    ✔ gives the killer an encrypted hint only for its own kills (56ms)
-    ✔ enforces phase, round order, seat binding and pad single use (93ms)
-    ✔ PvP: locks, collision burn, signed reports, replay and wrong-signer rejection (190ms)
-    ✔ PvP: forceLock draws a sealed pick after the window; abort only after the report window (93ms)
-      auto Curse slots over 8 matches: 2,3,3
-    ✔ no public handle equals a private seat handle; skipped Curse bans are auto-locked at fight 4 (631ms)
-    ✔ PvP: abort is closed once all six fights are reported (161ms)
+    ✔ TS shuffle and deal helpers agree with the contract (3016ms)
+      outcome 2, totals 20/22
+    ✔ plays a full bot match end to end and matches the plaintext score model (5686ms)
+    ✔ scores match the model over many random matches (collisions included) (8147ms)
+    ✔ keeps bot secrets and contract-only draws away from every account (1175ms)
+    ✔ gives the killer an encrypted hint only for its own kills (421ms)
+    ✔ enforces phase, round order, seat binding and pad single use (642ms)
+    ✔ PvP: locks, collision burn, signed reports, replay and wrong-signer rejection (1080ms)
+    ✔ PvP: forceLock draws a sealed pick after the window; abort only after the report window (773ms)
+      auto Curse slots over 8 matches: 0,3,5
+    ✔ no public handle equals a private seat handle; skipped Curse bans are auto-locked at fight 4 (4290ms)
+    ✔ PvP: abort is closed once all six fights are reported (1219ms)
       Intrigue rules covered: 1,2,3,4,5,6,7,8
-    ✔ every Intrigue rule scores as the plaintext model (CARDS.md 5.2) (1258ms)
-    ✔ generator and contract share the kill bound (59ms)
+    ✔ every Intrigue rule scores as the plaintext model (CARDS.md 5.2) (9015ms)
+    ✔ generator and contract share the kill bound (475ms)
 
   BlindFightClient (fake ChainPort)
-    ✔ bot match happy path: tx order, event order, payloads
+    ✔ bot match happy path: tx order, event order, payloads (108ms)
     ✔ replacement flag is set when a Mission was burned
     ✔ holds out-of-order commands and releases them in contract order
     ✔ a tx that fails once emits tx.retry, then mines
     ✔ a tx that fails for good emits tx.failed, stalls later jobs, and retry(jobId) recovers
     ✔ a decrypt that fails N times emits decrypt.retry, then hint.ready
-    ✔ a decrypt that exhausts its budget reports tx.failed (kind decrypt) and can be retried (38ms)
+    ✔ a decrypt that exhausts its budget reports tx.failed (kind decrypt) and can be retried (43ms)
     ✔ commands never throw: bad input, wrong order, hostile listeners, throwing port
     ✔ curse ban after report 4 is rejected locally and the curse is revealed from report 4
     ✔ inspectAcl emits aclStatus
 
   burner session key
-    ✔ is created once, persisted under the versioned key, and reloaded
+    ✔ is created once, persisted under the versioned key, and reloaded (77ms)
     ✔ replaces a malformed stored value
 
   SealedBuildRegistry (mock)
-    ✔ submits two builds and exposes players, handles and events
-    ✔ each player can user-decrypt their own build (all 5 slots) (121ms)
-    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger
-    ✔ ACL: owner slot decrypts, other player is refused on the same slot (38ms)
-    ✔ rejects an input proof made for another user (47ms)
-    ✔ rejects a double submit, a third player and an unknown match (53ms)
-    ✔ buildHandles reverts for a non-player
+    ✔ submits two builds and exposes players, handles and events (152ms)
+    ✔ each player can user-decrypt their own build (all 5 slots) (1076ms)
+    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger (309ms)
+    ✔ ACL: owner slot decrypts, other player is refused on the same slot (289ms)
+    ✔ rejects an input proof made for another user (419ms)
+    ✔ rejects a double submit, a third player and an unknown match (420ms)
+    ✔ buildHandles reverts for a non-player (67ms)
 
 
-  31 passing (6s)
+  31 passing (40s)
 
