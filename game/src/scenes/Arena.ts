@@ -14,6 +14,7 @@ import { K, MapData, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
 import { MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
 import { AmbientFx } from '../render/ambient';
+import { warmBackdropStep } from '../render/backdrop';
 import { Lighting } from '../render/light';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
 import { LocalInput } from '../input';
@@ -65,6 +66,8 @@ const END_DIM_AT = 0.45;
 
 export class Arena extends Phaser.Scene {
   private world!: World;
+  private warmT = 0;
+  private warmDone = false;
   private map!: MapData;
   /** Current world of the match; worlds advance after each round (research/13). */
   private cur: WorldDef = PLAY_WORLDS[0];
@@ -346,6 +349,12 @@ export class Arena extends Phaser.Scene {
   update(_t: number, deltaMs: number): void {
     const realDt = Math.min(0.05, deltaMs / 1000);
     this.phaseT += realDt;
+
+    // Idle moments (menu, card pick): build the backdrop textures of the worlds one part per 50 ms, so a round start never has to.
+    if (!this.warmDone && (this.phase === 'over' || this.phase === 'pick') && (this.warmT += realDt) > 0.05) {
+      this.warmT = 0;
+      this.warmDone = !warmBackdropStep(this, THEMES[this.cur.theme].bd?.id);
+    }
 
     // Camera rig: slow motion, hit-stop, map arrival, shake and kill zoom (src/render/camera.ts).
     this.camRig.update(realDt, this.phase === 'dying');

@@ -5,6 +5,9 @@ import { RigScene } from './render/stickman/sandbox';
 import { WORLD_H, WORLD_W } from './sim/constants';
 import { VIEW_SCALE } from './render/view';
 import './style.css';
+import { installFastFill } from './render/fastfill';
+
+installFastFill();
 
 const q = new URLSearchParams(location.search);
 // ?gallery=1: alien skin gallery (any build); ?rig=1: stickman rig sandbox (dev only).

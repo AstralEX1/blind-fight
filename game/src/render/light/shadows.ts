@@ -70,19 +70,41 @@ export function lightPos(map: MapData): [number, number] {
   return [WORLD_W * (0.32 + 0.4 * h), -300 - 120 * hash01(map.name + 'y')];
 }
 
-/** Draws the shadow mask into `ctx` (a 1/SCALE canvas): white = lit, `dark` = full shadow. */
+let scratchCv: HTMLCanvasElement | null = null;
+
+/**
+ * Draws the shadow mask into `ctx` (a 1/SCALE canvas): white = lit, `dark` = full shadow.
+ * All hulls go to a scratch canvas without a filter and the soft edge is one blur on the final copy: a `filter: blur`
+ * per hull made the browser run one GPU blur pass per hull at upload time (25-290 ms per map on the main thread).
+ */
 export function paintShadows(ctx: CanvasRenderingContext2D, map: MapData, dark: number, scale: number): void {
   const w = WORLD_W * scale, h = WORLD_H * scale;
+  // Margin so the blur sees the shadows that continue past the canvas edge (as the per-hull blur did).
+  const pad = 12;
+  if (!scratchCv) scratchCv = document.createElement('canvas');
+  if (scratchCv.width !== w + pad * 2 || scratchCv.height !== h + pad * 2) { scratchCv.width = w + pad * 2; scratchCv.height = h + pad * 2; }
+  const sc = scratchCv.getContext('2d')!;
+  drawHulls(sc, map, dark, scale, pad);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  if ('filter' in ctx) (ctx as CanvasRenderingContext2D & { filter: string }).filter = `blur(${Math.round(5 * scale + 1)}px)`;
+  ctx.drawImage(scratchCv, -pad, -pad);
+  if ('filter' in ctx) (ctx as CanvasRenderingContext2D & { filter: string }).filter = 'none';
+}
+
+function drawHulls(ctx: CanvasRenderingContext2D, map: MapData, dark: number, scale: number, pad: number): void {
+  const w = WORLD_W * scale + pad * 2, h = WORLD_H * scale + pad * 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.setTransform(scale, 0, 0, scale, pad, pad);
   const L = lightPos(map);
   const LEN = 520;
   // 'darken' keeps the per-channel minimum: overlapping shadows stay one level (ROUNDS flat mask).
   ctx.globalCompositeOperation = 'darken';
-  if ('filter' in ctx) (ctx as CanvasRenderingContext2D & { filter: string }).filter = `blur(${Math.round(5 * scale + 1)}px)`;
   const colDark = css(dark);
   for (const r of solidRects(map)) {
     // Floor and side walls only throw shadows off screen.
@@ -107,7 +129,6 @@ export function paintShadows(ctx: CanvasRenderingContext2D, map: MapData, dark: 
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
-  if ('filter' in ctx) (ctx as CanvasRenderingContext2D & { filter: string }).filter = 'none';
 }
 
 function mix(a: number, b: number, t: number): number {

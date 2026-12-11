@@ -524,22 +524,57 @@ function stop(): void {
   live = null;
 }
 
+/** Creates (once) the canvas texture of one backdrop part ('sky', 'far', 'mid', 'near'): the expensive step, 20-140 ms. */
+function ensureBackdropTex(scene: Phaser.Scene, sp: BackdropSpec, n: string): void {
+  const key = `bd_${sp.id}_${n}`;
+  const px = Math.round(RES * TW);
+  const py = Math.round(RES * TH);
+  if (n === 'sky') {
+    const sky = canvasTex(scene, key, px, py);
+    if (sky) { drawSky(sky.ctx, sp); dither(sky.ctx, px, py); sky.refresh(); }
+    return;
+  }
+  const L = sp[n as 'far' | 'mid' | 'near'];
+  if (!L) return;
+  const t = canvasTex(scene, key, px, py);
+  if (t) { ANCHORS[key] = drawLayer(t.ctx, L, sp); t.refresh(); }
+}
+
+const PARTS = ['sky', 'far', 'mid', 'near'];
+
+/**
+ * Builds the backdrop textures one part per call, so the 20-140 ms of canvas drawing and upload per part is spread over
+ * idle moments (menu, card pick) instead of landing on the first round of a world. `first` is built before the rest.
+ * Returns false when every part of every world exists.
+ */
+export function warmBackdropStep(scene: Phaser.Scene, first?: string): boolean {
+  const ids = Object.keys(BACKDROPS);
+  if (!scene.textures.exists('e_fog')) { ensureEmissiveTextures(scene); return true; }
+  if (first && BACKDROPS[first]) ids.unshift(first);
+  for (const id of ids) {
+    const sp = BACKDROPS[id];
+    for (const n of PARTS) {
+      if (n !== 'sky' && !sp[n as 'far' | 'mid' | 'near']) continue;
+      if (scene.textures.exists(`bd_${id}_${n}`)) continue;
+      ensureBackdropTex(scene, sp, n);
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Builds the backdrop of one world into `layer` and starts its per-frame animation (parallax, fog drift, twinkle, pulse). */
 export function buildBackdrop(scene: Phaser.Scene, layer: Phaser.GameObjects.Container, sp: BackdropSpec): void {
   stop();
   ensureEmissiveTextures(scene);
   const key = (n: string) => `bd_${sp.id}_${n}`;
-  const px = RES * TW;
-  const py = RES * TH;
 
-  const sky = canvasTex(scene, key('sky'), Math.round(px), Math.round(py));
-  if (sky) { drawSky(sky.ctx, sp); dither(sky.ctx, Math.round(px), Math.round(py)); sky.refresh(); }
+  ensureBackdropTex(scene, sp, 'sky');
   const layers: [string, LayerSpec | undefined][] = [['far', sp.far], ['mid', sp.mid], ['near', sp.near]];
   const lampAnchors: Record<string, Anchor[]> = {};
   for (const [n, L] of layers) {
     if (!L) continue;
-    const t = canvasTex(scene, key(n), Math.round(px), Math.round(py));
-    if (t) { ANCHORS[key(n)] = drawLayer(t.ctx, L, sp); t.refresh(); }
+    ensureBackdropTex(scene, sp, n);
     lampAnchors[n] = ANCHORS[key(n)] ?? [];
   }
 
