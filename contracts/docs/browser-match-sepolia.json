@@ -1,0 +1,1207 @@
+{
+  "startedAt": "2026-12-11T07:41:08.774Z",
+  "bundle": {
+    "files": [
+      {
+        "file": "encrypt.worker-CrUjSizP.js",
+        "bytes": 4878516
+      },
+      {
+        "file": "encrypt.worker.js",
+        "bytes": 4878401
+      },
+      {
+        "file": "tfhe_bg.wasm.base64-D8cmATWt.js",
+        "bytes": 1747805
+      },
+      {
+        "file": "tfhe_bg.wasm.base64-BJ8HGyoL.js",
+        "bytes": 1741993
+      },
+      {
+        "file": "index-C63ekhFV.js",
+        "bytes": 906211
+      },
+      {
+        "file": "tfhe-7jp2Ubpa.js",
+        "bytes": 432349
+      },
+      {
+        "file": "tfhe-CKa5aE4W.js",
+        "bytes": 425691
+      },
+      {
+        "file": "kms_lib_bg.wasm.base64-CoCbCutU.js",
+        "bytes": 325125
+      },
+      {
+        "file": "kms_lib_bg.wasm.base64-BcQMSC6I.js",
+        "bytes": 314125
+      },
+      {
+        "file": "kms_lib_bg.wasm.base64-3KK5an9p.js",
+        "bytes": 310265
+      },
+      {
+        "file": "kms_lib-BPrTNRCG.js",
+        "bytes": 29884
+      },
+      {
+        "file": "kms_lib-BkIV5XIc.js",
+        "bytes": 29705
+      }
+    ],
+    "totalBytes": 16055159,
+    "jsBytes": 16054670,
+    "wasmBytes": 0
+  },
+  "wallSeconds": 269,
+  "address": "0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815",
+  "matchId": "3",
+  "error": null,
+  "marks": {
+    "scriptStart": 88,
+    "chain.status": 558,
+    "funding.requested": 558,
+    "session.ready": 611,
+    "match.setupSent": 15934,
+    "match.created": 25129,
+    "deals.publicReady": 30055,
+    "deals.secretReady": 30057,
+    "poolsReady": 30057,
+    "pick.queued": 30057,
+    "deals.publicVerified": 49043,
+    "pick.sent": 49467,
+    "pick.mined": 62891,
+    "pick.resolved": 62891,
+    "report.sent": 63543,
+    "decrypt.retry": 63781,
+    "card.ready": 69979,
+    "report.mined": 85573,
+    "hint.ready": 89819,
+    "burn.revealed": 104339,
+    "botStyle.ready": 104339,
+    "tx.retry": 110106,
+    "curse.ready": 148864,
+    "final.sent": 217912,
+    "final.mined": 231276,
+    "outcome.ready": 234932,
+    "settled": 240839,
+    "breakdown.ready": 267153
+  },
+  "navigation": {
+    "domContentLoadedMs": 104,
+    "loadMs": 104,
+    "fheResources": [
+      {
+        "name": "https://relayer.testnet.zama.org/v2/keyurl",
+        "startMs": 1333,
+        "durationMs": 2418,
+        "bytes": 0
+      },
+      {
+        "name": "https://zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com/PUB-p1/PublicKey/04000000000000000000000000000000000",
+        "startMs": 3753,
+        "durationMs": 1353,
+        "bytes": 0
+      },
+      {
+        "name": "https://zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com/PUB-p1/CRS/05000000000000000000000000000000000000000",
+        "startMs": 3753,
+        "durationMs": 2970,
+        "bytes": 0
+      },
+      {
+        "name": "http://localhost:5174/assets/kms_lib-CW4fD5qK.js",
+        "startMs": 25666,
+        "durationMs": 5,
+        "bytes": 6357
+      },
+      {
+        "name": "http://localhost:5174/assets/kms_lib_bg.wasm.base64-3KK5an9p.js",
+        "startMs": 25672,
+        "durationMs": 9,
+        "bytes": 233788
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt",
+        "startMs": 26107,
+        "durationMs": 998,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt",
+        "startMs": 26328,
+        "durationMs": 461,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt/409ad0ff-b0d2-4290-a040-2c5ff2f1e5b3",
+        "startMs": 29313,
+        "durationMs": 729,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt/b7ad4a5d-a57e-4b79-8488-fb35ea1b8e22",
+        "startMs": 29680,
+        "durationMs": 434,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt",
+        "startMs": 66805,
+        "durationMs": 225,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt/bff43ce5-04ee-4cf9-9c86-68a7ce561b4d",
+        "startMs": 69598,
+        "durationMs": 455,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt",
+        "startMs": 86503,
+        "durationMs": 227,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt/c643d9d3-a192-4595-814c-e2e6b42a30a2",
+        "startMs": 89241,
+        "durationMs": 658,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt",
+        "startMs": 100950,
+        "durationMs": 226,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt",
+        "startMs": 101164,
+        "durationMs": 228,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt/9433e3c4-fb2f-4d76-a3e1-e9fadc1d4c99",
+        "startMs": 103684,
+        "durationMs": 498,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt/f88b46eb-bd5b-4131-ad66-11f92003ab01",
+        "startMs": 103950,
+        "durationMs": 460,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt",
+        "startMs": 145660,
+        "durationMs": 233,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt",
+        "startMs": 145669,
+        "durationMs": 225,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt/a4415fd0-dfd4-46f8-902c-2600fb927462",
+        "startMs": 148428,
+        "durationMs": 512,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt/1c9ac06e-896e-4662-9a21-32a92641b9ae",
+        "startMs": 148428,
+        "durationMs": 516,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v2/public-decrypt/a4415fd0-dfd4-46f8-902c-2600fb927462",
+        "startMs": 151443,
+        "durationMs": 219,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt",
+        "startMs": 166496,
+        "durationMs": 275,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt/27177a93-9e5e-4be4-aae1-e536d20bb110",
+        "startMs": 169296,
+        "durationMs": 439,
+        "bytes": 0
+      },
+      {
+        "name": "https://relayer.testnet.zama.org/v3/user-decrypt",
+        "startMs": 173062,
+        "durationMs": 236,
+        "bytes": 0
+      }
+    ]
+  },
+  "sponsor": [
+    {
+      "hash": "0x25510d056669d791316a397724a29d2af3256a4103d1d2aa226c891d486217c9",
+      "block": 12314323,
+      "amountWei": "1000000000000000"
+    }
+  ],
+  "txTimeline": {
+    "pick r1": {
+      "sentMs": 49467,
+      "hash": "0xe0038772e3d95799d9a456b27e6fffd3129922ab0cf852e66e1d23edca4a83fb",
+      "minedMs": 62891
+    },
+    "pick r2": {
+      "sentMs": 86218,
+      "hash": "0x57a5fa6c347c8670253d5a19099ece6aceff8d84179c57fbb7b48b43cb3d2e8a",
+      "minedMs": 100026
+    },
+    "pick r6": {
+      "sentMs": 184017,
+      "hash": "0xed9aa9e61383e2531b323e9a119ca048c5ab894569cc2795d137ef806a427f72",
+      "minedMs": 193139
+    },
+    "report r1": {
+      "sentMs": 63543,
+      "hash": "0x0b5ca42f94f0e57c938d00b5e1155a545bd13b9fa53d4bccd2c0ded1cdf393de",
+      "minedMs": 85573
+    },
+    "report r2": {
+      "sentMs": 126034,
+      "hash": "0x4ed2cab4ab55df03421ad1f106a90e1ceaff63c7f6a61eea88a91a8cb125a2eb",
+      "minedMs": 135244
+    },
+    "report r3": {
+      "sentMs": 145789,
+      "hash": "0xd06d871803cf93ac9c33f34b44cc70d4b574c833900b5b52e44a2ef8ad9e2ca2",
+      "minedMs": 159184
+    },
+    "report r4": {
+      "sentMs": 159816,
+      "hash": "0xf02b145161a3ff9cb01a6a099039df3f8e41be8afb4396b79529b99871b67bd3",
+      "minedMs": 169069
+    },
+    "report r5": {
+      "sentMs": 169827,
+      "hash": "0x6192e0fdb74a07ba69ceb16a82f2c4c3cb07123c2351f839f24863a8e0196eca",
+      "minedMs": 183351
+    },
+    "report r6": {
+      "sentMs": 208072,
+      "hash": "0xd21c322ca4ad72d5dfdf876cd97b0d1c38a7d36447550cba05379f6d9929bd01",
+      "minedMs": 217245
+    }
+  },
+  "retries": {
+    "tx": [
+      {
+        "jobId": "tx-10",
+        "label": "report r2",
+        "attempt": 1,
+        "maxAttempts": 3,
+        "reason": "tx reverted: 0xd9a4a2e37d98d095e097f8b876baa6ab60e09090b819c455a74b2fc997c4f083",
+        "nextInSec": 1.5
+      },
+      {
+        "jobId": "tx-10",
+        "label": "report r2",
+        "attempt": 2,
+        "maxAttempts": 3,
+        "reason": "tx reverted: 0xcc407b9121590a23fcc0cb3afc67b928d85f01b16cc65df93d7ab6a61f1dde97",
+        "nextInSec": 3
+      }
+    ],
+    "decrypt": [
+      {
+        "jobId": "decrypt-20",
+        "label": "vulnerability card",
+        "attempt": 1,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0x9e21f181e00a4aac726ee007876f53d5ae46690b6aff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2
+      },
+      {
+        "jobId": "decrypt-26",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0xe59a73d85ba2968cf034ada920aee2cfbd4e180778ff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2
+      },
+      {
+        "jobId": "decrypt-26",
+        "label": "hint",
+        "attempt": 2,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0xe59a73d85ba2968cf034ada920aee2cfbd4e180778ff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2.5
+      },
+      {
+        "jobId": "decrypt-27",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0xe7cd29fb49dba030ba267aefe6aab3506f9963f823ff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2
+      },
+      {
+        "jobId": "decrypt-29",
+        "label": "intrigue burn",
+        "attempt": 1,
+        "reason": "Public decryption failed",
+        "nextInSec": 2
+      },
+      {
+        "jobId": "decrypt-30",
+        "label": "intrigue card",
+        "attempt": 1,
+        "reason": "Failed to decrypt encrypted values",
+        "nextInSec": 2
+      },
+      {
+        "jobId": "decrypt-31",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "Requested resource not found.\n\nURL: https://ethereum-sepolia-rpc.publicnode.com\nRequest body: {\"method\":\"eth_call\",\"params\":[{\"data\":\"0x022fe7a8000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000",
+        "nextInSec": 2
+      },
+      {
+        "jobId": "decrypt-35",
+        "label": "breakdown",
+        "attempt": 1,
+        "reason": "Public decryption failed",
+        "nextInSec": 2
+      }
+    ]
+  },
+  "failures": [],
+  "events": [
+    {
+      "t": 558,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 558,
+      "name": "funding.requested",
+      "payload": {
+        "address": "0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815",
+        "needWei": "6351120000000"
+      }
+    },
+    {
+      "t": 611,
+      "name": "session.ready",
+      "payload": {
+        "address": "0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815",
+        "funded": false,
+        "balanceWei": "0",
+        "needWei": "6351120000000"
+      }
+    },
+    {
+      "t": 15078,
+      "name": "session.ready",
+      "payload": {
+        "address": "0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815",
+        "funded": true,
+        "balanceWei": "1000000000000000",
+        "needWei": "6223770000000"
+      }
+    },
+    {
+      "t": 15500,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 15934,
+      "name": "match.setupSent",
+      "payload": {
+        "hash": "0xfacca42b50c4e127bb29f93e43d8c9ee05685b08acabc42b222a67aaea8099b8"
+      }
+    },
+    {
+      "t": 25129,
+      "name": "match.created",
+      "payload": {
+        "matchId": "3",
+        "block": 12314324,
+        "hash": "0xfacca42b50c4e127bb29f93e43d8c9ee05685b08acabc42b222a67aaea8099b8"
+      }
+    },
+    {
+      "t": 30055,
+      "name": "deals.publicReady",
+      "payload": {
+        "seed": 959357730,
+        "upgrade3": [
+          {
+            "index": 3,
+            "id": "upg_shockwave"
+          },
+          {
+            "index": 1,
+            "id": "upg_ricochet"
+          },
+          {
+            "index": 14,
+            "id": "upg_haymaker"
+          },
+          {
+            "index": 10,
+            "id": "upg_boom"
+          }
+        ],
+        "upgrade5": [
+          {
+            "index": 8,
+            "id": "upg_railgun"
+          },
+          {
+            "index": 7,
+            "id": "upg_mirror"
+          },
+          {
+            "index": 9,
+            "id": "upg_buckshot"
+          },
+          {
+            "index": 11,
+            "id": "upg_homing"
+          }
+        ],
+        "curse": [
+          {
+            "index": 7,
+            "id": "cur_featherweight"
+          },
+          {
+            "index": 5,
+            "id": "cur_rusty_shield"
+          },
+          {
+            "index": 3,
+            "id": "cur_kickback"
+          }
+        ]
+      }
+    },
+    {
+      "t": 30057,
+      "name": "deals.secretReady",
+      "payload": {
+        "vuln": [
+          {
+            "index": 4,
+            "id": "vul_blindside"
+          },
+          {
+            "index": 1,
+            "id": "vul_glass_jaw"
+          },
+          {
+            "index": 6,
+            "id": "vul_parried"
+          }
+        ],
+        "mission": [
+          {
+            "index": 2,
+            "id": "mis_brawler"
+          },
+          {
+            "index": 1,
+            "id": "mis_dive_bomb"
+          },
+          {
+            "index": 0,
+            "id": "mis_skeet"
+          },
+          {
+            "index": 7,
+            "id": "mis_daredevil"
+          }
+        ],
+        "intrigue": [
+          {
+            "index": 0,
+            "id": "int_comeback"
+          },
+          {
+            "index": 1,
+            "id": "int_insurance"
+          },
+          {
+            "index": 2,
+            "id": "int_all_in"
+          },
+          {
+            "index": 3,
+            "id": "int_sabotage"
+          }
+        ]
+      }
+    },
+    {
+      "t": 30057,
+      "name": "pick.queued",
+      "payload": {
+        "round": 1,
+        "slot": 2
+      }
+    },
+    {
+      "t": 30057,
+      "name": "pick.queued",
+      "payload": {
+        "round": 2,
+        "slot": 1
+      }
+    },
+    {
+      "t": 30057,
+      "name": "pick.queued",
+      "payload": {
+        "round": 6,
+        "slot": 3
+      }
+    },
+    {
+      "t": 49043,
+      "name": "deals.publicVerified",
+      "payload": {
+        "hash": "0xdc2ab70e30673867f33d3b9688463956f5371f619485876729b22d89ab54c277"
+      }
+    },
+    {
+      "t": 49467,
+      "name": "pick.sent",
+      "payload": {
+        "round": 1,
+        "hash": "0xe0038772e3d95799d9a456b27e6fffd3129922ab0cf852e66e1d23edca4a83fb"
+      }
+    },
+    {
+      "t": 62891,
+      "name": "pick.mined",
+      "payload": {
+        "round": 1,
+        "hash": "0xe0038772e3d95799d9a456b27e6fffd3129922ab0cf852e66e1d23edca4a83fb",
+        "block": 12314326
+      }
+    },
+    {
+      "t": 62891,
+      "name": "pick.resolved",
+      "payload": {
+        "round": 1
+      }
+    },
+    {
+      "t": 63543,
+      "name": "report.sent",
+      "payload": {
+        "round": 1,
+        "hash": "0x0b5ca42f94f0e57c938d00b5e1155a545bd13b9fa53d4bccd2c0ded1cdf393de"
+      }
+    },
+    {
+      "t": 63781,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 63781,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-20",
+        "label": "vulnerability card",
+        "attempt": 1,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0x9e21f181e00a4aac726ee007876f53d5ae46690b6aff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 69978,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 69979,
+      "name": "card.ready",
+      "payload": {
+        "category": "vulnerability",
+        "card": {
+          "index": 4,
+          "id": "vul_blindside"
+        },
+        "replacement": false
+      }
+    },
+    {
+      "t": 85573,
+      "name": "report.mined",
+      "payload": {
+        "round": 1,
+        "hash": "0x0b5ca42f94f0e57c938d00b5e1155a545bd13b9fa53d4bccd2c0ded1cdf393de",
+        "block": 12314328
+      }
+    },
+    {
+      "t": 86218,
+      "name": "pick.sent",
+      "payload": {
+        "round": 2,
+        "hash": "0x57a5fa6c347c8670253d5a19099ece6aceff8d84179c57fbb7b48b43cb3d2e8a"
+      }
+    },
+    {
+      "t": 89819,
+      "name": "hint.ready",
+      "payload": {
+        "round": 1,
+        "bits": [
+          false,
+          false
+        ],
+        "mask": 0
+      }
+    },
+    {
+      "t": 100026,
+      "name": "pick.mined",
+      "payload": {
+        "round": 2,
+        "hash": "0x57a5fa6c347c8670253d5a19099ece6aceff8d84179c57fbb7b48b43cb3d2e8a",
+        "block": 12314329
+      }
+    },
+    {
+      "t": 100026,
+      "name": "pick.resolved",
+      "payload": {
+        "round": 2
+      }
+    },
+    {
+      "t": 100681,
+      "name": "report.sent",
+      "payload": {
+        "round": 2,
+        "hash": "0xd9a4a2e37d98d095e097f8b876baa6ab60e09090b819c455a74b2fc997c4f083"
+      }
+    },
+    {
+      "t": 104339,
+      "name": "burn.revealed",
+      "payload": {
+        "round": 2,
+        "category": "mission",
+        "card": null
+      }
+    },
+    {
+      "t": 104339,
+      "name": "botStyle.ready",
+      "payload": {
+        "style": "aggressive",
+        "index": 0
+      }
+    },
+    {
+      "t": 104339,
+      "name": "card.ready",
+      "payload": {
+        "category": "mission",
+        "card": {
+          "index": 1,
+          "id": "mis_dive_bomb"
+        },
+        "replacement": false
+      }
+    },
+    {
+      "t": 110106,
+      "name": "tx.retry",
+      "payload": {
+        "jobId": "tx-10",
+        "label": "report r2",
+        "attempt": 1,
+        "maxAttempts": 3,
+        "reason": "tx reverted: 0xd9a4a2e37d98d095e097f8b876baa6ab60e09090b819c455a74b2fc997c4f083",
+        "nextInSec": 1.5
+      }
+    },
+    {
+      "t": 112581,
+      "name": "report.sent",
+      "payload": {
+        "round": 2,
+        "hash": "0xcc407b9121590a23fcc0cb3afc67b928d85f01b16cc65df93d7ab6a61f1dde97"
+      }
+    },
+    {
+      "t": 122122,
+      "name": "tx.retry",
+      "payload": {
+        "jobId": "tx-10",
+        "label": "report r2",
+        "attempt": 2,
+        "maxAttempts": 3,
+        "reason": "tx reverted: 0xcc407b9121590a23fcc0cb3afc67b928d85f01b16cc65df93d7ab6a61f1dde97",
+        "nextInSec": 3
+      }
+    },
+    {
+      "t": 126034,
+      "name": "report.sent",
+      "payload": {
+        "round": 2,
+        "hash": "0x4ed2cab4ab55df03421ad1f106a90e1ceaff63c7f6a61eea88a91a8cb125a2eb"
+      }
+    },
+    {
+      "t": 135244,
+      "name": "report.mined",
+      "payload": {
+        "round": 2,
+        "hash": "0x4ed2cab4ab55df03421ad1f106a90e1ceaff63c7f6a61eea88a91a8cb125a2eb",
+        "block": 12314332
+      }
+    },
+    {
+      "t": 135462,
+      "name": "hint.ready",
+      "payload": {
+        "round": 2,
+        "bits": [],
+        "mask": 0
+      }
+    },
+    {
+      "t": 145789,
+      "name": "report.sent",
+      "payload": {
+        "round": 3,
+        "hash": "0xd06d871803cf93ac9c33f34b44cc70d4b574c833900b5b52e44a2ef8ad9e2ca2"
+      }
+    },
+    {
+      "t": 148864,
+      "name": "curse.ready",
+      "payload": {
+        "seat": 0,
+        "slot": 2,
+        "card": {
+          "index": 3,
+          "id": "cur_kickback"
+        }
+      }
+    },
+    {
+      "t": 151580,
+      "name": "curse.ready",
+      "payload": {
+        "seat": 1,
+        "slot": 1,
+        "card": {
+          "index": 5,
+          "id": "cur_rusty_shield"
+        }
+      }
+    },
+    {
+      "t": 159184,
+      "name": "report.mined",
+      "payload": {
+        "round": 3,
+        "hash": "0xd06d871803cf93ac9c33f34b44cc70d4b574c833900b5b52e44a2ef8ad9e2ca2",
+        "block": 12314334
+      }
+    },
+    {
+      "t": 159816,
+      "name": "report.sent",
+      "payload": {
+        "round": 4,
+        "hash": "0xf02b145161a3ff9cb01a6a099039df3f8e41be8afb4396b79529b99871b67bd3"
+      }
+    },
+    {
+      "t": 160039,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 160039,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-26",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0xe59a73d85ba2968cf034ada920aee2cfbd4e180778ff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 162935,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-26",
+        "label": "hint",
+        "attempt": 2,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0xe59a73d85ba2968cf034ada920aee2cfbd4e180778ff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2.5
+      }
+    },
+    {
+      "t": 169069,
+      "name": "report.mined",
+      "payload": {
+        "round": 4,
+        "hash": "0xf02b145161a3ff9cb01a6a099039df3f8e41be8afb4396b79529b99871b67bd3",
+        "block": 12314335
+      }
+    },
+    {
+      "t": 169655,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 169655,
+      "name": "hint.ready",
+      "payload": {
+        "round": 3,
+        "bits": [
+          false,
+          true
+        ],
+        "mask": 2
+      }
+    },
+    {
+      "t": 169827,
+      "name": "report.sent",
+      "payload": {
+        "round": 5,
+        "hash": "0x6192e0fdb74a07ba69ceb16a82f2c4c3cb07123c2351f839f24863a8e0196eca"
+      }
+    },
+    {
+      "t": 170042,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 170042,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-27",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "Account 0x5c7fE52157Bce5CD1DEB7474545a73dEd59f3815 is not entitled to decrypt encrypted value 0xe7cd29fb49dba030ba267aefe6aab3506f9963f823ff0000000000aa36a70200 on contract 0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A. This is not a transient failure — the account needs an on-chain ACL grant before it",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 176255,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 176255,
+      "name": "hint.ready",
+      "payload": {
+        "round": 4,
+        "bits": [
+          true
+        ],
+        "mask": 2
+      }
+    },
+    {
+      "t": 183351,
+      "name": "report.mined",
+      "payload": {
+        "round": 5,
+        "hash": "0x6192e0fdb74a07ba69ceb16a82f2c4c3cb07123c2351f839f24863a8e0196eca",
+        "block": 12314336
+      }
+    },
+    {
+      "t": 184017,
+      "name": "pick.sent",
+      "payload": {
+        "round": 6,
+        "hash": "0xed9aa9e61383e2531b323e9a119ca048c5ab894569cc2795d137ef806a427f72"
+      }
+    },
+    {
+      "t": 187498,
+      "name": "hint.ready",
+      "payload": {
+        "round": 5,
+        "bits": [
+          false,
+          false
+        ],
+        "mask": 0
+      }
+    },
+    {
+      "t": 193139,
+      "name": "pick.mined",
+      "payload": {
+        "round": 6,
+        "hash": "0xed9aa9e61383e2531b323e9a119ca048c5ab894569cc2795d137ef806a427f72",
+        "block": 12314337
+      }
+    },
+    {
+      "t": 193139,
+      "name": "pick.resolved",
+      "payload": {
+        "round": 6
+      }
+    },
+    {
+      "t": 193612,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 193612,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-29",
+        "label": "intrigue burn",
+        "attempt": 1,
+        "reason": "Public decryption failed",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 194055,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-30",
+        "label": "intrigue card",
+        "attempt": 1,
+        "reason": "Failed to decrypt encrypted values",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 199303,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 199303,
+      "name": "burn.revealed",
+      "payload": {
+        "round": 6,
+        "category": "intrigue",
+        "card": null
+      }
+    },
+    {
+      "t": 200248,
+      "name": "card.ready",
+      "payload": {
+        "category": "intrigue",
+        "card": {
+          "index": 3,
+          "id": "int_sabotage"
+        },
+        "replacement": false
+      }
+    },
+    {
+      "t": 208072,
+      "name": "report.sent",
+      "payload": {
+        "round": 6,
+        "hash": "0xd21c322ca4ad72d5dfdf876cd97b0d1c38a7d36447550cba05379f6d9929bd01"
+      }
+    },
+    {
+      "t": 217245,
+      "name": "report.mined",
+      "payload": {
+        "round": 6,
+        "hash": "0xd21c322ca4ad72d5dfdf876cd97b0d1c38a7d36447550cba05379f6d9929bd01",
+        "block": 12314339
+      }
+    },
+    {
+      "t": 217490,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "down"
+      }
+    },
+    {
+      "t": 217490,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-31",
+        "label": "hint",
+        "attempt": 1,
+        "reason": "Requested resource not found.\n\nURL: https://ethereum-sepolia-rpc.publicnode.com\nRequest body: {\"method\":\"eth_call\",\"params\":[{\"data\":\"0x022fe7a8000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 217912,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 217912,
+      "name": "final.sent",
+      "payload": {
+        "hash": "0xcf18895c0fd6ed4f3d74b121f401ad597731654b4c600789fc197da91f88bdab"
+      }
+    },
+    {
+      "t": 223625,
+      "name": "hint.ready",
+      "payload": {
+        "round": 6,
+        "bits": [
+          false
+        ],
+        "mask": 0
+      }
+    },
+    {
+      "t": 231276,
+      "name": "final.mined",
+      "payload": {
+        "hash": "0xcf18895c0fd6ed4f3d74b121f401ad597731654b4c600789fc197da91f88bdab",
+        "block": 12314340
+      }
+    },
+    {
+      "t": 234932,
+      "name": "outcome.ready",
+      "payload": {
+        "outcome": 2,
+        "winner": "bot",
+        "signatures": 7,
+        "verified": false
+      }
+    },
+    {
+      "t": 240839,
+      "name": "settled",
+      "payload": {
+        "outcome": 2,
+        "hash": "0x10f0ed91662b27c398f0a0c250ccb62156dd27a78424abea8c5f087cbe658094",
+        "verified": true
+      }
+    },
+    {
+      "t": 256224,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "down",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 256224,
+      "name": "decrypt.retry",
+      "payload": {
+        "jobId": "decrypt-35",
+        "label": "breakdown",
+        "attempt": 1,
+        "reason": "Public decryption failed",
+        "nextInSec": 2
+      }
+    },
+    {
+      "t": 267153,
+      "name": "chain.status",
+      "payload": {
+        "relayer": "up",
+        "rpc": "up"
+      }
+    },
+    {
+      "t": 267153,
+      "name": "breakdown.ready",
+      "payload": {
+        "mine": {
+          "total": 20,
+          "vulnPts": 4,
+          "missionPts": 2,
+          "bonus": 2,
+          "paidHitsOn": 3
+        },
+        "bot": {
+          "total": 20,
+          "vulnPts": 6,
+          "missionPts": 2,
+          "bonus": 0,
+          "paidHitsOn": 2,
+          "cards": {
+            "vulnerability": {
+              "index": 4,
+              "id": "vul_blindside"
+            },
+            "mission": {
+              "index": 2,
+              "id": "mis_brawler"
+            },
+            "intrigue": {
+              "index": 2,
+              "id": "int_all_in"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "ok": true
+}

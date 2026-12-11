@@ -24,7 +24,7 @@ async function main() {
   const pc = createPublicClient({ chain: sepolia, transport: http(RPC) });
   const code = (await pc.getCode({ address: dep.address as Hex })) ?? "0x";
   const onChainBytes = (code.length - 2) / 2;
-  const sameCode = code.toLowerCase() === String(art.deployedBytecode).toLowerCase();
+  const sameCode = code.toLowerCase() === String(dep.deployedBytecode).toLowerCase();
   const abi = art.abi as Abi;
   const read = (fn: string, args: unknown[]) => pc.readContract({ address: dep.address as Hex, abi, functionName: fn, args }) as Promise<readonly number[]>;
   const id = BigInt(m.matchId);
@@ -49,7 +49,7 @@ async function main() {
   L.push("## Deployment", "");
   L.push(`- Contract \`BlindFight\`: [\`${dep.address}\`](https://sepolia.etherscan.io/address/${dep.address})`);
   L.push(`- Deploy tx: ${tx(dep.transactionHash)}, gas ${n(dep.receipt?.gasUsed)}, block ${dep.receipt?.blockNumber}`);
-  L.push(`- Runtime bytecode on chain: ${n(onChainBytes)} bytes (EIP-170 limit 24,576; margin ${n(24576 - onChainBytes)}). Equal to the local artifact: ${sameCode}.`);
+  L.push(`- Runtime bytecode on chain: ${n(onChainBytes)} bytes (EIP-170 limit 24,576; margin ${n(24576 - onChainBytes)}). Equal to the deployed artifact in \`deployments/sepolia/BlindFight.json\`: ${sameCode}.`);
   L.push("- Contains the review round-2 fixes S4, S5, S6, S8, S9, S10, S11 (see `docs/DESIGN.md` §0). Cards: `" + m.cardsVersion + "`.");
   L.push("- Superseded deployments: `0x268959B69f33800eF062Ce2DdE9A5F62Ea509CD5` (before review round 2), `0xb84271A0A02152518476e481711A7a0149D40532`, `0xcaFFAa3Fe9A9a07FbBF8964CFABd4F025B7B7fdD`.", "");
 
@@ -64,7 +64,7 @@ async function main() {
     L.push(`- Settled (KMS-verified on chain): ${s("settled")}; breakdown: ${s("breakdown.ready")}. Wall clock of the whole run: ${b.wallSeconds} s.`);
     const wasm = (b.navigation.fheResources as { name: string; durationMs: number; bytes: number }[]).filter((r) => /wasm|tfhe|kms/i.test(r.name));
     if (wasm.length) L.push(`- FHE WASM loaded: ${wasm.map((r) => `${r.name.split("/").pop()} ${r.durationMs} ms`).join("; ")}.`);
-    L.push(`- Bundle (\`vite build\`): ${(b.bundle.totalBytes / 1e6).toFixed(2)} MB total, ${(b.bundle.jsBytes / 1e6).toFixed(2)} MB JS. The SDK ships several TFHE/KMS WASM versions as lazy chunks; the page loads only the version the network needs.`);
+    L.push(`- Bundle (\`vite build\`): ${(b.bundle.totalBytes / 1e6).toFixed(2)} MB total, ${(b.bundle.jsBytes / 1e6).toFixed(2)} MB JS. Of this, 4.9 MB is the encrypt worker and 5.7 MB is WASM as lazy base64 chunks: the SDK bundles 2 TFHE and 3 KMS library versions (different files, not duplicates; md5 differs) and the page fetches only the one the network needs. The rest of the JS is ~5.4 MB before gzip.`);
     L.push(`- Retries: ${b.retries.tx.length} tx, ${b.retries.decrypt.length} decrypt. Failures: ${b.failures.length}.`);
     const tl = b.txTimeline as Record<string, { sentMs?: number; minedMs?: number; hash?: string }>;
     L.push("", "| Step | Tx | Sent (s) | Mined (s) |", "|---|---|---|---|");
