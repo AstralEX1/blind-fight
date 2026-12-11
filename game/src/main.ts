@@ -3,6 +3,7 @@ import { Arena, PALETTE } from './scenes/Arena';
 import { GalleryScene } from './render/alien/gallery';
 import { RigScene } from './render/stickman/sandbox';
 import { WORLD_H, WORLD_W } from './sim/constants';
+import { VIEW_SCALE } from './render/view';
 import './style.css';
 
 const q = new URLSearchParams(location.search);
@@ -12,10 +13,13 @@ const scene = q.has('gallery') ? [GalleryScene] : import.meta.env.DEV && q.has('
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  width: WORLD_W,
-  height: WORLD_H,
+  width: Math.round(WORLD_W * VIEW_SCALE),
+  height: Math.round(WORLD_H * VIEW_SCALE),
   backgroundColor: PALETTE.bg,
   antialias: true,
+  roundPixels: false,
+  powerPreference: 'high-performance',
+  autoMobileTextures: false,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { activePointers: 3 },
   fps: { target: 60 },

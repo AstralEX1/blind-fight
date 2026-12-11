@@ -28,6 +28,8 @@ export interface AlienPose {
   blinkT: number;
   sway: { x: number };
   airUp: boolean;
+  /** Body width factor from the squash / stretch (1 = rest). */
+  sx?: number;
   /** Cosmetics (hat, face item, back item) and the spring state of their loose parts. Visual only. */
   look?: Look | null;
   cfx?: CosmeticFx;
@@ -64,10 +66,16 @@ function capsule(g: G, a: V, ra: number, b: V, rb: number): void {
   if (d < 1e-3) return;
   const nx = -(b.y - a.y) / d;
   const ny = (b.x - a.x) / d;
-  fillPoly(g, [
-    { x: a.x + nx * ra, y: a.y + ny * ra }, { x: b.x + nx * rb, y: b.y + ny * rb },
-    { x: b.x - nx * rb, y: b.y - ny * rb }, { x: a.x - nx * ra, y: a.y - ny * ra },
-  ]);
+  // Convex quad as two triangles: no earcut triangulation per frame (render optimisation, same pixels).
+  const x0 = a.x + nx * ra; const y0 = a.y + ny * ra; const x1 = b.x + nx * rb; const y1 = b.y + ny * rb;
+  const x2 = b.x - nx * rb; const y2 = b.y - ny * rb; const x3 = a.x - nx * ra; const y3 = a.y - ny * ra;
+  g.fillTriangle(x0, y0, x1, y1, x2, y2);
+  g.fillTriangle(x0, y0, x2, y2, x3, y3);
+}
+
+/** Convex polygon as a triangle fan (fill style must be set). Cheaper than fillPoly: Phaser runs earcut on every path. */
+function fillConvex(g: G, pts: V[]): void {
+  for (let i = 1; i + 1 < pts.length; i++) g.fillTriangle(pts[0].x, pts[0].y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
 }
 
 /** Filled polygon (fill style must be set). Phaser's fillPoints wants Vector2 objects; plain points are enough here. */
@@ -120,7 +128,9 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
   const white = v.flash > 0;
   const body = white ? WHITE : s.body;
   const back = white ? WHITE : mix(s.body, s.dark, 0.28);
-  const limbR = D.line / 2;
+  // Squash / stretch (fighter.ts): the body width follows, the helmet stays round.
+  const wd = 1 + ((v.sx ?? 1) - 1) * 0.7;
+  const limbR = D.line / 2 * wd;
 
   const pel = P[PT.PELVIS]; const ch = P[PT.CHEST]; const hd = P[PT.HEAD];
   const upL = unit(ch.x - pel.x, ch.y - pel.y);
@@ -182,7 +192,7 @@ export function drawAlienBack(g: G, v: AlienPose, s: Skin): void {
   // ---- bean body: quadratic curve bottom -> (chest) -> top of the head, tapering slightly ----
   const bot = { x: pel.x + upL.x * 0.3 * R, y: pel.y + upL.y * 0.3 * R }; // bean bottom ~10 px above the feet
   const top = { x: hd.x + up.x * 0.22 * R, y: hd.y + up.y * 0.22 * R };
-  const rb = 0.7 * R; const rt = 0.62 * R;
+  const rb = 0.7 * R * wd; const rt = 0.62 * R * (1 + (wd - 1) * 0.4);
   g.fillStyle(body, 1);
   const N = 8;
   let prev: V | null = null; let prevR = rb;
@@ -284,7 +294,7 @@ function drawFace(g: G, v: AlienPose, s: Skin, F: Frame, k: number): void {
         if (mood === 'blink') return closed(x, y, 1.9 * k);
         if (s.eyes === 'tall') { g.fillStyle(dark, 1); capsule(g, F.p(x, y - 1.4 * k), 1.5 * k, F.p(x, y + 1.3 * k), 1.5 * k); disc(g, F.p(x + look.x * 0.5 * k - 0.4 * k, y - 1.5 * k), 0.6 * k, WHITE, 0.9); return; }
         if (s.eyes === 'sleepy') {
-          g.fillStyle(dark, 1); fillPoly(g, arc(F, x, y, 2 * k, 0, Math.PI, 8));
+          g.fillStyle(dark, 1); fillConvex(g, arc(F, x, y, 2 * k, 0, Math.PI, 8));
           stroke(g, [F.p(x - 2.3 * k, y), F.p(x + 2.3 * k, y)], 0.9 * k, dark);
           return;
         }
@@ -381,11 +391,11 @@ function drawFace(g: G, v: AlienPose, s: Skin, F: Frame, k: number): void {
       stroke(g, arc(F, mx + 1.25 * k, 3.4 * k, 1.25 * k, 0, Math.PI, 6), 1 * k, dark);
       break;
     case 'grin':
-      g.fillStyle(dark, 1); fillPoly(g, arc(F, mx, 3 * k, 2.7 * k, 0, Math.PI, 10));
+      g.fillStyle(dark, 1); fillConvex(g, arc(F, mx, 3 * k, 2.7 * k, 0, Math.PI, 10));
       disc(g, F.p(mx + 0.6 * k, 4.7 * k), 1 * k, 0xff7a9a);
       break;
     case 'fangs': {
-      g.fillStyle(dark, 1); fillPoly(g, arc(F, mx, 2.7 * k, 2.8 * k, 0, Math.PI, 10));
+      g.fillStyle(dark, 1); fillConvex(g, arc(F, mx, 2.7 * k, 2.8 * k, 0, Math.PI, 10));
       g.fillStyle(WHITE, 1);
       for (const sd of [-1, 1]) {
         const a = F.p(mx + sd * 1.9 * k, 2.6 * k); const b = F.p(mx + sd * 0.7 * k, 2.6 * k); const c = F.p(mx + sd * 1.3 * k, 4.2 * k);

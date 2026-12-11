@@ -4,6 +4,7 @@ import { K, MapData, tileSolid } from '../sim/map';
 import type { SkinId } from '../sim/maps-kenney';
 import type { ThemeId } from '../sim/worlds';
 import type { World } from '../sim/world';
+import { BACKDROPS, BackdropSpec, buildBackdrop, ensureEmissiveTextures } from './backdrop';
 
 // Kenney "Abstract Platformer" skin (CC0, assets/kenney-abstract). 64 px source tiles are drawn at TILE (40 px).
 // Tile numbers differ per colour set; the role table below was matched by shape (tile alpha + colour layout), then checked by eye.
@@ -16,7 +17,7 @@ interface Roles {
   thinL: number; thin: number; thinR: number; thinOne: number; // 1-thick floating platform pieces
 }
 
-export type Ambient = 'none' | 'snow' | 'embers' | 'fireflies' | 'dust' | 'stars';
+export type Ambient = 'none' | 'snow' | 'embers' | 'fireflies' | 'dust' | 'stars' | 'motes' | 'specks';
 
 export interface Skin {
   tiles: 'Green' | 'Blue' | 'Yellow' | 'Brown';
@@ -30,6 +31,8 @@ export interface Skin {
   bgTint?: [number, number, number]; // tints of the background, tiles and hills layers
   noSky?: boolean; // hide the sky layer (space)
   ambient?: Ambient;
+  /** Dark receding backdrop of a world (render/backdrop.ts); without it the old Kenney layers are used. */
+  bd?: BackdropSpec;
   /** Banner / HUD accent colour (CSS). */
   css: string;
 }
@@ -51,24 +54,26 @@ export const SKINS: Record<SkinId, Skin> = {
 
 // Not in sources: chosen (tints and ambient per world, checked by eye on screenshots).
 export const THEMES: Record<ThemeId, Skin> = {
-  grass: { ...SKINS.green, ambient: 'none' },
-  jungle: { ...SKINS.yellow, ambient: 'fireflies', css: '#c9a6ff' },
-  frost: { ...SKINS.blue, bgTint: [0x86b8ff, 0x78aaf6, 0x6a9cec], bgColor: 0x86a8c8, ambient: 'snow', css: '#9fdcff' },
-  canyon: { ...SKINS.brown, ambient: 'dust', css: '#f0a860' },
+  grass: { ...SKINS.green, ambient: 'motes', bd: BACKDROPS.grass },
+  jungle: { ...SKINS.yellow, ambient: 'fireflies', css: '#c9a6ff', bd: BACKDROPS.jungle },
+  frost: { ...SKINS.blue, bgTint: [0x86b8ff, 0x78aaf6, 0x6a9cec], bgColor: 0x86a8c8, ambient: 'snow', css: '#9fdcff', bd: BACKDROPS.frost },
+  canyon: { ...SKINS.brown, ambient: 'dust', css: '#f0a860', bd: BACKDROPS.canyon },
   steel: {
     ...SKINS.blue, tileTint: 0xb9c2d0, bgTint: [0x8a94a6, 0x6c768a, 0x586276], bgColor: 0x586276, plant: null, fluid: 'fluidGreen',
-    gem: 'greenGem', ambient: 'none', css: '#7ee08a',
+    gem: 'greenGem', ambient: 'specks', css: '#7ee08a', bd: BACKDROPS.steel,
   },
   lava: {
     ...SKINS.brown, tileTint: 0xe0a088, bgTint: [0x4a160e, 0x34100a, 0x260a06], bgColor: 0x2a0b06, plant: null, fluid: 'fluidRed',
-    ambient: 'embers', css: '#ff7a3c',
+    ambient: 'embers', css: '#ff7a3c', bd: BACKDROPS.lava,
   },
   space: {
     ...SKINS.blue, bgTint: [0x0d1030, 0x1a1844, 0x110f30], bgColor: 0x070818, noSky: true, plant: null,
-    gem: 'blueGem', ambient: 'stars', css: '#b9a6ff',
+    gem: 'blueGem', ambient: 'stars', css: '#b9a6ff', bd: BACKDROPS.space,
   },
 };
 
+/** ?oldbg: the pre-VFX Kenney backdrop (for before/after screenshots). */
+const OLD_BG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('oldbg');
 const BASE = 'kenney-abstract';
 export const ATLAS = { tiles: 'k_tiles', other: 'k_other', items: 'k_items' };
 
@@ -177,6 +182,11 @@ function nameSalt(name: string): number {
 /** Background: flat colour + the three 640x480 layers scaled x2, bottom-aligned; stars for space. */
 export function buildBackground(scene: Phaser.Scene, layer: Phaser.GameObjects.Container, skin: Skin): void {
   layer.removeAll(true);
+  if (skin.bd && !OLD_BG) {
+    layer.add(scene.add.rectangle(-400, -400, WORLD_W + 800, WORLD_H + 800, skin.bd.sky[0]).setOrigin(0));
+    buildBackdrop(scene, layer, skin.bd);
+    return;
+  }
   layer.add(scene.add.rectangle(-400, -400, WORLD_W + 800, WORLD_H + 800, skin.bgColor).setOrigin(0));
   if (skin.ambient === 'stars') {
     makeMechTextures(scene);
@@ -210,6 +220,23 @@ const NO_VIEW: MapView = { sync() {}, spring() {} };
 export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Container, map: MapData, skin: Skin): MapView {
   layer.removeAll(true);
   makeMechTextures(scene);
+  ensureEmissiveTextures(scene);
+  // Emissive accents (gems, springs, phase blocks, fluid edge): soft additive glow sprites in one container behind the
+  // tiles, pulsed from sync() (no tweens). Colours follow the fluid / gem of the theme.
+  const glowLayer = scene.add.container(0, 0);
+  layer.add(glowLayer);
+  const GEM_COL: Record<string, number> = { greenGem: 0x7dff8a, blueGem: 0x6ccaff, yellowGem: 0xffe46a, redGem: 0xff7a6a };
+  const FLUID_COL: Record<string, number> = { fluidRed: 0xff5a2a, fluidBlue: 0x4fb8ff, fluidGreen: 0x6dff7a };
+  const pulses: { g: Phaser.GameObjects.Image; a: number; amp: number; speed: number; ph: number }[] = [];
+  const addGlow = (x: number, y: number, r: number, color: number, a: number, amp = 0.3, speed = 1.4, sx = 1, sy = 1) => {
+    const g = scene.add.image(x, y, 'e_glow').setBlendMode(Phaser.BlendModes.ADD).setTint(color).setAlpha(a);
+    g.setScale((r / 32) * sx, (r / 32) * sy);
+    glowLayer.add(g);
+    pulses.push({ g, a, amp, speed, ph: hash(Math.round(x), Math.round(y), 4) * 6.28 });
+    return g;
+  };
+  const gems: { img: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image; y: number; dur: number; ph: number }[] = [];
+  let fluidGlow = 0;
   const tf = (n: number) => `tile${skin.tiles}_${String(n).padStart(2, '0')}.png`;
   const salt = nameSalt(map.name);
   const rows = map.rows;
@@ -225,7 +252,9 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
     if (solid(c, ROWS - 1)) continue;
     const wave = scene.add.image(c * TILE - 0.5, WORLD_H - 16, ATLAS.other, `${skin.fluid}_top.png`).setOrigin(0).setDisplaySize(TILE + 1, TILE);
     layer.add(wave);
+    if (c % 3 === 1) fluidGlow++;
   }
+  if (fluidGlow) addGlow(WORLD_W / 2, WORLD_H - 8, 200, FLUID_COL[skin.fluid] ?? 0xff5a2a, 0.1, 0.35, 0.9, 7, 0.45);
 
   // Decoration behind the tiles: vines hang under solid tiles, fences and plants stand on top.
   const spawnCols = map.spawns.map((s) => Math.floor(s.x / TILE));
@@ -249,7 +278,8 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
       } else if (k === 'g') {
         const gem = scene.add.image(x + TILE / 2, y + TILE / 2, ATLAS.items, `${skin.gem}.png`).setScale(0.55).setAlpha(0.9);
         layer.add(gem);
-        scene.tweens.add({ targets: gem, y: gem.y - 6, duration: 1100 + hash(c, r) * 400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+        const gl = addGlow(gem.x, gem.y, 34, GEM_COL[skin.gem] ?? 0xffffff, 0.5, 0.35, 2 + hash(c, r), 1, 1);
+        gems.push({ img: gem, glow: gl, y: gem.y, dur: 1.1 + hash(c, r) * 0.4, ph: hash(c, r, 2) * 6.28 });
       } else if (skin.plant && onGround && kindAt(c, r + 1) !== K.SOFT && kindAt(c, r + 1) !== K.CRATE && kindAt(c, r + 1) !== K.SPRING
         && (k === 'p' || (k === '.' && hash(c, r, salt) < 0.16 && !nearSpawn(c, r, map, spawnCols)))) {
         const n = 1 + Math.floor(hash(c, r, salt + 7) * 6);
@@ -277,8 +307,8 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
   }
 
   // Mechanic cells.
-  const dyn: { i: number; k: number; img: Phaser.GameObjects.Image; state: number }[] = [];
-  const springs: { x: number; y: number; pad: Phaser.GameObjects.Image; t: number }[] = [];
+  const dyn: { i: number; k: number; img: Phaser.GameObjects.Image; state: number; glow?: Phaser.GameObjects.Image }[] = [];
+  const springs: { x: number; y: number; pad: Phaser.GameObjects.Image; t: number; glow: Phaser.GameObjects.Image }[] = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const k = kindAt(c, r);
@@ -295,12 +325,13 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
           : scene.add.image(x, y, ATLAS.other, k === K.PHASE_R ? 'blockRed.png' : 'blockGreen.png');
         img.setOrigin(0).setDisplaySize(TILE, TILE);
         layer.add(img);
-        dyn.push({ i: r * COLS + c, k, img, state: -1 });
+        const pg = k === K.CRATE ? undefined : addGlow(x + TILE / 2, y + TILE / 2, 46, k === K.PHASE_R ? 0xff4a4a : 0x4aff7a, 0.3, 0, 1);
+        dyn.push({ i: r * COLS + c, k, img, state: -1, glow: pg });
       } else if (k === K.SPRING) {
         layer.add(scene.add.image(x, y, 'm_spring').setOrigin(0).setDisplaySize(TILE, TILE));
         const pad = scene.add.image(x + TILE / 2, y + 9, ATLAS.other, 'buttonRed.png').setOrigin(0.5, 1).setDisplaySize(TILE - 2, 12);
         layer.add(pad);
-        springs.push({ x: x + TILE / 2, y, pad, t: 0 });
+        springs.push({ x: x + TILE / 2, y, pad, t: 0, glow: addGlow(x + TILE / 2, y + 12, 30, 0xff7a4a, 0.3, 0.4, 2.4) });
       } else if (k === K.SPIKES) {
         const sp = scene.add.image(x, y + TILE + 1, ATLAS.other, 'spikesHigh.png').setOrigin(0, 1).setDisplaySize(TILE, TILE * MECH.spikeDepth);
         if (skin.tileTint) sp.setTint(0xffd0c0);
@@ -316,15 +347,27 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
     const body = scene.add.rectangle(-400, TILE * 0.55, WORLD_W + 800, WORLD_H + 400, 0xe2452c).setOrigin(0);
     lava.add(body);
     for (let c = -2; c < COLS + 2; c++) lava.add(scene.add.image(c * TILE - 0.5, 0, ATLAS.other, 'fluidRed_top.png').setOrigin(0).setDisplaySize(TILE + 1, TILE));
+    const lg = scene.add.image(WORLD_W / 2, -26, 'e_glow').setBlendMode(Phaser.BlendModes.ADD).setTint(0xff7a2a).setAlpha(0.12);
+    lg.setScale(WORLD_W / 32 * 0.7, 3);
+    lava.add(lg);
     lava.setAlpha(0.95);
     layer.add(lava);
   }
 
-  if (!dyn.length && !springs.length && !lava) return NO_VIEW;
+  if (!dyn.length && !springs.length && !lava && !gems.length && !pulses.length) return NO_VIEW;
   let t = 0;
   return {
     sync(w: World, realDt: number) {
       t += realDt;
+      for (let i = 0; i < pulses.length; i++) {
+        const p = pulses[i];
+        if (p.amp > 0) p.g.alpha = p.a * (1 - p.amp + p.amp * (0.5 + 0.5 * Math.sin(t * p.speed * 2 + p.ph)));
+      }
+      for (let i = 0; i < gems.length; i++) {
+        const g = gems[i];
+        g.img.y = g.y - 3 - 3 * Math.sin((t / g.dur) * Math.PI + g.ph);
+        g.glow.y = g.img.y;
+      }
       const period = w.map.rules.phasePeriod;
       const toSwap = period - (w.time % period);
       const warn = toSwap < MECH.phaseWarn && w.time > DT;
@@ -340,15 +383,20 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
           }
           continue;
         }
-        // Phase blocks: solid = full; off = faint ghost; blink before the swap.
+        // Phase blocks: solid = full; off = faint ghost; blink before the swap, and while a block waits for a
+        // fighter to leave it (it turns solid only when nobody stands in it).
         let a = on ? 1 : 0.22;
         if (warn) a = on ? (blink ? 1 : 0.5) : blink ? 0.55 : 0.22;
+        const want = (d.k === K.PHASE_R) === (w.phase === 0);
+        if (want && !on) a = blink ? 0.6 : 0.25;
         d.img.setAlpha(a);
+        if (d.glow) d.glow.alpha = a * 0.3;
       }
       for (const s of springs) {
         s.t = Math.max(0, s.t - realDt);
         const k = s.t / 0.25;
         s.pad.y = s.y + 9 - Math.sin(k * Math.PI) * 10;
+        s.glow.alpha = 0.3 + (s.t > 0 ? 0.5 * (s.t / 0.25) : 0);
         s.pad.setFrame(s.t > 0.18 ? 'buttonRed_pressed.png' : 'buttonRed.png').setDisplaySize(TILE - 2, s.t > 0.18 ? 8 : 12);
       }
       if (lava) lava.y = w.lavaY - 14 + Math.sin(t * 2.2) * 2;

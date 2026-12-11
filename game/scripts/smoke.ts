@@ -1,7 +1,7 @@
 // Headless smoke test for the sim: bot vs bot fights plus rule checks. Run: see game/README or the task note.
 import { Bot, BOT_PRESETS, BotSkill } from '../src/sim/bot';
-import { DT, EDGE, GUN, MOVE, WORLD_H, WORLD_W, baseStats } from '../src/sim/constants';
-import { MAPS, parseMap } from '../src/sim/map';
+import { DT, EDGE, GUN, ITEM, MOVE, PUNCH, WORLD_H, WORLD_W, baseStats } from '../src/sim/constants';
+import { MAPS, parseMap, solidAt } from '../src/sim/map';
 import { ROUNDS_MAPS } from '../src/sim/maps-rounds';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../src/sim/world';
 
@@ -118,6 +118,7 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   const w = makeWorld(FLAT, [baseStats(), baseStats()]);
   const a = w.players[0], b = w.players[1];
   run(w, 20, () => [inp(), inp()]);
+  a.armed = true; b.armed = true;
   a.x = 400; b.x = 700; a.y = b.y; // same height, grounded
   let reflected = 0, hitOnShooter = false;
   const aim = 0;
@@ -135,6 +136,7 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
 {
   const w = makeWorld(FLAT, [baseStats(), baseStats()]);
   run(w, 20, () => [inp(), inp()]);
+  w.players[0].armed = true;
   let shots = 0;
   run(w, 70, () => [inp({ fire: true }), inp()], (e) => { if (e.t === 'shot') shots++; });
   check('magazine is 3 shots, then reload', shots === 3 && w.players[0].reloadT > 0, `shots=${shots} reloadT=${w.players[0].reloadT.toFixed(2)}`);
@@ -144,6 +146,78 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   check('crouch halves the hitbox on the ground', h0 === MOVE.hh && p.crouching && p.hh === MOVE.crouchHalf && p.grounded);
   run(w, 5, () => [inp(), inp()]);
   check('standing back up restores the hitbox', !p.crouching && p.hh === MOVE.hh);
+}
+
+// ---- 5b. Stick Fight start: fists, falling guns, pickup ---------------------
+{
+  const w = makeWorld(FLAT, [baseStats(), baseStats()]);
+  const a = w.players[0], b = w.players[1];
+  check('fighters spawn unarmed', !a.armed && !b.armed);
+  run(w, 20, () => [inp(), inp()]);
+  // Unarmed fire = punch, no bullet.
+  a.x = 400; b.x = 400 + 50; b.y = a.y;
+  let punches = 0, hits = 0, bullets = 0, dmg = 0;
+  const ev = (e: SimEvent) => { if (e.t === 'punch') punches++; if (e.t === 'punchHit') { hits++; dmg += e.dmg; } if (e.t === 'shot') bullets++; };
+  run(w, 1, () => [inp({ fire: true, aim: 0 }), inp()], ev);
+  run(w, 8, () => [inp({ aim: 0 }), inp()], ev);
+  check('punch: damages the foe in reach and knocks it', punches === 1 && hits === 1 && b.hp === 100 - PUNCH.damage && b.vx > 300 && b.vy < 0 && bullets === 0, `hp=${b.hp} vx=${b.vx.toFixed(0)} vy=${b.vy.toFixed(0)}`);
+  check('punch: fists far weaker than the gun', PUNCH.damage * 2 <= GUN.damage && PUNCH.knock > GUN.knock);
+  // Out of reach: swing misses.
+  const w2 = makeWorld(FLAT, [baseStats(), baseStats()]);
+  run(w2, 20, () => [inp(), inp()]);
+  w2.players[0].x = 300; w2.players[1].x = 500; w2.players[1].y = w2.players[0].y;
+  let h2 = 0;
+  run(w2, 10, (i) => [inp({ fire: i === 0, aim: 0 }), inp()], (e) => { if (e.t === 'punchHit') h2++; });
+  check('punch: out of reach does nothing', h2 === 0 && w2.players[1].hp === 100);
+  // Block stops a punch.
+  const w3 = makeWorld(FLAT, [baseStats(), baseStats()]);
+  run(w3, 20, () => [inp(), inp()]);
+  w3.players[0].x = 400; w3.players[1].x = 450; w3.players[1].y = w3.players[0].y;
+  let h3 = 0, bl = 0;
+  run(w3, 10, (i) => [inp({ fire: i === 0, aim: 0 }), inp({ block: i === 0 })], (e) => { if (e.t === 'punchHit') h3++; if (e.t === 'blocked') bl++; });
+  check('punch: a block stops it', h3 === 0 && bl === 1 && w3.players[1].hp === 100);
+  // Fists kill in 6-8 punches.
+  const w4 = makeWorld(FLAT, [baseStats(), baseStats()]);
+  run(w4, 20, () => [inp(), inp()]);
+  let n4 = 0;
+  for (let i = 0; i < 60 * 10 && w4.players[1].alive; i++) {
+    const p0 = w4.players[0], p1 = w4.players[1];
+    p0.x = 400; p1.x = 450; p1.vx = 0; // hold them in reach
+    for (const e of step(w4, [inp({ fire: true, aim: 0 }), inp()])) if (e.t === 'punchHit') n4++;
+  }
+  check('fists kill in 6-8 punches', !w4.players[1].alive && n4 >= 6 && n4 <= 8, `punches=${n4}`);
+
+  // Gun drop: first one comes 1-2 s after the start, falls, lands on a solid tile, can be reached.
+  for (const map of [MAPS[0], OPEN, FLAT, ...ROUNDS_MAPS.map((e) => e.map)]) {
+    const wg = makeWorld(map, [baseStats(), baseStats()], 7);
+    let spawnT = -1, y0 = 0;
+    let landedAt = -1;
+    for (let i = 0; i < 60 * 8; i++) {
+      for (const e of step(wg, [inp(), inp()])) if (e.t === 'gunSpawn' && spawnT < 0) { spawnT = wg.time; y0 = e.y; }
+      if (landedAt < 0 && wg.guns[0]?.landed) landedAt = wg.time;
+    }
+    const g = wg.guns[0];
+    const below = g ? solidAt(wg.map, g.x, g.y + ITEM.halfH + 2) || wg.map.kind[Math.floor((g.y + ITEM.halfH + 2) / 40) * 32 + Math.floor(g.x / 40)] === 3 : false;
+    check(`gun drops ~${ITEM.firstDelay} s in, falls and lands on a tile (${map.name})`, spawnT >= 1 && spawnT <= 2 && !!g && g.landed && g.y > y0 + 50 && below && landedAt > spawnT, `spawn=${spawnT.toFixed(2)} landed=${landedAt.toFixed(2)} y=${g?.y.toFixed(0)}`);
+  }
+  // Pickup arms with a full magazine; gun then shoots, not punches.
+  const w5 = makeWorld(FLAT, [baseStats(), baseStats()]);
+  run(w5, 20, () => [inp(), inp()]);
+  const q = w5.players[0];
+  q.ammo = 0;
+  w5.guns.push({ id: 99, x: q.x + 10, y: q.y + 10, vy: 0, landed: true });
+  let picked = 0;
+  run(w5, 2, () => [inp(), inp()], (e) => { if (e.t === 'pickup' && e.p === 0) picked++; });
+  check('touching a gun arms the fighter with full ammo', picked === 1 && q.armed && q.ammo === q.stats.ammo && w5.guns.length === 0, `ammo=${q.ammo}`);
+  let sh = 0, pu = 0;
+  run(w5, 30, () => [inp({ fire: true }), inp()], (e) => { if (e.t === 'shot') sh++; if (e.t === 'punch') pu++; });
+  check('armed fighter shoots instead of punching', sh >= 1 && pu === 0);
+  // Over time: a second gun comes if nobody picks the first up; never more than the cap.
+  const w6 = makeWorld(FLAT, [baseStats(), baseStats()]);
+  w6.players[0].armed = true; w6.players[1].armed = true; // nobody picks the guns up
+  let spawns = 0, maxOn = 0;
+  for (let i = 0; i < 60 * 40; i++) { for (const e of step(w6, [inp(), inp()])) if (e.t === 'gunSpawn') spawns++; maxOn = Math.max(maxOn, w6.guns.length); }
+  check('more guns drop over time, up to the cap', spawns === ITEM.cap && maxOn === ITEM.cap, `spawns=${spawns} max=${maxOn}`);
 }
 
 // ---- 6. Bot vs bot --------------------------------------------------------

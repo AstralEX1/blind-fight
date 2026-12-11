@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FighterView } from '../fighter';
+import { VIEW_SCALE } from '../view';
 import { COLS, ROWS, TILE, WORLD_W, baseStats } from '../../sim/constants';
 import { MapData, parseMap, tileSolid } from '../../sim/map';
 import { Player, makeWorld } from '../../sim/world';
@@ -29,6 +30,7 @@ export class GalleryScene extends Phaser.Scene {
   private dir: number[] = [];
   private g!: Phaser.GameObjects.Graphics;
   private labels: Phaser.GameObjects.Text[] = [];
+  private help!: Phaser.GameObjects.Text;
   private walk = false;
   private crouch = false;
   private zoom = true;
@@ -46,7 +48,7 @@ export class GalleryScene extends Phaser.Scene {
       gm.fillStyle(0x101118, 1).fillRect(c * TILE - 0.5, r * TILE - 0.5, TILE + 1, TILE + 1);
     }
     this.g = this.add.graphics();
-    this.add.text(8, 6, 'skin gallery · mouse aim · click shoot · W walk · J jump · C crouch · H hit · K kill · R reset · S stick · Z zoom · F close-up', { color: '#9aa0b8', fontSize: '13px' }).setScrollFactor(0).setDepth(10);
+    this.help = this.add.text(8, 6, 'skin gallery · mouse aim · click shoot · W walk · J jump · C crouch · H hit · K kill · R reset · S stick · Z zoom · F close-up', { color: '#9aa0b8', fontSize: '13px' }).setScrollFactor(0).setDepth(10).setOrigin(0).setResolution(2);
     this.reset();
     const kb = this.input.keyboard!;
     kb.on('keydown-W', () => this.setWalk(!this.walk));
@@ -74,7 +76,7 @@ export class GalleryScene extends Phaser.Scene {
       const v = new FighterView(s.accent, s.dark, x, y, this.stick ? null : s);
       v.reset(x, y);
       this.players.push(p); this.views.push(v); this.home.push(x); this.dir.push(i % 2 ? -1 : 1);
-      this.labels.push(this.add.text(x, FLOORS[row] * TILE + 6, `${s.name}${s.src === 'kenney' ? ' ·K' : ''}`, { color: s.css, fontSize: '12px', fontStyle: 'bold' }).setOrigin(0.5, 0));
+      this.labels.push(this.add.text(x, FLOORS[row] * TILE + 6, `${s.name}${s.src === 'kenney' ? ' ·K' : ''}`, { color: s.css, fontSize: '12px', fontStyle: 'bold' }).setOrigin(0.5, 0).setResolution(4));
     });
   }
 
@@ -118,7 +120,9 @@ export class GalleryScene extends Phaser.Scene {
     this.views.forEach((v, i) => v.draw(g, this.players[i], 0));
     if (this.close >= 0) {
       const a = this.players[this.close]; const b = this.players[Math.min(SKINS.length - 1, this.close + 2)];
-      cam.setZoom(3.4); cam.centerOn((this.home[this.close] + this.home[Math.min(SKINS.length - 1, this.close + 2)]) / 2, (a.y + b.y) / 2 - 8);
-    } else if (this.zoom) { cam.setZoom(1.6); cam.centerOn(WORLD_W / 2, 445); } else { cam.setZoom(1); cam.centerOn(WORLD_W / 2, 360); }
+      cam.setZoom(3.4 * VIEW_SCALE); cam.centerOn((this.home[this.close] + this.home[Math.min(SKINS.length - 1, this.close + 2)]) / 2, (a.y + b.y) / 2 - 8);
+    } else if (this.zoom) { cam.setZoom(1.6 * VIEW_SCALE); cam.centerOn(WORLD_W / 2, 445); } else { cam.setZoom(VIEW_SCALE); cam.centerOn(WORLD_W / 2, 360); }
+    // Screen-pinned text: undo the camera zoom around the viewport centre so it keeps a fixed size and corner.
+    { const z = cam.zoom; this.help.setScale(1 / z).setPosition(cam.width / 2 + (8 - cam.width / 2) / z, cam.height / 2 + (6 - cam.height / 2) / z); }
   }
 }

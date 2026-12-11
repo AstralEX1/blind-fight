@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FighterView } from '../render/fighter';
+import { VIEW_SCALE } from '../render/view';
 import { Look } from '../render/alien/cosmetics';
 import { skinById } from '../render/alien/skins';
 import { COLS, ROWS, TILE, WORLD_W, baseStats } from '../sim/constants';
@@ -67,7 +68,7 @@ export class BuilderScene extends Phaser.Scene {
     const cam = this.cameras.main;
     if (!r || r.w < 20 || r.h < 20) return;
     cam.setViewport(r.x, r.y, r.w, r.h);
-    cam.setZoom(Math.max(1, Math.min(r.h / 170, r.w / 190)));
+    cam.setZoom(Math.max(VIEW_SCALE, Math.min(r.h / 170, r.w / 190))); // r is in game pixels (1920x1080 basis)
     cam.centerOn(CX, FEET_Y - 46);
   }
 

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
+import { drawPickups } from '../render/pickups';
 import { skinById, skinsFromUrl } from '../render/alien/skins';
 import { Look, botLookFor, loadStoredLook, randomLook } from '../render/alien/cosmetics';
 import { initBuilder } from '../ui/builder';
@@ -8,11 +9,12 @@ import { Fx } from '../render/fx';
 import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
 import { Card, drawCards } from '../sim/cards';
-import { COLS, DT, GUN, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
+import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats } from '../sim/constants';
 import { K, MapData, tileSolid } from '../sim/map';
-import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, worldOfMap } from '../sim/worlds';
+import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
 import { MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
 import { AmbientFx } from '../render/ambient';
+import { Lighting } from '../render/light';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
@@ -58,6 +60,8 @@ const FILTERED: WorldDef[] = WORLDS.filter((w) => !ONLY_WORLDS.length || ONLY_WO
   .filter((w) => w.maps.length > 0);
 const PLAY_WORLDS = FILTERED.length ? FILTERED : WORLDS;
 const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
+/** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
+const END_DIM_AT = 0.45;
 
 export class Arena extends Phaser.Scene {
   private world!: World;
@@ -67,9 +71,10 @@ export class Arena extends Phaser.Scene {
   private visited = new Set<string>();
   private worldN = 0;
   private newWorld = false;
-  private matchRnd: () => number = rng(1);
+  private matchSeed = 1;
   private mapView!: MapView;
   private ambient!: AmbientFx;
+  private light!: Lighting;
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
   private picked: [Card[], Card[]] = [[], []];
   private views!: [FighterView, FighterView];
@@ -88,7 +93,6 @@ export class Arena extends Phaser.Scene {
   private gBg!: Phaser.GameObjects.Graphics;
   private gMap!: Phaser.GameObjects.Graphics;
   private gAmb!: Phaser.GameObjects.Graphics;
-  private gDecal!: Phaser.GameObjects.Graphics;
   private g!: Phaser.GameObjects.Graphics;
   private gTop!: Phaser.GameObjects.Graphics;
 
@@ -97,11 +101,11 @@ export class Arena extends Phaser.Scene {
   private phaseT = 0;
   private battle = [0, 0];
   private rounds = [0, 0];
-  private trails = new Map<number, { x: number; y: number }[]>();
-  private muzzle: { p: 0 | 1; a: number; t: number }[] = [];
   private lastInput: PlayerInput = IDLE_INPUT;
   private battleN = 0;
   private introLen = 0.55;
+  /** Round-end overlay waiting for the explosion to peak (shown END_DIM_AT s into the dying phase). */
+  private pendingEnd: Parameters<Ui['roundEnd']>[0] | null = null;
 
   constructor() {
     super('arena');
@@ -121,13 +125,20 @@ export class Arena extends Phaser.Scene {
     this.fx = new Fx(() => this.world.map); // live map (crates break, phase blocks switch)
     this.bgLayer = this.add.container();
     this.gBg = this.add.graphics();
-    this.gDecal = this.add.graphics();
     this.mapLayer = this.add.container();
     this.gMap = this.add.graphics();
     this.gAmb = this.add.graphics();
     this.ambient = new AmbientFx(this.gAmb);
     this.g = this.add.graphics();
     this.gTop = this.add.graphics();
+    this.fx.mount(this, this.gMap, this.g); // decals above the tiles, particles above the fighters
+    this.fx.muzzleOf = (p) => this.views[p].muzzle();
+    this.fx.colorOf = (p) => PALETTE.p[p].main; // bullets, flashes and the shield bubble use the player colour
+    this.fx.bodyOf = (p) => this.world.players[p]; // the shield bubble follows the fighter while blockT > 0
+    // Lightmap, shadows, shafts, grade and shock (render/light.ts); sits between the tiles and the fighters.
+    this.light = new Lighting(this, { bg: this.gBg, map: this.mapLayer, fighters: this.g });
+    this.fx.onLight = (x, y, r, c, i, life) => this.light.light(x, y, r, c, i, life);
+    this.fx.onShock = (x, y, s) => { this.light.shock(x, y, s); this.light.pulse(s); };
     this.ui = new Ui({
       onStart: () => this.startMatch(),
       onPick: (card) => this.onPlayerPick(card),
@@ -197,11 +208,12 @@ export class Arena extends Phaser.Scene {
     this.rounds = [0, 0];
     this.battleN = 0;
     // Worlds: tier 1 first, then a random world of the next tier after each round. One seed per match drives the
-    // world and map order (an online match will take the seed from the lobby so both clients agree).
-    this.matchRnd = rng((Math.random() * 2 ** 32) >>> 0);
+    // world and map order through pure sub-streams (worlds.ts subSeed); an online match will take the seed from the
+    // lobby so both clients agree.
+    this.matchSeed = (Math.random() * 2 ** 32) >>> 0;
     this.visited = new Set();
     this.worldN = 0;
-    this.enterWorld(nextWorld(null, this.visited, this.matchRnd, PLAY_WORLDS));
+    this.enterWorld(nextWorld(null, this.visited, rng(subSeed(this.matchSeed, 1, 0)), PLAY_WORLDS));
     this.ui.setScore(this.rounds, this.battle, RULES);
     // Starting cards are dealt at random, no click: Play goes straight into the first fight (Alex, 2026-12-10:
     // "minimum clicks"). The map is random too (world pool).
@@ -224,7 +236,7 @@ export class Arena extends Phaser.Scene {
 
   // Every fight uses a new random map (ROUNDS rule) from the current world's pool.
   private randomMap(): MapData {
-    const m = pickMap(this.cur, this.map, this.matchRnd);
+    const m = pickMap(this.cur, this.map, rng(subSeed(this.matchSeed, 2, this.battleN)));
     this.drawBg();
     return m;
   }
@@ -240,16 +252,17 @@ export class Arena extends Phaser.Scene {
   private startBattle(): void {
     this.battleN++;
     this.map = this.randomMap();
-    this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])]);
+    this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN));
     this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
     this.fx.clear();
-    this.trails.clear();
+    this.pendingEnd = null;
     this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
     this.views[1].reset(this.world.players[1].x, this.world.players[1].y);
     this.drawMap();
     this.phase = 'intro';
     this.phaseT = 0;
     this.camRig.startBattle(); // new map scrolls in vertically (ROUNDS, measured)
+    this.ui.cut(); // hard cut: dim + circles + word vanish, the new map fades in from dark in ~130 ms
     // A new world gets a banner (name + its one new mechanic) and a longer intro so the line can be read.
     this.introLen = this.newWorld ? 1.6 : 0.55; // not in sources: chosen
     if (this.newWorld) {
@@ -273,7 +286,7 @@ export class Arena extends Phaser.Scene {
         return;
       }
       // Next world (research/13), then the round loser picks a card (ROUNDS rule).
-      this.enterWorld(nextWorld(this.cur, this.visited, this.matchRnd, PLAY_WORLDS));
+      this.enterWorld(nextWorld(this.cur, this.visited, rng(subSeed(this.matchSeed, 1, this.worldN)), PLAY_WORLDS));
       const loser = (1 - winner) as 0 | 1;
       this.phase = 'pick';
       if (loser === 0) {
@@ -290,6 +303,33 @@ export class Arena extends Phaser.Scene {
     }
     this.ui.setScore(this.rounds, this.battle, RULES);
     this.startBattle();
+  }
+
+  /** Skin name (the fighter's name in the score text); 'YOU' only as a last resort. */
+  private fighterName(p: 0 | 1): string {
+    const sk = skinById((p === 0 ? this.look : this.botLook ?? this.look).skin);
+    return (sk?.name ?? PALETTE.p[p].name).toUpperCase();
+  }
+
+  /** The killing blow just landed: announcer word, kill dim and ROUNDS score circles (all timing in CSS / ui.ts). endBattle() books the score later. */
+  private beginEnd(): void {
+    const w = winnerOf(this.world);
+    const n = this.battle[w] + 1;
+    const full = n >= RULES.battlesPerRound;
+    const match = full && this.rounds[w] + 1 >= RULES.roundsToWin;
+    const frac = (v: number) => Math.min(1, v / RULES.battlesPerRound);
+    const before: [number, number] = [frac(this.battle[0]), frac(this.battle[1])];
+    const after: [number, number] = [...before];
+    after[w] = frac(n);
+    this.ui.announce(PALETTE.p[w].css, w === 0);
+    // The dim + score circles wait until the death explosion has peaked (it would be hidden under the dim otherwise).
+    this.pendingEnd = {
+      winner: w,
+      colors: [PALETTE.p[0].css, PALETTE.p[1].css],
+      names: [this.fighterName(0), this.fighterName(1)],
+      before, after,
+      label: match ? 'MATCH' : full ? 'ROUND' : RULES.battlesPerRound === 2 ? 'HALF' : 'POINT',
+    };
   }
 
   private onPlayerPick(card: Card): void {
@@ -315,6 +355,7 @@ export class Arena extends Phaser.Scene {
         this.phase = 'fight';
         this.phaseT = 0;
         this.audio.play('countdown_go', { volume: 0.35, jitter: 0 });
+        this.ui.fight();
       }
     }
 
@@ -343,10 +384,14 @@ export class Arena extends Phaser.Scene {
     this.views[1].update(this.world.players[1], this.world.map, simDt);
     this.mapView.sync(this.world, simDt);
     this.ambient.update(realDt);
-    for (const m of this.muzzle) m.t -= realDt;
-    this.muzzle = this.muzzle.filter((m) => m.t > 0);
+    this.light.setPlayerColors(PALETTE.p[0].main, PALETTE.p[1].main);
+    this.light.update(realDt, this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
 
-    if (this.phase === 'dying' && this.phaseT > 1.25) {
+    if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
+      this.ui.roundEnd(this.pendingEnd);
+      this.pendingEnd = null;
+    }
+    if (this.phase === 'dying' && this.phaseT > 1.35 + END_DIM_AT - 0.25) { // +0.1 s over the old 1.25 so the kill word can hold ~1 s
       this.endBattle(winnerOf(this.world));
     }
 
@@ -361,30 +406,24 @@ export class Arena extends Phaser.Scene {
       switch (e.t) {
         case 'shot': {
           this.views[e.p].onShot(e.recoil, e.a);
-          // Flash and smoke come out of the drawn barrel (view.muzzle()), not the sim spawn point.
+          // Flash, sparks, smoke and the shell come out of the drawn barrel (view.muzzle()), not the sim spawn point.
           const m = this.views[e.p].muzzle();
-          this.muzzle.push({ p: e.p, a: e.a, t: 0.05 });
-          this.fx.burst(m.x, m.y, 4, { color: 0xfbbf21, speed: 260, dir: e.a, spread: 0.7, size: 3, life: 0.12, drag: 10 });
-          this.fx.add({ x: m.x, y: m.y, vx: Math.cos(e.a) * 40, vy: -30, size: 7, life: 0.35, color: 0xb9bccc, kind: 'smoke', drag: 3 });
+          this.fx.shot(e.p, m.x, m.y, e.a, e.recoil);
           this.audio.play('shot_light', { volume: 0.32 });
           break;
         }
         case 'bounce':
-          this.fx.burst(e.x, e.y, 5, { color: PALETTE.p[e.owner].main, speed: 300, dir: Math.atan2(e.ny, e.nx), spread: 1.6, size: 2.5, life: 0.18, kind: 'spark' });
+          this.fx.bounce(e.x, e.y, e.nx, e.ny);
           this.audio.play('ricochet', { volume: 0.22, pitch: 1.2 });
           break;
         case 'impact':
-          this.fx.burst(e.x, e.y, 8, { color: 0xffffff, speed: 380, dir: Math.atan2(e.ny, e.nx), spread: 2, size: 2.5, life: 0.2, kind: 'spark' });
-          this.fx.halo(e.x, e.y, PALETTE.p[e.owner].main, 18, 0.18);
+          this.fx.impact(e.x, e.y, e.nx, e.ny, PALETTE.p[e.owner].main);
           this.audio.play('hit_wall', { volume: 0.25 });
           break;
         case 'hit': {
           const victim = PALETTE.p[e.p];
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
-          const a = Math.atan2(e.vy, e.vx);
-          this.fx.burst(e.x, e.y, 16, { color: victim.main, speed: 520, dir: a, spread: 1.4, size: 5, life: 0.5, grav: 1200, drag: 1.5, paint: true });
-          this.fx.burst(e.x, e.y, 6, { color: 0xffffff, speed: 420, dir: a, spread: 1, size: 3, life: 0.15, kind: 'spark' });
-          this.fx.halo(e.x, e.y, PALETTE.p[1 - e.p].main, 30, 0.2);
+          this.fx.hit(e.x, e.y, e.vx, e.vy, victim.main); // victim-colour blood that sticks, streaks, star, ring
           this.audio.play('hit_body', { volume: 0.5 });
           if (e.p === 0) this.ui.hurtFlash();
           if (e.p === 0 && navigator.vibrate) navigator.vibrate(30);
@@ -394,53 +433,65 @@ export class Arena extends Phaser.Scene {
           const v = PALETTE.p[e.p];
           const pl = this.world.players[e.p];
           this.views[e.p].die(e.vx * 0.9, e.vy * 0.9);
-          this.fx.burst(pl.x, pl.y, 40, { color: v.main, speed: 900, size: 6, life: 0.8, grav: 1200, drag: 1, paint: true });
-          this.fx.burst(pl.x, pl.y, 14, { color: 0xffffff, speed: 700, size: 3, life: 0.25, kind: 'spark' });
-          this.fx.halo(pl.x, pl.y, v.main, 70, 0.3);
+          this.fx.death(pl.x, pl.y, e.vx, e.vy, v.main);
           this.audio.play('death', { volume: 0.6 });
           this.audio.play('hit_body_heavy', { volume: 0.6 });
           if (this.phase === 'fight') {
             this.phase = 'dying';
             this.phaseT = 0;
+            this.beginEnd();
           }
           break;
         }
         case 'jump':
+          this.fx.jump(e.x, e.y, e.kind, -this.world.players[e.p].wallDir); // white dust puffs / air ring
           if (e.kind === 'air') {
-            this.fx.ring(e.x, e.y, 0xffffff, 16, 0.2);
             this.audio.play('double_jump', { volume: 0.18 });
           } else {
-            this.fx.burst(e.x, e.y, 6, { color: 0xc8cad8, speed: 120, dir: e.kind === 'wall' ? 0 : -Math.PI / 2, spread: Math.PI, size: 4, life: 0.3, kind: 'smoke' });
             this.audio.play('jump', { volume: 0.15 });
           }
           this.views[e.p].onJump();
           break;
         case 'land':
           this.views[e.p].onLand(e.speed);
+          this.fx.land(e.x, e.y, e.speed);
           if (e.speed > 500) {
-            this.fx.burst(e.x, e.y, 6, { color: 0xc8cad8, speed: 160, dir: -Math.PI / 2, spread: Math.PI, size: 4, life: 0.3, kind: 'smoke' });
             this.audio.play('land', { volume: 0.18 });
           }
           break;
         case 'block':
-          this.fx.ring(e.x, e.y, 0xffffff, 44, 0.25);
+          this.fx.block(e.p, e.x, e.y); // shield bubble pop (the bubble follows the body while blockT > 0)
           this.audio.play('block', { volume: 0.35 });
           break;
         case 'blocked':
-          this.fx.burst(e.x, e.y, 10, { color: 0xffffff, speed: 400, size: 3, life: 0.2, kind: 'spark' });
+          this.fx.blocked(e.p, e.x, e.y); // white rays on the bubble + star + light
           this.audio.play('parry', { volume: 0.3 });
           break;
         case 'edge':
-          this.fx.burst(e.x, e.y, 14, { color: PALETTE.p[e.p].main, speed: 520, size: 4, life: 0.4, grav: 800, drag: 1.5 });
-          this.fx.ring(e.x, e.y, 0xffffff, 40, 0.25);
+          this.fx.edge(e.x, e.y, PALETTE.p[e.p].main);
           this.audio.play('hit_body_heavy', { volume: 0.5 });
           this.audio.play('edge_ko', { volume: 0.4, jitter: 0.04 }); // Landfall set only
           if (e.p === 0) this.ui.hurtFlash();
           break;
         case 'edgeBounce':
-          this.fx.ring(e.x, e.y, 0xffffff, 60, 0.3);
-          this.fx.burst(e.x, e.y, 10, { color: 0xffffff, speed: 600, size: 3, life: 0.25, kind: 'spark' });
+          this.fx.edgeBounce(e.x, e.y);
           this.audio.play('block', { volume: 0.35, pitch: 1.4 });
+          break;
+        // Fists and gun drops (render hooks; sound and particles for these events are added by the fx owners).
+        case 'punch':
+          this.views[e.p].onPunch(e.dir);
+          this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main); // white crescent swing arc (Stick Fight melee)
+          break;
+        case 'punchHit':
+          this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
+          this.fx.punchHit(e.x, e.y, e.vx, e.vy, PALETTE.p[e.p].main); // shockwave ring, star, streaks, specks
+          if (e.p === 0) this.ui.hurtFlash();
+          break;
+        case 'pickup':
+          this.fx.pickup(e.x, e.y, PALETTE.p[e.p].main);
+          break;
+        case 'gunSpawn':
+          this.fx.gunSpawn(e.x, e.y);
           break;
         case 'reload':
           if (e.p === 0) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
@@ -450,9 +501,7 @@ export class Arena extends Phaser.Scene {
           const y = e.r * TILE + TILE / 2;
           if (e.k === K.CRATE) {
             // Crate cracked (hp 1) or broke (hp 0): wood chips + dust.
-            const n = e.hp === 0 ? 18 : 6;
-            this.fx.burst(x, y, n, { color: 0x9a6531, speed: e.hp === 0 ? 420 : 220, size: 4, life: 0.5, grav: 1400, drag: 1 });
-            if (e.hp === 0) this.fx.burst(x, y, 8, { color: 0xd8c6a8, speed: 120, size: 8, life: 0.5, kind: 'smoke', drag: 3 });
+            this.fx.crate(x, y, e.hp === 0, TILE / 2);
             this.audio.play(e.hp === 0 ? 'hit_body_heavy' : 'hit_wall', { volume: e.hp === 0 ? 0.35 : 0.25, pitch: 0.8 });
           } else if (e.solid) {
             this.fx.halo(x, y, e.k === K.PHASE_R ? 0xff5050 : 0x60e070, 26, 0.15);
@@ -466,7 +515,7 @@ export class Arena extends Phaser.Scene {
           this.views[e.p].onJump();
           break;
         case 'hazard':
-          this.fx.burst(e.x, e.y, e.blocked ? 8 : 14, { color: e.blocked ? 0xffffff : PALETTE.p[e.p].main, speed: 420, dir: -Math.PI / 2, spread: 1.4, size: 4, life: 0.35, grav: 900, drag: 1.5 });
+          this.fx.hazard(e.x, e.y, PALETTE.p[e.p].main, e.blocked);
           this.audio.play(e.blocked ? 'block' : 'hit_body_heavy', { volume: 0.45 });
           if (e.p === 0 && !e.blocked) this.ui.hurtFlash();
           break;
@@ -526,6 +575,7 @@ export class Arena extends Phaser.Scene {
     g.fillRect(-400, -400, 400, WORLD_H + 800);
     g.fillRect(WORLD_W, -400, 400, WORLD_H + 800);
     g.fillRect(-400, WORLD_H, WORLD_W + 800, 400);
+    this.light.bake(this.map, THEMES[this.cur.theme], this.cur.theme); // shadows, shafts, spot, vignette for this map
   }
 
   private render(): void {
@@ -533,85 +583,19 @@ export class Arena extends Phaser.Scene {
     this.gMap.y = off;
     this.mapLayer.y = off;
     this.gAmb.y = off;
-    this.gDecal.y = off;
     this.g.y = off;
     this.gTop.y = off;
-
-    // Decals (paint that stuck to walls)
-    const d = this.gDecal;
-    d.clear();
-    for (const dc of this.fx.decals) {
-      d.fillStyle(dc.color, 0.9);
-      d.fillCircle(dc.x, dc.y, dc.r);
-    }
 
     const g = this.g;
     g.clear();
 
-    // Bullets: lit round on dark ROUNDS backdrops (research/08 item 11): white core #fbf6fc, #fbbf21 flame, ~40 px trail.
-    const seen = new Set<number>();
-    for (const b of this.world.bullets) {
-      seen.add(b.id);
-      let tr = this.trails.get(b.id);
-      if (!tr) { tr = []; this.trails.set(b.id, tr); }
-      tr.push({ x: b.x, y: b.y });
-      if (tr.length > 8) tr.shift();
-      // Walk the trail back from the bullet until 40 px of path, tapering width and alpha.
-      let len = 0;
-      for (let i = tr.length - 1; i > 0 && len < 40; i--) {
-        const seg = Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y);
-        const t0 = 1 - len / 40;
-        const k = Math.min(1, (40 - len) / (seg || 1));
-        len += seg;
-        g.lineStyle(1 + GUN.bulletR * 1.4 * t0, 0xfbbf21, 0.85 * t0);
-        g.lineBetween(tr[i].x, tr[i].y, tr[i].x + (tr[i - 1].x - tr[i].x) * k, tr[i].y + (tr[i - 1].y - tr[i].y) * k);
-      }
-      g.fillStyle(0xfbbf21, 1);
-      g.fillCircle(b.x, b.y, GUN.bulletR);
-      g.fillStyle(0xfbf6fc, 1);
-      g.fillCircle(b.x, b.y, GUN.bulletR - 1.8);
-    }
-    for (const id of this.trails.keys()) if (!seen.has(id)) this.trails.delete(id);
-
     const lead = this.rounds[0] === this.rounds[1] ? -1 : this.rounds[0] > this.rounds[1] ? 0 : 1;
+    drawPickups(g, this.world, this.phaseT);
     for (const p of this.world.players) this.views[p.id].draw(g, p, this.phaseT, p.id === lead);
 
-    // Particles
-    for (const p of this.fx.parts) {
-      const t = p.life / p.max;
-      if (p.kind === 'ring') {
-        g.lineStyle(3 * t + 1, p.color, t);
-        g.strokeCircle(p.x, p.y, p.size * (1.4 - t));
-      } else if (p.kind === 'spark') {
-        g.lineStyle(p.size * t + 0.5, p.color, 1);
-        g.lineBetween(p.x, p.y, p.x - p.vx * 0.03, p.y - p.vy * 0.03);
-      } else if (p.kind === 'smoke') {
-        g.fillStyle(p.color, 0.45 * t);
-        g.fillCircle(p.x, p.y, p.size * (2 - t));
-      } else if (p.kind === 'halo') {
-        g.fillStyle(p.color, 0.5 * t);
-        g.fillCircle(p.x, p.y, p.size * (1.3 - 0.6 * t));
-      } else {
-        g.fillStyle(p.color, 1);
-        g.fillCircle(p.x, p.y, p.size * Math.min(1, t * 2));
-      }
-    }
-
-    // Muzzle flashes on top, at the drawn barrel tip (follows the recoiling hand).
-    const top = this.gTop;
-    top.clear();
-    for (const fl of this.muzzle) {
-      const m = this.views[fl.p].muzzle();
-      const s = 1 + Math.random() * 0.4;
-      top.fillStyle(0xfbbf21, 0.9);
-      top.fillTriangle(
-        m.x + Math.cos(fl.a) * 20 * s, m.y + Math.sin(fl.a) * 20 * s,
-        m.x + Math.cos(fl.a + 1.6) * 6, m.y + Math.sin(fl.a + 1.6) * 6,
-        m.x + Math.cos(fl.a - 1.6) * 6, m.y + Math.sin(fl.a - 1.6) * 6,
-      );
-      top.fillStyle(0xfbf6fc, 1);
-      top.fillCircle(m.x, m.y, 6 * s);
-    }
+    // Particles, decals, bullet tracers and muzzle flashes: pooled atlas images (render/fx.ts).
+    this.fx.render(this.world.bullets, off);
+    this.gTop.clear();
     void this.lastInput;
   }
 }

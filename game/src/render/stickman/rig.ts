@@ -128,14 +128,17 @@ export class Rig {
   }
 
   /** Motors off: from now on gravity, drag, tile collision. */
-  kill(vx: number, vy: number): void {
+  kill(vx: number, vy: number, spin = 0): void {
     this.dead = true;
     const sp = Math.hypot(vx, vy);
     const cap = sp > 1500 ? 1500 / sp : 1;
+    // Tumble: `spin` rad/s about the body centre (+ = clockwise on screen); every point gets its tangential speed.
+    const cx = this.pts[PT.CHEST].x * 0.6 + this.pts[PT.PELVIS].x * 0.4;
+    const cy = this.pts[PT.CHEST].y * 0.6 + this.pts[PT.PELVIS].y * 0.4;
     for (const p of this.pts) {
       p.k = 0; p.c = 0; p.g = 0;
-      p.vx += vx * cap + (Math.random() - 0.5) * 220;
-      p.vy += vy * cap + (Math.random() - 0.5) * 220;
+      p.vx += vx * cap + (Math.random() - 0.5) * 220 - spin * (p.y - cy);
+      p.vy += vy * cap + (Math.random() - 0.5) * 220 + spin * (p.x - cx);
     }
     // Hit body part gets the biggest share: the hips lag, the head and arms whip.
     this.pts[PT.HEAD].vx += (Math.random() - 0.5) * 300;

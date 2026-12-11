@@ -4,6 +4,7 @@ import { CanvasGfx } from '../render/alien/gfx';
 import { SKINS, skinById } from '../render/alien/skins';
 import { FighterView } from '../render/fighter';
 import { BuilderScene, PREVIEW_MAP, previewPlayer } from '../scenes/Builder';
+import { VIEW_SCALE } from '../render/view';
 import { WORLD_W } from '../sim/constants';
 import './builder.css';
 
@@ -123,7 +124,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
       el.dataset.id = it.id; el.setAttribute('role', 'option'); el.setAttribute('aria-label', it.name);
       el.style.animationDelay = `${Math.min(i, 14) * 18}ms`;
       const cv = document.createElement('canvas');
-      cv.width = cv.height = 112;
+      cv.width = cv.height = Math.round(112 * Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
       el.appendChild(cv);
       const label = document.createElement('span');
       label.textContent = it.name;
@@ -170,7 +171,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
     const c = cv.getBoundingClientRect(); const s = stage.getBoundingClientRect();
     const x0 = Math.max(s.left, c.left); const x1 = Math.min(s.right, c.right);
     const y0 = Math.max(s.top, c.top); const y1 = Math.min(s.bottom, c.bottom);
-    const k = WORLD_W / c.width;
+    const k = (WORLD_W * VIEW_SCALE) / c.width; // game pixels per CSS pixel (canvas is WORLD_W * VIEW_SCALE wide)
     return { x: (x0 - c.left) * k, y: (y0 - c.top) * k, w: (x1 - x0) * k, h: (y1 - y0) * k };
   };
   const relayout = () => { if (open) requestAnimationFrame(() => scene()?.layout()); };
@@ -212,7 +213,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
 
   // The start-screen button shows the current look as a small thumbnail.
   const thumb = document.createElement('canvas');
-  thumb.width = thumb.height = 72; thumb.className = 'cust-thumb';
+  thumb.width = thumb.height = Math.round(72 * Math.min(2, Math.max(1, window.devicePixelRatio || 1))); thumb.className = 'cust-thumb';
   btn.prepend(thumb);
   const paintBtn = () => drawThumb(thumb, hooks.getLook(), 'head');
   paintBtn();

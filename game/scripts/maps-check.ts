@@ -1,7 +1,7 @@
 // Map checks for every world map (research/13): layout rules, mechanic rules, bot fights, determinism.
 // Run: npx --yes tsx scripts/maps-check.ts   (filter: npx tsx scripts/maps-check.ts Glacier Forge)
 import { Bot, BOT_PRESETS, jumpRows } from '../src/sim/bot';
-import { COLS, DT, MOVE, ROWS, TILE, baseStats } from '../src/sim/constants';
+import { COLS, DT, MECH, MOVE, ROWS, TILE, baseStats } from '../src/sim/constants';
 import { K, MapData, kindSolid } from '../src/sim/map';
 import { WORLDS } from '../src/sim/worlds';
 import { ROUNDS_MAPS } from '../src/sim/maps-rounds';
@@ -19,13 +19,14 @@ function check(name: string, ok: boolean, info = ''): void {
 const ARGV: string[] = (globalThis as unknown as { process?: { argv: string[] } }).process?.argv ?? [];
 const ONLY = ARGV.slice(2).map((s) => s.toLowerCase());
 
-/** Solidity grid for one phase state (0 red active, 1 green active). */
-function solidGrid(m: MapData, phase: 0 | 1): Uint8Array {
+/** Solidity grid for one phase state (0 red active, 1 green active); `broken` removes every crate. */
+function solidGrid(m: MapData, phase: 0 | 1, broken = false): Uint8Array {
   const g = new Uint8Array(COLS * ROWS);
   for (let i = 0; i < g.length; i++) {
     const k = m.kind[i];
     g[i] = kindSolid(k) || (k === K.PHASE_G && phase === 1) ? 1 : 0;
     if (k === K.PHASE_R && phase === 1) g[i] = 0;
+    if (k === K.CRATE && broken) g[i] = 0;
   }
   return g;
 }
@@ -112,6 +113,19 @@ for (const w of WORLDS) {
     }
     const reach = hasPhase ? [reachable(m, solidGrid(m, 0)), reachable(m, solidGrid(m, 1))] : [reachable(m, g0)];
     check(`${m.name}: B reachable from A`, reach.some((x) => x.b), reach.map((x) => `${x.missed} spots missed`).join(' / '));
+    if (m.kind.some((k) => k === K.CRATE)) {
+      check(`${m.name}: B reachable from A with every crate broken`, reachable(m, solidGrid(m, 0, true)).b);
+    }
+    // A spring launch (same apex in any gravity: MECH.spring * sqrt(g) against MOVE.gravity * g) must not carry the
+    // head into the damaging top edge.
+    const apex = (MECH.spring * MECH.spring) / (2 * MOVE.gravity);
+    const highSprings: string[] = [];
+    for (let i = 0; i < m.kind.length; i++) {
+      if (m.kind[i] !== K.SPRING) continue;
+      const r = Math.floor(i / COLS);
+      if (r * TILE - apex - 2 * MOVE.hh <= 0) highSprings.push(`(${i % COLS},${r})`);
+    }
+    if (m.kind.some((k) => k === K.SPRING)) check(`${m.name}: spring launch stays below the top edge`, highSprings.length === 0, highSprings.join(' '));
     if (m.rules.lava) {
       const top = m.rules.lava.topRow;
       const safe = mk(m, g0).spots.filter(([, r]) => r + 1 <= top - 1);
@@ -154,7 +168,7 @@ for (const w of WORLDS) {
       const bots = [new Bot(0, 7, BOT_PRESETS.hard), new Bot(1, 8, BOT_PRESETS.hard)];
       for (let i = 0; i < 60 * 20; i++) step(w, [bots[0].think(w, DT), bots[1].think(w, DT)]);
       const p = w.players;
-      return `${p[0].x.toFixed(3)},${p[0].y.toFixed(3)},${p[0].hp},${p[1].x.toFixed(3)},${p[1].y.toFixed(3)},${p[1].hp},${w.map.solid.join('')},${w.lavaY}`;
+      return `${p[0].x.toFixed(3)},${p[0].y.toFixed(3)},${p[0].hp},${p[1].x.toFixed(3)},${p[1].y.toFixed(3)},${p[1].hp},${w.map.solid.join('')},${w.crateHp.join('')},${w.lavaY},${w.bullets.length}`;
     };
     if (run() !== run()) diff.push(`${m.name} (replay)`);
     if (m.solid.join('') !== before) diff.push(`${m.name} (template changed)`);

@@ -437,10 +437,22 @@ export function nextWorld(current: WorldDef | null, visited: Set<string>, rnd: (
     const tier = Math.min(...open.map((w) => w.tier));
     cand = open.filter((w) => w.tier === tier);
   } else {
-    cand = pool.filter((w) => w !== current);
+    cand = pool.filter((w) => w.id !== current?.id);
     if (!cand.length) cand = pool;
   }
   return cand[Math.floor(rnd() * cand.length) % cand.length];
+}
+
+/**
+ * Seed of one draw stream derived from the match seed: worlds use (seed, 1, round), maps use (seed, 2, fight).
+ * Pure, so a replay or a reconnecting client gets the same world and map order from the match seed alone, and
+ * the order does not depend on how many numbers other streams used.
+ */
+export function subSeed(seed: number, stream: number, n: number): number {
+  let h = (seed ^ Math.imul(stream, 0x9e3779b1) ^ Math.imul(n + 1, 0x85ebca6b)) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return (h ^ (h >>> 16)) >>> 0;
 }
 
 /** Random map of a world, not the same as `last` when the pool has more than one. */

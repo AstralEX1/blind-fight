@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FighterView } from '../fighter';
+import { VIEW_SCALE } from '../view';
 import { COLS, DT, ROWS, TILE, WORLD_H, WORLD_W, baseStats } from '../../sim/constants';
 import { MAPS, tileSolid } from '../../sim/map';
 import { IDLE_INPUT, PlayerInput, World, makeWorld, step } from '../../sim/world';
@@ -31,7 +32,7 @@ export class RigScene extends Phaser.Scene {
   create(): void {
     this.gm = this.add.graphics();
     this.g = this.add.graphics();
-    this.fpsText = this.add.text(8, 6, '', { color: '#9aa0b8', fontSize: '14px' }).setScrollFactor(0).setDepth(10);
+    this.fpsText = this.add.text(8, 6, '', { color: '#9aa0b8', fontSize: '14px' }).setScrollFactor(0).setDepth(10).setOrigin(0).setResolution(2);
     this.reset();
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('A,D,W,S,SPACE,B,ONE,TWO,THREE,K,L,R,T,Z,G,H') as Record<string, Phaser.Input.Keyboard.Key>;
@@ -121,7 +122,9 @@ export class RigScene extends Phaser.Scene {
     g.clear();
     this.views.forEach((v, i) => v.draw(g, this.world.players[i], 0));
     for (const b of this.world.bullets) { g.fillStyle(0xffffff, 1); g.fillCircle(b.x, b.y, 4); }
-    if (this.zoom) { cam.setZoom(3); cam.centerOn(p0.x, p0.y - 6); } else { cam.setZoom(1); cam.centerOn(WORLD_W / 2, WORLD_H / 2); }
+    if (this.zoom) { cam.setZoom(3 * VIEW_SCALE); cam.centerOn(p0.x, p0.y - 6); } else { cam.setZoom(VIEW_SCALE); cam.centerOn(WORLD_W / 2, WORLD_H / 2); }
+    // Screen-pinned text: undo the camera zoom around the viewport centre so it keeps a fixed size and corner.
+    { const z = cam.zoom; this.fpsText.setScale(1 / z).setPosition(cam.width / 2 + (8 - cam.width / 2) / z, cam.height / 2 + (6 - cam.height / 2) / z); }
     const loop = this.game.loop;
     this.fpsText.setText(`rig sandbox  fps ${loop.actualFps.toFixed(0)}  ${this.slow ? 'SLOW ' : ''}${this.heavy ? 'HEAVY ' : ''}${this.views[0].twoHand ? '2H' : ''}`);
   }

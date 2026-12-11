@@ -10,6 +10,19 @@
     <div id="game"></div>
     <div id="hurt"></div>
 
+    <!-- Round flow overlays (ui.ts): kill dim, map-swap fade-in, SF announcer word, FIGHT pop, ROUNDS score circles. DOM keeps the text crisp. -->
+    <div id="dim"></div>
+    <div id="cut"></div>
+    <div id="roundend" aria-live="polite">
+      <div id="re-text"></div>
+      <div id="re-circles">
+        <div id="re-c0" class="re-c"><i class="re-fill"></i></div>
+        <div id="re-c1" class="re-c"><i class="re-fill"></i></div>
+      </div>
+    </div>
+    <div id="announce" aria-hidden="true"><span id="announce-word" class="ann-word"></span></div>
+    <div id="fight-pop" aria-hidden="true"><span class="ann-word fight">FIGHT!</span></div>
+
     <div id="hud" hidden>
       <!-- ROUNDS score (top left): one row per player, a dot per round to win. Picked-card chips (top right). -->
       <div id="score"><div id="score-0" class="dots p0"></div><div id="score-1" class="dots p1"></div></div>
