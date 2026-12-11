@@ -5,7 +5,8 @@
 // slides instead of jumping. Used by the browser (net/client.ts) and by the latency harness (server/test).
 import type { Stats } from '../sim/constants';
 import type { MapData } from '../sim/map';
-import { IDLE_INPUT, makeWorld, step } from '../sim/world';
+import { IDLE_INPUT, step } from '../sim/world';
+import { makeBattleWorld } from '../sim/fight-runner';
 import type { PlayerInput, SimEvent, World } from '../sim/world';
 import { applyWorld, crateStartOf, type WorldSnap } from './snapshot';
 import { quantize, unpackInput, type WireInput, packInput } from './protocol';
@@ -36,8 +37,8 @@ export class Predictor {
   readonly template: MapData;
   stats = { snaps: 0, replayed: 0, maxPending: 0, corrLocal: [] as number[], corrRemote: [] as number[], snapsLocal: 0, snapsRemote: 0 };
 
-  constructor(public you: 0 | 1, map: MapData, st: [Stats, Stats], seed: number) {
-    this.world = makeWorld(map, [{ ...st[0] }, { ...st[1] }], seed);
+  constructor(public you: 0 | 1, map: MapData, st: [Stats, Stats], seed: number, battleN = 1) {
+    this.world = makeBattleWorld(map, [{ ...st[0] }, { ...st[1] }], seed, battleN);
     // makeWorld clones the map, so `map` itself is the untouched template of the snapshot diff.
     this.template = map;
     this.crate0 = crateStartOf(this.world);

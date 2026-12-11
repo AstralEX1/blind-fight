@@ -1,20 +1,30 @@
-// One lobby = one room: two seats, the match flow and the authoritative 60 Hz fight.
-// Transport-free: a seat talks through `Conn`, so the same Room runs behind real WebSockets (server.ts) and
-// behind simulated links with latency and loss (test/harness.ts).
+// One lobby = one room: two seats, the 6-round match and the authoritative 60 Hz battles.
+// The match is the same `Match` (game/src/sim/match.ts) the bot game runs: six drafts in the fixed order, first to two
+// battles per round, seat-neutral ties, v2.1 card stats from Match.statsOf. The room holds a PublicLedger: it never
+// sees a Secret Build value (secret drafts reach it as "locked" with no value) and it never settles the match.
+// Transport-free: a seat talks through `Conn`, so the same Room runs behind real WebSockets (server.ts) and behind
+// simulated links with latency and loss (test/harness.ts).
 import { randomBytes, randomInt } from 'node:crypto';
-import { DT } from '../../game/src/sim/constants';
-import { IDLE_INPUT, makeWorld, step } from '../../game/src/sim/world';
+import { DT, TILE, type Stats } from '../../game/src/sim/constants';
+import { IDLE_INPUT, step } from '../../game/src/sim/world';
 import type { PlayerInput, SimEvent, World } from '../../game/src/sim/world';
 import type { MapData } from '../../game/src/sim/map';
+import type { WorldDef } from '../../game/src/sim/worlds';
 import { hopDistances } from '../../game/src/sim/nav';
-import { TILE } from '../../game/src/sim/constants';
-import { MatchFlow, type FightSetup } from '../../game/src/net/match';
-import { END_S, INTRO_S, PICK_S, RECONNECT_S, SNAP_EVERY, packInput, unpackInput, isWireInput } from '../../game/src/net/protocol';
-import type { ClientMsg, LobbyState, SeatInfo, ServerMsg, WireInput } from '../../game/src/net/protocol';
+import { Match } from '../../game/src/sim/match';
+import { battlePoints, makeBattleWorld } from '../../game/src/sim/fight-runner';
+import { LIVE_BATTLE_TIMEOUT_S } from '../../game/src/match-config';
+import { BattleTrack, PublicLedger } from '../../game/src/net/pvp';
+import { DRAFT_S, END_S, GO_S, INTRO_S, RECONNECT_S, SNAP_EVERY, packInput, unpackInput, isWireInput } from '../../game/src/net/protocol';
+import type { ClientMsg, LobbyState, Score, SeatInfo, ServerMsg, WireInput } from '../../game/src/net/protocol';
 import { crateStartOf, encodeWorld } from '../../game/src/net/snapshot';
 import { SnapDiffer } from '../../game/src/net/delta';
-import { KillTracker, buildReport, type FightReport } from '../../game/src/net/report';
+import { MAX_KILLS, battleWinner, buildReport, roundReport, type FightReport } from '../../game/src/net/report';
 import { verifyReportSig, boundIds } from '../../game/src/net/sign';
+
+type SecretKind = 'vulnerability' | 'mission' | 'intrigue';
+type Reveal = { picks: Partial<Record<SecretKind, number>>; salt: string };
+const SECRET_KINDS: SecretKind[] = ['vulnerability', 'mission', 'intrigue'];
 
 export interface Conn { send(m: ServerMsg): void; close(): void }
 
@@ -54,16 +64,32 @@ interface Seat {
 
 export interface RoomStats { ticks: number; stepMs: number; maxStepMs: number; starved: number; skipped: number; bytesOut: number; msgsOut: number }
 
-type Phase = 'waiting' | 'intro' | 'fight' | 'ending' | 'pick' | 'over';
+type Phase = 'waiting' | 'starting' | 'draft' | 'drafted' | 'intro' | 'fight' | 'ending' | 'between' | 'done' | 'over';
+
+interface Fight {
+  n: number; round: number; world: WorldDef; map: MapData; seed: number; stats: [Stats, Stats]; newWorld: boolean; worldN: number;
+  sim: World; template: MapData; crate0: Uint8Array; tick: number; deathTick: number; timedOut: boolean; ev: SimEvent[]; reachSent: unknown;
+}
+
+type Signed = FightReport & { sigs: [string | null, string | null] };
 
 export class Room {
   phase: Phase = 'waiting';
   seats: [Seat | null, Seat | null] = [null, null];
-  flow: MatchFlow | null = null;
-  fight: (FightSetup & { sim: World; template: MapData; crate0: Uint8Array; tick: number; deathTick: number; kills: KillTracker; ev: SimEvent[]; reachSent: unknown; report?: FightReport; sigs: [string | null, string | null] }) | null = null;
+  match: Match | null = null;
+  ledger = new PublicLedger();
+  track: BattleTrack | null = null;
+  fight: Fight | null = null;
   timer = 0;
-  pickFor: { loser: 0 | 1; options: string[] } | null = null;
-  reports: FightReport[] = [];
+  matchN = 0;
+  seed = 0;
+  /** Current draft: who locked, the public slots, who finished the reveal, the reported Curse rolls. */
+  draft = { locks: [false, false] as [boolean, boolean], picks: [undefined, undefined] as [number | null | undefined, number | null | undefined], goes: [false, false] as [boolean, boolean], curses: [null, null] as [[string, string] | null, [string, string] | null] };
+  battle: [number, number] = [0, 0];
+  roundBattles: number[] = [];
+  roundWords: number[] = [];
+  /** Round reports (the signed ones). */
+  reports: Signed[] = [];
   stats: RoomStats = { ticks: 0, stepMs: 0, maxStepMs: 0, starved: 0, skipped: 0, bytesOut: 0, msgsOut: 0 };
   createdAt = Date.now();
   lastActive = Date.now();
@@ -75,12 +101,19 @@ export class Room {
   snapEvery = SNAP_EVERY;
   /** Fixed seed for tests (harness): same match every run. */
   seedOverride: number | null = null;
-  /** EIP-712 domain fields used to verify report signatures (chain id, contract). */
-  /** The last fight's end message, resent to a seat that resumes before it saw it. */
+  /** Battle timeout in seconds (tests may shorten it). */
+  battleTimeoutS = LIVE_BATTLE_TIMEOUT_S;
+  /** The last battle's end message, resent to a seat that resumes before it saw it. */
   lastEnd: Extract<ServerMsg, { t: 'end' }> | null = null;
+  lastRound: Extract<ServerMsg, { t: 'round' }> | null = null;
   /** On-chain match id bound by the host ('' = not bound; reports are signed over the placeholder id). */
   boundId = '';
+  /** EIP-712 domain fields used to verify report signatures (chain id, contract). */
   domain = { chainId: 11155111, contract: '0x0000000000000000000000000000000000000000' };
+  private forfeitBy: 0 | 1 | null = null;
+  /** Secret-pick commitments per seat (hashes only) and the settlement reveals (accepted only after round 6). */
+  commits: [Partial<Record<SecretKind, string>>, Partial<Record<SecretKind, string>>] = [{}, {}];
+  reveals: [Reveal | null, Reveal | null] = [null, null];
 
   constructor(public code: string) {}
 
@@ -94,20 +127,20 @@ export class Room {
   // ---------- lobby ----------
 
   state(): LobbyState {
-    return this.phase === 'waiting' ? 'waiting' : this.phase === 'over' ? 'over' : 'playing';
+    return this.phase === 'waiting' ? 'waiting' : this.phase === 'over' || this.phase === 'done' ? 'over' : 'playing';
   }
 
   /** Adds a player. Returns the seat index or null when full. */
   addSeat(conn: Conn, name: string, look: unknown, addr: string | undefined): 0 | 1 | null {
+    if (this.phase !== 'waiting') return null;
     const i = this.seats[0] ? (this.seats[1] ? null : 1) : 0;
     if (i === null) return null;
     this.seats[i] = {
-      info: { name: clean(name), look, addr: typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr) ? addr : undefined, online: true },
+      info: { name: clean(name), look, addr: typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr) ? addr : undefined, online: true, ready: false },
       token: randomBytes(16).toString('hex'), conn, q: [], last: { ...IDLE_INPUT }, ack: 0, want: 1, calm: 0, over: 0, hungry: false, starveN: 0, silentT: 0, away: false,
       applied: [], sentApplied: 0, offlineT: 0, rematch: false, msgs: 0, differ: new SnapDiffer(),
     };
     this.broadcastLobby();
-    if (this.seats[0] && this.seats[1]) this.startMatch();
     return i;
   }
 
@@ -124,16 +157,29 @@ export class Room {
         s.q = [];
         this.sendLobby(i);
         this.broadcast({ t: 'peer', seat: i, online: true, graceS: 0 });
-        // a seat that dropped across a fight end still needs that fight's report to verify and sign it
-        if (this.lastEnd && this.phase !== 'fight' && this.phase !== 'intro') this.send(i, this.lastEnd);
-        // Bring the returning seat to the current state.
-        if (this.fight && (this.phase === 'intro' || this.phase === 'fight' || this.phase === 'ending')) this.sendFight(i, true);
-        if (this.phase === 'pick' && this.pickFor) this.send(i, { t: 'pick', seat: this.pickFor.loser, options: this.pickFor.options, deadlineS: Math.max(1, (PICK_S * HZ - this.timer) / HZ) });
-        if (this.phase === 'over' && this.flow?.winner != null) this.send(i, { t: 'over', winner: this.flow.winner, score: this.flow.score(), reason: 'won' });
+        this.sendState(i);
         return i;
       }
     }
     return null;
+  }
+
+  /** Brings a (returning) seat to the current state. */
+  private sendState(i: 0 | 1): void {
+    const m = this.match;
+    if (!m || this.phase === 'waiting') return;
+    this.send(i, { t: 'match', key: this.matchKey(), seed: this.seed, matchN: this.matchN });
+    // a seat that dropped across a battle end still needs that battle's report to verify it
+    if (this.lastEnd && this.phase !== 'fight' && this.phase !== 'intro') this.send(i, this.lastEnd);
+    if (this.lastRound) this.send(i, this.lastRound);
+    if (this.phase === 'draft' || this.phase === 'drafted') {
+      this.send(i, this.draftMsg(Math.max(1, ((this.phase === 'draft' ? DRAFT_S : GO_S) * HZ - this.timer) / HZ)));
+      this.send(i, { t: 'locked', round: m.round, seats: [...this.draft.locks] });
+      if (this.phase === 'drafted') this.send(i, this.draftedMsg());
+    }
+    if (this.fight && (this.phase === 'intro' || this.phase === 'fight' || this.phase === 'ending')) this.sendFight(i, true);
+    if (this.phase === 'done') { this.send(i, { t: 'done', wins: [m.wins[0], m.wins[1]] }); this.sendReveals(i); }
+    if (this.phase === 'over' && this.forfeitBy !== null) this.send(i, { t: 'over', winner: (1 - this.forfeitBy) as 0 | 1, score: this.score(), reason: 'forfeit' });
   }
 
   /** True if `conn` is the seat's current connection (a superseded socket's late messages are ignored). */
@@ -145,7 +191,12 @@ export class Room {
       if (s && s.conn === conn) {
         s.conn = null;
         s.info.online = false;
-        if (this.phase === 'waiting') { this.seats[i] = null; this.broadcastLobby(); return; }
+        if (this.phase === 'waiting') {
+          this.seats[i] = null;
+          for (const o of this.seats) if (o) o.info.ready = false;
+          this.broadcastLobby();
+          return;
+        }
         this.broadcast({ t: 'peer', seat: i, online: false, graceS: RECONNECT_S });
       }
     }
@@ -154,6 +205,8 @@ export class Room {
   empty(): boolean {
     return !this.seats.some((s) => s?.conn);
   }
+
+  matchKey(): string { return `${this.code}-${this.matchN}`; }
 
   // ---------- messages ----------
 
@@ -178,14 +231,30 @@ export class Room {
         if (s.q.length > MAX_QUEUE) s.q.splice(0, s.q.length - MAX_QUEUE);
         return;
       }
-      case 'pick': {
-        if (this.phase !== 'pick' || !this.pickFor || this.pickFor.loser !== seatIdx) return;
-        if (!this.pickFor.options.includes(m.card)) return;
-        this.applyPick(m.card);
+      case 'ready': {
+        if (this.phase !== 'waiting' || s.info.ready) return;
+        s.info.ready = true;
+        this.broadcastLobby();
+        if (this.seats[0]?.info.ready && this.seats[1]?.info.ready) this.startMatch();
         return;
       }
+      case 'lock': this.onLock(seatIdx, m.round, m.slot); return;
+      case 'commit': {
+        if (!this.match || !SECRET_KINDS.includes(m.kind) || typeof m.c !== 'string' || !/^0x[0-9a-f]{64}$/.test(m.c)) return;
+        if (!this.commits[seatIdx][m.kind]) this.commits[seatIdx][m.kind] = m.c;
+        return;
+      }
+      case 'reveal': {
+        if (this.phase !== 'done' || this.reveals[seatIdx] || typeof m.salt !== 'string' || m.salt.length > 64 || typeof m.picks !== 'object' || !m.picks) return;
+        const picks: Partial<Record<SecretKind, number>> = {};
+        for (const k of SECRET_KINDS) { const v = (m.picks as Record<string, unknown>)[k]; if (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 8) picks[k] = v as number; }
+        this.reveals[seatIdx] = { picks, salt: m.salt };
+        this.sendReveals();
+        return;
+      }
+      case 'go': this.onGo(seatIdx, m.round, m.curse); return;
       case 'rematch': {
-        if (this.phase !== 'over') return;
+        if (this.phase !== 'done') return;
         s.rematch = true;
         this.broadcast({ t: 'rematch', seats: [!!this.seats[0]?.rematch, !!this.seats[1]?.rematch] });
         if (this.seats[0]?.rematch && this.seats[1]?.rematch) this.startMatch();
@@ -193,15 +262,11 @@ export class Room {
       }
       case 'sign': {
         const rep = this.reports.find((r) => r.n === m.n);
-        const f = this.fight;
         if (!rep || typeof m.sig !== 'string') return;
-        const sigs = f && f.n === m.n ? f.sigs : null;
         const ok = s.info.addr ? verifyReportSig(rep, this.domain, m.sig, s.info.addr) : false;
         if (!ok) return;
-        if (sigs) sigs[seatIdx] = m.sig;
-        (rep as FightReport & { sigs?: [string | null, string | null] }).sigs ??= [null, null];
-        (rep as FightReport & { sigs: [string | null, string | null] }).sigs[seatIdx] = m.sig;
-        this.broadcast({ t: 'signed', n: m.n, sigs: (rep as FightReport & { sigs: [string | null, string | null] }).sigs });
+        rep.sigs[seatIdx] = m.sig;
+        this.broadcast({ t: 'signed', n: m.n, sigs: [...rep.sigs] });
         return;
       }
       case 'ping':
@@ -212,12 +277,12 @@ export class Room {
         if (seatIdx !== 0 || this.boundId || typeof m.id !== 'string' || !/^[0-9]{1,78}$/.test(m.id)) return;
         this.boundId = m.id;
         boundIds.set(this.code, BigInt(m.id));
-        for (const r of this.reports) (r as FightReport & { sigs?: unknown }).sigs = [null, null];
-        if (this.fight) this.fight.sigs = [null, null];
+        for (const r of this.reports) r.sigs = [null, null];
         this.broadcast({ t: 'bound', id: m.id });
         return;
       }
       case 'leave':
+        if (this.phase === 'waiting') { this.seats[seatIdx] = null; for (const o of this.seats) if (o) o.info.ready = false; this.broadcastLobby(); return; }
         this.forfeit(seatIdx);
         return;
     }
@@ -230,30 +295,143 @@ export class Room {
     // a rematch is a new on-chain match: it needs a new bind
     this.boundId = '';
     this.lastEnd = null;
+    this.lastRound = null;
+    this.forfeitBy = null;
     boundIds.delete(this.code);
-    this.flow = new MatchFlow(this.seedOverride ?? randomInt(2 ** 31));
+    this.matchN++;
+    this.seed = this.seedOverride ?? randomInt(2 ** 31);
+    this.ledger = new PublicLedger();
+    this.track = new BattleTrack(this.seed);
     this.reports = [];
+    this.commits = [{}, {}];
+    this.reveals = [null, null];
+    this.battle = [0, 0];
+    this.roundBattles = [];
+    this.roundWords = [];
+    this.fight = null;
+    this.match = null;
+    this.phase = 'starting';
     this.broadcastLobby();
-    this.startFight();
+    this.broadcast({ t: 'match', key: this.matchKey(), seed: this.seed, matchN: this.matchN });
+    const n = this.matchN;
+    void Match.create({ seed: this.seed, ledger: this.ledger, bots: [false, false], remote: [0, 1] }).then((m) => {
+      if (this.matchN !== n || this.phase !== 'starting') return;
+      this.match = m;
+      this.openDraft();
+    });
   }
 
-  private startFight(): void {
-    const setup = this.flow!.nextFight();
-    const world = makeWorld(setup.map, setup.stats, setup.seed);
+  private draftMsg(deadlineS: number): Extract<ServerMsg, { t: 'draft' }> {
+    const m = this.match!;
+    return { t: 'draft', round: m.round, category: m.category, shown: m.shown(), deadlineS };
+  }
+  private isPublic(): boolean {
+    const c = this.match!.category;
+    return c === 'upgrade' || c === 'curse';
+  }
+  private draftedMsg(): Extract<ServerMsg, { t: 'drafted' }> {
+    const p = this.draft.picks;
+    return { t: 'drafted', round: this.match!.round, picks: this.isPublic() ? [p[0] ?? null, p[1] ?? null] : null };
+  }
+
+  private openDraft(): void {
+    this.phase = 'draft';
+    this.timer = 0;
+    this.draft = { locks: [false, false], picks: [undefined, undefined], goes: [false, false], curses: [null, null] };
+    this.broadcast(this.draftMsg(DRAFT_S));
+  }
+
+  private onLock(seat: 0 | 1, round: number, slot: number | null | undefined): void {
+    const m = this.match;
+    if (!m || this.phase !== 'draft' || round !== m.round || this.draft.locks[seat]) return;
+    const n = m.shown().length;
+    const cat = m.category;
+    if (cat === 'upgrade') {
+      if (slot !== null && !(Number.isInteger(slot) && (slot as number) >= 0 && (slot as number) < n)) return;
+      this.draft.picks[seat] = slot ?? null;
+    } else if (cat === 'curse') {
+      if (!(Number.isInteger(slot) && (slot as number) >= 0 && (slot as number) < n)) return;
+      this.draft.picks[seat] = slot as number;
+    } // a secret draft keeps no value even if one was sent
+    this.draft.locks[seat] = true;
+    this.broadcast({ t: 'locked', round, seats: [...this.draft.locks] });
+    if (this.draft.locks[0] && this.draft.locks[1]) {
+      this.phase = 'drafted';
+      this.timer = 0;
+      this.broadcast(this.draftedMsg());
+    }
+  }
+
+  private onGo(seat: 0 | 1, round: number, curse: [string, string] | undefined): void {
+    const m = this.match;
+    if (!m || this.phase !== 'drafted' || round !== m.round || this.draft.goes[seat]) return;
+    if (m.category === 'curse') {
+      const shown = m.shown();
+      const valid = Array.isArray(curse) && curse.length === 2 && ([0, 1] as const).every((s) => shown.includes(curse[s]) && curse[s] !== shown[this.draft.picks[s] as number]);
+      if (!valid) return; // the Curse round needs the ledger's roll
+      this.draft.curses[seat] = [curse![0], curse![1]];
+    }
+    this.draft.goes[seat] = true;
+    if (this.draft.goes[0] && this.draft.goes[1]) this.closeDraft();
+  }
+
+  private closeDraft(): void {
+    const m = this.match!;
+    if (m.category === 'curse') {
+      const [a, b] = this.draft.curses;
+      const c = a ?? b;
+      if (!c) { this.forfeit(this.draft.goes[0] ? 1 : 0); return; }
+      if (a && b && a.join() !== b.join()) console.warn(`[room ${this.code}] the two clients reported different Curse rolls; using seat A's`);
+      this.ledger.curse = c;
+    }
+    this.phase = 'between';
+    const picks: [number | null | undefined, number | null | undefined] = m.category === 'upgrade' ? [this.draft.picks[0] ?? null, this.draft.picks[1] ?? null] : [undefined, undefined];
+    const n = this.matchN;
+    void m.draft(picks).then(() => { if (this.matchN === n && this.phase === 'between') this.startBattle(); })
+      .catch((err) => console.error(`[room ${this.code}] draft failed`, err));
+  }
+
+  /** Settlement exchange: once both seats revealed, each gets the OTHER seat's reveal and commitments. */
+  private sendReveals(only?: 0 | 1): void {
+    const [a, b] = this.reveals;
+    if (!a || !b) return;
+    for (const i of [0, 1] as const) {
+      if (only !== undefined && only !== i) continue;
+      const o = (1 - i) as 0 | 1;
+      this.send(i, { t: 'reveal', picks: this.reveals[o]!.picks, salt: this.reveals[o]!.salt, commits: { ...this.commits[o] } });
+    }
+  }
+
+  score(): Score {
+    const w = this.match?.wins ?? [0, 0];
+    return { rounds: [w[0], w[1]], battle: [...this.battle] };
+  }
+
+  private startBattle(): void {
+    const m = this.match!;
+    const n = m.nextBattleNumber;
+    const t = this.track!.battle(n);
+    const stats: [Stats, Stats] = [m.statsOf(0), m.statsOf(1)];
+    const world = makeBattleWorld(t.map, [structuredClone(stats[0]), structuredClone(stats[1])], t.seed, n);
     // Warm the drop-reach cache during the intro (an 18 ms BFS per spawn would otherwise land inside a fight tick).
-    for (const sp of setup.map.spawns) hopDistances(world.map, Math.floor(sp.x / TILE), Math.floor(sp.y / TILE));
-    this.fight = { ...setup, sim: world, template: setup.map, crate0: crateStartOf(world), tick: 0, deathTick: -1, kills: new KillTracker(), ev: [], reachSent: null, sigs: [null, null] };
+    for (const sp of t.map.spawns) hopDistances(world.map, Math.floor(sp.x / TILE), Math.floor(sp.y / TILE));
+    this.fight = { n, round: m.round, world: t.world, map: t.map, seed: t.seed, stats, newWorld: t.newWorld, worldN: t.worldN, sim: world, template: t.map, crate0: crateStartOf(world), tick: 0, deathTick: -1, timedOut: false, ev: [], reachSent: null };
     for (const s of this.seats) if (s) { s.q = []; s.ack = 0; s.last = { ...IDLE_INPUT }; s.hungry = false; s.over = 0; s.applied = []; s.sentApplied = 0; s.differ.reset(); s.silentT = 0; }
     this.phase = 'intro';
     this.timer = 0;
     for (const i of [0, 1] as const) this.sendFight(i, false);
   }
 
+  private cards(): [string[], string[]] {
+    const m = this.match!;
+    return [0, 1].map((s) => [...m.upgrades[s], ...(m.curse[s] ? [m.curse[s] as string] : [])]) as [string[], string[]];
+  }
+
   private sendFight(i: 0 | 1, resume: boolean): void {
     const f = this.fight!;
     this.send(i, {
-      t: 'fight', n: f.n, worldId: f.world.id, map: f.map.name, seed: f.seed, stats: f.stats,
-      cards: [[...this.flow!.picked[0]], [...this.flow!.picked[1]]], score: this.flow!.score(), introS: resume ? 0 : INTRO_S,
+      t: 'fight', n: f.n, round: f.round, worldId: f.world.id, map: f.map.name, seed: f.seed, stats: f.stats,
+      cards: this.cards(), score: this.score(), introS: resume ? 0 : INTRO_S,
       newWorld: f.newWorld, worldN: f.worldN, ...(resume ? { at: this.seats[i]!.applied.length } : {}),
     });
     if (resume) {
@@ -266,30 +444,21 @@ export class Room {
     }
   }
 
-  private applyPick(card: string): void {
-    const p = this.pickFor!;
-    this.flow!.give(p.loser, card);
-    this.broadcast({ t: 'picked', seat: p.loser, card });
-    this.pickFor = null;
-    this.startFight();
-  }
-
   private forfeit(loser: 0 | 1): void {
-    if (this.phase === 'over' || this.phase === 'waiting' || !this.flow) return;
-    const winner = (1 - loser) as 0 | 1;
-    this.flow.winner = winner;
+    if (this.phase === 'over' || this.phase === 'done' || this.phase === 'waiting') return;
+    this.forfeitBy = loser;
     this.phase = 'over';
-    this.broadcast({ t: 'over', winner, score: this.flow.score(), reason: 'forfeit' });
+    this.broadcast({ t: 'over', winner: (1 - loser) as 0 | 1, score: this.score(), reason: 'forfeit' });
   }
 
   // ---------- 60 Hz ----------
 
   tick(): void {
-    // Reconnect grace: a fight freezes while a seat is offline; after RECONNECT_S the other seat wins.
+    // Reconnect grace: the match freezes while a seat is offline; after RECONNECT_S the other seat wins.
     let offline = false;
     for (const i of [0, 1] as const) {
       const s = this.seats[i];
-      if (s && (!s.conn || s.away) && this.phase !== 'waiting' && this.phase !== 'over') {
+      if (s && (!s.conn || s.away) && this.phase !== 'waiting' && this.phase !== 'over' && this.phase !== 'done') {
         offline = true;
         if (++s.offlineT > RECONNECT_S * HZ) { this.forfeit(i); return; }
       }
@@ -304,10 +473,16 @@ export class Room {
         }
       }
     }
-    this.timer++;
+    if (!offline) this.timer++;
     if (this.phase === 'intro' && this.timer >= INTRO_S * HZ) { this.phase = 'fight'; this.timer = 0; }
     else if (this.phase === 'fight' || this.phase === 'ending') this.stepFight();
-    else if (this.phase === 'pick' && this.pickFor && this.timer >= PICK_S * HZ) this.applyPick(this.pickFor.options[0]);
+    else if (this.phase === 'draft' && this.timer >= DRAFT_S * HZ) this.forfeit(this.draft.locks[0] ? 1 : 0);
+    else if (this.phase === 'drafted' && this.timer >= GO_S * HZ) {
+      const late = ([0, 1] as const).find((s) => !this.draft.goes[s]);
+      const curseKnown = this.draft.curses[0] || this.draft.curses[1];
+      if (this.match!.category === 'curse' && !curseKnown && late !== undefined) this.forfeit(late);
+      else this.closeDraft();
+    }
   }
 
   private takeInput(s: Seat, idx: 0 | 1): PlayerInput {
@@ -350,12 +525,13 @@ export class Room {
     this.seats[1]!.applied.push(packInput(ins[1]));
     const ev = step(f.sim, ins);
     f.tick++;
-    f.kills.observe(f.sim, f.tick, ev);
     if (ev.length) f.ev.push(...ev);
     const ms = performance.now() - t0;
     this.stats.ticks++; this.stats.stepMs += ms; if (ms > this.stats.maxStepMs) this.stats.maxStepMs = ms;
     if (f.deathTick < 0 && f.sim.players.some((p) => !p.alive)) { f.deathTick = f.tick; this.phase = 'ending'; }
     if (f.tick % this.snapEvery === 0) this.snapshot();
+    // No kill within the battle timeout: the battle ends now (more HP wins, a tie scores nothing and is replayed).
+    if (this.phase === 'fight' && f.tick >= Math.round(this.battleTimeoutS * HZ)) { f.timedOut = true; this.finishFight(); return; }
     if (this.phase === 'ending' && f.tick - f.deathTick >= END_S * HZ) this.finishFight();
   }
 
@@ -384,23 +560,41 @@ export class Room {
 
   private finishFight(): void {
     const f = this.fight!;
+    const m = this.match!;
     if (f.tick % this.snapEvery !== 0) this.snapshot(); // the last ticks' inputs must reach both logs before `end`
-    const report = buildReport(this.code, f.n, f.sim, f.tick, f.kills.kills, f.template, f.crate0);
-    f.report = report;
-    this.reports.push(report);
-    const next = this.flow!.endFight(report.winner);
-    this.lastEnd = { t: 'end', n: f.n, winner: report.winner, k: f.tick, score: this.flow!.score(), report, log: [this.seats[0]!.applied, this.seats[1]!.applied] };
-    this.broadcast(this.lastEnd);
+    const points = battlePoints(f.sim);
+    const winner = battleWinner(points);
+    const report = buildReport(this.code, f.n, f.sim, f.tick, f.template, f.crate0, winner);
+    const records = f.sim.kills.map((r) => ({ ...r }));
+    this.roundBattles.push(f.n);
+    this.roundWords.push(...report.kills);
+    this.phase = 'between';
     this.timer = 0;
-    if (next.kind === 'next') this.startFight();
-    else if (next.kind === 'pick') {
-      this.phase = 'pick';
-      this.pickFor = { loser: next.loser, options: next.options };
-      this.broadcast({ t: 'pick', seat: next.loser, options: next.options, deadlineS: PICK_S });
-    } else {
-      this.phase = 'over';
-      this.broadcast({ t: 'over', winner: next.winner, score: this.flow!.score(), reason: 'won' });
-    }
+    const n = this.matchN;
+    void m.recordBattle({ records, points }).then((roundWinner) => {
+      if (this.matchN !== n || this.phase !== 'between') return;
+      if (roundWinner === null) { this.battle[0] += points[0]; this.battle[1] += points[1]; }
+      else this.battle = [0, 0];
+      this.lastEnd = { t: 'end', n: f.n, round: f.round, winner, points, timeout: f.timedOut, records, k: f.tick, score: this.score(), report, log: [this.seats[0]!.applied, this.seats[1]!.applied] };
+      this.broadcast(this.lastEnd);
+      if (roundWinner === null) { this.startBattle(); return; }
+      let words = this.roundWords;
+      if (words.length > MAX_KILLS) { console.warn(`[room ${this.code}] round ${f.round}: ${words.length} kill words, cut to ${MAX_KILLS}`); words = words.slice(0, MAX_KILLS); }
+      const rep: Signed = { ...roundReport(this.code, f.round, roundWinner, words), sigs: [null, null] };
+      this.reports.push(rep);
+      this.lastRound = { t: 'round', round: f.round, winner: roundWinner, wins: [m.wins[0], m.wins[1]], battles: [...this.roundBattles], report: roundReport(this.code, f.round, roundWinner, words) };
+      this.broadcast(this.lastRound);
+      this.roundBattles = [];
+      this.roundWords = [];
+      if (m.phase === 'settle') {
+        // The room never names the match winner: the ledger settles it from the secret cards.
+        this.phase = 'done';
+        this.broadcast({ t: 'done', wins: [m.wins[0], m.wins[1]] });
+        return;
+      }
+      this.track!.nextRound();
+      this.openDraft();
+    }).catch((err) => console.error(`[room ${this.code}] battle booking failed`, err));
   }
 
   // ---------- send ----------

@@ -1,21 +1,21 @@
 // BLIND FIGHT PvP game server: lobbies by link, authoritative 60 Hz fights, plain `ws` over HTTP(S).
 // Run: PORT=8787 npx tsx src/server.ts   (serves ../game/dist too when it exists, for a one-port deploy)
 import http from 'node:http';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { DT } from '../../game/src/sim/constants';
 import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
-import { RULES } from '../../game/src/net/match';
 import { Room, type Conn } from './room';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../game/dist');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
-// Test only: shorter matches for browser runs (the client's score UI reads the server's Score, not RULES).
-if (process.env.ROUNDS_TO_WIN) RULES.roundsToWin = Math.max(1, Number(process.env.ROUNDS_TO_WIN) | 0);
+// Test only: a shorter battle timeout for browser runs (the server stays authoritative; clients read its `end`).
+const BATTLE_TIMEOUT_S = Number(process.env.BATTLE_TIMEOUT_S ?? 0);
 const rooms = new Map<string, Room>();
 let bytesOut = 0, bytesIn = 0, maxTickMs = 0, tickMsSum = 0, ticks = 0;
 
@@ -85,6 +85,7 @@ wss.on('connection', (ws) => {
         let code = Room.newCode();
         while (rooms.has(code)) code = Room.newCode();
         room = new Room(code);
+        if (BATTLE_TIMEOUT_S > 0) room.battleTimeoutS = BATTLE_TIMEOUT_S;
         rooms.set(code, room);
         seat = room.addSeat(conn, m.name, m.look, m.addr);
       } else if (m.t === 'join') {
@@ -146,4 +147,11 @@ setInterval(() => {
   }
 }, 30e3);
 
-server.listen(PORT, HOST, () => console.log(`blind-fight server on http://${HOST}:${PORT} (ws path /ws)`));
+server.listen(PORT, HOST, () => {
+  console.log(`blind-fight server on http://${HOST}:${PORT} (ws path /ws)`);
+  for (const ip of lanIps()) console.log(`  LAN: http://${ip}:${PORT}  ws://${ip}:${PORT}/ws`);
+});
+
+function lanIps(): string[] {
+  return Object.values(os.networkInterfaces()).flat().filter((a): a is os.NetworkInterfaceInfo => !!a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
+}

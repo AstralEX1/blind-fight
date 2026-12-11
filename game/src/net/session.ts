@@ -1,40 +1,47 @@
-// Client side of a PvP match, transport-free: lobby state, fight prediction, report check and signing.
+// Client side of a PvP match, transport-free: lobby state, draft relay, battle prediction, report check and signing.
 // The browser wraps it with a WebSocket (net/client.ts); the latency harness drives the same class over
 // simulated links, so the numbers in PROOF.md come from this exact code.
 import { DT } from '../sim/constants';
 import type { PlayerInput, SimEvent } from '../sim/world';
-import { mapOf } from './match';
+import { step } from '../sim/world';
+import { battlePoints, makeBattleWorld } from '../sim/fight-runner';
+import type { KillRecord } from '../sim/killfacts';
+import { mapOf } from './pvp';
 import { Predictor } from './predictor';
-import { INPUT_BATCH } from './protocol';
-import type { ClientMsg, Score, SeatInfo, ServerMsg, WireInput } from './protocol';
-import { KillTracker, buildReport, sameReport, type FightReport } from './report';
+import { INPUT_BATCH, unpackInput } from './protocol';
+import type { ClientMsg, DraftCat, Score, SeatInfo, ServerMsg, WireInput } from './protocol';
+import { buildReport, sameReport, type FightReport } from './report';
 import { boundIds, signReport } from './sign';
 import { crateStartOf, type WorldSnap } from './snapshot';
 import { mergeSnap } from './delta';
-import { makeWorld, step } from '../sim/world';
-import { unpackInput } from './protocol';
 import type { Stats } from '../sim/constants';
 import type { MapData } from '../sim/map';
 
 /** Event kinds caused by the local player that the client shows from its own prediction (instant feedback). */
 const LOCAL_KINDS = new Set(['shot', 'throw', 'jump', 'land', 'reload', 'block']);
 
-export type SessionPhase = 'idle' | 'lobby' | 'intro' | 'fight' | 'ending' | 'pick' | 'over' | 'error';
+export type SessionPhase = 'idle' | 'lobby' | 'draft' | 'intro' | 'fight' | 'ending' | 'done' | 'over' | 'error';
 
-export interface FightInfo { introS: number; n: number; worldId: string; map: MapData; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; newWorld: boolean; worldN: number }
+export interface FightInfo { introS: number; n: number; round: number; worldId: string; map: MapData; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; newWorld: boolean; worldN: number }
+export interface BattleEnd { n: number; round: number; winner: 0 | 1; points: [number, number]; timeout: boolean; records: KillRecord[]; score: Score }
 
-interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], WireInput[]]; k: number; w: ReturnType<typeof makeWorld>; crate0: Uint8Array; kt: KillTracker; sent: Set<string>; from: number }
+interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], WireInput[]]; k: number; w: ReturnType<typeof makeBattleWorld>; crate0: Uint8Array; sent: Set<string>; from: number }
 /** Provenance key of a wire input: everything except the jump edge (the server clears it on a held repeat and ORs
  *  it into a merged double step). */
 const provKey = (w: WireInput): string => `${w[0]},${w[1] & ~2},${w[2]}`;
 
 export interface SessionHooks {
   lobby?(code: string, seat: 0 | 1, seats: [SeatInfo | null, SeatInfo | null]): void;
+  /** A new match starts (also resent on resume). */
+  match?(key: string, seed: number, matchN: number): void;
+  draft?(round: number, category: DraftCat, shown: string[], deadlineS: number): void;
+  locked?(round: number, seats: [boolean, boolean]): void;
+  drafted?(round: number, picks: [number | null, number | null] | null): void;
   fight?(f: FightInfo, score: Score, resume: boolean): void;
-  end?(winner: 0 | 1, score: Score, report: FightReport): void;
-  pick?(seat: 0 | 1, options: string[], deadlineS: number): void;
-  picked?(seat: 0 | 1, card: string): void;
-  over?(winner: 0 | 1, score: Score, reason: 'won' | 'forfeit'): void;
+  end?(e: BattleEnd, report: FightReport): void;
+  round?(round: number, winner: 0 | 1, wins: [number, number]): void;
+  done?(wins: [number, number]): void;
+  over?(winner: 0 | 1, score: Score, reason: 'forfeit'): void;
   peer?(seat: 0 | 1, online: boolean, graceS: number): void;
   rematch?(seats: [boolean, boolean]): void;
   verified?(n: number, ok: boolean): void;
@@ -53,6 +60,7 @@ export class NetSession {
   fight: FightInfo | null = null;
   pred: Predictor | null = null;
   score: Score = { rounds: [0, 0], battle: [0, 0] };
+  matchKey = '';
   /** RTT estimate (ms), EWMA of ping/pong. */
   rtt = 0;
   rttSamples: number[] = [];
@@ -63,7 +71,7 @@ export class NetSession {
   private batchSeq = 0;
   private serverEv: SimEvent[] = [];
   private replay: ReplayJob | null = null;
-  private reports = new Map<number, FightReport>();
+  private replayQ: ReplayJob[] = [];
   private lastPing = 0;
   private jumpLatch = false;
   /** Inputs per message (1 = send every tick). */
@@ -75,14 +83,16 @@ export class NetSession {
   corr = { local: [] as number[], remote: [] as number[] };
   verifiedOk = 0;
   verifiedBad = 0;
-  /** Reports this client verified by replay (this match), and the bound on-chain id. */
+  /** Round reports this client verified and signed (this match). */
   mine: FightReport[] = [];
-  /** Fights whose report this client already checked; provenance keys of the inputs it sent this fight. */
+  /** Battles this client verified by replay: kill words and points. */
+  private battles = new Map<number, { kills: number[]; points: [number, number] }>();
   private checked = new Set<number>();
+  private pendingRounds: Extract<ServerMsg, { t: 'round' }>[] = [];
   private sentKeys = new Set<string>();
   private provFrom = 0;
   boundId = '';
-  /** Why a report failed to verify (diagnostics; small, one entry per bad fight). */
+  /** Why a report failed to verify (diagnostics; small, one entry per bad battle or round). */
   badInfo: { n: number; why: string; mine?: string; server?: string }[] = [];
 
   constructor(
@@ -103,7 +113,10 @@ export class NetSession {
   resume(): void {
     if (this.code && this.token) this.send({ t: 'resume', code: this.code, token: this.token });
   }
-  pick(card: string): void { this.send({ t: 'pick', card }); }
+  ready(): void { this.send({ t: 'ready' }); }
+  /** Lock in the draft of `round`. `slot` only for a public draft (Upgrade, Curse ban): a secret pick never goes here. */
+  lock(round: number, slot?: number | null): void { this.send(slot === undefined ? { t: 'lock', round } : { t: 'lock', round, slot }); }
+  go(round: number, curse?: [string, string]): void { this.send(curse ? { t: 'go', round, curse } : { t: 'go', round }); }
   rematch(): void { this.send({ t: 'rematch' }); }
   /** After the app verified on chain that match `id` seats [seat 0 addr, seat 1 addr]: sign every verified report over it. */
   confirmBinding(id: bigint): void {
@@ -122,16 +135,29 @@ export class NetSession {
         if (this.phase === 'idle' || this.phase === 'lobby') this.phase = 'lobby';
         this.hooks.lobby?.(m.code, m.seat, m.seats);
         break;
+      case 'match':
+        if (m.key !== this.matchKey) {
+          this.matchKey = m.key;
+          this.mine = []; this.battles.clear(); this.checked.clear(); this.pendingRounds = []; this.replay = null; this.replayQ = [];
+          this.boundId = ''; boundIds.delete(this.code);
+          this.fight = null; this.pred = null;
+          this.score = { rounds: [0, 0], battle: [0, 0] };
+        }
+        this.phase = 'draft';
+        this.hooks.match?.(m.key, m.seed, m.matchN);
+        break;
+      case 'draft': this.phase = 'draft'; this.hooks.draft?.(m.round, m.category, m.shown, m.deadlineS); break;
+      case 'locked': this.hooks.locked?.(m.round, m.seats); break;
+      case 'drafted': this.hooks.drafted?.(m.round, m.picks); break;
       case 'fight': {
         const map = mapOf(m.worldId, m.map);
         if (!map) { this.phase = 'error'; this.hooks.error?.('bad-map', `unknown map ${m.map}`); return; }
         const resume = this.fight?.n === m.n;
-        if (m.n === 1 && !resume) { this.mine = []; this.checked.clear(); this.boundId = ''; boundIds.delete(this.code); }
         // A resume in the same session keeps the keys. A fresh session (page reload) never saw its earlier
         // inputs, so the provenance check starts at the resume tick; a new fight starts a new set.
         if (!resume) { this.sentKeys = new Set(); this.provFrom = m.at ?? 0; }
-        this.fight = { introS: m.introS, n: m.n, worldId: m.worldId, map, seed: m.seed, stats: m.stats, cards: m.cards, newWorld: m.newWorld, worldN: m.worldN };
-        this.pred = new Predictor(this.you, map, m.stats, m.seed);
+        this.fight = { introS: m.introS, n: m.n, round: m.round, worldId: m.worldId, map, seed: m.seed, stats: m.stats, cards: m.cards, newWorld: m.newWorld, worldN: m.worldN };
+        this.pred = new Predictor(this.you, map, m.stats, m.seed, m.n);
         this.score = m.score;
         this.acc = 0;
         this.batch = [];
@@ -157,23 +183,27 @@ export class NetSession {
         if (this.phase === 'intro') this.phase = 'fight';
         break;
       }
-      case 'end':
-        if (this.checked.has(m.n) || this.replay?.rep.n === m.n) break; // a resent end (after a resume)
+      case 'end': {
+        if (this.checked.has(m.n)) break; // a resent end (after a resume)
+        this.checked.add(m.n);
         this.score = m.score;
         if (this.phase === 'fight' || this.phase === 'intro') this.phase = 'ending';
-        this.reports.set(m.n, m.report);
-        if (this.pred && this.fight && m.report.n === this.fight.n) {
-          this.drainReplay();
-          this.checked.add(m.n);
-          const w = makeWorld(this.fight.map, [{ ...this.fight.stats[0] }, { ...this.fight.stats[1] }], this.fight.seed);
+        if (this.fight && m.report.n === this.fight.n) {
+          const w = makeBattleWorld(this.fight.map, [{ ...this.fight.stats[0] }, { ...this.fight.stats[1] }], this.fight.seed, this.fight.n);
           // The server's full log is the input of the check; the snapshot-built log is the fallback.
-          const log = m.log && m.log[0].length >= m.report.ticks ? m.log : this.pred.log;
-          this.replay = { rep: m.report, fight: this.fight, log, k: 0, w, crate0: crateStartOf(w), kt: new KillTracker(), sent: this.sentKeys, from: this.provFrom };
-        }
-        this.hooks.end?.(m.winner, m.score, m.report);
+          const log = m.log && m.log[0].length >= m.report.ticks ? m.log : this.pred!.log;
+          this.replayQ.push({ rep: m.report, fight: this.fight, log, k: 0, w, crate0: crateStartOf(w), sent: this.sentKeys, from: this.provFrom });
+        } else this.badInfo.push({ n: m.n, why: 'no fight to replay (joined late)' });
+        this.hooks.end?.({ n: m.n, round: m.round, winner: m.winner, points: m.points, timeout: m.timeout, records: m.records, score: m.score }, m.report);
         break;
-      case 'pick': this.phase = 'pick'; this.hooks.pick?.(m.seat, m.options, m.deadlineS); break;
-      case 'picked': this.hooks.picked?.(m.seat, m.card); break;
+      }
+      case 'round':
+        if (!this.pendingRounds.some((r) => r.round === m.round) && !this.mine.some((r) => r.n === m.round)) this.pendingRounds.push(m);
+        this.score = { rounds: m.wins, battle: [0, 0] };
+        this.trySignRounds();
+        this.hooks.round?.(m.round, m.winner, m.wins);
+        break;
+      case 'done': this.phase = 'done'; this.hooks.done?.(m.wins); break;
       case 'over': this.phase = 'over'; this.score = m.score; this.hooks.over?.(m.winner, m.score, m.reason); break;
       case 'peer': if (this.seats[m.seat]) this.seats[m.seat]!.online = m.online; this.hooks.peer?.(m.seat, m.online, m.graceS); break;
       case 'rematch': this.hooks.rematch?.(m.seats); break;
@@ -242,37 +272,59 @@ export class NetSession {
     this.batch = [];
   }
 
-  /** Incremental replay of the finished fight (budget ticks per call), then compare and sign. */
+  /** Incremental replay of finished battles (budget ticks per call), then compare; round reports are signed after. */
   private runReplay(budget: number): void {
-    const j = this.replay;
-    if (!j) return;
-    const { rep, log } = j;
-    if (log[0].length < rep.ticks || log[1].length < rep.ticks) {
-      // The input log is incomplete (should not happen over TCP): refuse to sign.
-      this.badInfo.push({ n: rep.n, why: `short log ${log[0].length}/${log[1].length} of ${rep.ticks}` });
-      this.replay = null; this.verifiedBad++; this.hooks.verified?.(rep.n, false); return;
+    while (budget > 0) {
+      if (!this.replay) this.replay = this.replayQ.shift() ?? null;
+      const j = this.replay;
+      if (!j) return;
+      const { rep, log } = j;
+      if (log[0].length < rep.ticks || log[1].length < rep.ticks) {
+        // The input log is incomplete (should not happen over TCP): refuse to sign.
+        this.badInfo.push({ n: rep.n, why: `short log ${log[0].length}/${log[1].length} of ${rep.ticks}` });
+        this.replay = null; this.verifiedBad++; this.hooks.verified?.(rep.n, false); continue;
+      }
+      const end = Math.min(rep.ticks, j.k + budget);
+      budget -= end - j.k;
+      for (; j.k < end; j.k++) step(j.w, [unpackInput(log[0][j.k]), unpackInput(log[1][j.k])]);
+      if (j.k < rep.ticks) return;
+      this.replay = null;
+      const points = battlePoints(j.w);
+      const mine = buildReport(rep.match, rep.n, j.w, rep.ticks, j.fight.map, j.crate0, rep.winner);
+      // Provenance: every input the server applied for MY seat must be one I sent, or idle (starved seat).
+      // This catches a server that moves, fires or blocks for me; it cannot catch delayed or withheld inputs.
+      let foreign = 0;
+      if (j.sent.size) for (let k = j.from; k < rep.ticks; k++) {
+        const w = j.log[this.you][k];
+        if (!j.sent.has(provKey(w)) && !(w[0] === 0 && (w[1] & ~2) === 0)) foreign++;
+      }
+      const same = sameReport(mine, rep) && rep.winner === (points[1] > points[0] ? 1 : 0);
+      const ok = same && foreign === 0;
+      if (ok) { this.verifiedOk++; this.battles.set(rep.n, { kills: mine.kills, points }); }
+      else { this.verifiedBad++; this.badInfo.push(same ? { n: rep.n, why: `foreign inputs ${foreign}` } : { n: rep.n, why: 'differs', mine: JSON.stringify(mine), server: JSON.stringify(rep) }); }
+      this.hooks.verified?.(rep.n, ok);
+      this.trySignRounds();
     }
-    const end = Math.min(rep.ticks, j.k + budget);
-    for (; j.k < end; j.k++) {
-      const ev = step(j.w, [unpackInput(log[0][j.k]), unpackInput(log[1][j.k])]);
-      j.kt.observe(j.w, j.k + 1, ev);
+  }
+
+  /** Sign a round report once every battle it covers is verified here and it matches them (kill words and winner). */
+  private trySignRounds(): void {
+    for (const r of [...this.pendingRounds]) {
+      if (!r.battles.every((n) => this.battles.has(n))) continue;
+      this.pendingRounds = this.pendingRounds.filter((x) => x !== r);
+      const words = r.battles.flatMap((n) => this.battles.get(n)!.kills);
+      const pts: [number, number] = [0, 0];
+      let first: 0 | 1 | null = null;
+      for (const n of r.battles) {
+        const p = this.battles.get(n)!.points;
+        for (const s of [0, 1] as const) { pts[s] += p[s]; if (p[s] > 0 && first === null) first = s; }
+      }
+      const winner: 0 | 1 = pts[0] === pts[1] ? (first ?? 0) : pts[0] > pts[1] ? 0 : 1;
+      const ok = words.join() === r.report.kills.join() && winner === r.report.winner && r.report.n === r.round && r.report.match === this.code;
+      if (!ok) { this.badInfo.push({ n: r.round, why: 'round report differs', mine: JSON.stringify({ words, winner }), server: JSON.stringify(r.report) }); continue; }
+      this.mine.push(r.report);
+      this.signOne(r.report);
     }
-    if (j.k < rep.ticks) return;
-    this.replay = null;
-    const mine = buildReport(rep.match, rep.n, j.w, rep.ticks, j.kt.kills, j.fight.map, j.crate0);
-    // Provenance: every input the server applied for MY seat must be one I sent, or idle (starved seat).
-    // This catches a server that moves, fires or blocks for me; it cannot catch delayed or withheld inputs.
-    let foreign = 0;
-    if (j.sent.size) for (let k = j.from; k < rep.ticks; k++) {
-      const w = j.log[this.you][k];
-      if (!j.sent.has(provKey(w)) && !(w[0] === 0 && (w[1] & ~2) === 0)) foreign++;
-    }
-    const same = sameReport(mine, rep);
-    const ok = same && foreign === 0;
-    if (ok) this.verifiedOk++;
-    else { this.verifiedBad++; this.badInfo.push(same ? { n: rep.n, why: `foreign inputs ${foreign}` } : { n: rep.n, why: 'differs', mine: JSON.stringify(mine), server: JSON.stringify(rep) }); }
-    this.hooks.verified?.(rep.n, ok);
-    if (ok) { this.mine.push(mine); this.signOne(mine); }
   }
 
   private signOne(r: FightReport): void {

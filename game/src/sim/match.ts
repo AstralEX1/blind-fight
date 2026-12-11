@@ -49,6 +49,11 @@ export interface MatchOptions {
   bots: [boolean, boolean];
   /** Seats whose secrets and hints this client may read (a human seat). Default: none. */
   viewSeats?: Seat[];
+  /**
+   * Seats played by another client (PvP): that client locks its own secret picks on the ledger (on chain: msg.sender),
+   * so this Match never calls lock() for them and never learns their slot. Their public picks still come in `picks`.
+   */
+  remote?: Seat[];
 }
 
 export type Picks = [number | null | undefined, number | null | undefined];
@@ -77,6 +82,7 @@ export class Match {
   get nextBattleNumber(): number { return this.battlesPlayed + 1; }
   private readonly botRng: [() => number, () => number];
   private readonly view: Set<Seat>;
+  private readonly remote: Set<Seat>;
   private readonly ledger: SecretLedger;
   private readonly bots: [boolean, boolean];
 
@@ -85,6 +91,7 @@ export class Match {
     this.ledger = o.ledger;
     this.bots = o.bots;
     this.view = new Set(o.viewSeats ?? []);
+    this.remote = new Set(o.remote ?? []);
     this.pools = dealPools(o.seed);
     this.botRng = [seededRng(o.seed, 40), seededRng(o.seed, 41)];
   }
@@ -146,6 +153,7 @@ export class Match {
       const kind = cat as LedgerKind;
       for (const s of [0, 1] as Seat[]) {
         if (this.bots[s]) await this.ledger.lockBot(s, kind);
+        else if (this.remote.has(s)) continue;
         else {
           const p = picks[s];
           if (p === undefined || p === null) throw new Error(`seat ${s} has no pick`);

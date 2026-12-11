@@ -5,6 +5,7 @@ import type { PlayerInput, SimEvent } from '../sim/world';
 import type { WorldSnap } from './snapshot';
 import type { SnapDelta } from './delta';
 import type { FightReport } from './report';
+import type { KillRecord } from '../sim/killfacts';
 
 /** Server sim rate is the sim's DT (1/60 s). A snapshot goes out every SNAP_EVERY ticks (1 = 60 Hz; deltas keep it ~40 KB/s). */
 export const SNAP_EVERY = 1;
@@ -13,11 +14,13 @@ export const INPUT_BATCH = 1;
 /** Seconds of the intro before a fight (map arrives, "FIGHT"); both sides use the same value. */
 export const INTRO_S = 1.2;
 /** Seconds after the first death before the server closes the fight (kill cam, dim, score circles). */
-export const END_S = 1.6;
-/** Seconds a round loser has to pick a card before the server picks for them. */
-export const PICK_S = 20;
+export const END_S = 1.9;
+/** Seconds a draft stays open on the server before a seat that never locked forfeits (the client's own timer is shorter). */
+export const DRAFT_S = 90;
+/** Seconds the server waits after a draft closes for both clients to finish the reveal and the countdown. */
+export const GO_S = 30;
 /** Seconds a disconnected seat keeps its place before the opponent wins by forfeit. */
-export const RECONNECT_S = 20;
+export const RECONNECT_S = 30;
 
 /** [mx*100, flags, aim*1000]. flags: 1 jumpHeld, 2 jumpPressed, 4 fire, 8 block, 16 crouch. Integers only. */
 export type WireInput = [number, number, number];
@@ -55,9 +58,21 @@ export type ClientMsg =
   | { t: 'resume'; code: string; token: string }
   /** Inputs for ticks s, s+1, ... (client tick numbers, see `Hello.k0`). */
   | { t: 'in'; n: number; s: number; i: WireInput[] }
-  | { t: 'pick'; card: string }
+  /** Lobby: this seat is ready; the match starts when both are. */
+  | { t: 'ready' }
+  /**
+   * Draft of `round`: the seat locked in. `slot` only for the public drafts (Upgrade: slot or null = skip; Curse: the
+   * ban). A secret draft sends NO value: the pick goes to the ledger only (on chain: the encrypted lockPick tx).
+   */
+  | { t: 'lock'; round: number; slot?: number | null }
+  /** The seat finished the draft reveal and countdown. Curse round: the public Curse roll the ledger returned. */
+  | { t: 'go'; round: number; curse?: [string, string] }
+  /** Commitment keccak256(matchKey|kind|slot|salt) of a secret pick: the room stores it, never a slot or a card. */
+  | { t: 'commit'; kind: 'vulnerability' | 'mission' | 'intrigue'; c: string }
+  /** After round 6 only: this seat's secret slots and salt, relayed to the other seat once both sent theirs. */
+  | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'intrigue', number>>; salt: string }
   | { t: 'rematch' }
-  /** Signature of the fight report of fight `n` (EIP-712 over FightReport by the seat's burner key). */
+  /** Signature of the ROUND report of round `n` (EIP-712 FightReport by the seat's burner key). */
   | { t: 'sign'; n: number; sig: string; hash: string }
   | { t: 'ping'; c: number }
   /** Seat 0 binds the on-chain match id (decimal uint256 from A1's MatchCreated event) to this lobby. */
@@ -65,21 +80,35 @@ export type ClientMsg =
   | { t: 'leave' };
 
 // ---------- server -> client ----------
-export interface SeatInfo { name: string; look?: unknown; addr?: string; online: boolean }
+export interface SeatInfo { name: string; look?: unknown; addr?: string; online: boolean; ready?: boolean }
+export type DraftCat = 'vulnerability' | 'mission' | 'upgrade' | 'curse' | 'intrigue';
 
 export type ServerMsg =
   | { t: 'lobby'; code: string; seat: 0 | 1; token: string; seats: [SeatInfo | null, SeatInfo | null]; state: LobbyState }
   | { t: 'err'; code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg'; text: string }
-  /** A fight starts. The client builds the world with makeWorld(mapOf(world, map), stats, seed) and predicts from tick 0. */
-  | { t: 'fight'; n: number; worldId: string; map: string; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; score: Score; introS: number; newWorld: boolean; worldN: number; /** resume only: ticks already played */ at?: number }
+  /** A new match: `key` names it on the ledger, `seed` deals the public pools and the world/map track (both clients and the server agree). */
+  | { t: 'match'; key: string; seed: number; matchN: number }
+  /** The draft of `round` opens. `deadlineS` = seconds left on the server (resume). */
+  | { t: 'draft'; round: number; category: DraftCat; shown: string[]; deadlineS: number }
+  /** Who has locked in the current draft (never what). */
+  | { t: 'locked'; round: number; seats: [boolean, boolean] }
+  /** Both locked. `picks`: the public slots (Upgrade, Curse ban) per seat; null for a secret draft. */
+  | { t: 'drafted'; round: number; picks: [number | null, number | null] | null }
+  /** A battle starts. The client builds the world with makeBattleWorld(mapOf(world, map), stats, seed, n). */
+  | { t: 'fight'; n: number; round: number; worldId: string; map: string; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; score: Score; introS: number; newWorld: boolean; worldN: number; /** resume only: ticks already played */ at?: number }
   /** Snapshot: tick k of fight n. `a` = last input seq of YOU consumed; `ri` = inputs of the OTHER seat applied since the last snapshot (oldest first); `mi` = YOUR applied inputs (for the report replay); `w` = full state or `d` = delta against the previous snapshot. */
   | { t: 's'; n: number; k: number; a: number; ri: WireInput[]; mi: WireInput[]; w?: WorldSnap; d?: SnapDelta; ev?: SimEvent[] }
-  /** The fight is decided (first death). The client plays the kill cam locally; the next `fight` or `pick` follows. */
-  /** `log`: the applied inputs of both seats for every tick of the fight (the replay check's input). */
-  | { t: 'end'; n: number; winner: 0 | 1; k: number; score: Score; report: FightReport; log?: [WireInput[], WireInput[]] }
-  | { t: 'pick'; seat: 0 | 1; options: string[]; deadlineS: number }
-  | { t: 'picked'; seat: 0 | 1; card: string }
-  | { t: 'over'; winner: 0 | 1; score: Score; reason: 'won' | 'forfeit' }
+  /** The battle is decided (first death or the timeout). `points` per seat, `records` the public kill records. */
+  /** `log`: the applied inputs of both seats for every tick of the battle (the replay check's input). */
+  | { t: 'end'; n: number; round: number; winner: 0 | 1; points: [number, number]; timeout: boolean; records: KillRecord[]; k: number; score: Score; report: FightReport; log?: [WireInput[], WireInput[]] }
+  /** A round closed: its signed-report candidate (round, winner, kill words) and the battles it covers. */
+  | { t: 'round'; round: number; winner: 0 | 1; wins: [number, number]; battles: number[]; report: FightReport }
+  /** All six rounds are played. No winner here: the ledger settles the match. */
+  | { t: 'done'; wins: [number, number] }
+  /** The match ended without settlement: a seat left or ran out of reconnect time. */
+  | { t: 'over'; winner: 0 | 1; score: Score; reason: 'forfeit' }
+  /** Settlement exchange: the OTHER seat's reveal and the commitments it sent during the match. */
+  | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'intrigue', number>>; salt: string; commits: Partial<Record<'vulnerability' | 'mission' | 'intrigue', string>> }
   | { t: 'signed'; n: number; sigs: [string | null, string | null] }
   | { t: 'peer'; seat: 0 | 1; online: boolean; graceS: number }
   | { t: 'pong'; c: number; srv: number }

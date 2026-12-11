@@ -27,12 +27,20 @@ export function playBattle(map: MapData, stats: [Stats, Stats], seed: number, sk
     step(w, [bots[0].think(w, DT), bots[1].think(w, DT)]);
     if (!w.players[0].alive || !w.players[1].alive) break;
   }
+  const records: KillRecord[] = [...w.kills];
+  return { records, points: battlePoints(w) };
+}
+
+/**
+ * Battle points from the final world (bot mode, PvP server and the client replay use this one rule): one survivor
+ * scores; a double kill gives one point each; both alive = timeout, more HP wins and a tie scores nothing (replayed).
+ */
+export function battlePoints(w: { players: { alive: boolean; hp: number }[] }): [number, number] {
   const [a, b] = w.players;
   const points: [number, number] = [0, 0];
   if (a.alive && !b.alive) points[0] = 1;
   else if (b.alive && !a.alive) points[1] = 1;
-  else if (!a.alive && !b.alive) points[0] = points[1] = 1; // double kill: one point each
-  else if (a.hp !== b.hp) points[a.hp > b.hp ? 0 : 1] = 1; // timeout: more HP wins, a tie is replayed
-  const records: KillRecord[] = [...w.kills];
-  return { records, points };
+  else if (!a.alive && !b.alive) points[0] = points[1] = 1;
+  else if (a.hp !== b.hp) points[a.hp > b.hp ? 0 : 1] = 1;
+  return points;
 }

@@ -6,9 +6,14 @@ import { DT } from '../../game/src/sim/constants';
 import { IDLE_INPUT, makeWorld, step } from '../../game/src/sim/world';
 import { WORLDS } from '../../game/src/sim/worlds';
 import { SnapDiffer, mergeSnap } from '../../game/src/net/delta';
-import { MatchFlow } from '../../game/src/net/match';
 import { packInput, unpackInput, quantize } from '../../game/src/net/protocol';
-import { KillTracker, buildReport, replayReport, sameReport } from '../../game/src/net/report';
+import { MAX_KILLS, buildReport, replayReport, roundReport, sameReport } from '../../game/src/net/report';
+import { makeBattleWorld } from '../../game/src/sim/fight-runner';
+import { KILL_WIRE, packRecord, unpackRecord } from '../../game/src/sim/killfacts';
+import { PublicLedger, MirrorLedger } from '../../game/src/net/pvp';
+import { PvpLedger, commitOf, type Reveal } from '../../game/src/net/pvp-ledger';
+import { Match } from '../../game/src/sim/match';
+import { LocalLedger } from '../../game/src/sim/local-ledger';
 import { addressOf, hex, recoverAddress, reportDigest, signReport, typedDigest, verifyReportSig } from '../../game/src/net/sign';
 import { crateStartOf, encodeWorld, worldHash, applyWorld } from '../../game/src/net/snapshot';
 
@@ -49,12 +54,11 @@ const ok = (name: string, cond: boolean, detail = '') => {
   let deltaOk = true, n = 0, fullB = 0, deltaB = 0, replayOk = 0, replays = 0;
   for (const map of WORLDS.flatMap((w) => w.maps)) {
     const st = [{ ...baseStatsOf() }, { ...baseStatsOf() }] as [ReturnType<typeof baseStatsOf>, ReturnType<typeof baseStatsOf>];
-    const w = makeWorld(map, [{ ...st[0] }, { ...st[1] }], 77);
+    const w = makeBattleWorld(map, [{ ...st[0] }, { ...st[1] }], 77, 1);
     const c0 = crateStartOf(w);
-    const shadow = makeWorld(map, [{ ...st[0] }, { ...st[1] }], 77);
+    const shadow = makeBattleWorld(map, [{ ...st[0] }, { ...st[1] }], 77, 1);
     const bots = [new Bot(0, 3, BOT_PRESETS.hard), new Bot(1, 4, BOT_PRESETS.hard)];
     const log: [ReturnType<typeof packInput>[], ReturnType<typeof packInput>[]] = [[], []];
-    const kt = new KillTracker();
     const differ = new SnapDiffer();
     let base = differ.next(encodeWorld(w, map, c0, true)).w!;
     let reachSent: unknown = w.reach;
@@ -62,7 +66,7 @@ const ok = (name: string, cond: boolean, detail = '') => {
     for (; k < 1800; k++) {
       const ins = [quantize(bots[0].think(w, DT)), quantize(bots[1].think(w, DT))] as const;
       log[0].push(packInput(ins[0])); log[1].push(packInput(ins[1]));
-      kt.observe(w, k + 1, step(w, [ins[0], ins[1]]));
+      step(w, [ins[0], ins[1]]);
       if (k % 2 === 1) {
         // like the server: the reach table goes out once, when it changes
         const cur = encodeWorld(w, map, c0, w.reach !== null && w.reach !== reachSent);
@@ -75,8 +79,8 @@ const ok = (name: string, cond: boolean, detail = '') => {
       }
       if (!w.players[0].alive || !w.players[1].alive) { k++; break; }
     }
-    const rep = buildReport('TEST01', 1, w, k, kt.kills, map, c0);
-    const mine = replayReport('TEST01', 1, map, st, 77, log, k);
+    const rep = buildReport('TEST01', 1, w, k, map, c0, 0);
+    const mine = replayReport('TEST01', 1, map, st, 77, log, k, 0);
     replays++;
     if (mine && sameReport(mine, rep)) replayOk++;
   }
@@ -112,15 +116,62 @@ const ok = (name: string, cond: boolean, detail = '') => {
   ok('report signature fails on another contract', !verifyReportSig(rep, { ...d, contract: '0x2222222222222222222222222222222222222222' }, sig, addr));
 }
 
-// 5. Match flow: rounds and card picks reach a winner.
+// 5. Kill words: one layout (sim/killfacts KILL_WIRE), max 4 per signed round report.
 {
-  const f = new MatchFlow(99);
-  let fights = 0, picks = 0, res;
-  do { f.nextFight(); fights++; res = f.endFight((fights % 3 === 0 ? 1 : 0)); if (res.kind === 'pick') { f.give(res.loser, res.options[0]); picks++; } } while (res.kind !== 'over');
-  ok('match flow ends with a winner', res.kind === 'over' && f.rounds[res.winner] === 5, `${fights} fights, ${picks} picks, rounds ${f.rounds}`);
-  const g = new MatchFlow(99);
-  ok('same seed = same first map', g.nextFight().map.name === new MatchFlow(99).nextFight().map.name);
+  ok('kill word layout: facts 0-9, self-out bit 14, killer bit 15, max 4', KILL_WIRE.killerShift === 15 && KILL_WIRE.selfOut === 1 << 14 && KILL_WIRE.maxKills === 4 && MAX_KILLS === 4);
+  const r = { tick: 1, killer: 1 as const, victim: 0 as const, selfOut: true, mask: 0b1000000001, cause: 'fall' as never };
+  const u = packRecord(r), back = unpackRecord(u);
+  ok('kill word round trip (self-out, killer seat 1)', back.killer === 1 && back.selfOut && back.mask === 0 && u === 0xc000, `0x${u.toString(16)}`);
+  let threw = false;
+  try { roundReport('X', 1, 0, [1, 2, 3, 4, 5]); } catch { threw = true; }
+  ok('round report refuses more than MAX_KILLS kill words', threw);
 }
+
+// 6. The room's ledger is public-only; the PvP simulated ledger settles the same winner on both clients.
+await (async () => {
+  const pub = new PublicLedger();
+  let readThrows = 0;
+  for (const f of [() => pub.secretsOf(), () => pub.hintsOf(), () => pub.settle({ wins: [3, 3], lastRoundWinner: 0 }), () => pub.lock()]) { try { await f(); } catch { readThrows++; } }
+  ok('PublicLedger throws on every secret read, lock and settle', readThrows === 4);
+
+  // Two clients, one match: each locks only its own secret picks; the reveal exchange happens after round 6.
+  const seed = 4242, key = 'TEST-1';
+  const commits: [Record<string, string>, Record<string, string>] = [{}, {}];
+  const reveals: (Reveal | null)[] = [null, null];
+  const waiters: ((r: { reveal: Reveal; commits: Record<string, string> }) => void)[] = [];
+  const mk = (me: 0 | 1) => new PvpLedger(seed, key, me, {
+    commit: (kind, c) => { commits[me][kind] = c; },
+    exchange: (mine) => new Promise((res) => {
+      reveals[me] = mine; waiters[me] = res;
+      if (reveals[0] && reveals[1]) for (const s of [0, 1] as const) waiters[s]({ reveal: reveals[1 - s]!, commits: commits[1 - s] });
+    }),
+  });
+  const L = [mk(0), mk(1)];
+  const M = await Promise.all([0, 1].map((me) => Match.create({ seed, ledger: new MirrorLedger(L[me], me as 0 | 1), bots: [false, false], remote: [1] })));
+  const ref = await Match.create({ seed, ledger: new LocalLedger((seed * 7919 + 3) >>> 0), bots: [false, false] });
+  const slots: [number, number][] = [[0, 1], [2, 2], [1, 3], [0, 2], [3, 3], [1, 1]];
+  let secretsOnWire = false;
+  for (let r = 0; r < 6; r++) {
+    const cat = M[0].category, [a, b] = slots[r];
+    if (cat === 'curse') { L[0].setOpponentCurseBan(b); L[1].setOpponentCurseBan(a); }
+    await M[0].draft(cat === 'upgrade' ? [a, b] : [a, undefined]);
+    await M[1].draft(cat === 'upgrade' ? [b, a] : [b, undefined]);
+    await ref.draft([a, b]);
+    for (const c of Object.values(commits[0]).concat(Object.values(commits[1]))) if (!/^0x[0-9a-f]{64}$/.test(c)) secretsOnWire = true;
+    // seat 0 wins round r with one kill on seat 1 (mask from the fact table), seat 1 mirrored
+    const rec = { tick: 10, killer: (r % 2) as 0 | 1, victim: (1 - (r % 2)) as 0 | 1, selfOut: false, mask: 0b11 << (r % 4), cause: 'shot' as never };
+    for (let k = 0; k < 2; k++) {
+      const pts: [number, number] = r % 2 === 0 ? [1, 0] : [0, 1];
+      await ref.recordBattle({ records: [rec], points: pts });
+      await M[0].recordBattle({ records: [rec], points: pts });
+      await M[1].recordBattle({ records: [{ ...rec, killer: rec.victim, victim: rec.killer }], points: [pts[1], pts[0]] });
+    }
+  }
+  ok('PvP: commitments only (no slot, no card id) leave a client', !secretsOnWire && Object.keys(commits[0]).length === 3);
+  ok('PvP commitment binds the slot', commitOf(key, 'mission', 2, 'aa') !== commitOf(key, 'mission', 3, 'aa'));
+  const [o0, o1, oref] = await Promise.all([M[0].settle(), M[1].settle(), ref.settle()]);
+  ok('PvP: both clients settle the same winner as one shared ledger', o0.winner === oref.winner && o1.winner === (1 - oref.winner), `ref ${oref.winner}, A sees ${o0.winner}, B sees ${o1.winner}`);
+})();
 
 import { baseStats as baseStatsOf } from '../../game/src/sim/constants';
 

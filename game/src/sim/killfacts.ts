@@ -11,7 +11,12 @@ const AIR_MIN = 0.25;
 const HP_LOSS_MAX = 35;
 const EPS = 1e-9;
 
-export const KILL_WIRE = { facts: 0x03ff, selfOut: 1 << 14, killerShift: 15 } as const;
+/**
+ * Kill-word layout (contracts/docs/WIRE.md, cards-data.json `killFactEncoding`). The ONLY definition in the game, the
+ * net layer and the server: facts bits 0-9, reserved 10-13, self-out bit 14, killer seat bit 15, at most
+ * `maxKills` words per round report.
+ */
+export const KILL_WIRE = { facts: 0x03ff, selfOut: 1 << 14, killerShift: 15, maxKills: 4 } as const;
 
 export type KillCause = 'gun' | 'melee' | 'blast' | 'world';
 
