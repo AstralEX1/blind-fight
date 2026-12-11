@@ -69,8 +69,26 @@ export function bfs(m: MapData, c0: number, r0: number, c1: number, r1: number):
   return null;
 }
 
+// hopDistances costs ~18 ms (measured, Node 22) and runs inside step() at the first gun drop and after a crate
+// breaks. On the PvP server that stalls every room's tick, so results are memoized on everything they read
+// (gravity, start cell, solid and kind grids). Pure cache: same inputs, same output; callers only read the array.
+const hopMemo = new Map<string, Int16Array>();
+function hopKey(m: MapData, c0: number, r0: number): string {
+  return `${m.rules.gravity}|${c0}|${r0}|${String.fromCharCode(...m.solid)}|${String.fromCharCode(...m.kind)}`;
+}
+
 /** Distance (in jump hops) from cell (c0, r0) to every cell it can reach; -1 = unreachable. Index = r * COLS + c. */
 export function hopDistances(m: MapData, c0: number, r0: number): Int16Array {
+  const key = hopKey(m, c0, r0);
+  const hit = hopMemo.get(key);
+  if (hit) return hit;
+  const out = hopDistancesRaw(m, c0, r0);
+  if (hopMemo.size >= 256) hopMemo.delete(hopMemo.keys().next().value!);
+  hopMemo.set(key, out);
+  return out;
+}
+
+function hopDistancesRaw(m: MapData, c0: number, r0: number): Int16Array {
   const dist = new Int16Array(COLS * ROWS).fill(-1);
   const q = [r0 * COLS + c0];
   dist[q[0]] = 0;

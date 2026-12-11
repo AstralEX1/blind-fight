@@ -24,6 +24,10 @@ import { Lighting } from '../render/light';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
+import { CARDS, type Card } from '../sim/cards';
+import { NetClient, inviteLink } from '../net/client';
+import type { FightInfo } from '../net/session';
+import type { Score } from '../net/protocol';
 
 // BLIND FIGHT match rules: 6 rounds, each a first-to-2 of single-kill battles on a new random arena. Between rounds the
 // players draft cards (flow/flow.ts, sim/match.ts); the match is decided by the ledger at settlement, not by round count.
@@ -83,6 +87,8 @@ const SHOT_SFX: Record<WeaponId, string> = {
 };
 // Extra sound of a hazard hit by source (on top of the body hit).
 const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
+/** Kill animation length (s) before the next fight or the card pick (+0.1 s over the old 1.25 so the kill word holds ~1 s). */
+const DYING_S = 1.35 + END_DIM_AT - 0.25;
 
 export class Arena extends Phaser.Scene {
   private world!: World;
@@ -139,6 +145,20 @@ export class Arena extends Phaser.Scene {
   private introLen = 0.55;
   /** Round-end overlay waiting for the explosion to peak (shown END_DIM_AT s into the dying phase). */
   private pendingEnd: Parameters<Ui['roundEnd']>[0] | null = null;
+  // ---------- PvP (net/) ----------
+  /** Online match by lobby link; null in bot mode. */
+  private net: NetClient | null = null;
+  /** Sim index of the local player: 0 in bot mode, the lobby seat online. */
+  private me: 0 | 1 = 0;
+  private netLooks: [Look | null, Look | null] = [null, null];
+  /** Server messages that wait until the kill animation has played (next fight, card pick, match over). */
+  private netLater: (() => void)[] = [];
+  private netShownAt = 0;
+  private lobbyCode = '';
+  private autoBot: Bot | null = null;
+  private autoHeld = false;
+  private autoSeat = -1;
+  private picked: [Card[], Card[]] = [[], []];
 
   constructor() {
     super('arena');
@@ -190,8 +210,11 @@ export class Arena extends Phaser.Scene {
     };
     this.ui = new Ui({
       onStart: () => this.startMatch(),
-      onPick: () => undefined,
-      onRematch: () => this.startMatch(),
+      onPick: (card) => { if (this.net) this.netPick(card); },
+      onRematch: () => (this.net ? this.netRematch() : this.startMatch()),
+      onFriend: () => this.netOpen(''),
+      onLobbyJoin: () => this.netJoin(),
+      onLobbyCancel: () => this.netClose(true),
       sound: (n) => this.audio.play(n, { volume: 0.35 }),
     });
     this.cur = PLAY_WORLDS[0];
@@ -214,8 +237,11 @@ export class Arena extends Phaser.Scene {
     initBuilder(this, { getLook: () => this.look, setLook: (l) => { this.look = l; this.applyLooks(); }, sound: (n) => this.audio.play(n, { volume: 0.35 }) });
     this.drawMap();
     this.phase = 'over';
-    this.ui.showStart();
-    if (AUTOPLAY) window.setTimeout(() => (document.getElementById('btn-play') as HTMLButtonElement).click(), 400);
+    // An invite link (?lobby=CODE) opens the join screen instead of the start screen.
+    const invite = (PARAMS.get('lobby') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (invite) { this.lobbyCode = invite; this.ui.showLobbyGuest(''); }
+    else this.ui.showStart();
+    if (AUTOPLAY && !invite) window.setTimeout(() => (document.getElementById('btn-play') as HTMLButtonElement).click(), 400);
     // Dev hook for map previews and screenshots: __showArena('Meadow') swaps the arena behind the start screen.
     if (import.meta.env.DEV) {
       (window as unknown as { __arena: Arena }).__arena = this; // dev: inspect world state (lava, phase) from the console
@@ -237,12 +263,13 @@ export class Arena extends Phaser.Scene {
 
   /** Player look from the builder; the bot gets a random look with another team colour. Visual only: the sim never reads it. */
   private applyLooks(rerollBot = false): void {
+    if (this.net) { this.applyNetLooks(); return; }
     if (rerollBot || !this.botLook) this.botLook = botLookFor(this.look);
     if (this.urlPair?.[1]) this.botLook = { ...this.botLook, skin: this.urlPair[1].id };
     [this.look, this.botLook].forEach((l, i) => {
       const sk = skinById(l.skin);
       if (!sk) return;
-      PALETTE.p[i] = { main: sk.accent, dark: sk.dark, name: i === 0 ? 'YOU' : sk.name.toUpperCase(), css: sk.css };
+      PALETTE.p[i] = { main: sk.accent, dark: sk.dark, name: i === this.me ? 'YOU' : sk.name.toUpperCase(), css: sk.css };
       this.views[i].color = sk.accent; this.views[i].dark = sk.dark;
       this.views[i].setLook(l);
     });
@@ -358,7 +385,8 @@ export class Arena extends Phaser.Scene {
 
   /** Skin name (the fighter's name in the score text); 'YOU' only as a last resort. */
   private fighterName(p: 0 | 1): string {
-    const sk = skinById((p === 0 ? this.look : this.botLook ?? this.look).skin);
+    const l = this.net ? (p === this.me ? this.look : this.netLooks[p] ?? this.look) : p === 0 ? this.look : this.botLook ?? this.look;
+    const sk = skinById(l.skin);
     return (sk?.name ?? PALETTE.p[p].name).toUpperCase();
   }
 
@@ -372,7 +400,7 @@ export class Arena extends Phaser.Scene {
     const before: [number, number] = [frac(this.battle[0]), frac(this.battle[1])];
     const after: [number, number] = [...before];
     after[w] = frac(n);
-    this.ui.announce(PALETTE.p[w].css, w === 0, selfOut);
+    this.ui.announce(PALETTE.p[w].css, w === this.me, selfOut);
     // The dim + score circles wait until the death explosion has peaked (it would be hidden under the dim otherwise).
     this.pendingEnd = {
       winner: w,
@@ -381,6 +409,188 @@ export class Arena extends Phaser.Scene {
       before, after,
       label: match ? 'MATCH' : full ? 'ROUND' : RULES.battlesPerRound === 2 ? 'HALF' : 'POINT',
     };
+  }
+
+  // ---------- PvP: lobby by link (net/, context/10-build/multiplayer/DESIGN.md) ----------
+
+  /** Drawn player state: the predicted body plus the decaying correction offset (corrections slide, never jump). */
+  private shown(i: 0 | 1) {
+    const p = this.world.players[i];
+    const o = this.net?.session.pred?.off[i];
+    return o && (o.x || o.y) ? { ...p, x: p.x + o.x, y: p.y + o.y } : p;
+  }
+
+  private applyNetLooks(): void {
+    const looks: [Look, Look] = [this.netLooks[0] ?? this.look, this.netLooks[1] ?? this.look];
+    looks[this.me] = this.look;
+    // Same skin on both sides would make the fighters indistinguishable: the guest gets a recoloured copy.
+    if (looks[0].skin === looks[1].skin) looks[1 - this.me] = botLookFor(this.look);
+    looks.forEach((l, i) => {
+      const sk = skinById(l.skin);
+      if (!sk) return;
+      PALETTE.p[i] = { main: sk.accent, dark: sk.dark, name: i === this.me ? 'YOU' : sk.name.toUpperCase(), css: sk.css };
+      this.views[i].color = sk.accent; this.views[i].dark = sk.dark;
+      this.views[i].setLook(l);
+    });
+  }
+
+  /** Create a lobby (code '') or prepare to join one (invite link). */
+  private netOpen(code: string): void {
+    this.netClose(false);
+    const host = !code;
+    if (host) this.ui.showLobbyHost('', 'Connecting to the game server…');
+    const net = new NetClient({
+      lobby: (c, seat, seats) => {
+        this.me = seat;
+        this.lobbyCode = c;
+        this.netLooks = [(seats[0]?.look as Look) ?? null, (seats[1]?.look as Look) ?? null];
+        this.applyNetLooks();
+        if (seats[0] && seats[1]) this.ui.lobbyStatus('Opponent joined. Get ready…', true);
+        else if (host) {
+          this.ui.showLobbyHost(inviteLink(c), 'Waiting for your friend to open the link…');
+          history.replaceState(null, '', location.pathname + location.search); // the host's own URL stays clean
+        }
+      },
+      fight: (f, score, resume) => (this.phase === 'dying' && !resume ? this.netLater.push(() => this.netFight(f, score)) : this.netFight(f, score)),
+      pick: (seat, options) => this.netLater.push(() => {
+        this.phase = 'pick';
+        const cards = options.map((id) => CARDS.find((c) => c.id === id)).filter((c): c is Card => !!c);
+        if (seat === this.me) {
+          this.ui.showPick(cards, PALETTE.p[this.me].css, 'PICK A CARD');
+          if (AUTOPLAY) setTimeout(() => { if (this.phase === 'pick' && cards[0]) this.netPick(cards[0]); }, 1200);
+        }
+        else this.ui.showBotPicking(PALETTE.p[seat].css);
+      }),
+      picked: (seat, card) => {
+        const c = CARDS.find((x) => x.id === card);
+        if (c && seat !== this.me) this.audio.play('card_pick', { volume: 0.4 });
+        this.ui.hidePick();
+      },
+      over: (winner, score, reason) => this.netLater.push(() => {
+        this.phase = 'over';
+        this.rounds = [...score.rounds];
+        this.ui.setScore(this.rounds, [0, 0], RULES);
+        this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
+        this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, reason === 'forfeit' ? (winner === this.me ? 'Your opponent left the match.' : 'You left the match.') : '');
+        this.ui.netStatus('');
+        this.netShownRtt = -1;
+        // after a forfeit the other player is gone: offer the menu, not a rematch nobody can accept
+        this.netGone = reason === 'forfeit';
+        if (this.netGone) this.ui.rematchState('BACK TO MENU');
+      }),
+      peer: (seat, online, grace) => {
+        if (seat === this.me) return;
+        this.netShownRtt = -1;
+        this.ui.netStatus(online ? '' : `Opponent is away. They lose in ${Math.round(grace)} s if they don't come back.`, !online);
+      },
+      rematch: (seats) => this.ui.rematchState(seats[this.me] ? 'WAITING FOR OPPONENT…' : seats[1 - this.me] ? 'ACCEPT REMATCH' : ''),
+      error: (code, text) => {
+        if (this.phase === 'over' || this.phase === 'pick') {
+          this.ui.showLobbyGuest('');
+          document.getElementById('btn-lobby-join')!.hidden = true;
+          this.ui.lobbyStatus(text, false);
+          if (code === 'no-lobby' || code === 'full' || code === 'bad-token') { this.net?.close(); this.net = null; }
+        }
+      },
+      verified: (n, ok) => { if (!ok) console.warn(`[net] fight ${n}: report replay MISMATCH, not signed`); },
+    });
+    net.onState = (st) => {
+      if (st === 'lost' && this.phase !== 'over') this.ui.netStatus('Connection lost. Reconnecting…', true);
+      else if (st === 'open') this.ui.netStatus('');
+      else if (st === 'failed') { this.ui.netStatus('Could not reach the game server.', true); this.ui.lobbyStatus('Could not reach the game server.', false); }
+    };
+    this.net = net;
+    this.applyNetLooks();
+    if (host) net.session.create(this.fighterName(0), this.look);
+    else net.session.join(code, this.fighterName(0), this.look);
+    if (import.meta.env.DEV) (window as unknown as { __net: NetClient }).__net = net;
+  }
+
+  private netJoin(): void {
+    this.netOpen(this.lobbyCode);
+    this.ui.lobbyStatus('Joining…', true);
+  }
+
+  /** Leave the online match; `toStart` shows the start screen (bot mode stays as it was). */
+  private netClose(toStart: boolean): void {
+    if (this.net) { this.net.session.leave(); this.net.close(); this.net = null; }
+    this.netLater = [];
+    this.me = 0;
+    this.ui.netStatus('');
+    if (toStart) {
+      this.ui.hideLobby();
+      if (PARAMS.get('lobby')) history.replaceState(null, '', location.pathname);
+      this.applyLooks(true);
+      this.ui.showStart();
+    }
+  }
+
+  private netFight(f: FightInfo, score: Score): void {
+    const s = this.net!.session;
+    this.ui.hideLobby();
+    this.ui.hidePick();
+    document.getElementById('screen-over')!.hidden = true;
+    this.stats = [cloneStats(f.stats[0]), cloneStats(f.stats[1])];
+    this.picked = f.cards.map((ids) => ids.map((id) => CARDS.find((c) => c.id === id)).filter((c): c is Card => !!c)) as [Card[], Card[]];
+    this.rounds = [...score.rounds];
+    this.battle = [...score.battle];
+    this.ui.setScore(this.rounds, this.battle, RULES);
+    this.ui.setChips(this.picked);
+    const wd = WORLDS.find((w) => w.id === f.worldId) ?? this.cur;
+    const changed = wd !== this.cur;
+    this.cur = wd;
+    this.worldN = f.worldN;
+    this.newWorld = f.newWorld;
+    this.map = f.map;
+    this.world = s.pred!.world;
+    if (changed || f.newWorld) this.drawBg();
+    this.fx.clear();
+    this.pendingEnd = null;
+    this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
+    this.views[1].reset(this.world.players[1].x, this.world.players[1].y);
+    this.drawMap();
+    this.phase = 'intro';
+    this.phaseT = 0;
+    this.introLen = f.introS;
+    this.camRig.startBattle();
+    this.ui.cut();
+    if (this.newWorld) {
+      this.ui.showWorld(this.worldN, this.cur.name, this.cur.line, THEMES[this.cur.theme].css);
+      this.newWorld = false;
+    }
+    this.ui.setWorld(this.worldN, this.cur.name, THEMES[this.cur.theme].css);
+  }
+
+  private netPick(card: Card): void {
+    this.audio.play('card_pick', { volume: 0.5 });
+    this.ui.hidePick();
+    this.net!.session.pick(card.id);
+  }
+
+  private netGone = false;
+  private netRematch(): void {
+    if (this.netGone) { this.netGone = false; this.netClose(true); return; }
+    this.net!.session.rematch();
+    this.ui.rematchState('WAITING FOR OPPONENT…');
+    document.getElementById('screen-over')!.hidden = false;
+  }
+
+  private netShownRtt = -1;
+  private netHud(): void {
+    const s = this.net!.session;
+    const now = performance.now();
+    const el = document.getElementById('net-status')!;
+    // the ping chip belongs to the fight; warnings (opponent away, reconnecting) show in any phase
+    if (s.phase !== 'intro' && s.phase !== 'fight' && s.phase !== 'ending') {
+      if (!el.classList.contains('warn') && this.netShownRtt !== -1) { this.ui.netStatus(''); this.netShownRtt = -1; }
+      return;
+    }
+    if (now - this.netShownAt < 500 || !s.rtt) return;
+    this.netShownAt = now;
+    const r = Math.round(s.rtt);
+    if (r === this.netShownRtt) return;
+    this.netShownRtt = r;
+    if (!el.classList.contains('warn')) this.ui.netStatus(`${r} ms`);
   }
 
   // ---------- loop ----------
@@ -411,13 +621,38 @@ export class Arena extends Phaser.Scene {
       }
     }
 
-    const p0 = this.world.players[0];
-    const inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y) : IDLE_INPUT;
+    const p0 = this.world.players[this.me];
+    let inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y) : IDLE_INPUT;
+    // DEV ?autoplay=1 (PvP tests): the local fighter is driven by the sim bot reading the predicted world.
+    if (AUTOPLAY && this.net && this.phase === 'fight') {
+      if (!this.autoBot || this.autoSeat !== this.me) { this.autoBot = new Bot(this.me, 7 + this.me, BOT_PRESETS.hard); this.autoSeat = this.me; }
+      const bi = this.autoBot.think(this.world, DT);
+      inp = { ...bi, jumpPressed: bi.jumpHeld && !this.autoHeld };
+      // test driver only: break bot-vs-bot stalemates (both parked without a gun) after 25 s
+      const f = this.net.session.pred;
+      if (f && f.seq > 1500) {
+        const me = this.world.players[this.me], op = this.world.players[1 - this.me];
+        const gun = this.world.guns[0];
+        const tx = me.weapon || !gun ? op.x : gun.x;
+        const hop = Math.floor(f.seq / 40) % 2 === 0;
+        inp = { ...inp, mx: Math.sign(tx - me.x) || 1, jumpHeld: hop, jumpPressed: hop && !this.autoHeld, fire: true };
+        this.autoHeld = hop;
+      } else this.autoHeld = bi.jumpHeld;
+    }
     const hold = this.phase === 'dying' || this.phase === 'intro';
     if (hold !== this.holdBanners) { this.holdBanners = hold; this.flow.setHold(hold); }
     this.lastInput = inp;
 
-    if (this.camRig.hitStop > 0) {
+    if (this.net) {
+      // Online: the session runs the predicted world on real time (hit-stop and slow motion stay visual only, the
+      // server never pauses). Own movement and shots come from local prediction in this same frame.
+      const r = this.net.session.frame(performance.now(), inp);
+      const pred = this.net.session.pred;
+      if (pred && pred.world !== this.world && this.phase !== 'over' && this.phase !== 'pick') this.world = pred.world;
+      if (r.events.length) this.handleEvents(r.events);
+      if (this.netLater.length && !(this.phase === 'dying' && this.phaseT < DYING_S)) this.netLater.shift()!();
+      this.netHud();
+    } else if (this.camRig.hitStop > 0) {
       // sim frozen (hit-stop)
     } else if ((this.phase === 'fight' || this.phase === 'dying') && !DEV_FIGHT_RESULT) {
       this.acc += realDt * this.camRig.timeScale * SPEED;
@@ -434,8 +669,8 @@ export class Arena extends Phaser.Scene {
 
     const simDt = this.camRig.hitStop > 0 ? 0 : realDt * this.camRig.timeScale;
     this.fx.update(simDt);
-    this.views[0].update(this.world.players[0], this.world.map, simDt);
-    this.views[1].update(this.world.players[1], this.world.map, simDt);
+    this.views[0].update(this.shown(0), this.world.map, simDt);
+    this.views[1].update(this.shown(1), this.world.map, simDt);
     this.mapView.sync(this.world, simDt);
     this.propView.sync(this.world, simDt);
     this.fieldView.sync(this.world, simDt);
@@ -455,7 +690,7 @@ export class Arena extends Phaser.Scene {
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;
     }
-    if (this.phase === 'dying' && this.phaseT > 1.35 + END_DIM_AT - 0.25) { // +0.1 s over the old 1.25 so the kill word can hold ~1 s
+    if (!this.net && this.phase === 'dying' && this.phaseT > DYING_S) { // +0.1 s over the old 1.25 so the kill word can hold ~1 s
       this.endBattle(winnerOf(this.world));
     }
 
@@ -510,8 +745,8 @@ export class Arena extends Phaser.Scene {
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.fx.hit(e.x, e.y, e.vx, e.vy, victim.main); // victim-colour blood that sticks, streaks, star, ring
           this.audio.play('hit_body', { volume: 0.5 });
-          if (e.p === 0) this.ui.hurtFlash();
-          if (e.p === 0 && navigator.vibrate) navigator.vibrate(30);
+          if (e.p === this.me) this.ui.hurtFlash();
+          if (e.p === this.me && navigator.vibrate) navigator.vibrate(30);
           break;
         }
         case 'death': {
@@ -556,7 +791,7 @@ export class Arena extends Phaser.Scene {
           this.fx.edge(e.x, e.y, PALETTE.p[e.p].main);
           this.audio.play('hit_body_heavy', { volume: 0.5 });
           this.audio.play('edge_ko', { volume: 0.4, jitter: 0.04 }); // Landfall set only
-          if (e.p === 0) this.ui.hurtFlash();
+          if (e.p === this.me) this.ui.hurtFlash();
           break;
         case 'edgeBounce':
           this.fx.edgeBounce(e.x, e.y);
@@ -572,7 +807,7 @@ export class Arena extends Phaser.Scene {
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.fx.punchHit(e.x, e.y, e.vx, e.vy, PALETTE.p[e.p].main); // shockwave ring, star, streaks, specks
           this.audio.play(this.world.players[e.by].weapon === 'sword' ? 'sword_hit' : 'punch_hit', { volume: 0.5 });
-          if (e.p === 0) this.ui.hurtFlash();
+          if (e.p === this.me) this.ui.hurtFlash();
           break;
         case 'pickup':
           this.views[e.p].onPickup(e.weapon);
@@ -593,7 +828,7 @@ export class Arena extends Phaser.Scene {
           this.fx.gunExpire(e.x, e.y, WEAPON_ART[e.weapon].color);
           break;
         case 'reload':
-          if (e.p === 0) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
+          if (e.p === this.me) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
           break;
         case 'tile': {
           const x = e.c * TILE + TILE / 2;
@@ -625,10 +860,10 @@ export class Arena extends Phaser.Scene {
           this.fx.hazard(e.x, e.y, PALETTE.p[e.p].main, e.blocked);
           this.audio.play(e.blocked ? 'block' : 'hit_body_heavy', { volume: 0.45 });
           if (!e.blocked && e.src && HAZARD_SFX[e.src]) this.audio.play(HAZARD_SFX[e.src], { volume: 0.4 });
-          if (e.p === 0 && !e.blocked) this.ui.hurtFlash();
+          if (e.p === this.me && !e.blocked) this.ui.hurtFlash();
           break;
         case 'empty':
-          if (e.p === 0) this.audio.play('empty_click', { volume: 0.3 });
+          if (e.p === this.me) this.audio.play('empty_click', { volume: 0.3 });
           break;
         // Moving parts (sim/props.ts).
         case 'body':
@@ -755,7 +990,7 @@ export class Arena extends Phaser.Scene {
     const lead = this.rounds[0] === this.rounds[1] ? -1 : this.rounds[0] > this.rounds[1] ? 0 : 1;
     drawPickups(g, this.world, this.phaseT);
     drawSpecialProjectiles(g, this.world.bullets);
-    for (const p of this.world.players) this.views[p.id].draw(g, p, this.phaseT, p.id === lead);
+    for (const p of this.world.players) this.views[p.id].draw(g, this.shown(p.id as 0 | 1), this.phaseT, p.id === lead);
 
     // Particles, decals, bullet tracers and muzzle flashes: pooled atlas images (render/fx.ts).
     this.fx.render(this.world.bullets, off);

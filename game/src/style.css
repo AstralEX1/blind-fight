@@ -248,3 +248,16 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 }
 
 .select { font: inherit; font-weight: 600; padding: 12px 14px; border-radius: 14px; background: #1c1e28; color: inherit; border: 0; box-shadow: 0 5px 0 #14151d; }
+
+/* PvP lobby (net/) */
+.btn.alt2 { background: #2b2e3b; color: var(--ink); }
+#screen-lobby { gap: 14px; }
+#screen-lobby .row { flex-wrap: wrap; justify-content: center; }
+.lobby-link { font: 600 16px/1.2 ui-monospace, Menlo, monospace; width: min(440px, 80vw); padding: 14px 16px; border-radius: 12px;
+  border: 2px solid #3a3e50; background: #14161e; color: var(--ink); text-align: center; }
+.lobby-status { font-size: 18px; opacity: .85; min-height: 1.4em; }
+.lobby-status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ffd24a; margin-right: 8px; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+#net-status { position: fixed; top: 42px; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none;
+  font: 600 13px/1 ui-monospace, Menlo, monospace; color: var(--ink); background: #14161ecc; padding: 6px 10px; border-radius: 8px; }
+#net-status.warn { background: #b3402bdd; font-size: 15px; padding: 10px 14px; }

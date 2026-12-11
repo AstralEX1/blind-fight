@@ -1,0 +1,149 @@
+// BLIND FIGHT PvP game server: lobbies by link, authoritative 60 Hz fights, plain `ws` over HTTP(S).
+// Run: PORT=8787 npx tsx src/server.ts   (serves ../game/dist too when it exists, for a one-port deploy)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { DT } from '../../game/src/sim/constants';
+import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
+import { RULES } from '../../game/src/net/match';
+import { Room, type Conn } from './room';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const HOST = process.env.HOST ?? '0.0.0.0';
+const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../game/dist');
+const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
+// Test only: shorter matches for browser runs (the client's score UI reads the server's Score, not RULES).
+if (process.env.ROUNDS_TO_WIN) RULES.roundsToWin = Math.max(1, Number(process.env.ROUNDS_TO_WIN) | 0);
+const rooms = new Map<string, Room>();
+let bytesOut = 0, bytesIn = 0, maxTickMs = 0, tickMsSum = 0, ticks = 0;
+
+const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.woff2': 'font/woff2' };
+
+const server = http.createServer((req, res) => {
+  const url = (req.url ?? '/').split('?')[0];
+  if (url === '/health') { res.end('ok'); return; }
+  if (url === '/stats') {
+    const c = process.cpuUsage();
+    res.setHeader('content-type', 'application/json');
+    res.setHeader('access-control-allow-origin', '*');
+    res.end(JSON.stringify({ rooms: rooms.size, playing: [...rooms.values()].filter((r) => r.state() === 'playing').length, bytesOut, bytesIn, ticks, avgTickMs: ticks ? tickMsSum / ticks : 0, maxTickMs, cpuUserMs: c.user / 1000, cpuSysMs: c.system / 1000, rssMb: process.memoryUsage().rss / 1e6 }));
+    return;
+  }
+  // Static game build (optional): one origin for the page and the socket in production.
+  const rel = path.normalize(decodeURIComponent(url === '/' ? '/index.html' : url)).replace(/^(\.\.[/\\])+/, '');
+  const file = path.join(DIST, rel);
+  if (!file.startsWith(DIST)) { res.statusCode = 400; res.end(); return; }
+  fs.readFile(file, (err, buf) => {
+    if (err) {
+      fs.readFile(path.join(DIST, 'index.html'), (e2, html) => {
+        if (e2) { res.statusCode = 404; res.end('game server: no game build (npm run build in game/)'); return; }
+        res.setHeader('content-type', 'text/html');
+        res.end(html);
+      });
+      return;
+    }
+    res.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream');
+    res.end(buf);
+  });
+});
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024, perMessageDeflate: false });
+
+wss.on('connection', (ws) => {
+  let room: Room | null = null;
+  let seat: 0 | 1 | null = null;
+  let window0 = Date.now(), inWindow = 0;
+  const conn: Conn = {
+    send(m: ServerMsg) {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      // a client that cannot keep up (≈ 25 s of snapshots buffered) is cut; it resumes with a full state
+      if (ws.bufferedAmount > 1 << 20) { ws.terminate(); return; }
+      const s = JSON.stringify(m);
+      bytesOut += s.length;
+      ws.send(s);
+    },
+    close() { ws.close(); },
+  };
+  const fail = (code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg', text: string) => conn.send({ t: 'err', code, text });
+  ws.on('message', (data) => {
+    alive.set(ws, true);
+    const str = data.toString();
+    bytesIn += str.length;
+    // Flood guard: a client sends ~61 msgs/s; drop the connection above 200/s.
+    const now = Date.now();
+    if (now - window0 > 1000) { window0 = now; inWindow = 0; }
+    if (++inWindow > 200) { ws.close(1008, 'rate'); return; }
+    let m: ClientMsg;
+    try { m = JSON.parse(str); } catch { fail('bad-msg', 'not json'); return; }
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+    if (m.t === 'ping') { conn.send({ t: 'pong', c: Number(m.c) || 0, srv: Date.now() }); return; }
+    if (!room) {
+      if (m.t === 'create') {
+        if (rooms.size >= MAX_ROOMS) { fail('full', 'server full, try again in a minute'); return; }
+        let code = Room.newCode();
+        while (rooms.has(code)) code = Room.newCode();
+        room = new Room(code);
+        rooms.set(code, room);
+        seat = room.addSeat(conn, m.name, m.look, m.addr);
+      } else if (m.t === 'join') {
+        const r = rooms.get(String(m.code).toUpperCase());
+        if (!r) { fail('no-lobby', 'This invite link has expired.'); return; }
+        const s = r.addSeat(conn, m.name, m.look, m.addr);
+        if (s === null) { fail('full', 'This fight already has two players.'); return; }
+        room = r; seat = s;
+      } else if (m.t === 'resume') {
+        const r = rooms.get(String(m.code).toUpperCase());
+        const s = r?.resume(conn, String(m.token));
+        if (!r || s == null) { fail('bad-token', 'Could not rejoin this fight.'); return; }
+        room = r; seat = s;
+      }
+      return;
+    }
+    if (seat !== null && room.owns(seat, conn)) room.onMessage(seat, m);
+  });
+  ws.on('error', () => ws.terminate());
+  ws.on('close', () => {
+    if (room) room.drop(conn);
+  });
+  // Liveness: a socket that misses two protocol pings (no FIN from a killed tab or a lost phone link) is closed.
+  alive.set(ws, true);
+  ws.on('pong', () => alive.set(ws, true));
+});
+
+const alive = new WeakMap<WebSocket, boolean>();
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.get(ws)) { ws.terminate(); continue; }
+    alive.set(ws, false);
+    ws.ping();
+  }
+}, 2000);
+
+// One ticker for all rooms; the accumulator holds the long-run rate at exactly 60 Hz.
+let last = performance.now(), acc = 0;
+const step = DT * 1000;
+setInterval(() => {
+  const now = performance.now();
+  acc += Math.min(now - last, 250);
+  last = now;
+  while (acc >= step) {
+    acc -= step;
+    const t0 = performance.now();
+    for (const r of rooms.values()) r.tick();
+    const ms = performance.now() - t0;
+    ticks++; tickMsSum += ms; if (ms > maxTickMs) maxTickMs = ms;
+  }
+}, 4);
+
+// Lobby cleanup: waiting lobbies live 30 min, finished or abandoned ones 10 min after the last message.
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, r] of rooms) {
+    const idle = now - r.lastActive;
+    if ((r.state() === 'waiting' && idle > 30 * 60e3) || (r.empty() && idle > 10 * 60e3) || (r.state() === 'over' && idle > 10 * 60e3)) rooms.delete(code);
+  }
+}, 30e3);
+
+server.listen(PORT, HOST, () => console.log(`blind-fight server on http://${HOST}:${PORT} (ws path /ws)`));

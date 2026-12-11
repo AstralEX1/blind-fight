@@ -10,6 +10,10 @@ interface Handlers {
   onPick(card: Card): void;
   onRematch(): void;
   sound(name: string): void;
+  /** PvP lobby (net/): create a lobby, join the lobby of the invite link, leave the lobby screen. */
+  onFriend?(): void;
+  onLobbyJoin?(): void;
+  onLobbyCancel?(): void;
 }
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -48,6 +52,32 @@ export class Ui {
       $('#stake-toggle').setAttribute('aria-pressed', String(this.stake));
       $('#stake-label').textContent = this.stake ? 'Stake 10' : 'No stake';
     });
+    $('#btn-friend').addEventListener('click', () => {
+      h.sound('ui_click');
+      $('#screen-start').hidden = true;
+      h.onFriend?.();
+    });
+    $('#btn-lobby-join').addEventListener('click', () => {
+      h.sound('ui_click');
+      ($('#btn-lobby-join') as HTMLButtonElement).disabled = true;
+      h.onLobbyJoin?.();
+    });
+    $('#btn-lobby-cancel').addEventListener('click', () => {
+      h.sound('ui_click');
+      $('#screen-lobby').hidden = true;
+      h.onLobbyCancel?.();
+    });
+    $('#btn-lobby-copy').addEventListener('click', () => {
+      const el = $('#lobby-link') as HTMLInputElement;
+      const done = () => { $('#btn-lobby-copy').textContent = 'COPIED'; setTimeout(() => { $('#btn-lobby-copy').textContent = 'COPY'; }, 1500); };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(el.value).then(done, () => { el.select(); document.execCommand('copy'); done(); });
+      else { el.select(); document.execCommand('copy'); done(); }
+      h.sound('ui_click');
+    });
+    $('#btn-lobby-share').addEventListener('click', () => {
+      const url = ($('#lobby-link') as HTMLInputElement).value;
+      navigator.share?.({ title: 'Fight me', text: 'Fight me in BLIND FIGHT', url }).catch(() => {});
+    });
     $('#btn-rematch').addEventListener('click', () => {
       h.sound('ui_click');
       $('#screen-over').hidden = true;
@@ -62,6 +92,59 @@ export class Ui {
 
   showStart(): void {
     $('#screen-start').hidden = false;
+  }
+
+  // ---------- PvP lobby ----------
+
+  /** Host view: the invite link and a waiting line. `link` empty = still connecting. */
+  showLobbyHost(link: string, status: string): void {
+    $('#screen-start').hidden = true;
+    $('#screen-lobby').hidden = false;
+    $('#lobby-title').textContent = 'PLAY A FRIEND';
+    $('#lobby-sub').textContent = 'Send this link. The fight starts when your friend opens it.';
+    $('#lobby-link-row').hidden = false;
+    $('#btn-lobby-join').hidden = true;
+    ($('#lobby-link') as HTMLInputElement).value = link;
+    $('#btn-lobby-share').hidden = !link || typeof navigator.share !== 'function';
+    this.lobbyStatus(status, true);
+  }
+
+  /** Guest view (opened an invite link): one button, so the tap also unlocks audio on phones. */
+  showLobbyGuest(host: string): void {
+    $('#screen-start').hidden = true;
+    $('#screen-lobby').hidden = false;
+    $('#lobby-title').textContent = host ? `${host.toUpperCase()} WANTS TO FIGHT` : 'YOU ARE INVITED';
+    $('#lobby-sub').textContent = '1v1 · first to 5 rounds · loser picks a card';
+    $('#lobby-link-row').hidden = true;
+    const b = $('#btn-lobby-join') as HTMLButtonElement;
+    b.hidden = false;
+    b.disabled = false;
+    this.lobbyStatus('', false);
+  }
+
+  lobbyStatus(text: string, waiting: boolean): void {
+    const el = $('#lobby-status');
+    el.innerHTML = '';
+    if (waiting && text) { const d = document.createElement('span'); d.className = 'dot'; el.appendChild(d); }
+    el.appendChild(document.createTextNode(text));
+  }
+
+  hideLobby(): void {
+    $('#screen-lobby').hidden = true;
+  }
+
+  /** Small top line in a PvP match: ping, or a warning (opponent offline, reconnecting). */
+  netStatus(text: string, warn = false): void {
+    const el = $('#net-status');
+    el.hidden = !text;
+    el.textContent = text;
+    el.classList.toggle('warn', warn);
+  }
+
+  /** PvP match over: rematch waits for both players. */
+  rematchState(text: string): void {
+    const b = $('#btn-rematch') as HTMLButtonElement;
+    b.textContent = text || 'REMATCH';
   }
 
   setScore(rounds: number[], battle: number[], rules: { battlesPerRound: number; roundsToWin: number }): void {
@@ -286,15 +369,16 @@ export class Ui {
     restart($('#hurt'), 'on');
   }
 
-  showMatchOver(winner: number, name: string, color: string, picked: Card[][]): void {
+  showMatchOver(winner: number, name: string, color: string, picked: Card[][], me: 0 | 1 = 0, note = ''): void {
     this.clearEnd(220); // the dim eases out under the fading match-over screen
     const root = $('#screen-over');
     root.style.setProperty('--team', color);
-    root.classList.toggle('lose', winner !== 0);
-    $('#over-title').textContent = winner === 0 ? 'YOU WIN' : `${name} WINS`;
-    $('#over-cards').textContent = picked[0].length ? `Your cards: ${picked[0].map((c) => c.name).join(', ')}` : '';
+    root.classList.toggle('lose', winner !== me);
+    $('#over-title').textContent = winner === me ? 'YOU WIN' : `${name} WINS`;
+    $('#over-cards').textContent = note || (picked[me].length ? `Your cards: ${picked[me].map((c) => c.name).join(', ')}` : '');
+    this.rematchState('');
     root.querySelectorAll('.confetti').forEach((n) => n.remove());
-    if (winner === 0) this.confetti(root, color);
+    if (winner === me) this.confetti(root, color);
     for (const sel of ['#over-title', '#over-cards', '#btn-rematch']) restart($(sel), 'in');
     root.hidden = false;
   }
