@@ -211,15 +211,19 @@
   .bf-cards .cv:is(.is-picked, :hover) { transform: translateY(-2px); }
 }
 @media (max-height: 490px) and (orientation: landscape) {
-  #game { top: 46px; bottom: 10px; }
+  body #game { top: 48px; bottom: 10px; }
   .bf-hud-me, .bf-hud-bot { top: 8px; background: transparent; }
-  .bf-hud-me { left: max(100px, calc((100vw - 600px) / 2)); }
-  .bf-hud-bot { right: max(175px, calc((100vw - 475px) / 2)); }
+  .bf-hud-me { left: 136px; width: clamp(100px, 22vw, 180px); }
+  .bf-hud-bot { right: 178px; width: clamp(60px, 19vw, 140px); }
   .bf-hud .bf-slots, .bf-hud .bf-pills { display: none; }
   .bf-draft .bf-body { grid-template-columns: minmax(146px, 210px) minmax(0, 1fr); }
   .bf-draft .bf-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .bf-draft .bf-cards .cv { --cw: 100%; }
   .bf-head h2 { font-size: 25px; }
   .bf-head { gap: 4px; }
+}
+@media (max-width: 730px) and (max-height: 490px) and (orientation: landscape) {
+  .bf-hud-h i { display: none; }
+  .bf-hud-bot { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .bf-spin, .bf-chip.busy, .bf-chip.err { animation-duration: 2s; } }

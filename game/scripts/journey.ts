@@ -1,6 +1,7 @@
 // Journey test: plays full bot matches in a real browser (Playwright) from the title to the WIN / LOSE screen.
 //   npm run test:journey            runs real-time lat=0, delayed/retried ledgers and phone layouts
-//   JOURNEY_FAST=1 npm run test:journey   all runs at ?speed=4 (sim speed only, chain latency stays real)
+//   JOURNEY_FAST=1 npm run test:journey   all runs at ?speed=4 (sim speed only, ledger latency stays real)
+//   JOURNEY_RUN=phone-small,lose npm run test:journey   repeat a subset while debugging
 // Starts its own Vite dev server on a free port and stops it at the end. Screenshots go to game/test-artifacts/.
 import { chromium, type Page } from 'playwright';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -88,7 +89,7 @@ async function shot(page: Page, cfg: RunCfg, label: string, seen: Set<string>): 
 
 async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: cfg.viewport });
+  const page = await browser.newPage({ viewport: cfg.viewport, hasTouch: cfg.name.startsWith('phone') });
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -176,7 +177,18 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
     if (st.phase === 'fight' && !st.cls) {
       const k = `fight-r${st.round}`;
       stable[k] = (stable[k] ?? 0) + 1;
-      if (stable[k] === 7 && fightShot < 6) { fightShot++; await shot(page, cfg, k, seen); }
+      if (stable[k] === 7 && fightShot < 6) {
+        fightShot++;
+        await shot(page, cfg, k, seen);
+        if (fightShot === 1 && cfg.name.startsWith('phone')) {
+          const clear = await page.evaluate(() => {
+            const rect = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+            return ['#score', '.bf-hud-me', '.bf-hud-bot', '#world-chip', '.bf-chip']
+              .every((sel) => rect(sel).bottom <= rect('#game canvas').top);
+          });
+          check(`${cfg.name}: landscape HUD above arena`, clear);
+        }
+      }
     }
     if (st.done) {
       await page.locator('.bf-verdict b').waitFor({ state: 'visible' });
