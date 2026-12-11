@@ -324,7 +324,13 @@ export class BlindFightClient {
       if (this.warmed) return { jobId: null };
       this.warmed = true;
       this.pads();
-      this.q.detach({ label: "encrypt pads", kind: "decrypt", run: () => this.encrypted().then(() => undefined) });
+      // Prewarm only: the first encryption loads the FHE public key and WASM. It is not a job with a retry deadline;
+      // setup awaits the same promise (bounded there) and a failure clears it for a fresh attempt.
+      const warm = Date.now();
+      void this.encrypted().then(
+        () => this.ev.emit("pads.encrypted", { ms: Date.now() - warm }),
+        () => undefined,
+      );
       const jobId = this.q.detach({
         label: "session",
         kind: "decrypt",
