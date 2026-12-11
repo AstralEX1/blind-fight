@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
 
@@ -7,12 +8,13 @@ import { Card } from '../sim/cards';
 
 interface Handlers {
   onStart(): void;
-  onPick(card: Card): void;
+  onPick?(card: Card): void;
   onRematch(): void;
   sound(name: string): void;
   /** PvP lobby (net/): create a lobby, join the lobby of the invite link, leave the lobby screen. */
   onFriend?(): void;
-  onLobbyJoin?(): void;
+  onLobbyJoin?(code?: string): void;
+  onLobbyReady?(): void;
   onLobbyCancel?(): void;
 }
 
@@ -58,9 +60,18 @@ export class Ui {
       h.onFriend?.();
     });
     $('#btn-lobby-join').addEventListener('click', () => {
+      const typed = ($('#lobby-code-in') as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!$('#lobby-code-row').hidden && typed.length !== 6) { this.lobbyStatus('Type the 6-letter room code.', false); return; }
       h.sound('ui_click');
       ($('#btn-lobby-join') as HTMLButtonElement).disabled = true;
-      h.onLobbyJoin?.();
+      h.onLobbyJoin?.($('#lobby-code-row').hidden ? undefined : typed);
+    });
+    $('#lobby-code-in').addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') ($('#btn-lobby-join') as HTMLButtonElement).click(); });
+    $('#btn-join-code').addEventListener('click', () => { h.sound('ui_click'); this.showLobbyCode(); });
+    $('#btn-lobby-ready').addEventListener('click', () => {
+      h.sound('ui_click');
+      ($('#btn-lobby-ready') as HTMLButtonElement).disabled = true;
+      h.onLobbyReady?.();
     });
     $('#btn-lobby-cancel').addEventListener('click', () => {
       h.sound('ui_click');
@@ -96,26 +107,74 @@ export class Ui {
 
   // ---------- PvP lobby ----------
 
-  /** Host view: the invite link and a waiting line. `link` empty = still connecting. */
-  showLobbyHost(link: string, status: string): void {
+  private lobbyReset(): void {
     $('#screen-start').hidden = true;
+    $('#screen-over').hidden = true;
     $('#screen-lobby').hidden = false;
-    $('#lobby-title').textContent = 'PLAY A FRIEND';
-    $('#lobby-sub').textContent = 'Send this link. The fight starts when your friend opens it.';
+    $('#screen-lobby').classList.remove('paired');
+    for (const id of ['#lobby-invite', '#lobby-link-row', '#lobby-code-row', '#lobby-seats', '#btn-lobby-join', '#btn-lobby-ready']) $(id).hidden = true;
+  }
+
+  /** Host view: link, short code and QR code to open on another device. `link` empty = still connecting. */
+  showLobbyHost(link: string, status: string, code = ''): void {
+    this.lobbyReset();
+    $('#lobby-title').textContent = 'PLAY VS FRIEND';
+    $('#lobby-sub').textContent = 'Open the link on another device, scan the QR code with a phone, or type the code there.';
+    $('#lobby-invite').hidden = false;
     $('#lobby-link-row').hidden = false;
-    $('#btn-lobby-join').hidden = true;
+    $('#lobby-code').textContent = code || '······';
     ($('#lobby-link') as HTMLInputElement).value = link;
     $('#btn-lobby-share').hidden = !link || typeof navigator.share !== 'function';
+    $('#lobby-qr').innerHTML = link ? qrSvg(link) : '<i class="lobby-qr-wait"></i>';
     this.lobbyStatus(status, true);
+  }
+
+  /** Join by typing the room code (the other device shows it). */
+  showLobbyCode(): void {
+    this.lobbyReset();
+    $('#lobby-title').textContent = 'JOIN BY CODE';
+    $('#lobby-sub').textContent = 'Type the 6-letter code shown on your friend\'s screen.';
+    $('#lobby-code-row').hidden = false;
+    const b = $('#btn-lobby-join') as HTMLButtonElement;
+    b.hidden = false;
+    b.disabled = false;
+    this.lobbyStatus('', false);
+    ($('#lobby-code-in') as HTMLInputElement).focus();
+  }
+
+  /** Both players are in the room: who is ready, and the READY button. */
+  showLobbyPaired(names: [string, string], ready: [boolean, boolean], me: 0 | 1): void {
+    this.lobbyReset();
+    $('#screen-lobby').classList.add('paired');
+    $('#lobby-title').textContent = 'OPPONENT CONNECTED';
+    $('#lobby-sub').textContent = '6 rounds · a card draft before each fight · secret cards score at the end';
+    $('#lobby-seats').hidden = false;
+    for (const i of [0, 1] as const) {
+      const el = $(`#lobby-seat-${i}`);
+      const seat = i === 0 ? me : ((1 - me) as 0 | 1);
+      el.classList.toggle('ready', ready[seat]);
+      el.querySelector('span')!.textContent = i === 0 ? 'YOU' : names[seat] || 'OPPONENT';
+      el.querySelector('em')!.textContent = ready[seat] ? 'ready ✓' : i === 0 ? 'press READY' : 'getting ready…';
+    }
+    const b = $('#btn-lobby-ready') as HTMLButtonElement;
+    b.hidden = ready[me];
+    b.disabled = false;
+    this.lobbyStatus(ready[me] ? (ready[1 - me] ? 'Starting the match…' : 'Waiting for your opponent to press READY…') : '', ready[me]);
+  }
+
+  /** A full-screen waiting state on the lobby screen (rematch, opponent left), with motion. */
+  showLobbyNote(title: string, sub: string, status: string, waiting: boolean): void {
+    this.lobbyReset();
+    $('#lobby-title').textContent = title;
+    $('#lobby-sub').textContent = sub;
+    this.lobbyStatus(status, waiting);
   }
 
   /** Guest view (opened an invite link): one button, so the tap also unlocks audio on phones. */
   showLobbyGuest(host: string): void {
-    $('#screen-start').hidden = true;
-    $('#screen-lobby').hidden = false;
+    this.lobbyReset();
     $('#lobby-title').textContent = host ? `${host.toUpperCase()} WANTS TO FIGHT` : 'YOU ARE INVITED';
-    $('#lobby-sub').textContent = '1v1 · first to 5 rounds · loser picks a card';
-    $('#lobby-link-row').hidden = true;
+    $('#lobby-sub').textContent = '1v1 · 6 rounds · a card draft before each fight';
     const b = $('#btn-lobby-join') as HTMLButtonElement;
     b.hidden = false;
     b.disabled = false;
@@ -123,6 +182,7 @@ export class Ui {
   }
 
   lobbyStatus(text: string, waiting: boolean): void {
+    $('#lobby-status').classList.toggle('waiting', waiting && !!text);
     const el = $('#lobby-status');
     el.innerHTML = '';
     if (waiting && text) { const d = document.createElement('span'); d.className = 'dot'; el.appendChild(d); }
@@ -341,7 +401,7 @@ export class Ui {
           o.style.setProperty('--fr', `${(j - i) * 7 + (j % 2 ? 6 : -6)}deg`);
           o.style.setProperty('--fd', `${Math.abs(j - i) * 25}ms`);
         });
-        setTimeout(() => this.h.onPick(card), 300);
+        setTimeout(() => this.h.onPick?.(card), 300);
       });
       els.push(el);
       row.appendChild(el);
@@ -397,4 +457,15 @@ export class Ui {
     root.appendChild(frag);
     setTimeout(() => root.querySelectorAll('.confetti').forEach((n) => n.remove()), 4000);
   }
+}
+
+/** SVG QR code of `text` (error correction M), crisp at any size. */
+function qrSvg(text: string): string {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + 2} ${r + 2}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n + 4} ${n + 4}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#111"/></svg>`;
 }

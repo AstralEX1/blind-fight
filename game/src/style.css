@@ -261,3 +261,34 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 #net-status { position: fixed; top: 42px; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none;
   font: 600 13px/1 ui-monospace, Menlo, monospace; color: var(--ink); background: #14161ecc; padding: 6px 10px; border-radius: 8px; }
 #net-status.warn { background: #b3402bdd; font-size: 15px; padding: 10px 14px; }
+
+/* PvP lobby: invite (QR + code), seats, waiting motion */
+.lobby-invite { display: flex; gap: 22px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.lobby-invite[hidden], .lobby-seats[hidden], #lobby-code-row[hidden] { display: none; }
+.lobby-qr { width: 168px; height: 168px; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.45); animation: lobbyIn .35s cubic-bezier(.2,1.4,.4,1) both; }
+.lobby-qr svg { width: 100%; height: 100%; display: block; }
+.lobby-qr-wait { display: block; width: 100%; height: 100%; background: linear-gradient(110deg, #ddd 30%, #fff 50%, #ddd 70%); background-size: 200% 100%; animation: shimmer 1.1s linear infinite; }
+.lobby-code-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.lobby-code-box small { font-size: 12px; letter-spacing: .2em; opacity: .7; }
+.lobby-code { font: 800 44px/1 ui-monospace, Menlo, monospace; letter-spacing: .18em; color: #ffd24a; text-shadow: 0 3px 0 rgba(0,0,0,.4); }
+.lobby-code-in { width: 220px; text-align: center; font-size: 30px; letter-spacing: .25em; text-transform: uppercase; }
+.lobby-seats { display: flex; align-items: center; gap: 18px; }
+.lobby-seat { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 150px; padding: 16px 18px; border-radius: 16px; background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.14); transition: border-color .25s, background .25s, transform .25s; animation: lobbyIn .4s cubic-bezier(.2,1.4,.4,1) both; }
+.lobby-seat i { width: 18px; height: 18px; border-radius: 50%; background: #ffd24a; animation: pulse 1s ease-in-out infinite; }
+.lobby-seat span { font-weight: 800; font-size: 20px; letter-spacing: .05em; }
+.lobby-seat em { font-style: normal; font-size: 14px; opacity: .8; }
+.lobby-seat.ready { border-color: #5be37d; background: rgba(91,227,125,.12); transform: translateY(-3px); }
+.lobby-seat.ready i { background: #5be37d; animation: none; }
+.lobby-vs { font-weight: 900; font-size: 26px; opacity: .8; animation: pulse 1.4s ease-in-out infinite; }
+.lobby-status.waiting { animation: breathe 1.6s ease-in-out infinite; }
+#net-status.warn { animation: breathe 1.2s ease-in-out infinite; }
+@keyframes lobbyIn { from { opacity: 0; transform: scale(.85) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes breathe { 50% { opacity: .55; } }
+@media (max-height: 460px) {
+  .lobby-qr { width: 120px; height: 120px; }
+  .lobby-code { font-size: 32px; }
+  #screen-lobby { gap: 8px; }
+  #screen-lobby h2 { font-size: 26px; margin: 0; }
+  .lobby-seat { min-width: 120px; padding: 10px 12px; }
+}

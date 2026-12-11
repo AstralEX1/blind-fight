@@ -44,6 +44,8 @@ export interface SessionHooks {
   over?(winner: 0 | 1, score: Score, reason: 'forfeit'): void;
   peer?(seat: 0 | 1, online: boolean, graceS: number): void;
   rematch?(seats: [boolean, boolean]): void;
+  /** Settlement exchange: the other seat's reveal and its commitments. */
+  reveal?(m: Extract<ServerMsg, { t: 'reveal' }>): void;
   verified?(n: number, ok: boolean): void;
   signed?(n: number, sigs: [string | null, string | null]): void;
   /** The host announced on-chain match `id` for this lobby (verify it, then call confirmBinding). */
@@ -118,6 +120,10 @@ export class NetSession {
   lock(round: number, slot?: number | null): void { this.send(slot === undefined ? { t: 'lock', round } : { t: 'lock', round, slot }); }
   go(round: number, curse?: [string, string]): void { this.send(curse ? { t: 'go', round, curse } : { t: 'go', round }); }
   rematch(): void { this.send({ t: 'rematch' }); }
+  /** A secret pick's commitment (the hash only). */
+  commit(kind: 'vulnerability' | 'mission' | 'intrigue', c: string): void { this.send({ t: 'commit', kind, c }); }
+  /** After round 6: my secret slots and salt for the settlement exchange. */
+  reveal(picks: Partial<Record<'vulnerability' | 'mission' | 'intrigue', number>>, salt: string): void { this.send({ t: 'reveal', picks, salt }); }
   /** After the app verified on chain that match `id` seats [seat 0 addr, seat 1 addr]: sign every verified report over it. */
   confirmBinding(id: bigint): void {
     this.boundId = id.toString();
@@ -207,6 +213,7 @@ export class NetSession {
       case 'over': this.phase = 'over'; this.score = m.score; this.hooks.over?.(m.winner, m.score, m.reason); break;
       case 'peer': if (this.seats[m.seat]) this.seats[m.seat]!.online = m.online; this.hooks.peer?.(m.seat, m.online, m.graceS); break;
       case 'rematch': this.hooks.rematch?.(m.seats); break;
+      case 'reveal': this.hooks.reveal?.(m); break;
       case 'signed': this.hooks.signed?.(m.n, m.sigs); break;
       case 'bound':
         // The server only announces the id. The app checks on chain that match `id` has exactly these two seat

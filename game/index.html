@@ -47,20 +47,34 @@
         <button id="stake-toggle" class="toggle" aria-pressed="false"><i></i><span id="stake-label">No stake</span></button>
         <button id="btn-customize" class="btn alt" aria-label="Customize your fighter (optional)">CUSTOMIZE</button>
         <button id="btn-play" class="btn">PLAY VS BOT</button>
-        <button id="btn-friend" class="btn alt2">PLAY A FRIEND</button>
+        <button id="btn-friend" class="btn alt2">PLAY VS FRIEND</button>
+        <button id="btn-join-code" class="btn alt2">JOIN BY CODE</button>
       </div>
       <p class="keys">A D move · W / Space jump (hold toward a wall to climb) · S crouch / drop through ledges · Mouse aim · Click shoot · Right click / Shift block</p>
     </section>
 
     <section id="screen-lobby" class="screen dim" hidden>
-      <h2 id="lobby-title">PLAY A FRIEND</h2>
-      <p id="lobby-sub" class="sub">Send this link. The fight starts when your friend opens it.</p>
+      <h2 id="lobby-title">PLAY VS FRIEND</h2>
+      <p id="lobby-sub" class="sub">Open this link on another device. Phone: scan the code.</p>
+      <div id="lobby-invite" class="lobby-invite">
+        <div id="lobby-qr" class="lobby-qr" aria-label="QR code of the invite link"></div>
+        <div class="lobby-code-box"><small>ROOM CODE</small><b id="lobby-code" class="lobby-code">······</b></div>
+      </div>
+      <div id="lobby-code-row" class="row" hidden>
+        <input id="lobby-code-in" class="lobby-link lobby-code-in" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code" />
+      </div>
+      <div id="lobby-seats" class="lobby-seats" hidden>
+        <div class="lobby-seat" id="lobby-seat-0"><i></i><span>YOU</span><em>waiting</em></div>
+        <div class="lobby-vs">VS</div>
+        <div class="lobby-seat" id="lobby-seat-1"><i></i><span>OPPONENT</span><em>waiting</em></div>
+      </div>
       <div id="lobby-link-row" class="row">
         <input id="lobby-link" class="lobby-link" readonly aria-label="Invite link" />
         <button id="btn-lobby-copy" class="btn alt2">COPY</button>
         <button id="btn-lobby-share" class="btn alt2" hidden>SHARE</button>
       </div>
       <button id="btn-lobby-join" class="btn" hidden>JOIN FIGHT</button>
+      <button id="btn-lobby-ready" class="btn" hidden>READY</button>
       <p id="lobby-status" class="lobby-status" role="status" aria-live="polite">Connecting…</p>
       <button id="btn-lobby-cancel" class="btn alt2">BACK</button>
     </section>

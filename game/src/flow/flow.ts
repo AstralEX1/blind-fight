@@ -5,7 +5,7 @@ import { COMBAT_DRAFT_TIMEOUT_S } from '../match-config';
 import { DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import type { Stats } from '../sim/constants';
 import type { BattleResult } from '../sim/match';
-import type { Seat } from '../sim/ledger';
+import type { Seat, SecretLedger } from '../sim/ledger';
 import type { SecretKind } from '../sim/sim-chain-ledger';
 import { FlowModel } from './model';
 import { FlowView, type ViewHost } from './view';
@@ -18,6 +18,19 @@ const ONBOARD: Partial<Record<CardCategory, string>> = {
   intrigue: 'Last secret — Intrigue: a hidden score twist that only counts at the end.',
 };
 
+/** PvP: the room's side of a draft. Secret picks never pass through here: only "locked". */
+export interface RemoteDraft {
+  /** Lock in (public slot for Upgrade and the Curse ban; nothing for a secret draft) and wait until both locked.
+   *  Resolves with the opponent's public slot (undefined for a secret draft). */
+  lock(round: number, cat: CardCategory, slot: number): Promise<number | null | undefined>;
+  /** The opponent's public Curse ban, for the ledger roll. */
+  curseBan(slot: number): void;
+  /** The draft beat and countdown are done here. Curse round: the rolled Curse of each seat (local seats). */
+  go(round: number, curse?: [string, string]): void;
+  /** The draft opponent line (choosing / locked). */
+  oppLocked(): boolean;
+}
+
 export class Flow {
   readonly view: FlowView;
   model: FlowModel;
@@ -25,6 +38,8 @@ export class Flow {
   private search: string;
   private upgradeN = 0;
   private used = false;
+  /** PvP: the room's side of the drafts (null in bot mode). */
+  remote: RemoteDraft | null = null;
 
   constructor(host: ViewHost, search: string) {
     this.search = search;
@@ -36,9 +51,23 @@ export class Flow {
 
   get seed(): number { return this.model.seed; }
 
+  /** A PvP match: a FlowModel over the PvP ledger (local seats, you = 0) and the room as the opponent's side. */
+  newPvpMatch(seed: number, ledger: SecretLedger, remote: RemoteDraft): void {
+    this.model.dispose();
+    this.next?.dispose();
+    this.next = null;
+    this.model = new FlowModel(this.search, seed, { ledger });
+    this.used = true;
+    this.upgradeN = 0;
+    this.remote = remote;
+    this.view.attach(this.model);
+    this.view.showHud(true);
+  }
+
   /** A new match: the first one uses the model created at page load, later ones the model prewarmed on the result screen. */
   newMatch(): void {
-    if (this.used) {
+    if (this.remote) { this.remote = null; this.used = true; this.model.dispose(); this.model = new FlowModel(this.search); this.next = null; }
+    else if (this.used) {
       this.model.dispose();
       this.model = this.next ?? new FlowModel(this.search);
       this.next = null;
@@ -79,9 +108,20 @@ export class Flow {
     if (category === 'upgrade') this.upgradeN++;
     const secs = model.onboarding && round === 1 ? 25 : secret ? 15 : COMBAT_DRAFT_TIMEOUT_S;
     const choice = await this.view.choose({ cat: category, round, ids, secs, worldName, onboard: onboard.filter(Boolean) });
+    let picks: [number | null | undefined, number | null | undefined] = [choice.slot, undefined];
+    const remote = this.remote;
+    if (remote) {
+      this.view.setOpp(remote.oppLocked() ? 'Opponent: locked ✓' : 'Opponent: choosing<span class="bf-dots"></span>');
+      this.view.waitLine(remote.oppLocked() ? 'Locked in.' : 'Locked in. Waiting for your opponent to lock in…');
+      const opp = await remote.lock(round, category, choice.slot);
+      this.view.waitLine(null);
+      this.view.setOpp('Opponent: locked ✓');
+      if (category === 'upgrade') picks = [choice.slot, opp ?? null];
+      if (category === 'curse') remote.curseBan(opp as number);
+    }
     if (secret) model.lockSecret(category as SecretKind);
     const evStart = m.events.length;
-    const reveal = await m.draft([choice.slot, undefined]);
+    const reveal = await m.draft(picks);
     const evs = m.events.slice(evStart);
     // Resolve beat (FLOW.md 3.1-3.6). Secret results are not known here: they arrive later as chain events.
     if (category === 'vulnerability') await this.view.beatBan({ slot: choice.slot, secret: true, ids });
@@ -93,6 +133,10 @@ export class Flow {
     } else await this.view.beatSecretPick({ slot: choice.slot, cat: category });
     model.combatChanged();
     await this.view.countdown();
+    if (remote) {
+      remote.go(round, reveal?.curse);
+      this.view.waitLine('Waiting for your opponent…');
+    }
   }
 
   /** One finished battle of the live Arena fight. Returns the round winner or null while the round goes on. */

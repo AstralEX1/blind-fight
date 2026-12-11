@@ -26,7 +26,9 @@ import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 import { CARDS, type Card } from '../sim/cards';
 import { NetClient, inviteLink } from '../net/client';
-import type { FightInfo } from '../net/session';
+import type { BattleEnd, FightInfo } from '../net/session';
+import { MirrorLedger, flipPair, flipRecord } from '../net/pvp';
+import { PvpLedger, type Reveal, type SecretPickKind } from '../net/pvp-ledger';
 import type { Score } from '../net/protocol';
 
 // BLIND FIGHT match rules: 6 rounds, each a first-to-2 of single-kill battles on a new random arena. Between rounds the
@@ -210,10 +212,10 @@ export class Arena extends Phaser.Scene {
     };
     this.ui = new Ui({
       onStart: () => this.startMatch(),
-      onPick: (card) => { if (this.net) this.netPick(card); },
       onRematch: () => (this.net ? this.netRematch() : this.startMatch()),
       onFriend: () => this.netOpen(''),
-      onLobbyJoin: () => this.netJoin(),
+      onLobbyJoin: (code) => this.netJoin(code),
+      onLobbyReady: () => this.net?.session.ready(),
       onLobbyCancel: () => this.netClose(true),
       sound: (n) => this.audio.play(n, { volume: 0.35 }),
     });
@@ -434,7 +436,7 @@ export class Arena extends Phaser.Scene {
     });
   }
 
-  /** Create a lobby (code '') or prepare to join one (invite link). */
+  /** Create a lobby (code '') or join one (invite link or typed code). */
   private netOpen(code: string): void {
     this.netClose(false);
     const host = !code;
@@ -445,68 +447,74 @@ export class Arena extends Phaser.Scene {
         this.lobbyCode = c;
         this.netLooks = [(seats[0]?.look as Look) ?? null, (seats[1]?.look as Look) ?? null];
         this.applyNetLooks();
-        if (seats[0] && seats[1]) this.ui.lobbyStatus('Opponent joined. Get ready…', true);
-        else if (host) {
-          this.ui.showLobbyHost(inviteLink(c), 'Waiting for your friend to open the link…');
+        if (this.pvpKey) return; // in a match: the lobby message is only a seat refresh
+        if (seats[0] && seats[1]) {
+          if (!this.netPaired) this.audio.play('card_pick', { volume: 0.4 });
+          this.netPaired = true;
+          this.ui.showLobbyPaired([seats[0].name, seats[1].name], [!!seats[0].ready, !!seats[1].ready], seat);
+          if (AUTOPLAY && !seats[seat]?.ready) window.setTimeout(() => (document.getElementById('btn-lobby-ready') as HTMLButtonElement)?.click(), 600);
+        } else if (host || this.netPaired) {
+          this.ui.showLobbyHost(inviteLink(c), this.netPaired ? 'Your opponent left the room. Waiting for someone to open the link…' : 'Waiting for your friend to open the link…', c);
+          this.netPaired = false;
           history.replaceState(null, '', location.pathname + location.search); // the host's own URL stays clean
         }
       },
-      fight: (f, score, resume) => (this.phase === 'dying' && !resume ? this.netLater.push(() => this.netFight(f, score)) : this.netFight(f, score)),
-      pick: (seat, options) => this.netLater.push(() => {
-        this.phase = 'pick';
-        const cards = options.map((id) => CARDS.find((c) => c.id === id)).filter((c): c is Card => !!c);
-        if (seat === this.me) {
-          this.ui.showPick(cards, PALETTE.p[this.me].css, 'PICK A CARD');
-          if (AUTOPLAY) setTimeout(() => { if (this.phase === 'pick' && cards[0]) this.netPick(cards[0]); }, 1200);
-        }
-        else this.ui.showBotPicking(PALETTE.p[seat].css);
-      }),
-      picked: (seat, card) => {
-        const c = CARDS.find((x) => x.id === card);
-        if (c && seat !== this.me) this.audio.play('card_pick', { volume: 0.4 });
-        this.ui.hidePick();
+      match: (key, seed) => this.pvpMatch(key, seed),
+      draft: (round, category) => {
+        this.oppLock = false;
+        if (this.flow.remote && (this.flow.round !== round || this.flow.model.match?.category !== category)) console.error(`[pvp] draft mismatch: room ${round}/${category}, local ${this.flow.round}/${this.flow.model.match?.category}`);
       },
-      over: (winner, score, reason) => this.netLater.push(() => {
-        this.phase = 'over';
-        this.rounds = [...score.rounds];
-        this.ui.setScore(this.rounds, [0, 0], RULES);
-        this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
-        this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, reason === 'forfeit' ? (winner === this.me ? 'Your opponent left the match.' : 'You left the match.') : '');
-        this.ui.netStatus('');
-        this.netShownRtt = -1;
-        // after a forfeit the other player is gone: offer the menu, not a rematch nobody can accept
-        this.netGone = reason === 'forfeit';
-        if (this.netGone) this.ui.rematchState('BACK TO MENU');
-      }),
+      locked: (_round, seats) => {
+        this.oppLock = seats[1 - this.me];
+        if (this.oppLock) this.flow.view.setOpp('Opponent: locked ✓');
+      },
+      drafted: (round, picks) => {
+        const w = this.lockWait;
+        if (w && w.round === round) { this.lockWait = null; w.resolve(picks ? picks[1 - this.me] : undefined); }
+        else this.lockEarly = { round, opp: picks ? picks[1 - this.me] : undefined };
+      },
+      fight: (f, score, resume) => {
+        const go = () => this.netFight(f, score);
+        if (resume && this.fightN === f.n) { go(); return; }
+        if (this.draftBusy || (this.phase === 'dying' && !resume)) this.netLater.push(go); else go();
+      },
+      end: (e) => this.netLater.push(() => this.netBattleEnd(e)),
+      over: (winner, score) => this.netLater.push(() => this.netForfeit(winner, score)),
       peer: (seat, online, grace) => {
         if (seat === this.me) return;
         this.netShownRtt = -1;
-        this.ui.netStatus(online ? '' : `Opponent is away. They lose in ${Math.round(grace)} s if they don't come back.`, !online);
+        this.peerAwayUntil = online ? 0 : performance.now() + grace * 1000;
+        if (online) this.ui.netStatus('Opponent is back ✓');
+        if (online) window.setTimeout(() => { if (!this.peerAwayUntil) this.ui.netStatus(''); }, 1500);
       },
-      rematch: (seats) => this.ui.rematchState(seats[this.me] ? 'WAITING FOR OPPONENT…' : seats[1 - this.me] ? 'ACCEPT REMATCH' : ''),
+      rematch: (seats) => {
+        if (seats[1 - this.me] && !seats[this.me]) this.ui.netStatus('Your opponent wants a rematch. Press REMATCH.');
+      },
+      reveal: (m) => { const r = this.revealWait; this.revealWait = null; r?.(m); },
       error: (code, text) => {
-        if (this.phase === 'over' || this.phase === 'pick') {
+        if (!this.pvpKey) {
           this.ui.showLobbyGuest('');
           document.getElementById('btn-lobby-join')!.hidden = true;
           this.ui.lobbyStatus(text, false);
-          if (code === 'no-lobby' || code === 'full' || code === 'bad-token') { this.net?.close(); this.net = null; }
-        }
+        } else this.ui.netStatus(text, true);
+        if (code === 'no-lobby' || code === 'full' || code === 'bad-token') { this.net?.close(); this.net = null; this.pvpKey = ''; }
       },
-      verified: (n, ok) => { if (!ok) console.warn(`[net] fight ${n}: report replay MISMATCH, not signed`); },
+      verified: (n, ok) => { if (!ok) console.warn(`[net] battle ${n}: report replay MISMATCH, not signed`); },
     });
     net.onState = (st) => {
       if (st === 'lost' && this.phase !== 'over') this.ui.netStatus('Connection lost. Reconnecting…', true);
-      else if (st === 'open') this.ui.netStatus('');
+      else if (st === 'open') { if (!this.peerAwayUntil) this.ui.netStatus(''); }
       else if (st === 'failed') { this.ui.netStatus('Could not reach the game server.', true); this.ui.lobbyStatus('Could not reach the game server.', false); }
     };
     this.net = net;
     this.applyNetLooks();
     if (host) net.session.create(this.fighterName(0), this.look);
     else net.session.join(code, this.fighterName(0), this.look);
-    if (import.meta.env.DEV) (window as unknown as { __net: NetClient }).__net = net;
+    if (import.meta.env.DEV || AUTOPLAY) (window as unknown as { __net: NetClient }).__net = net;
   }
 
-  private netJoin(): void {
+  private netJoin(code?: string): void {
+    if (code) this.lobbyCode = code;
     this.netOpen(this.lobbyCode);
     this.ui.lobbyStatus('Joining…', true);
   }
@@ -516,26 +524,139 @@ export class Arena extends Phaser.Scene {
     if (this.net) { this.net.session.leave(); this.net.close(); this.net = null; }
     this.netLater = [];
     this.me = 0;
+    this.pvpKey = '';
+    this.netPaired = false;
+    this.peerAwayUntil = 0;
+    this.lockWait = null;
+    this.draftBusy = false;
     this.ui.netStatus('');
     if (toStart) {
       this.ui.hideLobby();
+      this.flow.closeScreens();
+      this.flow.view.showHud(false);
       if (PARAMS.get('lobby')) history.replaceState(null, '', location.pathname);
       this.applyLooks(true);
+      this.phase = 'over';
       this.ui.showStart();
     }
   }
 
+  // ---------- PvP match: the same Flow screens as the bot match, the room as the opponent's side ----------
+
+  private pvpKey = '';
+  private netPaired = false;
+  private oppLock = false;
+  private lockWait: { round: number; resolve: (opp: number | null | undefined) => void } | null = null;
+  private lockEarly: { round: number; opp: number | null | undefined } | null = null;
+  private revealWait: ((m: { picks: Reveal['picks']; salt: string; commits: Partial<Record<SecretPickKind, string>> }) => void) | null = null;
+  private draftBusy = false;
+  private fightN = 0;
+  private peerAwayUntil = 0;
+  private pvpLedger: PvpLedger | null = null;
+
+  /** The room started a match (or a rematch): a PvP FlowModel over the simulated PvP ledger, then draft 1. */
+  private pvpMatch(key: string, seed: number): void {
+    if (key === this.pvpKey) return; // resent on a resume
+    this.pvpKey = key;
+    const s = this.net!.session;
+    const me = this.me;
+    this.pvpLedger = new PvpLedger(seed, key, me, {
+      commit: (kind, c) => s.commit(kind, c),
+      exchange: (mine) => new Promise((resolve) => {
+        this.revealWait = (m) => resolve({ reveal: { picks: m.picks, salt: m.salt }, commits: m.commits });
+        s.reveal(mine.picks, mine.salt);
+      }),
+    });
+    // The ledger behind the SecretLedger interface: the chain ledger replaces `this.pvpLedger` here, one line.
+    const ledger = new MirrorLedger(this.pvpLedger, me);
+    const pvpLedger = this.pvpLedger;
+    this.flow.newPvpMatch(seed, ledger, {
+      lock: (round, cat, slot) => new Promise((resolve) => {
+        const pub = cat === 'upgrade' || cat === 'curse';
+        s.lock(round, pub ? slot : undefined);
+        if (this.lockEarly?.round === round) { const o = this.lockEarly.opp; this.lockEarly = null; resolve(o); return; }
+        this.lockWait = { round, resolve };
+      }),
+      curseBan: (slot) => pvpLedger.setOpponentCurseBan(slot),
+      go: (round, curse) => s.go(round, curse ? flipPair(curse, me) : undefined),
+      oppLocked: () => this.oppLock,
+    });
+    this.ui.hideLobby();
+    document.getElementById('screen-over')!.hidden = true;
+    this.ui.netStatus('');
+    this.stats = [baseStats(), baseStats()];
+    this.battle = [0, 0];
+    this.rounds = [0, 0];
+    this.fightN = 0;
+    this.lockEarly = null;
+    this.ui.setScore(this.rounds, this.battle, RULES);
+    void this.pvpDraft();
+  }
+
+  /** One draft of the PvP match; a fight that arrives meanwhile waits in netLater until the draft screen closes. */
+  private async pvpDraft(): Promise<void> {
+    this.phase = 'draft';
+    this.draftBusy = true;
+    this.ui.clearEnd(0);
+    try {
+      await this.flow.draft(this.cur.name);
+    } catch (err) {
+      console.error('draft failed', err);
+    }
+    this.draftBusy = false;
+  }
+
+  /** A battle ended on the server: book it in the local Match (mirrored: you = 0). Next: fight, draft or settlement. */
+  private netBattleEnd(e: BattleEnd): void {
+    const me = this.me;
+    this.battle = [...e.score.battle];
+    this.rounds = [...e.score.rounds];
+    const key = this.pvpKey;
+    void this.flow.battle({ records: e.records.map((r) => flipRecord(r, me)), points: flipPair(e.points, me) }).then((roundWinner) => {
+      if (key !== this.pvpKey) return;
+      if (roundWinner === null) { this.ui.setScore(this.rounds, this.battle, RULES); return; }
+      this.battle = [0, 0];
+      this.ui.setScore(this.rounds, this.battle, RULES);
+      if (this.flow.phase === 'settle') {
+        this.phase = 'over';
+        this.ui.clearEnd(220);
+        this.flow.settlement(() => this.netRematch());
+        return;
+      }
+      void this.pvpDraft();
+    }).catch((err) => console.error('[pvp] battle booking failed', err));
+  }
+
+  /** The opponent left or ran out of reconnect time (or I did): the forfeit screen. */
+  private netForfeit(winner: 0 | 1, score: Score): void {
+    this.phase = 'over';
+    this.draftBusy = false;
+    this.lockWait = null;
+    this.flow.closeScreens();
+    this.flow.view.showHud(false);
+    this.rounds = [...score.rounds];
+    this.ui.setScore(this.rounds, [0, 0], RULES);
+    this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
+    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, winner === this.me ? 'Your opponent left the match. You win by forfeit — no settlement, nothing is scored.' : 'You left the match: forfeit.');
+    this.ui.netStatus('');
+    this.peerAwayUntil = 0;
+    this.netShownRtt = -1;
+    this.netGone = true;
+    this.ui.rematchState('BACK TO MENU');
+    this.pvpKey = '';
+  }
+
   private netFight(f: FightInfo, score: Score): void {
     const s = this.net!.session;
+    this.fightN = f.n;
     this.ui.hideLobby();
-    this.ui.hidePick();
+    this.flow.closeScreens();
     document.getElementById('screen-over')!.hidden = true;
     this.stats = [cloneStats(f.stats[0]), cloneStats(f.stats[1])];
     this.picked = f.cards.map((ids) => ids.map((id) => CARDS.find((c) => c.id === id)).filter((c): c is Card => !!c)) as [Card[], Card[]];
     this.rounds = [...score.rounds];
     this.battle = [...score.battle];
     this.ui.setScore(this.rounds, this.battle, RULES);
-    this.ui.setChips(this.picked);
     const wd = WORLDS.find((w) => w.id === f.worldId) ?? this.cur;
     const changed = wd !== this.cur;
     this.cur = wd;
@@ -561,18 +682,11 @@ export class Arena extends Phaser.Scene {
     this.ui.setWorld(this.worldN, this.cur.name, THEMES[this.cur.theme].css);
   }
 
-  private netPick(card: Card): void {
-    this.audio.play('card_pick', { volume: 0.5 });
-    this.ui.hidePick();
-    this.net!.session.pick(card.id);
-  }
-
   private netGone = false;
   private netRematch(): void {
     if (this.netGone) { this.netGone = false; this.netClose(true); return; }
     this.net!.session.rematch();
-    this.ui.rematchState('WAITING FOR OPPONENT…');
-    document.getElementById('screen-over')!.hidden = false;
+    this.ui.netStatus('Rematch asked. Waiting for your opponent…');
   }
 
   private netShownRtt = -1;
@@ -685,7 +799,7 @@ export class Arena extends Phaser.Scene {
       this.world.players[forcedWinner === 0 ? 1 : 0].hp = 0;
       this.timeoutBattle();
     }
-    if (this.phase === 'fight' && this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
+    if (!this.net && this.phase === 'fight' && this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;

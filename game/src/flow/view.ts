@@ -1,7 +1,7 @@
 // FlowView: every DOM screen of the between-fight flow (FLOW.md section 4): title steps, draft, countdown, HUD slots,
 // chain chip, banners, hint ticker, settlement. It only reads FlowModel state and never waits on the ledger.
 // Every element that waits for the chain carries [data-waiting] and a running CSS animation (the journey test checks it).
-import { BOT_PRACTICE_LABEL } from '../match-config';
+import { BOT_PRACTICE_LABEL, PVP_LABEL } from '../match-config';
 import { CARD_BY_ID, FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import type { SecretKind } from '../sim/sim-chain-ledger';
 import { CardView, isSecretCategory } from './cardview';
@@ -76,6 +76,21 @@ export class FlowView {
     });
     this.paintChip();
     this.ticks.add(() => this.paintChip());
+    // PvP: the same screens name a person, not the bot. One rewrite pass over new text keeps the bot copy in one place.
+    new MutationObserver(() => { if (this.model?.pvp) pvpWords(this.root); }).observe(this.root, { childList: true, subtree: true, characterData: true });
+  }
+
+  /** PvP: the opponent line of the draft footer ("Opponent: choosing / locked"). */
+  setOpp(html: string): void {
+    const el = this.root.querySelector('#bf-opp');
+    if (el) el.innerHTML = html;
+  }
+  /** PvP: a waiting line under the cards (motion: spinner + elapsed seconds), until the next screen replaces it. */
+  waitLine(text: string | null): void {
+    if (!this.status) return;
+    if (!text) { this.status.removeAttribute('data-waiting'); return; }
+    this.status.setAttribute('data-waiting', '');
+    this.status.innerHTML = `${spin()}<span>${esc(text)}</span>`;
   }
 
   attach(model: FlowModel): void {
@@ -115,7 +130,7 @@ export class FlowView {
     if (!box || !this.model) return;
     const s = this.model.setup;
     document.getElementById('bf-title-ledger')!.textContent = this.simulated ? 'secret builds' : 'secrets on chain';
-    document.getElementById('bf-practice')!.textContent = BOT_PRACTICE_LABEL[this.model.ledger.kind];
+    document.getElementById('bf-practice')!.textContent = (this.model.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL)[this.model.ledger.kind];
     const step = (done: boolean, run: boolean, txt: string) =>
       `<li class="${done ? 'ok' : run ? 'run' : ''}"${run && !done ? ' data-waiting' : ''}>${done ? '<b>✓</b>' : run ? spin() : '<b>·</b>'}<span>${txt}</span></li>`;
     box.innerHTML = [
@@ -292,7 +307,7 @@ export class FlowView {
     const btn = s.querySelector('.bf-lock') as HTMLButtonElement;
     const bar = s.querySelector('.bf-timer i') as HTMLElement;
     const num = s.querySelector('.bf-timer b') as HTMLElement;
-    opp.innerHTML = secret ? (this.simulated ? 'Bot: sealed in the local ledger 🔒' : 'Bot: sealed on chain at match start 🔒') : `Bot: choosing<span class="bf-dots"></span>`;
+    opp.innerHTML = this.model.pvp ? `Opponent: choosing<span class="bf-dots"></span>` : secret ? (this.simulated ? 'Bot: sealed in the local ledger 🔒' : 'Bot: sealed on chain at match start 🔒') : `Bot: choosing<span class="bf-dots"></span>`;
     this.cards = o.ids.map((id, i) => new CardView({ id, category: cat, hotkey: i + 1, ledgerKind: this.model.ledger.kind }));
     this.cards.forEach((c, i) => {
       c.el.style.setProperty('--d', `${i * 70}ms`);
@@ -521,7 +536,7 @@ export class FlowView {
       `<tr data-row="${id}"><th>${label}</th><td data-c="${id}0" class="${pub ? 'pub' : 'cipher'}"></td><td data-c="${id}1" class="${pub ? 'pub' : 'cipher'}"></td></tr>`;
     s.innerHTML = `
       <div class="bf-settle-in">
-        <h2 id="bf-settle-title">${local ? 'COUNTING THE LOCAL LEDGER' : 'COUNTING THE ENCRYPTED LEDGER'}</h2>
+        <h2 id="bf-settle-title">${m.pvp && local ? 'COUNTING THE SIMULATED LEDGER' : local ? 'COUNTING THE LOCAL LEDGER' : 'COUNTING THE ENCRYPTED LEDGER'}</h2>
         <p class="bf-sub" id="bf-score-summary">${fightScore} ${lead === null ? 'Fight points are tied.' : 'Adding the secret points.'}</p>
         <div class="bf-verdict" id="bf-verdict" hidden></div>
         <div class="bf-settle-grid">
@@ -534,9 +549,9 @@ export class FlowView {
         <div class="bf-sbtns">
           <button class="btn alt" id="bf-skip" type="button" disabled>SKIP TO RESULT</button>
           <button class="btn alt" id="bf-receipt" type="button" ${local ? 'hidden' : ''}>RECEIPT</button>
-          <button class="btn" id="bf-again" type="button" hidden>PLAY AGAIN</button>
+          <button class="btn" id="bf-again" type="button" hidden>${m.pvp ? 'REMATCH' : 'PLAY AGAIN'}</button>
         </div>
-        <p class="bf-practice" id="bf-result-practice" hidden>${BOT_PRACTICE_LABEL[m.ledger.kind]}</p>
+        <p class="bf-practice" id="bf-result-practice" hidden>${(m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL)[m.ledger.kind]}</p>
         <p class="bf-verify" id="bf-verify" ${local ? '' : 'data-waiting'} hidden>${local ? 'Simulated ledger - not on chain' : spin() + '<span>verifying on chain…</span>'}</p>
         <pre class="bf-receipt" id="bf-rec" hidden></pre>
       </div>`;
@@ -588,7 +603,11 @@ export class FlowView {
     const againBtn = q<HTMLButtonElement>('#bf-again');
     const skipBtn = q<HTMLButtonElement>('#bf-skip');
     const recEl = q<HTMLElement>('#bf-rec');
-    againBtn.addEventListener('click', () => { this.host.sound('ui_click'); o.again(); });
+    againBtn.addEventListener('click', () => {
+      this.host.sound('ui_click');
+      if (m.pvp) { againBtn.disabled = true; againBtn.textContent = 'WAITING FOR OPPONENT…'; againBtn.classList.add('waiting'); }
+      o.again();
+    });
     skipBtn.addEventListener('click', () => { skip = true; });
     q<HTMLElement>('#bf-receipt').addEventListener('click', () => {
       recEl.hidden = !recEl.hidden;
@@ -677,5 +696,17 @@ export class FlowView {
 
   private paintStepsDone(el: HTMLElement, labels: string[]): void {
     el.innerHTML = labels.map((t) => `<li class="ok"><b>✓</b><span>${t}</span></li>`).join('');
+  }
+}
+
+/** Bot wording -> PvP wording, in place (text nodes only; idempotent). */
+function pvpWords(root: HTMLElement): void {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const t = n.nodeValue ?? '';
+    if (!/bot|Bot|BOT/.test(t)) continue;
+    const r = t.replace(/\bthe bot's\b/g, "your opponent's").replace(/\bThe bot's\b/g, "Your opponent's").replace(/\bthe bot\b/g, 'your opponent').replace(/\bThe bot\b/g, 'Your opponent')
+      .replace(/\bBOT\b/g, 'OPPONENT').replace(/\bBot\b/g, 'Opponent').replace(/\bbot\b/g, 'opponent');
+    if (r !== t) n.nodeValue = r;
   }
 }

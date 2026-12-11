@@ -88,7 +88,11 @@ function stripStats(p: Player): NoStats<Player> {
 
 /** Overwrites the dynamic state of `w` with a decoded snapshot. `w` must be built by makeWorld from the same map and stats. */
 export function applyWorld(w: World, s: WorldSnap, template: MapData, crateStart: Uint8Array): void {
-  for (let i = 0; i < 2; i++) Object.assign(w.players[i], s.p[i]);
+  for (let i = 0; i < 2; i++) {
+    Object.assign(w.players[i], s.p[i]);
+    // JSON turns Infinity into null ("never hit by the foe" in the kill-fact window).
+    if ((w.players[i].sinceFoeHit as number | null) === null) w.players[i].sinceFoeHit = Infinity;
+  }
   w.bullets = s.b.map((b) => ({ ...b }));
   w.nextBulletId = s.nb;
   w.time = s.tm;

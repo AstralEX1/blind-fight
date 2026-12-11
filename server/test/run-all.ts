@@ -23,10 +23,10 @@ run('unit.ts');
 console.log('\n=== harness.ts (matrix, 60 s per scenario, TCP fast-retransmit model; last row = 200 ms min-RTO worst case)');
 const rows: ScenarioResult[] = [];
 for (const rtt of [0, 50, 100, 200]) for (const loss of [0, 0.02, 0.05]) {
-  rows.push(runScenario(rtt, rtt / 10, loss, 60));
+  rows.push(await runScenario(rtt, rtt / 10, loss, 60));
 }
 process.argv.push('--rto');
-rows.push(runScenario(100, 10, 0.02, 60));
+rows.push(await runScenario(100, 10, 0.02, 60));
 const head = 'RTT ms | loss | fights | verified/bad | local resp frames pvp [0,1,2+] | bot [0,1,2+] | opp view ms p50/p95/max | local corr px zero%/p95/p99 | remote corr p95 | down/up KB/s | server ms per room-s';
 console.log(head);
 let gates = 0;
@@ -44,7 +44,7 @@ console.log('JSON ' + JSON.stringify(rows));
 
 // Negative check: a server that forges one input of seat 0 per fight must be refused by seat 0 every time.
 process.argv.splice(process.argv.indexOf('--rto'), 1);
-const t = runScenario(0, 0, 0, 30, 42, { snapEvery: 1, inputBatch: 1, tamper: true });
+const t = await runScenario(0, 0, 0, 30, 42, { snapEvery: 1, inputBatch: 1, tamper: true });
 const tamperOk = t.fights > 0 && t.failBySeat[0] === t.fights && t.failBySeat[1] === 0;
 console.log(`${tamperOk ? 'ok  ' : 'FAIL'} forged-input server: seat 0 refused ${t.failBySeat[0]}/${t.fights} fights, seat 1 refused ${t.failBySeat[1]}`);
 if (!tamperOk) failed++;

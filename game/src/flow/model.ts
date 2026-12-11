@@ -3,7 +3,7 @@
 // view subscribes. A chain-backed ledger with the same on() / jobs() replaces SimulatedChainLedger without touching this.
 import { cardRule } from '../match-config';
 import { CARD_BY_ID, SCORING, patternMask } from '../sim/carddata';
-import type { FightHint, Seat } from '../sim/ledger';
+import type { FightHint, Seat, SecretLedger } from '../sim/ledger';
 import { LocalLedger } from '../sim/local-ledger';
 import { Match, type BattleResult } from '../sim/match';
 import { SimulatedChainLedger, simOptionsFromUrl, type ChainEvent, type SecretKind } from '../sim/sim-chain-ledger';
@@ -60,17 +60,25 @@ export class FlowModel {
   verified = false;
   settleFailed = false;
 
-  constructor(search: string, seed?: number) {
+  /** PvP: the opponent is a person on another device (labels say "opponent"; their secret picks stay on their side). */
+  readonly pvp: boolean;
+
+  /**
+   * `pvp`: the ledger of a PvP match, speaking local seats (you = 0). Today the simulated PvP ledger
+   * (net/pvp-ledger.ts); the chain ledger replaces it here, in one line, behind the same SecretLedger interface.
+   */
+  constructor(search: string, seed?: number, pvp?: { ledger: SecretLedger }) {
+    this.pvp = !!pvp;
     const q = new URLSearchParams(search);
     this.seed = seed ?? (q.has('seed') ? Number(q.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0);
     const ob = q.get('onboard');
     let seen = false;
     try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch { /* storage blocked: treat as first match */ }
     this.onboarding = ob === '0' ? false : ob === '1' ? true : !seen;
-    this.ledger = new SimulatedChainLedger(new LocalLedger((this.seed * 7919 + 3) >>> 0), simOptionsFromUrl(search));
+    this.ledger = new SimulatedChainLedger(pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0), simOptionsFromUrl(search));
     this.off = this.ledger.on((e) => this.onChain(e));
     // Setup goes out at page load / match start; nothing waits for it except the first draft (DEALING state).
-    this.matchReady = Match.create({ seed: this.seed, ledger: this.ledger, bots: [false, true] }).then((m) => { this.match = m; return m; });
+    this.matchReady = Match.create({ seed: this.seed, ledger: this.ledger, bots: pvp ? [false, false] : [false, true], remote: pvp ? [1] : [] }).then((m) => { this.match = m; return m; });
     this.matchReady.catch((err) => console.error('match setup failed', err));
   }
 
@@ -182,11 +190,12 @@ export class FlowModel {
     this.slots[kind] = { state: 'known', card: e.card, note: '', since: nowS() };
     this.emit({ t: 'slot', kind });
     if (kind === 'vulnerability') {
-      this.banner('private', false, '🔒 ONLY YOU', `Your Vulnerability: ${name.toUpperCase()} — ${text} The bot scores hidden points when it happens.`);
+      this.banner('private', false, '🔒 ONLY YOU', `Your Vulnerability: ${name.toUpperCase()} — ${text} ${this.pvp ? 'Your opponent' : 'The bot'} scores hidden points when it happens.`);
     } else if (e.replacement) {
       this.banner('private', false, '🔒 ONLY YOU', `Your hidden new ${kind === 'mission' ? 'Mission' : 'Intrigue'}: ${name.toUpperCase()} — the bot knows only that it is not the burned one.`);
     } else {
-      this.banner('private', true, '🔒 ONLY YOU', `No burn: your ${kind === 'mission' ? 'Mission' : 'Intrigue'} ${name.toUpperCase()} is ${this.ledger.kind === 'chain' ? 'sealed on chain' : 'set in the local ledger'} ✓`);
+      if (this.pvp) this.banner('private', true, '🔒 ONLY YOU', `Your ${kind === 'mission' ? 'Mission' : 'Intrigue'}: ${name.toUpperCase()} — sealed (simulated ledger). A burn is checked at settlement.`);
+      else this.banner('private', true, '🔒 ONLY YOU', `No burn: your ${kind === 'mission' ? 'Mission' : 'Intrigue'} ${name.toUpperCase()} is ${this.ledger.kind === 'chain' ? 'sealed on chain' : 'set in the local ledger'} ✓`);
     }
   }
 

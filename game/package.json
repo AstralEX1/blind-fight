@@ -16,7 +16,8 @@
   "dependencies": {
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
-    "phaser": "^4.2.1"
+    "phaser": "^4.2.1",
+    "qrcode-generator": "^1.4.4"
   },
   "devDependencies": {
     "playwright": "^1.66.0",

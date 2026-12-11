@@ -43,7 +43,7 @@ const pct = (a: number[], p: number) => {
 };
 const r1 = (x: number) => Math.round(x * 10) / 10;
 
-export function runScenario(rtt: number, jitter: number, loss: number, secs: number, seed = 42, cfg: { snapEvery: number; inputBatch: number; tamper?: boolean } = { snapEvery: arg('snap', SNAP_EVERY), inputBatch: arg('batch', INPUT_BATCH) }): ScenarioResult {
+export async function runScenario(rtt: number, jitter: number, loss: number, secs: number, seed = 42, cfg: { snapEvery: number; inputBatch: number; tamper?: boolean } = { snapEvery: arg('snap', SNAP_EVERY), inputBatch: arg('batch', INPUT_BATCH) }): Promise<ScenarioResult> {
   const rnd = rng(seed);
   let now = 0;
   const room = new Room('HARNES');
@@ -101,7 +101,10 @@ export function runScenario(rtt: number, jitter: number, loss: number, secs: num
     const s: NetSession = new NetSession(
       (m: ClientMsg) => push(up[i], JSON.stringify(m)),
       {
-        pick: (seat, options) => { if (seat === s.you) setTimeoutV(800, () => s.pick(options[0])); },
+        // Drafts: lock at once (Upgrade/Curse slot 0, a secret pick sends no value), then report the reveal done.
+        // The Curse roll of the ledger is stood in by the second shown card (the room checks it is not the ban).
+        draft: (round, cat) => setTimeoutV(300, () => s.lock(round, cat === 'upgrade' || cat === 'curse' ? 0 : undefined)),
+        drafted: (round) => setTimeoutV(200, () => s.go(round, cursePair[round] ?? undefined)),
         fight: () => { bots[i] = new Bot(i, 100 + i, BOT_PRESETS.hard); },
         signed: (_n, sigs) => { if (i === 0 && sigs[0] && sigs[1]) signed++; },
       },
@@ -110,12 +113,20 @@ export function runScenario(rtt: number, jitter: number, loss: number, secs: num
     s.inputBatch = cfg.inputBatch;
     sessions.push(s);
   }
+  const cursePair: Record<number, [string, string]> = {};
   const timers: { at: number; fn: () => void }[] = [];
   function setTimeoutV(ms: number, fn: () => void) { timers.push({ at: now + ms, fn }); }
 
   // Seat 0 creates the lobby, seat 1 joins by code once the lobby message arrives.
   let joined = false;
-  sessions[0].hooks.lobby = (code) => { if (!joined) { joined = true; setTimeoutV(50, () => sessions[1].join(code, 'B')); } };
+  sessions[0].hooks.lobby = (code, _seat, seats) => {
+    if (!joined) { joined = true; setTimeoutV(50, () => sessions[1].join(code, 'B')); }
+    if (seats[0] && seats[1] && !seats[0].ready) for (const x of sessions) x.ready();
+  };
+  for (const x of sessions) x.hooks.draft = ((orig) => (round: number, cat: Parameters<NonNullable<typeof orig>>[1], shown: string[], dl: number) => {
+    if (cat === 'curse') cursePair[round] = [shown[1], shown[1]];
+    orig?.(round, cat, shown, dl);
+  })(x.hooks.draft);
   sessions[0].create('A');
 
   // Wire server-side receive: up-link messages go into the room (create/join through the same paths as server.ts).
@@ -189,6 +200,8 @@ export function runScenario(rtt: number, jitter: number, loss: number, secs: num
     }
     if (fightTimeStart.t < 0 && sessions[0].phase === 'fight') fightTimeStart.t = now;
     now += 1;
+    // The room's Match is async (ledger promises): let them settle every virtual 4 ms.
+    if (now % 4 === 0) await new Promise<void>((r) => setImmediate(r));
   }
   // Opponent-view delay: pair each jump sample of client i with the first later "shown" jump on the other client.
   // (Approximation by order: the k-th jump of seat i is the k-th remote jump shown on the other client.)
@@ -200,7 +213,7 @@ export function runScenario(rtt: number, jitter: number, loss: number, secs: num
   const bot = baselineLocalResponse(secs);
   return {
     rtt, jitter, loss, secs,
-    fights: room.reports.length,
+    fights: room.battlesPlayed,
     verified: sessions.reduce((n, s) => n + s.verifiedOk, 0),
     verifyFail: sessions.reduce((n, s) => n + s.verifiedBad, 0),
     failBySeat: sessions.map((s) => s.verifiedBad),
@@ -259,7 +272,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   const rows: ScenarioResult[] = [];
   for (const [r, j, l] of matrix) {
     const t0 = performance.now();
-    const res = runScenario(r, j, l, secs);
+    const res = await runScenario(r, j, l, secs);
     rows.push(res);
     console.log(`RTT ${String(r).padStart(3)}±${j} loss ${(l * 100).toFixed(0)}% | fights ${res.fights} verified ${res.verified} bad ${res.verifyFail} signed ${res.signed} | local resp frames pvp ${res.localResponseFrames.pvp} bot ${res.localResponseFrames.bot} | corr local zero ${res.corrLocalPx.zeroPct}% p95 ${res.corrLocalPx.p95} p99 ${res.corrLocalPx.p99} | opp view ms p50 ${res.opponentViewMs.p50} p95 ${res.opponentViewMs.p95} max ${res.opponentViewMs.max} n ${res.opponentViewMs.n} | remote corr p50 ${res.corrRemotePx.p50} p95 ${res.corrRemotePx.p95} | remote err p50 ${res.remoteErrPx.p50} p95 ${res.remoteErrPx.p95} | down ${res.downKBs} KB/s up ${res.upKBs} KB/s | server ${res.serverMsPerRoomSec} ms/s maxStep ${res.serverMaxTickMs} starved ${res.starved} pend ${res.maxPending} | ${((performance.now() - t0) / 1000).toFixed(1)}s`);
   }

@@ -86,6 +86,8 @@ export class Room {
   /** Current draft: who locked, the public slots, who finished the reveal, the reported Curse rolls. */
   draft = { locks: [false, false] as [boolean, boolean], picks: [undefined, undefined] as [number | null | undefined, number | null | undefined], goes: [false, false] as [boolean, boolean], curses: [null, null] as [[string, string] | null, [string, string] | null] };
   battle: [number, number] = [0, 0];
+  /** Battles finished in this room (all matches; stats and tests). */
+  battlesPlayed = 0;
   roundBattles: number[] = [];
   roundWords: number[] = [];
   /** Round reports (the signed ones). */
@@ -563,6 +565,7 @@ export class Room {
     const m = this.match!;
     if (f.tick % this.snapEvery !== 0) this.snapshot(); // the last ticks' inputs must reach both logs before `end`
     const points = battlePoints(f.sim);
+    this.battlesPlayed++;
     const winner = battleWinner(points);
     const report = buildReport(this.code, f.n, f.sim, f.tick, f.template, f.crate0, winner);
     const records = f.sim.kills.map((r) => ({ ...r }));
