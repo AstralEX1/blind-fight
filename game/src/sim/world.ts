@@ -223,7 +223,7 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
   };
 }
 
-export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1): World {
+export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1, firstSpawn: 0 | 1 = 0): World {
   const map = cloneMap(template);
   const crateHp = new Uint8Array(COLS * ROWS);
   const phaseCells: number[] = [];
@@ -231,6 +231,7 @@ export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1): W
     if (map.kind[i] === K.CRATE) crateHp[i] = MECH.crateHp;
     if (map.kind[i] === K.PHASE_R || map.kind[i] === K.PHASE_G) phaseCells.push(i);
   }
+  if (firstSpawn === 1) map.spawns = [map.spawns[1], map.spawns[0]];
   const w: World = {
     map,
     players: [
@@ -255,6 +256,7 @@ export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1): W
     kills: [],
   };
   initProps(w);
+  if (firstSpawn === 1) { w.players[0].aim = Math.PI; w.players[1].aim = 0; }
   return w;
 }
 

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { makeBattleWorld } from '../sim/fight-runner';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { drawPickups } from '../render/pickups';
@@ -286,9 +287,9 @@ export class Arena extends Phaser.Scene {
   }
 
   private startBattle(): void {
-    this.battleN++;
+    this.battleN = this.flow.nextBattleNumber;
     this.map = this.randomMap();
-    this.world = makeWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN));
+    this.world = makeBattleWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN), this.battleN);
     this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
     this.bot0 = AUTOPLAY ? new Bot(0, 2000 + this.battleN, BOT_PRESETS.normal) : null;
     this.fx.clear();

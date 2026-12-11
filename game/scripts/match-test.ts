@@ -3,7 +3,7 @@
 // Run: npx tsx scripts/match-test.ts   (or: npm run test:match)
 import { FACT_BIT, CARD_BY_ID, SCORING, type FactId } from '../src/sim/carddata';
 import { DT } from '../src/sim/constants';
-import { playBattle } from '../src/sim/fight-runner';
+import { makeBattleWorld, playBattle } from '../src/sim/fight-runner';
 import { LocalLedger } from '../src/sim/local-ledger';
 import type { FightHint, Seat, SecretLedger } from '../src/sim/ledger';
 import { Match, ROUNDS, SCHEDULE } from '../src/sim/match';
@@ -42,7 +42,11 @@ async function playMatch(seed: number, view: Seat[] = []): Promise<{ m: Match; l
   while (m.phase !== 'settle') {
     if (m.phase === 'draft') await m.draft();
     const map = ROUNDS_MAPS[(seed + battle) % ROUNDS_MAPS.length].map;
-    const res = playBattle(map, [m.statsOf(0), m.statsOf(1)], seed * 100 + battle);
+    const stats = [m.statsOf(0), m.statsOf(1)] as const;
+    const n = m.nextBattleNumber;
+    const w = makeBattleWorld(map, [...stats], seed * 100 + battle, n);
+    if (n !== battle + 1 || (w.players[0].x < w.players[1].x) !== (n % 2 === 1)) throw new Error(`bad spawn alternation on round ${m.round}, battle ${n}`);
+    const res = playBattle(map, [...stats], seed * 100 + battle, undefined, n);
     battle++;
     await m.recordBattle(res);
   }

@@ -50,6 +50,7 @@ export class Flow {
 
   statsOf(seat: Seat): Stats { return (this.model.match as NonNullable<FlowModel['match']>).statsOf(seat); }
   get round(): number { return this.model.match?.round ?? 1; }
+  get nextBattleNumber(): number { return this.model.match?.nextBattleNumber ?? 1; }
   get wins(): [number, number] { return this.model.match ? [...this.model.match.wins] as [number, number] : [0, 0]; }
   get phase(): string { return this.model.match?.phase ?? 'draft'; }
 

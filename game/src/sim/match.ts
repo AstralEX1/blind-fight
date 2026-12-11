@@ -73,6 +73,8 @@ export class Match {
   private battlePts: [number, number] = [0, 0];
   private firstScorer: Seat | null = null;
   private roundRecords: KillRecord[] = [];
+  private battlesPlayed = 0;
+  get nextBattleNumber(): number { return this.battlesPlayed + 1; }
   private readonly botRng: [() => number, () => number];
   private readonly view: Set<Seat>;
   private readonly ledger: SecretLedger;
@@ -183,6 +185,7 @@ export class Match {
    */
   async recordBattle(b: BattleResult): Promise<Seat | null> {
     if (this.phase !== 'fight') throw new Error('not in a fight');
+    this.battlesPlayed++;
     for (const r of b.records) {
       this.roundRecords.push(r);
       this.killLog.push({ round: this.round, record: r });
