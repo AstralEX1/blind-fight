@@ -12,7 +12,7 @@ One fight report carries one `uint16` word per death, in the order the deaths ha
 ## Rules
 
 1. A credited kill has bit 14 = 0. Its facts may be 0 (a plain gunshot with no fact). The contract sets `lastKiller` to its killer seat. Facts that are 0 match no Vulnerability and no Mission.
-2. A self-out has bit 14 = 1 and facts = 0. Bit 15 names the seat that gets the round point (the foe of the seat that died). The contract ignores the record: no card counter, no hint bit, and `lastKiller` does not change. A self-out with facts other than 0 reverts `BadReport`.
+2. A self-out has bit 14 = 1 and facts = 0. The game decides that a death is a self-out (no foe hit in the last 3.0 s); the contract only checks the encoding, it cannot see the fight. Bit 15 names the seat that gets the round point (the foe of the seat that died). The contract ignores the record: no card counter, no hint bit, and `lastKiller` does not change. A self-out with facts other than 0 reverts `BadReport`.
 3. Final Blow pays the seat in `lastKiller` after report 6: the seat that made the last credited kill of the match.
 4. At most `CardTable.MAX_KILLS` records per report (from `cards.json` `killFactEncoding`, "Max N kill records per round report").
 

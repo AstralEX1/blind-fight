@@ -1096,7 +1096,8 @@ export class BlindFightClient {
   private startHint(round: number, kills: Kill[]) {
     const me = this.seat;
     this.detachJob("hint", async () => {
-      const ownKills = kills.some((k) => k.killer === me && !k.selfOut);
+      // The contract writes a hint only for own kills with at least one fact (BlindFight._scoreKill).
+      const ownKills = kills.some((k) => k.killer === me && !k.selfOut && k.facts !== 0);
       const b = await this.readBlock();
       const h = await this.rpc(() => this.port.readAt<Hex>(b, "hintOf", [this.id(), round, me]));
       let mask = 0;
