@@ -204,6 +204,6 @@ export function baseStats(): Stats {
     maxHp: MOVE.hp,
     bulletSpeedMul: 1,
     knockMul: 1,
-    airJumps: 0, // extra jumps from cards; base game has one stored jump
+    airJumps: 1, // base double jump (Alex 2026-12-11); cards may add more
   };
 }

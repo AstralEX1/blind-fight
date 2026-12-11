@@ -25,6 +25,9 @@ export class Post {
   private gradeSat = 0;
   private gradeGain: [number, number, number] = [1, 1, 1];
   private pt = { x: 0, y: 0 };
+  /** Frames left of the silent warm-up: shock + chromatic filters run once at zero strength so their shaders link and
+   *  their framebuffers exist before the first kill (measured: that first activation stalled one frame 40-70 ms). */
+  private warm = 0;
 
   constructor(private scene: Phaser.Scene, private cam: Phaser.Cameras.Scene2D.Camera) {}
 
@@ -53,6 +56,7 @@ export class Post {
     this.grade = ext.add(new LightGrade(this.cam)) as LightGrade;
     this.applyGrade();
     this.built = true;
+    this.warm = 4;
   }
 
   destroy(): void {
@@ -118,6 +122,14 @@ export class Post {
     if (!this.built) return;
     this.sT += dt;
     this.cT += dt;
+    if (this.warm > 0 && this.disp && this.ca && this.caShift && this.sT >= SHOCK_LIFE && this.cT >= SHOCK_LIFE) {
+      this.warm--;
+      this.disp.x = this.disp.y = 0;
+      this.caShift.x = this.caShift.y = 0;
+      this.disp.setActive(true);
+      this.ca.setActive(true);
+      return; // the next normal update switches them off again (no strength, so the picture does not change)
+    }
     const u = this.sT / SHOCK_LIFE;
     if (u < 1 && this.disp && this.dispRT && this.ring) {
       // world -> screen px through the live camera (zoom, scroll, shake, roll), then to the 1/4-res displacement map

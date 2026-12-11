@@ -69,6 +69,13 @@ const PLAY_WORLDS = FILTERED.length ? FILTERED : WORLDS;
 const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
 /** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
 const END_DIM_AT = 0.45;
+// Shot sound per weapon (render/audio.ts maps each to the Landfall clip or a CC0 fallback).
+const SHOT_SFX: Record<WeaponId, string> = {
+  pistol: 'shot_light', shotgun: 'shot_shotgun', sniper: 'shot_sniper', uzi: 'shot_rifle', minigun: 'shot_minigun',
+  rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing',
+};
+// Extra sound of a hazard hit by source (on top of the body hit).
+const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
 
 export class Arena extends Phaser.Scene {
   private world!: World;
@@ -449,7 +456,7 @@ export class Arena extends Phaser.Scene {
           this.fx.shot(e.p, m.x, m.y, e.a, e.recoil, e.weapon);
           view.onShot(e.recoil, e.a, e.weapon);
           const auto = WEAPONS[e.weapon].auto;
-          this.audio.play('shot_light', { volume: auto ? 0.14 : 0.32 });
+          this.audio.play(SHOT_SFX[e.weapon], { volume: auto ? 0.16 : e.weapon === 'pistol' ? 0.32 : 0.42 });
           break;
         }
         case 'bounce':
@@ -521,21 +528,25 @@ export class Arena extends Phaser.Scene {
         case 'punch':
           this.views[e.p].onPunch(e.dir);
           this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main, e.weapon === 'sword');
+          this.audio.play(e.weapon === 'sword' ? 'sword_swing' : 'swing', { volume: e.weapon === 'sword' ? 0.35 : 0.22 });
           break;
         case 'punchHit':
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.fx.punchHit(e.x, e.y, e.vx, e.vy, PALETTE.p[e.p].main); // shockwave ring, star, streaks, specks
+          this.audio.play(this.world.players[e.by].weapon === 'sword' ? 'sword_hit' : 'punch_hit', { volume: 0.5 });
           if (e.p === 0) this.ui.hurtFlash();
           break;
         case 'pickup':
           this.views[e.p].onPickup(e.weapon);
           this.fx.pickup(e.x, e.y, WEAPON_ART[e.weapon].color);
+          this.audio.play(e.weapon === 'sword' ? 'sword_draw' : 'pickup', { volume: 0.35 });
           break;
         case 'throw':
-          this.audio.play('reload_rack', { volume: 0.15 });
+          this.audio.play('throw', { volume: 0.3 });
           break;
         case 'reflect':
           this.fx.bounce(e.x, e.y, 0, -1);
+          this.audio.play('parry', { volume: 0.35, pitch: 1.2 });
           break;
         case 'gunSpawn':
           this.fx.gunSpawn(e.x, e.y);
@@ -555,10 +566,12 @@ export class Arena extends Phaser.Scene {
           if (e.k === K.CRATE) {
             // Crate cracked (hp 1) or broke (hp 0): wood chips + dust.
             this.fx.crate(x, y, e.hp === 0, TILE / 2);
-            this.audio.play(e.hp === 0 ? 'hit_body_heavy' : 'hit_wall', { volume: e.hp === 0 ? 0.35 : 0.25, pitch: 0.8 });
+            this.audio.play('crate', { volume: e.hp === 0 ? 0.45 : 0.3, pitch: e.hp === 0 ? 0.85 : 1 });
           } else if (e.k === K.GLASS && !e.solid) {
             this.fx.glass(x, y);
-            this.audio.play('hit_wall', { volume: 0.25, pitch: 1.6 }); // not in sources: chosen
+            this.audio.play('glass_break', { volume: 0.4 });
+          } else if (e.k === K.CRUMBLE && !e.solid) {
+            this.audio.play('crumble', { volume: 0.25, pitch: 1.2 });
           } else if (e.solid) {
             this.fx.halo(x, y, e.k === K.PHASE_R ? 0xff5050 : 0x60e070, 26, 0.15);
           }
@@ -573,6 +586,7 @@ export class Arena extends Phaser.Scene {
         case 'hazard':
           this.fx.hazard(e.x, e.y, PALETTE.p[e.p].main, e.blocked);
           this.audio.play(e.blocked ? 'block' : 'hit_body_heavy', { volume: 0.45 });
+          if (!e.blocked && e.src && HAZARD_SFX[e.src]) this.audio.play(HAZARD_SFX[e.src], { volume: 0.4 });
           if (e.p === 0 && !e.blocked) this.ui.hurtFlash();
           break;
         case 'empty':
@@ -582,15 +596,15 @@ export class Arena extends Phaser.Scene {
         case 'body':
           if (e.what === 'punch') {
             this.fx.ring(e.x, e.y, 0xffffff, 26, 0.15);
-            this.audio.play('hit_wall', { volume: 0.35, pitch: 0.7 });
+            this.audio.play('crate', { volume: 0.4 });
           } else if (e.what === 'bump' || e.what === 'land') {
             const k = Math.min(1, (e.speed - 300) / 700);
             this.fx.land(e.x, e.y, 300 + k * 600);
-            if (k > 0.15) this.audio.play('land', { volume: 0.12 + 0.2 * k, pitch: 0.75 });
+            if (k > 0.15) this.audio.play(e.kind === 'platform' || e.kind === 'crusher' ? 'land' : 'crate', { volume: 0.1 + 0.25 * k, pitch: 0.8 });
           } else if (e.what === 'break' || e.what === 'cut') {
             if (e.kind === 'debris') this.fx.shatter(e.x, e.y, TILE, TILE, 0xc9a26a);
             else this.fx.crate(e.x, e.y, true, TILE / 2);
-            this.audio.play('hit_body_heavy', { volume: 0.3, pitch: e.what === 'cut' ? 1.3 : 0.8 });
+            this.audio.play(e.what === 'cut' ? 'saw_cut' : 'crate', { volume: 0.4, pitch: e.what === 'cut' ? 1 : 0.8 });
           } else if (e.what === 'burn') {
             this.fx.puffs(e.x, e.y, 4, -Math.PI / 2, 0.8, 90, 9, 0x555555);
           }
@@ -600,7 +614,7 @@ export class Arena extends Phaser.Scene {
           this.fx.glow(e.x, e.y - 20, 0xffc040, 40, 0.3);
           this.fx.burst(e.x, e.y - 30, 6, { color: 0xffd060, speed: 260, dir: -Math.PI / 2, spread: 1.6, size: 1.5, life: 0.25, drag: 3, grav: 700, kind: 'spark', add: true });
           this.fx.light(e.x, e.y - 20, 70, 0xffb040, 0.5, 0.3);
-          this.audio.play('reload_rack', { volume: 0.3, pitch: 2, jitter: 0 });
+          this.audio.play('fuse', { volume: 0.35 });
           break;
         case 'explode': {
           this.fx.blast(e.x, e.y, e.r); // flash, fire blobs, capsules, crescents, black smoke, embers, shards, rings, light
@@ -610,14 +624,13 @@ export class Arena extends Phaser.Scene {
           for (const pl of this.world.players) {
             if (pl.alive && Math.hypot(pl.x - e.x, pl.y - e.y) < e.r + 20) this.views[pl.id].flash = Math.max(this.views[pl.id].flash, 0.07);
           }
-          this.audio.play('death', { volume: 0.55, pitch: 0.6 });
-          this.audio.play('hit_body_heavy', { volume: 0.6, pitch: 0.5 });
+          this.audio.play('explosion', { volume: 0.7, jitter: 0.06 });
           break;
         }
         case 'laser': {
           const l = this.world.props.lasers[e.i];
           if (l) this.fx.laserOn(l.sx, l.sy, l.ex, l.ey, l.dx, l.dy);
-          this.audio.play('shot_light', { volume: 0.12, pitch: 0.45 });
+          if (e.on) this.audio.play('laser_fire', { volume: 0.3 });
           break;
         }
         // Field mechanics (sim/fields.ts): something went through a gate, or a black hole ate a bullet.
@@ -625,8 +638,11 @@ export class Arena extends Phaser.Scene {
           this.fieldView.gate(e.x, e.y, e.x2, e.y2, e.who);
           if (e.who === 0 || e.who === 1) {
             this.views[e.who].reset(e.x2, e.y2); // the rig snaps to the exit (no limbs stretched across the arena)
-            this.audio.play('double_jump', { volume: 0.3, pitch: 0.6 });
-          } else if (e.who === -3) this.fx.glow(e.x2, e.y2, 0xb07cff, 30, 0.15);
+            this.audio.play('teleport', { volume: 0.35 });
+          } else if (e.who === -3) {
+            this.fx.glow(e.x2, e.y2, 0xb07cff, 30, 0.15);
+            this.audio.play('implosion', { volume: 0.15, pitch: 1.5 });
+          }
           break;
       }
     }
