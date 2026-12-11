@@ -84,7 +84,9 @@ void main ()
   // key + fill), so the light reads as a source and each map gets its own two-colour sky
   float glow = uGlow * exp(-length(v) / (uSize.y * 0.75));
   float fill = uGlow * 0.45 * smoothstep(0.35, 1.0, t);
-  gl_FragColor = vec4(col * (shaft * fall * uGain) + uColA * glow + uColB * fill, 0.0);
+  // IGN dither (ADD can only add, so 0..1.5 levels): the glow and fill gradients are written to 8 bit here
+  float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  gl_FragColor = vec4(col * (shaft * fall * uGain) + uColA * glow + uColB * fill + dn * (1.5 / 255.0), 0.0);
 }
 `;
 

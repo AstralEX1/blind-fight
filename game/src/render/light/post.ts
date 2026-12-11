@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { LightGrade } from './grade';
 import { TEX } from './textures';
 
 // Camera external filters (screen space, after zoom/shake/rotation): per-world grade, shockwave (Displacement) and a short
@@ -12,7 +13,7 @@ const DISP_W = 480;
 const DISP_H = 270;
 
 export class Post {
-  private grade: Phaser.Filters.ColorMatrix | null = null;
+  private grade: LightGrade | null = null;
   private disp: Phaser.Filters.Displacement | null = null;
   private dispRT: Phaser.Textures.DynamicTexture | null = null;
   private ring: Phaser.GameObjects.Image | null = null;
@@ -49,7 +50,7 @@ export class Post {
     pf.blend.amount = 1;
     pf.setActive(false);
     this.ca = pf;
-    this.grade = ext.addColorMatrix();
+    this.grade = ext.add(new LightGrade(this.cam)) as LightGrade;
     this.applyGrade();
     this.built = true;
   }
@@ -65,11 +66,22 @@ export class Post {
     this.sT = this.cT = 99;
   }
 
-  setGrade(sat: number, gain: [number, number, number]): void {
+  /**
+   * World grade (saturation, rgb gain) plus the map's split tone: highlights toward `hi`, shadows toward `lo`
+   * (the map's light pair), `split` 0..0.2.
+   */
+  setGrade(sat: number, gain: [number, number, number], hi = 0xffffff, lo = 0x000000, split = 0): void {
     this.gradeSat = sat;
     this.gradeGain = gain;
+    this.gradeHi = hi;
+    this.gradeLo = lo;
+    this.gradeSplit = split;
     this.applyGrade();
   }
+
+  private gradeHi = 0xffffff;
+  private gradeLo = 0x000000;
+  private gradeSplit = 0;
 
   private applyGrade(): void {
     if (!this.grade) return;
@@ -78,6 +90,10 @@ export class Post {
     cm.saturate(this.gradeSat, true);
     const g = this.gradeGain;
     cm.multiply([g[0], 0, 0, 0, 0, 0, g[1], 0, 0, 0, 0, 0, g[2], 0, 0, 0, 0, 0, 1, 0], true);
+    const f = (c: number): [number, number, number] => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+    this.grade.hi = f(this.gradeHi);
+    this.grade.lo = f(this.gradeLo);
+    this.grade.split = this.gradeSplit;
   }
 
   /** Shockwave from a world point (map offset included). Position is converted with the live camera matrix each frame. */

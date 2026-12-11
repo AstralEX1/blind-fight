@@ -21,8 +21,9 @@ import { TEX, ensureLightTextures, paintTex, rebakeAll } from './light/textures'
 //   | baked shadows (MULTIPLY) | character shadows
 //   tiles + decals + ambient motes
 //   rim light (ADD) | floor blobs | LIGHTMAP (MULTIPLY: ambient + navy vignette + additive lights) | lit sprites (ADD)
+//   + emissive halos and lava band (ADD, fake bloom)
 //   fighters (never darkened) | fx layers (emissive, owned by fx.ts)
-// Camera external filters (tier >= 1): grade, shockwave, chromatic pulse (post.ts).
+// Camera external filters (tier >= 1): shockwave, chromatic pulse, per-map grade + dither in one pass (post.ts, grade.ts).
 // Light colours: each map picks a pair from its world's family (light/palette.ts); rays, shafts and rim use it.
 //
 // Tiers: 0 = no lightmap, no shafts, no camera filters (static ambient+vignette image, spot, shadows, rim, 6 lit lights);
@@ -43,6 +44,11 @@ const KILL = PARAMS.get('light') === '0';
 const FORCE_Q = PARAMS.get('q');
 const NO_RAYS = PARAMS.get('rays') === '0';
 const NO_RIM = PARAMS.get('rim') === '0';
+/** Split-tone strength of the per-map grade (?split=0 turns it off for A/B). */
+const GRADE_SPLIT = PARAMS.has('split') ? Number(PARAMS.get('split')) : 0.14;
+/** Emissive halo pool size and strength (?bloom=0 turns the halos off for A/B). */
+const HALO_MAX = 24;
+const HALO_K = PARAMS.has('bloom') ? Number(PARAMS.get('bloom')) : 1;
 
 const POOL = 40; // storage and image pool
 const CAP: [number, number, number] = [6, 12, 24]; // dynamic (fx) lights per tier
@@ -92,6 +98,11 @@ export class Lighting {
   private cr = new Float32Array(POOL);
   private ca = new Float32Array(POOL);
   private cc = new Uint32Array(POOL);
+  /** Emissive weight of each composed light: >0 gets a tight bright halo (bloom), 0 = fighters (no halo). */
+  private ce = new Float32Array(POOL);
+  /** Tight halo sprites (fake bloom, research/18c rank 2, 14d: +0.2 ms) and the lava surface glow band. */
+  private halos: Phaser.GameObjects.Image[] = [];
+  private lavaBand!: Phaser.GameObjects.Image;
   // static lamps (gems) of the current map
   private lampN = 0;
   private lampX = new Float32Array(8);
@@ -199,6 +210,9 @@ export class Lighting {
       this.lit.push(l);
     }
     this.litLayer.add(this.lit);
+    for (let i = 0; i < HALO_MAX; i++) this.halos.push(new Phaser.GameObjects.Image(s, 0, 0, TEX.glow).setBlendMode(Phaser.BlendModes.ADD).setVisible(false));
+    this.lavaBand = new Phaser.GameObjects.Image(s, WORLD_W / 2, 0, TEX.glow).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
+    this.litLayer.add([...this.halos, this.lavaBand]);
     if (!NO_RIM) this.rim = new Rim(s);
     // order on the display list
     if (a) {
@@ -218,6 +232,23 @@ export class Lighting {
     return this.tier >= 1 && !this.rays;
   }
 
+  /**
+   * Per-map grade: the world grade, a small gain shift toward the map's key colour, a little saturation variation and
+   * a split tone (highlights to the key colour, shadows to the fill colour). One pass with the dither (light/grade.ts).
+   */
+  private applyGrade(): void {
+    const g = this.look.grade;
+    const name = this.map?.name ?? '';
+    const key = this.pair[0];
+    const ch = (s: number): number => ((key >> s) & 255) / 255;
+    const kr = ch(16), kg = ch(8), kb = ch(0);
+    const kl = 0.299 * kr + 0.587 * kg + 0.114 * kb;
+    const T = 0.07;
+    const gain: [number, number, number] = [g.gain[0] * (1 + T * (kr - kl)), g.gain[1] * (1 + T * (kg - kl)), g.gain[2] * (1 + T * (kb - kl))];
+    const sat = g.sat + 0.08 * (hash01(name + '#sat') - 0.35);
+    this.post?.setGrade(sat, gain, key, this.pair[1], GRADE_SPLIT);
+  }
+
   private applyTier(): void {
     if (!this.enabled) return;
     const t = this.tier;
@@ -226,7 +257,7 @@ export class Lighting {
     for (const sh of this.shafts) sh.setVisible(this.shaftsOn());
     this.rays?.setVisible(t >= 1 && !!this.map);
     this.rays?.setDetail(t >= 2 ? 3 : 2);
-    if (t >= 1) { this.post?.build(); this.post?.setGrade(this.look.grade.sat, this.look.grade.gain); } else this.post?.destroy();
+    if (t >= 1) { this.post?.build(); this.applyGrade(); } else this.post?.destroy();
     if (this.n > CAP[t]) this.n = CAP[t];
   }
 
@@ -308,7 +339,7 @@ export class Lighting {
       }
     }
     this.lavaOn = !!map.rules.lava;
-    this.post?.setGrade(look.grade.sat, look.grade.gain);
+    this.applyGrade();
     this.clear();
   }
 
@@ -434,21 +465,21 @@ export class Lighting {
     let n = 0;
     for (let i = 0; i < this.n; i++) {
       const env = this.lm[i] > 0.05 ? Math.min(1, (this.lt[i] / this.lm[i]) * 1.6) : 1;
-      this.cx[n] = this.lx[i]; this.cy[n] = this.ly[i]; this.cr[n] = this.lr[i]; this.cc[n] = this.lc[i]; this.ca[n] = Math.min(1.2, this.li[i] * env); n++;
+      this.cx[n] = this.lx[i]; this.cy[n] = this.ly[i]; this.cr[n] = this.lr[i]; this.cc[n] = this.lc[i]; this.ca[n] = Math.min(1.2, this.li[i] * env); this.ce[n] = 1; n++;
     }
     for (let i = 0; i < 2 && n < POOL; i++) {
       const p = players[i];
       if (!p || !p.alive) continue;
-      this.cx[n] = p.x; this.cy[n] = p.y - 6; this.cr[n] = 120; this.cc[n] = this.colors[i]; this.ca[n] = 0.42; n++;
+      this.cx[n] = p.x; this.cy[n] = p.y - 6; this.cr[n] = 120; this.cc[n] = this.colors[i]; this.ca[n] = 0.42; this.ce[n] = 0; n++;
     }
     for (let i = 0; i < this.lampN && n < POOL; i++) {
       this.cx[n] = this.lampX[i]; this.cy[n] = this.lampY[i]; this.cr[n] = 84; this.cc[n] = this.lampC[i];
-      this.ca[n] = 0.5 + 0.12 * Math.sin(this.clock * 2.1 + this.lampPh[i]); n++;
+      this.ca[n] = 0.5 + 0.12 * Math.sin(this.clock * 2.1 + this.lampPh[i]); this.ce[n] = 1.6; n++;
     }
     if (this.lavaOn && lavaY < WORLD_H + 40) {
       for (let i = 0; i < 5 && n < POOL; i++) {
         this.cx[n] = WORLD_W * (i + 0.5) / 5; this.cy[n] = lavaY - 8; this.cr[n] = 230; this.cc[n] = 0xff7030;
-        this.ca[n] = 0.62 + 0.12 * Math.sin(this.clock * 3 + i * 1.9); n++;
+        this.ca[n] = 0.62 + 0.12 * Math.sin(this.clock * 3 + i * 1.9); this.ce[n] = 0; n++;
       }
     }
     // age
@@ -472,6 +503,24 @@ export class Lighting {
         lit[i].setVisible(true).setPosition(this.cx[i], this.cy[i] + offY).setScale(d).setTint(this.cc[i]).setAlpha(this.ca[i] * LIT_ALPHA);
       } else if (lit[i].visible) lit[i].setVisible(false);
     }
+    // ---- emissive halos (fake bloom): a tight, white-hot halo on fx lights and lamps, all tiers (one batched draw)
+    let h = 0;
+    if (HALO_K > 0) {
+      for (let i = 0; i < n && h < HALO_MAX; i++) {
+        const e = this.ce[i];
+        if (e <= 0) continue;
+        const a = Math.min(1, this.ca[i]) * e * 0.36 * HALO_K;
+        if (a < 0.02) continue;
+        const d = (2 * 0.34 * this.cr[i]) / 128;
+        this.halos[h++].setVisible(true).setPosition(this.cx[i], this.cy[i] + offY).setScale(d).setTint(mixColor(this.cc[i], 0xffffff, 0.35)).setAlpha(Math.min(0.75, a));
+      }
+    }
+    for (let i = h; i < HALO_MAX; i++) if (this.halos[i].visible) this.halos[i].setVisible(false);
+    // lava: a wide flat glow band on the surface (Stick Fight lava falls glow ~1 tile around, research/18a)
+    if (this.lavaOn && lavaY < WORLD_H + 40 && HALO_K > 0) {
+      const pulse = 0.85 + 0.15 * Math.sin(this.clock * 2.3);
+      this.lavaBand.setVisible(true).setPosition(WORLD_W / 2, lavaY + offY).setScale((WORLD_W + 200) / 128, 90 / 128).setTint(0xff8a3a).setAlpha(0.42 * pulse * HALO_K);
+    } else if (this.lavaBand.visible) this.lavaBand.setVisible(false);
     if (tier >= 1) {
       const ents = this.ents;
       let k = 0;
