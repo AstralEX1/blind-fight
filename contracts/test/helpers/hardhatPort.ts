@@ -55,9 +55,15 @@ export class HardhatPort implements ChainPort {
     return { hash: rc.hash as Hex, blockNumber: rc.blockNumber, events };
   }
   async waitReceipt(hash: Hex): Promise<TxReceipt> {
-    const rc = await ethers.provider.waitForTransaction(hash);
-    if (!rc || rc.status !== 1) throw new Error(`tx reverted: ${hash}`);
-    return this.parse(rc);
+    // HardhatEthersProvider implements waitForTransaction only on the in-process network; poll the receipt instead.
+    for (;;) {
+      const rc = await ethers.provider.getTransactionReceipt(hash);
+      if (rc) {
+        if (rc.status !== 1) throw new Error(`tx reverted: ${hash}`);
+        return this.parse(rc);
+      }
+      await new Promise((r) => setTimeout(r, fhevm.isMock ? 5 : 2000));
+    }
   }
   async receiptOf(hash: Hex) {
     const rc = await ethers.provider.getTransactionReceipt(hash);
