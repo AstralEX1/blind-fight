@@ -86,6 +86,17 @@ async function main() {
     L.push("");
   }
 
+  const vpath = path.join(ROOT, "docs/sepolia-pvp.json");
+  if (fs.existsSync(vpath)) {
+    const v = JSON.parse(fs.readFileSync(vpath, "utf8"));
+    const vm = (await pc.readContract({ address: dep.address as Hex, abi, functionName: "getMatch", args: [BigInt(v.matchId)] })) as { phase: number; outcome: number; reportsDone: number };
+    const hashes = (v.events as { seat: string; name: string; payload: { hash?: string; round?: number } }[]).filter((e) => /\.mined$|match.created|settled/.test(e.name) && e.payload.hash);
+    L.push(`## PvP match between two SDK clients (match ${v.matchId}, \`scripts/sepolia-pvp.ts\`, ${v.startedAt})`, "");
+    L.push(`Two \`BlindFightClient\` instances (seat A and seat B keys, Hardhat ethers + FHEVM plugin port) play a full match: create, join, three secret drafts, two Curse bans, six reports with both EIP-712 signatures, finalize, settle, breakdown. Both clients submit every shared step; the second is reconciled from contract state.`, "");
+    L.push(`- On chain now: phase ${vm.phase} (4 = Settled), reports ${vm.reportsDone}, outcome ${vm.outcome}. Totals: seat A ${v.totals.A}, seat B ${v.totals.B}. Wall clock ${v.seconds} s. Retries: ${v.retries.tx} tx, ${v.retries.decrypt} decrypt. Failures: ${v.failures.length}.`);
+    L.push(`- Txs: ${hashes.map((e) => `${e.seat} ${e.name}${e.payload.round ? " r" + e.payload.round : ""} ${tx(e.payload.hash!)}`).join("; ")}.`, "");
+  }
+
   L.push(`## Scripted bot match with gas and HCU (match ${m.matchId}, Node script, ${m.startedAt})`, "");
   L.push("This run is a serial Node script (`scripts/sepolia-match.ts`); it measures gas and HCU per tx. The browser run above is the player path.", "");
   L.push(`- Phase on chain now: ${mv.phase} (4 = Settled), outcome ${mv.outcome} (1 = player). Totals: player ${m.myTotal}, bot ${m.botTotal}.`);
