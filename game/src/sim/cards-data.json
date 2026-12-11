@@ -1,8 +1,8 @@
 {
- "version": "cards-v2",
- "status": "PROVISIONAL v2 (2026-12-11): facts and patterns re-cut on A5 pass-1 measurements; numbers to be re-checked by A5 pass 2",
+ "version": "cards-v2.1",
+ "status": "PROVISIONAL v2.1 (2026-12-11): owner decisions D1-D4 applied (PLAN.md D-log); Upgrade/Curse numbers from A5 pass 2 (BALANCE.md P2.7); re-check in pass 3",
  "source": "context/10-build/cards/CARDS.md",
- "killFactEncoding": "per kill: killer seat (public) + uint16 mask, bits 0-9 below. No cause bit set = gunshot. Self-kills (killer == victim) and SELF-OUTS (arena death with no foe hit in the last 3.0 s) are reported with mask 0: the round point stays with the foe, but no secret card counts them. A Phoenix revive is not a kill. Max 4 kill records per round report. All air facts read the state at the START of the kill step (before the killing hit moves anyone).",
+ "killFactEncoding": "Wire format (contracts/docs/WIRE.md): one uint16 word per death, in the order the deaths happened. Bits 0-9 = kill-fact mask (bits below); bits 10-13 = reserved, must be 0; bit 14 = selfOut; bit 15 = killer seat credited with the round point (0 = seat A, 1 = seat B; the victim is the other seat). A credited kill has bit 14 = 0; its facts may be 0 (a plain gunshot with no fact) and it still sets lastKiller. No cause bit set = gunshot. A self-kill (killer == victim) or SELF-OUT (arena death with no foe hit in the last 3.0 s) has bit 14 = 1 and facts = 0: the foe named in bit 15 gets the round point, no secret card or hint counts it, and lastKiller does not change; facts other than 0 with bit 14 = 1 revert BadReport. A Phoenix revive is not a death and makes no record. A same-step double kill makes two records. Max 4 kill records per round report. All facts read the state at the START of the kill step (before the killing hit moves anyone).",
  "killFacts": [
   {
    "id": "MELEE",
@@ -109,7 +109,7 @@
   ],
   "total": "total[p] = roundWin*wins[p] + vuln[p] + mission[p] + bonus[p]",
   "note": "v2: hidden points come only from kills the foe caused (self-outs carry mask 0).",
-  "roundWinStatus": "OWNER DECISION, see CARDS.md 5.4 (A2 recommends 4)",
+  "roundWinStatus": "DECIDED by owner (PLAN.md D2, 2026-12-11); hidden-share target about 45%",
   "cleanSheetMaxHits": 1,
   "jackpot": 4,
   "allInWindow": "round 6 only"
@@ -505,9 +505,9 @@
    "dealIndex": 2,
    "inDealTable": true,
    "name": "Leech",
-   "text": "Hits heal you for half the damage.",
+   "text": "Hits heal you for a third of the damage.",
    "params": {
-    "leech": 0.5
+    "leech": 0.33
    },
    "engine": "draft-port",
    "feedsFacts": "FLAWLESS",
@@ -682,15 +682,16 @@
    "dealIndex": 12,
    "inDealTable": true,
    "name": "Phoenix",
-   "text": "Once per fight, revive at half health.",
+   "text": "One revive per fight at 30% health, but -35% max health.",
    "params": {
     "revive": 1,
-    "reviveHp": 0.5,
-    "reviveInvuln": 0.6
+    "reviveHp": 0.3,
+    "reviveInvuln": 0.3,
+    "maxHpMul": 0.65
    },
    "engine": "draft-port",
    "feedsFacts": "-",
-   "fun": "Second life per fight; the foe must kill you twice.",
+   "fun": "Second life with a visible price: a short health bar. The 0.3 s revive flash shows the foe it came back. v2.1: pass 2 measured 76% fight win at v2 numbers.",
    "reference": "ROUNDS Phoenix, Vampire Survivors Tirajisu"
   },
   {
@@ -701,15 +702,15 @@
    "dealIndex": 13,
    "inDealTable": true,
    "name": "Huge",
-   "text": "+25% health, but bigger and slower.",
+   "text": "+20% health, but bigger and slower.",
    "params": {
-    "hpMul": 1.25,
+    "hpMul": 1.2,
     "bodyScale": 1.3,
     "speedMul": 0.9
    },
    "engine": "draft-port",
-   "feedsFacts": "FLAWLESS",
-   "fun": "Tank; visible at once. v2: weaker (pass 1: HP x1.5 won 70% of fights).",
+   "feedsFacts": "-",
+   "fun": "Tank; the bigger body is the visible cost. v2.1: pass 2 measured 61% fight win at hpMul 1.25.",
    "reference": "ROUNDS Huge"
   },
   {
@@ -720,9 +721,9 @@
    "dealIndex": 14,
    "inDealTable": true,
    "name": "Haymaker",
-   "text": "Punches and swords hit twice as hard.",
+   "text": "Punches and swords hit 50% harder.",
    "params": {
-    "meleeDmgMul": 2
+    "meleeDmgMul": 1.5
    },
    "engine": "new-small",
    "feedsFacts": "MELEE",
@@ -935,12 +936,12 @@
    "visibility": "public",
    "dealIndex": 3,
    "name": "Kickback",
-   "text": "Your shots push you back twice as hard.",
+   "text": "Your shots push you back three times as hard.",
    "params": {
-    "recoilMul": 2
+    "recoilMul": 3
    },
    "engine": "new-small",
-   "fun": "Funny near edges; shooting can ring yourself out.",
+   "fun": "Shooting near an edge can throw you out (a self-out: the foe gets the round, no secret pays).",
    "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
   },
   {
@@ -964,9 +965,9 @@
    "visibility": "public",
    "dealIndex": 5,
    "name": "Rusty Shield",
-   "text": "Block recharges 50% slower.",
+   "text": "Block takes twice as long to recharge.",
    "params": {
-    "blockCdMul": 1.5
+    "blockCdMul": 2
    },
    "engine": "new-small",
    "fun": "Fewer blocks; you must dodge more.",
@@ -983,7 +984,7 @@
     "speedMul": 0.7
    },
    "engine": "main",
-   "fun": "Harder to chase or flee; readable at once.",
+   "fun": "People chase, flee and long-jump with run speed; bots do not (pass 2: no bot effect). Kept for playtest.",
    "reference": "Slay the Spire curses (mandatory, one clear downside); Brotato minus stats"
   },
   {

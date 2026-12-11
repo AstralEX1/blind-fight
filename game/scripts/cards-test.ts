@@ -126,7 +126,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   w.players[0].hp = 50;
   shoot(w);
   const healed = w.players[0].hp - 50;
-  card('upg_leech', 'a hit heals half the damage', near(healed, GUN.damage * 0.5, 0.01), `healed ${healed}`);
+  card('upg_leech', 'a hit heals a third (0.33) of the damage', near(healed, GUN.damage * 0.33, 0.01), `healed ${healed}`);
 }
 {
   const w = duel(buildStats(['upg_shockwave']), baseStats(), 150);
@@ -211,7 +211,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   const p = w.players[1];
   p.hp = 1;
   shoot(w, 20);
-  const revived = p.alive && w.kills.length === 0 && near(p.hp, 50, 1e-9) && p.invulnT > 0 && p.revivesLeft === 0;
+  const revived = p.alive && w.kills.length === 0 && p.stats.maxHp === 65 && near(p.hp, 65 * 0.3, 1e-9) && p.invulnT > 0 && p.revivesLeft === 0;
   // Invulnerable: a second hit does not hurt; after the window the next lethal hit kills.
   arm(w, 0);
   const hpBefore = p.hp;
@@ -224,7 +224,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   const b2 = ghost(w, 0, p.x - 5, p.y);
   b2.damage = 500;
   run(w, 2, () => [inp(), inp()]);
-  card('upg_phoenix', 'revives once at 50% HP, invulnerable 0.6 s, then dies; the revive makes no kill record', revived && held && !p.alive && w.kills.length === 1, `revived ${revived} held ${held} alive ${p.alive} kills ${w.kills.length}`);
+  card('upg_phoenix', 'max HP x0.65 (65), revives once at 30% of it, invulnerable 0.3 s, then dies; the revive makes no kill record', revived && held && !p.alive && w.kills.length === 1, `revived ${revived} held ${held} alive ${p.alive} kills ${w.kills.length}`);
 }
 {
   const s = buildStats(['upg_huge']);
@@ -235,7 +235,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
     run(x, 3, () => [inp(), inp()]);
     return x.players[1].hp < x.players[1].stats.maxHp;
   };
-  card('upg_huge', 'max HP x1.25, bigger hit body (x1.3), and run speed x0.9', w.players[0].hp === 125 && ghostHits(1) && !ghostHits(0) && near(topSpeed(s), MOVE.run * 0.9, 1), `hp ${w.players[0].hp}`);
+  card('upg_huge', 'max HP x1.2, bigger hit body (x1.3), and run speed x0.9', w.players[0].hp === 120 && ghostHits(1) && !ghostHits(0) && near(topSpeed(s), MOVE.run * 0.9, 1), `hp ${w.players[0].hp}`);
 }
 {
   const punchLoss = (s: Stats): number => {
@@ -245,7 +245,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   };
   const base = punchLoss(baseStats());
   const withCard = punchLoss(buildStats(['upg_haymaker']));
-  card('upg_haymaker', 'fists hit 2x as hard', near(base, PUNCH.damage, 1e-9) && near(withCard, PUNCH.damage * 2, 1e-9), `${base} -> ${withCard}`);
+  card('upg_haymaker', 'fists hit 1.5x as hard', near(base, PUNCH.damage, 1e-9) && near(withCard, PUNCH.damage * 1.5, 1e-9), `${base} -> ${withCard}`);
 }
 {
   const base = hitVelocity(baseStats(), baseStats());
@@ -342,7 +342,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   };
   const base = recoil(baseStats());
   const withCard = recoil(buildStats(['cur_kickback']));
-  card('cur_kickback', 'shots push you back twice as hard', base > 0 && near(withCard / base, 2, 1e-6), `${base.toFixed(1)} -> ${withCard.toFixed(1)}`);
+  card('cur_kickback', 'shots push you back three times as hard', base > 0 && near(withCard / base, 3, 1e-6), `${base.toFixed(1)} -> ${withCard.toFixed(1)}`);
 }
 {
   const w = duel(buildStats(['cur_small_mag']));
@@ -351,7 +351,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 {
   const w = duel(buildStats(['cur_rusty_shield']));
   run(w, 1, () => [inp({ block: true }), inp()]);
-  card('cur_rusty_shield', 'block cooldown 4 s -> 6 s', near(w.players[0].blockCd, BLOCK.cooldown * 1.5, 1e-9), `cd ${w.players[0].blockCd}`);
+  card('cur_rusty_shield', 'block cooldown 4 s -> 8 s', near(w.players[0].blockCd, BLOCK.cooldown * 2, 1e-9), `cd ${w.players[0].blockCd}`);
 }
 {
   const v = topSpeed(buildStats(['cur_sluggish']));
