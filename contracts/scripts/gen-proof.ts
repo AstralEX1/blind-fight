@@ -24,21 +24,29 @@ async function main() {
   const pc = createPublicClient({ chain: sepolia, transport: http(RPC) });
   const code = (await pc.getCode({ address: dep.address as Hex })) ?? "0x";
   const onChainBytes = (code.length - 2) / 2;
-  // Immutables (OpenZeppelin EIP712 domain: chain id, address, hashes) are zero placeholders in the artifact
-  // and filled at deploy, so compare every byte except where the artifact byte is a zero placeholder.
+  // Immutables (OpenZeppelin EIP712 domain: chain id, address, hashes) are filled at deploy. The compiler lists
+  // their exact byte ranges (build-info immutableReferences); every byte outside these ranges must be equal.
   const live = Buffer.from(code.slice(2), "hex");
   const built = Buffer.from(String(dep.deployedBytecode).slice(2), "hex");
+  const dbg = rd("artifacts/contracts/BlindFight.sol/BlindFight.dbg.json");
+  const bi = JSON.parse(fs.readFileSync(path.join(ROOT, "artifacts/contracts/BlindFight.sol", dbg.buildInfo), "utf8"));
+  const evm = bi.output.contracts["contracts/BlindFight.sol"].BlindFight.evm.deployedBytecode;
+  const artifactIsDeployed = ("0x" + evm.object).toLowerCase() === String(dep.deployedBytecode).toLowerCase();
+  const immutable = new Set<number>();
+  for (const refs of Object.values(evm.immutableReferences ?? {}) as { start: number; length: number }[][])
+    for (const r of refs) for (let i = r.start; i < r.start + r.length; i++) immutable.add(i);
   let diffs = 0;
-  let nonPlaceholder = 0;
+  let outside = 0;
   for (let i = 0; i < Math.max(live.length, built.length); i++)
     if (live[i] !== built[i]) {
       diffs++;
-      if (built[i] !== 0) nonPlaceholder++;
+      if (!immutable.has(i)) outside++;
     }
-  const sameCode =
-    live.length === built.length && nonPlaceholder === 0
-      ? `yes (${diffs} bytes differ, all at zero immutable placeholders)`
-      : `NO (${nonPlaceholder} bytes differ outside placeholders)`;
+  const sameCode = !artifactIsDeployed
+    ? "NOT CHECKED (the local build is not the deployed artifact)"
+    : live.length === built.length && outside === 0
+      ? `yes (${diffs} bytes differ, all inside the ${immutable.size} immutable bytes the compiler lists)`
+      : `NO (${outside} bytes differ outside the immutable ranges)`;
   const abi = art.abi as Abi;
   const read = (fn: string, args: unknown[]) => pc.readContract({ address: dep.address as Hex, abi, functionName: fn, args }) as Promise<readonly number[]>;
   const id = BigInt(m.matchId);
@@ -64,22 +72,30 @@ async function main() {
   L.push(`- Contract \`BlindFight\`: [\`${dep.address}\`](https://sepolia.etherscan.io/address/${dep.address})`);
   L.push(`- Deploy tx: ${tx(dep.transactionHash)}, gas ${n(dep.receipt?.gasUsed)}, block ${dep.receipt?.blockNumber}`);
   L.push(`- Runtime bytecode on chain: ${n(onChainBytes)} bytes (EIP-170 limit 24,576; margin ${n(24576 - onChainBytes)}). Equal to the deployed artifact in \`deployments/sepolia/BlindFight.json\`: ${sameCode}.`);
-  L.push("- Contains the review round-2 fixes S4, S5, S6, S8, S9, S10, S11 (see `docs/DESIGN.md` §0). Cards: `" + m.cardsVersion + "`.");
-  L.push("- Superseded deployments: `0x268959B69f33800eF062Ce2DdE9A5F62Ea509CD5` (before review round 2), `0xb84271A0A02152518476e481711A7a0149D40532`, `0xcaFFAa3Fe9A9a07FbBF8964CFABd4F025B7B7fdD`.", "");
+  L.push("- Contains the fixes of both review rounds, including R2-6 (`forceLock` expires with the report window) and the round-4 Curse gate (see `docs/DESIGN.md` §0). Cards: `" + m.cardsVersion + "`.");
+  L.push("- Superseded deployments: `0xAa171c2577e3eeDb91d61d84A0D34fce1c02280A` (before review round 3), `0x268959B69f33800eF062Ce2DdE9A5F62Ea509CD5`, `0xb84271A0A02152518476e481711A7a0149D40532`, `0xcaFFAa3Fe9A9a07FbBF8964CFABd4F025B7B7fdD`.", "");
+  L.push("What these runs show: the contract, the client SDK and the Zama relayer/KMS work end to end on Sepolia. They are not gameplay verification. Fight reports in all three runs are fixed scripts; the chain scores the reported facts, it does not see the fights.", "");
 
   if (b) {
-    L.push(`## Bot match from a real browser (match ${b.matchId}, headless Chromium, ${b.startedAt})`, "");
-    L.push(`Result: ${b.ok ? "Settled, breakdown shown" : "NOT finished: " + b.error}. The page runs the client SDK (viem + \`@zama-fhe/sdk\` in the browser, burner key in localStorage). A fresh burner was topped up by \`scripts/funder.ts\` through the SDK's funder hook.`, "");
+    L.push(`## Bot practice match in a real browser: SDK harness (match ${b.matchId}, headless Chromium, ${b.startedAt})`, "");
+    L.push(`Result: ${b.ok ? "Settled, breakdown shown" : "NOT finished: " + b.error}. This is the harness page \`web/\`, not the shooter: it sends fixed scripted picks and reports when the game would. The page runs the client SDK (viem + \`@zama-fhe/sdk\` in the browser, burner key in localStorage). The fresh burner was topped up by the operator script \`scripts/funder.ts\` (Playwright hook); the public sponsor service in \`sponsor/\` is not deployed.`, "");
     const mk = b.marks as Record<string, number>;
     const s = (k: string) => (mk[k] === undefined ? "n/a" : `${(mk[k] / 1000).toFixed(1)} s`);
+    const evs = b.events as { t: number; name: string; payload: Record<string, unknown> }[];
+    const at = (pred: (e: { name: string; payload: Record<string, unknown> }) => boolean) => {
+      const e = evs.find(pred);
+      return e ? `${(e.t / 1000).toFixed(1)} s` : "n/a";
+    };
     L.push(`- First load: DOMContentLoaded ${b.navigation.domContentLoadedMs} ms, load ${b.navigation.loadMs} ms (local preview server).`);
-    L.push(`- Burner funded (session.ready): ${s("session.ready")}; setup tx sent: ${s("match.setupSent")}; match created: ${s("match.created")}.`);
+    L.push(`- Session ready (balance checked): ${s("session.ready")}; funding requested: ${at((e) => e.name === "funding.requested")}; burner funded: ${at((e) => e.name === "session.ready" && e.payload.funded === true)}; setup tx sent: ${s("match.setupSent")}; match created: ${s("match.created")}.`);
     L.push(`- Pools ready (secret pools user-decrypted and public pools public-decrypted): ${s("poolsReady")}.`);
     L.push(`- Settled (KMS-verified on chain): ${s("settled")}; breakdown: ${s("breakdown.ready")}. Wall clock of the whole run: ${b.wallSeconds} s.`);
     const wasm = (b.navigation.fheResources as { name: string; durationMs: number; bytes: number }[]).filter((r) => /wasm|tfhe|kms/i.test(r.name));
     if (wasm.length) L.push(`- FHE WASM loaded: ${wasm.map((r) => `${r.name.split("/").pop()} ${r.durationMs} ms`).join("; ")}.`);
-    L.push(`- Bundle (\`vite build\`): ${(b.bundle.totalBytes / 1e6).toFixed(2)} MB total, ${(b.bundle.jsBytes / 1e6).toFixed(2)} MB JS. Of this, 4.9 MB is the encrypt worker and 5.7 MB is WASM as lazy base64 chunks: the SDK bundles 2 TFHE and 3 KMS library versions (different files, not duplicates; md5 differs) and the page fetches only the one the network needs. The rest of the JS is ~5.4 MB before gzip.`);
-    L.push(`- Retries: ${b.retries.tx.length} tx, ${b.retries.decrypt.length} decrypt. Failures: ${b.failures.length}.`);
+    L.push(`- Bundle (\`vite build\`): ${(b.bundle.totalBytes / 1e6).toFixed(2)} MB total, ${(b.bundle.jsBytes / 1e6).toFixed(2)} MB JS, before gzip. It holds two encrypt-worker outputs of about 4.9 MB each and WASM chunks for several TFHE/KMS library versions. Which chunks a first visit fetches is not measured here.`);
+    const bumps = evs.filter((e) => e.name === "tx.gasBump").length;
+    const reverted = (b.retries.tx as { reason: string }[]).filter((r) => /revert|out of gas/i.test(r.reason)).length;
+    L.push(`- Retries: ${b.retries.tx.length} tx (${reverted} after a mined revert, ${bumps} gas bumps), ${b.retries.decrypt.length} decrypt. Terminal SDK failures (\`tx.failed\`): ${b.failures.length}.`);
     const tl = b.txTimeline as Record<string, { sentMs?: number; minedMs?: number; hash?: string }>;
     L.push("", "| Step | Tx | Sent (s) | Mined (s) |", "|---|---|---|---|");
     for (const [k, v] of Object.entries(tl)) L.push(`| ${k} | ${v.hash ? tx(v.hash) : ""} | ${v.sentMs ? (v.sentMs / 1000).toFixed(1) : ""} | ${v.minedMs ? (v.minedMs / 1000).toFixed(1) : ""} |`);
@@ -91,14 +107,15 @@ async function main() {
     const v = JSON.parse(fs.readFileSync(vpath, "utf8"));
     const vm = (await pc.readContract({ address: dep.address as Hex, abi, functionName: "getMatch", args: [BigInt(v.matchId)] })) as { phase: number; outcome: number; reportsDone: number };
     const hashes = (v.events as { seat: string; name: string; payload: { hash?: string; round?: number } }[]).filter((e) => /\.mined$|match.created|settled/.test(e.name) && e.payload.hash);
-    L.push(`## PvP match between two SDK clients (match ${v.matchId}, \`scripts/sepolia-pvp.ts\`, ${v.startedAt})`, "");
-    L.push(`Two \`BlindFightClient\` instances (seat A and seat B keys, Hardhat ethers + FHEVM plugin port) play a full match: create, join, three secret drafts, two Curse bans, six reports with both EIP-712 signatures, finalize, settle, breakdown. Both clients submit every shared step; the second is reconciled from contract state.`, "");
-    L.push(`- On chain now: phase ${vm.phase} (4 = Settled), reports ${vm.reportsDone}, outcome ${vm.outcome}. Totals: seat A ${v.totals.A}, seat B ${v.totals.B}. Wall clock ${v.seconds} s. Retries: ${v.retries.tx} tx, ${v.retries.decrypt} decrypt. Failures: ${v.failures.length}.`);
+    L.push(`## PvP match between two SDK clients: scripted (match ${v.matchId}, \`scripts/sepolia-pvp.ts\`, ${v.startedAt})`, "");
+    L.push(`A Node script, not browser multiplayer. Two \`BlindFightClient\` instances (seat A = the deployer key, seat B = a temporary wallet the script creates and funds; Hardhat ethers + FHEVM plugin port) play a full match: create, join, three secret drafts, two Curse bans on the round-4 screen, six reports with both EIP-712 signatures, finalize, settle, breakdown. Both clients submit every shared step; the second is reconciled from contract state, and one of two simultaneous sends can revert.`, "");
+    const pvBumps = (v.events as { name: string }[]).filter((e) => e.name === "tx.gasBump").length;
+    L.push(`- On chain now: phase ${vm.phase} (4 = Settled), reports ${vm.reportsDone}, outcome ${vm.outcome}. Totals: seat A ${v.totals.A}, seat B ${v.totals.B}. Wall clock ${v.seconds} s. Retries: ${v.retries.tx} tx (${pvBumps} gas bumps), ${v.retries.decrypt} decrypt. Terminal SDK failures (\`tx.failed\`): ${v.failures.length}.`);
     L.push(`- Txs: ${hashes.map((e) => `${e.seat} ${e.name}${e.payload.round ? " r" + e.payload.round : ""} ${tx(e.payload.hash!)}`).join("; ")}.`, "");
   }
 
   L.push(`## Scripted bot match with gas and HCU (match ${m.matchId}, Node script, ${m.startedAt})`, "");
-  L.push("This run is a serial Node script (`scripts/sepolia-match.ts`); it measures gas and HCU per tx. The browser run above is the player path.", "");
+  L.push("This run is a serial Node script (`scripts/sepolia-match.ts`) without the client SDK; it measures gas and HCU per tx. The values are observed samples of one match, not bounds.", "");
   L.push(`- Phase on chain now: ${mv.phase} (4 = Settled), outcome ${mv.outcome} (1 = player). Totals: player ${m.myTotal}, bot ${m.botTotal}.`);
   L.push(`- Public pools on chain (Upgrade R3 ${JSON.stringify(pools.upgrade3)}, R5 ${JSON.stringify(pools.upgrade5)}, Curse ${JSON.stringify(pools.curse)}) equal the local shuffle of the verified seed: ${allPools}.`);
   L.push(`- Hints equal the plaintext model: ${m.hintsMatchModel}. Player cards: ${m.myVulnerability}, ${m.myMission}, ${m.myIntrigue ?? "none (burned)"}, Curse ${m.myCurse}. Bot public style: ${m.botStyle}. Bot cards after settlement: ${JSON.stringify(m.botCards)}.`, "");
@@ -109,8 +126,8 @@ async function main() {
   L.push(`- Max gas per tx ${n(maxGas)}; gas of the whole match ${n(totalGas)}. Max HCU per tx ${n(maxHcu)}; max HCU depth ${n(maxDepth)}.`);
   L.push("- HCU limits per tx (20 M global, 5 M depth) are taken from the Zama docs; this run did not read them from the Sepolia contracts.");
   L.push(`- Node relayer SDK start-up: ${m.initSeconds} s (one time, Node only).`);
-  L.push("- \"estimate retry\" rows: the load-balanced public RPC estimated gas on a node behind the last receipt; nothing was broadcast, the script retried.");
-  L.push("", "## Reproduce", "", "```", "cd contracts", "npm run deploy:sepolia   # only for a new deployment", "npm run match:sepolia    # scripted match, gas and HCU", "npm run match:browser    # headless Chromium match through the SDK", "npx ts-node -T scripts/gen-proof.ts", "```", "");
+  L.push("- \"estimate retry\" rows (scripted match only): gas estimation failed and the script retried; nothing was broadcast. A node behind the last receipt is the likely cause; it is not proven.");
+  L.push("", "## Reproduce", "", "```", "cd contracts", "npm run deploy:sepolia   # only for a new deployment", "npm run match:sepolia    # scripted match, gas and HCU", "npm run match:browser    # headless Chromium harness match through the SDK", "npm run pvp:sepolia      # scripted two-client PvP match", "npx ts-node -T scripts/gen-proof.ts", "```", "");
   fs.writeFileSync(path.join(ROOT, "docs/PROOF.md"), L.join("\n"));
   console.log(`PROOF.md written; code ${onChainBytes} bytes same=${sameCode}; allPools=${allPools}; browser=${b ? b.ok : "missing"}`);
 }
