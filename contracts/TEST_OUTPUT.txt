@@ -1,15 +1,30 @@
-$ npx hardhat test   (mock mode, exit 0)
-
-SealedBuildRegistry (mock)
-    ✔ submits two builds and exposes players, handles and events (978ms)
-    ✔ each player can user-decrypt their own build (all 5 slots) (1782ms)
-    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger (509ms)
-    ✔ ACL: owner slot decrypts, other player is refused on the same slot (275ms)
-    ✔ rejects an input proof made for another user (349ms)
-    ✔ rejects a double submit, a third player and an unknown match (451ms)
-    ✔ buildHandles reverts for a non-player (157ms)
 
 
-  7 passing (5s)
+  BlindFight (mock)
+    ✔ TS shuffle and deal helpers agree with the contract (5201ms)
+      outcome 2, totals 24/58
+    ✔ plays a full bot match end to end and matches the plaintext score model (8705ms)
+    ✔ scores match the model over many random matches (collisions included) (9523ms)
+    ✔ keeps bot secrets and contract-only draws away from every account (1568ms)
+    ✔ gives the killer an encrypted hint only for its own kills (426ms)
+    ✔ enforces phase, round order, seat binding and pad single use (1210ms)
+    ✔ PvP: locks, collision burn, signed reports, replay and wrong-signer rejection (2113ms)
+    ✔ PvP: forceLock draws a sealed pick after the window; abort only after the report window (1073ms)
+      auto Curse slots over 8 matches: 2,2,4
+    ✔ no public handle equals a private seat handle; skipped Curse bans are auto-locked at fight 4 (5882ms)
+    ✔ PvP: abort is closed once all six fights are reported (1375ms)
+      Intrigue rules covered: 1,2,3,4,5,6,7,8
+    ✔ every Intrigue rule scores as the plaintext model (CARDS.md 5.2) (10362ms)
 
-$ npx tsc --noEmit -p client/tsconfig.json   (exit 0, no output)
+  SealedBuildRegistry (mock)
+    ✔ submits two builds and exposes players, handles and events (191ms)
+    ✔ each player can user-decrypt their own build (all 5 slots) (1580ms)
+    ✔ ACL: a player cannot decrypt the other player's build, nor can a stranger (314ms)
+    ✔ ACL: owner slot decrypts, other player is refused on the same slot (258ms)
+    ✔ rejects an input proof made for another user (768ms)
+    ✔ rejects a double submit, a third player and an unknown match (643ms)
+    ✔ buildHandles reverts for a non-player (130ms)
+
+
+  18 passing (53s)
+

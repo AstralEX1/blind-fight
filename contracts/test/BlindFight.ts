@@ -15,17 +15,14 @@ import {
   publicDeals,
   reportTypes,
   scoreModel,
-  SeatSecrets,
+  SeatCards,
   secretPools,
+  CARDS,
+  killerHint,
   shuffle,
   unmask,
   NONE,
 } from "../client/blindfight";
-import { packTable, CardsJson } from "../scripts/gen-cards";
-
-const CARDS = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "cards", "cards.json"), "utf8")) as CardsJson;
-const TABLE = packTable(CARDS);
-const W = TABLE.W;
 
 const N_CURSE = Number(process.env.N_CURSE ?? 8);
 const ser = (o: unknown) => JSON.stringify(o, (_, v) => (typeof v === "bigint" ? v.toString() : v));
@@ -50,20 +47,21 @@ function rng(seed: number) {
   };
 }
 
-/** Realistic kill facts: exactly one zone bit (0-3) + random feature bits (4-7). */
+/** Random kill records over the defined kill facts; about 10% self-outs (facts 0). */
 function randomKills(r: () => number, n: number, allowSelf = true): Kill[] {
   const out: Kill[] = [];
+  const bits = Object.values(CARDS.factBits);
   for (let i = 0; i < n; i++) {
     const killer = (r() < 0.5 ? 0 : 1) as 0 | 1;
-    let victim = (1 - killer) as 0 | 1;
-    if (allowSelf && r() < 0.1) victim = killer;
-    let facts = 1 << Math.floor(r() * 4);
-    for (let b = 4; b < 8; b++) if (r() < 0.3) facts |= 1 << b;
-    if (victim === killer) facts = 0;
-    out.push({ facts, killer, victim });
+    let facts = 0;
+    for (const b of bits) if (r() < 0.25) facts |= 1 << b;
+    if (facts === 0 || (allowSelf && r() < 0.1)) facts = allowSelf ? 0 : 1 << bits[0];
+    out.push({ facts, killer });
   }
   return out;
 }
+
+const coinOf = (pdw: number, seat: number) => ((pdw >>> (16 + seat)) & 1) as 0 | 1;
 
 describe("BlindFight (mock)", function () {
   let deployer: HardhatEthersSigner;
@@ -107,6 +105,7 @@ describe("BlindFight (mock)", function () {
   }
 
   const dbg8 = async (h: string) => Number(await fhevm.debugger.decryptEuint(FhevmType.euint8, h));
+  const dbg16 = async (h: string) => Number(await fhevm.debugger.decryptEuint(FhevmType.euint16, h));
   const dbg32 = async (h: string) => Number(await fhevm.debugger.decryptEuint(FhevmType.euint32, h));
   const user8 = async (h: string, who: HardhatEthersSigner) =>
     Number(await fhevm.userDecryptEuint(FhevmType.euint8, h, addr, who));
@@ -160,6 +159,7 @@ describe("BlindFight (mock)", function () {
     const allKills: { round: number; kills: Kill[] }[] = [];
     const wins: [number, number] = [0, 0];
     let lastKiller: 0 | 1 | 2 = 2;
+    let round6Winner: 0 | 1 | 2 = 2;
     for (let round = 1; round <= 6; round++) {
       // Round 1: ban slot 1. Round 2: Mission slot 2.
       if (round === 1) await send("draft r1", c.connect(alice).draft(id, 1, maskPick(1, p[0])));
@@ -172,7 +172,8 @@ describe("BlindFight (mock)", function () {
       const kills = randomKills(r, 8);
       const winner = round % 3 === 0 ? 2 : round % 2;
       if (winner < 2) wins[winner]++;
-      for (const k of kills) if (k.killer !== k.victim) lastKiller = k.killer;
+      if (round === 6) round6Winner = winner as 0 | 1 | 2;
+      for (const k of kills) if (k.facts !== 0) lastKiller = k.killer;
       allKills.push({ round, kills });
       await send(`report r${round} (8 kills)`, c.connect(alice).report(id, round, winner, kills.map(encodeKill), "0x", "0x"));
     }
@@ -205,22 +206,19 @@ describe("BlindFight (mock)", function () {
 
     // Bot style bit is public and equals the Mission style.
     const style = Number(await fhevm.publicDecryptEuint(FhevmType.euint8, m1.botStyle));
-    expect(style).to.eq(CARDS.mission[botMission].style);
+    expect(style).to.eq((CARDS.missionWord[botMission] >>> 16) & 3);
 
     // Curse: human ban 2, coin from privateDraws bit 12.
     const curseSlot = Number(await fhevm.publicDecryptEuint(FhevmType.euint8, seats[0].curseSlot));
     expect(curseSlot).to.eq(banResult(2, (privateDraws >>> 12) & 1));
 
-    const props = (v: number, mi: number, ii: number): SeatSecrets => ({
-      vuln: TABLE.vuln[v],
-      mission: TABLE.mission[mi],
-      intrigue: ii === NONE ? 0 : TABLE.intrigue[ii],
-    });
-    const model = scoreModel(W, [props(humanVuln, humanMission, humanIntrigue), props(botVuln, botMission, botIntrigue)], {
-      wins,
-      lastKiller,
-      reports: allKills,
-    });
+    const model = scoreModel(
+      [
+        { vuln: humanVuln, mission: humanMission, intrigue: humanIntrigue, jackpotCoin: coinOf(privateDraws, 0) },
+        { vuln: botVuln, mission: botMission, intrigue: botIntrigue, jackpotCoin: coinOf(privateDraws, 1) },
+      ],
+      { wins, lastKiller, round6Winner, reports: allKills },
+    );
     const m2 = await c.getMatch(id);
     expect(m2.phase).to.eq(3n);
     const pd = await fhevm.publicDecrypt([m2.outcomeHandle]);
@@ -232,11 +230,14 @@ describe("BlindFight (mock)", function () {
     const s0 = await c.getSeat(id, 0);
     const s1 = await c.getSeat(id, 1);
     const u16 = async (h: string) => Number(await fhevm.userDecryptEuint(FhevmType.euint16, h, addr, alice));
-    expect(await u16(s0.pos)).to.eq(model.pos[0]);
-    expect(await u16(s0.reward)).to.eq(model.seats[0].reward);
+    expect(await u16(s0.total)).to.eq(model.seats[0].total);
+    expect(await u16(s0.vulnPts)).to.eq(model.seats[0].vulnPts);
+    expect(await u16(s0.missionPts)).to.eq(model.seats[0].missionPts);
     expect(await u16(s0.bonus)).to.eq(model.seats[0].bonus);
-    expect(await u16(s1.gainV)).to.eq(model.seats[1].gainFromOpp);
-    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint16, s1.pos))).to.eq(model.pos[1]);
+    expect(await user8(s0.paidHitsOn, alice)).to.eq(model.seats[0].paidHitsOn);
+    await expectRejected(fhevm.userDecryptEuint(FhevmType.euint16, s1.total, addr, bob));
+    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint16, s1.total))).to.eq(model.seats[1].total);
+    expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint16, s1.missionPts))).to.eq(model.seats[1].missionPts);
     expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint8, s1.vulnCard))).to.eq(botVuln);
 
     // Settlement needs the public deals published first.
@@ -257,7 +258,7 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(carol).settle(id, outcome, pd.decryptionProof)).to.emit(c, "MatchSettled");
     await expect(c.settle(id, outcome, pd.decryptionProof)).to.be.revertedWithCustomError(c, "BadPhase");
     expect((await c.getMatch(id)).outcome).to.eq(BigInt(outcome));
-    console.log(`      outcome ${outcome}, model net ${model.net}, pos ${model.pos}`);
+    console.log(`      outcome ${outcome}, totals ${model.seats[0].total}/${model.seats[1].total}`);
   });
 
   // secretSeed is a euint32 granted to the human seat.
@@ -282,6 +283,7 @@ describe("BlindFight (mock)", function () {
       const reports: { round: number; kills: Kill[] }[] = [];
       const wins: [number, number] = [0, 0];
       let last: 0 | 1 | 2 = 2;
+      let r6: 0 | 1 | 2 = 2;
       for (let round = 1; round <= 6; round++) {
         if (round === 1) await (await c.connect(alice).draft(id, 1, maskPick(ban, padVals[0]))).wait();
         if (round === 2) await (await c.connect(alice).draft(id, 2, maskPick(mSlot, padVals[1]))).wait();
@@ -292,7 +294,8 @@ describe("BlindFight (mock)", function () {
         const kills = randomKills(r, 1 + Math.floor(r() * 8));
         const winner = Math.floor(r() * 3);
         if (winner < 2) wins[winner]++;
-        for (const k of kills) if (k.killer !== k.victim) last = k.killer;
+        if (round === 6) r6 = winner as 0 | 1 | 2;
+        for (const k of kills) if (k.facts !== 0) last = k.killer;
         reports.push({ round, kills });
         await (await c.connect(alice).report(id, round, winner, kills.map(encodeKill), "0x", "0x")).wait();
       }
@@ -309,15 +312,20 @@ describe("BlindFight (mock)", function () {
         expect(pool).to.not.include(cards[1]);
         expect(pool).to.not.include(cards[4]);
       }
-      const sec = (i: number): SeatSecrets => ({
-        vuln: TABLE.vuln[cards[3 * i]],
-        mission: TABLE.mission[cards[3 * i + 1]],
-        intrigue: cards[3 * i + 2] === NONE ? 0 : TABLE.intrigue[cards[3 * i + 2]],
+      const sec = (i: number): SeatCards => ({
+        vuln: cards[3 * i],
+        mission: cards[3 * i + 1],
+        intrigue: cards[3 * i + 2],
+        jackpotCoin: coinOf(pdw, i),
       });
-      const model = scoreModel(W, [sec(0), sec(1)], { wins, lastKiller: last, reports });
+      const model = scoreModel([sec(0), sec(1)], { wins, lastKiller: last, round6Winner: r6, reports });
       const out = await fhevm.publicDecryptEuint(FhevmType.euint8, (await c.getMatch(id)).outcomeHandle);
       expect(Number(out)).to.eq(model.outcome);
-      expect(await dbg8(s[0].effHits)).to.eq(model.seats[0].effHits);
+      for (const i of [0, 1]) {
+        expect(await dbg16(s[i].total), `total ${i}`).to.eq(model.seats[i].total);
+        expect(await dbg16(s[i].bonus), `bonus ${i}`).to.eq(model.seats[i].bonus);
+        expect(await dbg8(s[i].paidHitsOn)).to.eq(model.seats[i].paidHitsOn);
+      }
     }
     expect(collisions).to.be.greaterThan(0);
   });
@@ -354,18 +362,22 @@ describe("BlindFight (mock)", function () {
     const { id, pads: p } = await newBotMatch();
     await (await c.connect(alice).draft(id, 1, maskPick(0, p[0]))).wait();
     const bot = await c.getSeat(id, 1);
-    const botVulnMask = TABLE.vuln[await dbg8(bot.vulnCard)] & 0xffff;
+    const botVuln = await dbg8(bot.vulnCard);
+    const botVulnMask = CARDS.vulnMask[botVuln];
     const hitBit = botVulnMask & -botVulnMask;
-    const missBit = 0xff & ~botVulnMask;
+    const missBit = CARDS.factMask & ~botVulnMask;
     const kills: Kill[] = [
-      { facts: hitBit, killer: 0, victim: 1 },
-      { facts: missBit & -missBit, killer: 0, victim: 1 },
-      { facts: 1, killer: 1, victim: 0 },
-      { facts: hitBit, killer: 0, victim: 0 },
+      { facts: hitBit, killer: 0 },
+      { facts: missBit & -missBit, killer: 0 },
+      { facts: 1, killer: 1 },
+      { facts: 0, killer: 0 }, // self-out: ignored
+      { facts: hitBit | (missBit & -missBit), killer: 0 },
     ];
     await (await c.connect(alice).report(id, 1, 0, kills.map(encodeKill), "0x", "0x")).wait();
     const h = await c.hintOf(id, 1, 0);
-    expect(await user8(h, alice)).to.eq(0b0001);
+    expect(await user8(h, alice)).to.eq(0b10001);
+    expect(killerHint(0, botVuln, kills)).to.eq(0b10001);
+    expect(await dbg8((await c.getSeat(id, 1)).hitsOn)).to.eq(2);
     await expectRejected(fhevm.userDecryptEuint(FhevmType.euint8, h, addr, bob));
     expect(await c.hintOf(id, 1, 1)).to.eq(ethers.ZeroHash);
   });
@@ -382,11 +394,13 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(alice).draft(id, 1, 0)).to.be.revertedWithCustomError(c, "AlreadyDone");
     await expect(c.connect(alice).report(id, 2, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadRound");
     await expect(c.connect(alice).report(id, 1, 3, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
-    await expect(c.connect(alice).report(id, 1, 0, new Array(9).fill(0x10001), "0x", "0x")).to.be.revertedWithCustomError(
+    await expect(c.connect(alice).report(id, 1, 0, new Array(9).fill(1), "0x", "0x")).to.be.revertedWithCustomError(
       c,
       "BadReport",
     );
-    await expect(c.connect(alice).report(id, 1, 0, [1 << 18], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
+    const undefinedBit = 1 << 14; // above the defined kill facts
+    expect(CARDS.factMask & undefinedBit).to.eq(0);
+    await expect(c.connect(alice).report(id, 1, 0, [undefinedBit], "0x", "0x")).to.be.revertedWithCustomError(c, "BadReport");
     await expect(c.connect(bob).report(id, 1, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "NotSeat");
     await (await c.connect(alice).report(id, 1, 0, [], "0x", "0x")).wait();
     await expect(c.connect(alice).report(id, 1, 0, [], "0x", "0x")).to.be.revertedWithCustomError(c, "BadRound");
@@ -449,7 +463,7 @@ describe("BlindFight (mock)", function () {
     await expect(c.connect(carol).lockPick(id, 1, 0)).to.be.revertedWithCustomError(c, "NotSeat");
     await send("lockPick r1 (resolves)", c.connect(bob).lockPick(id, 1, maskPick(1, pb[0])));
 
-    const words = [encodeKill({ facts: 0b00010001, killer: 0, victim: 1 })];
+    const words = [encodeKill({ facts: 0b00010001, killer: 0 })];
     const sa = await signReport(alice, id, 1, 0, words);
     const sb = await signReport(bob, id, 1, 0, words);
     await expect(c.connect(carol).report(id, 1, 0, words, sb, sa)).to.be.revertedWithCustomError(c, "BadSignature");
@@ -521,7 +535,7 @@ describe("BlindFight (mock)", function () {
       counts[slot]++;
       if (process.env.CURSE_DEBUG) console.log(`      coin ${(pdw >>> 12) & 1} slot ${slot}`);
       const pub = [m.publicSeed, m.burnedMission, m.burnedIntrigue, m.botStyle, seats[0].curseSlot, seats[1].curseSlot];
-      const priv = seats.flatMap((st) => [st.vulnCard, st.missionCard, st.intrigueCard, st.vulnProps, st.missionProps, st.intrigueProps]);
+      const priv = seats.flatMap((st) => [st.vulnCard, st.missionCard, st.intrigueCard, st.vulnProps, st.missionProps, st.intrigueProps, st.hitsOn, st.missionKills]);
       priv.push(m.secretSeed, m.privateDraws);
       for (const h of pub) expect(priv).to.not.include(h);
     }
@@ -532,10 +546,10 @@ describe("BlindFight (mock)", function () {
   it("PvP: abort is closed once all six fights are reported", async function () {
     const { id, pa, pb } = await newPvP();
     for (let round = 1; round <= 6; round++) {
-      const d = round === 1 ? 0 : round === 2 ? 1 : round === 6 ? 2 : -1;
+      const d: number = round === 1 ? 0 : round === 2 ? 1 : round === 6 ? 2 : -1;
       if (d >= 0) {
-        await (await c.connect(alice).lockPick(id, round, maskPick(0, pa[d]))).wait();
-        await (await c.connect(bob).lockPick(id, round, maskPick(1, pb[d]))).wait();
+        await (await c.connect(alice).lockPick(id, round, maskPick(0, pa[d as 0]))).wait();
+        await (await c.connect(bob).lockPick(id, round, maskPick(1, pb[d as 0]))).wait();
       }
       const sa = await signReport(alice, id, round, 2, []);
       const sb = await signReport(bob, id, round, 2, []);
@@ -557,9 +571,65 @@ describe("BlindFight (mock)", function () {
     const sB = await c.getSeat(id, 1);
     const sA = await c.getSeat(id, 0);
     expect(await fhevm.publicDecryptEuint(FhevmType.euint8, sB.vulnCard)).to.be.within(0n, 7n);
-    await expectRejected(fhevm.publicDecrypt([sB.pos]));
-    await expectRejected(fhevm.publicDecrypt([sB.reward]));
+    expect(await fhevm.publicDecryptEuint(FhevmType.euint8, sB.hitsOn)).to.eq(0n);
+    await expectRejected(fhevm.publicDecrypt([sB.total]));
+    await expectRejected(fhevm.publicDecrypt([sB.bonus]));
     await expectRejected(fhevm.publicDecrypt([sA.vulnCard]));
-    expect(await fhevm.publicDecryptEuint(FhevmType.euint16, sA.gainV)).to.eq(0n);
+    expect(await fhevm.userDecryptEuint(FhevmType.euint16, sB.total, addr, bob)).to.be.a("bigint"); // own total: granted
+  });
+  it("every Intrigue rule scores as the plaintext model (CARDS.md 5.2)", async function () {
+    const seen = new Set<number>();
+    for (let trial = 0; trial < 40 && seen.size < 8; trial++) {
+      const r = rng(7000 + trial);
+      const padVals: [number, number, number] = [Math.floor(r() * 256), Math.floor(r() * 256), Math.floor(r() * 256)];
+      const { id } = await newBotMatch(alice, padVals);
+      const m = await c.getMatch(id);
+      const seed = await user8Like32(m.secretSeed, alice);
+      const pool = secretPools(seed).intrigue;
+      const pdw = await dbg32(m.privateDraws);
+      const botSlot = (pdw >>> 10) & 3;
+      // Pick a not-yet-seen rule that the bot does not also pick (a burn tests nothing here).
+      const slot = [0, 1, 2, 3].find((i) => i !== botSlot && !seen.has(CARDS.intrigueKind[pool[i]]));
+      if (slot === undefined) continue;
+      const kindWanted = CARDS.intrigueKind[pool[slot]];
+      seen.add(kindWanted);
+      const reports: { round: number; kills: Kill[] }[] = [];
+      const wins: [number, number] = [0, 0];
+      let last: 0 | 1 | 2 = 2;
+      let r6: 0 | 1 | 2 = 2;
+      for (let round = 1; round <= 6; round++) {
+        if (round === 1) await (await c.connect(alice).draft(id, 1, maskPick(Math.floor(r() * 3), padVals[0]))).wait();
+        if (round === 2) await (await c.connect(alice).draft(id, 2, maskPick(Math.floor(r() * 4), padVals[1]))).wait();
+        if (round === 6) {
+          await (await c.connect(alice).draft(id, 6, maskPick(slot, padVals[2]))).wait();
+          await (await c.prepareScore(id)).wait();
+        }
+        const kills = randomKills(r, Math.floor(r() * 5), round !== 6 || trial % 2 === 0);
+        const winner = Math.floor(r() * 3);
+        if (winner < 2) wins[winner]++;
+        if (round === 6) r6 = winner as 0 | 1 | 2;
+        for (const k of kills) if (k.facts !== 0) last = k.killer;
+        reports.push({ round, kills });
+        await (await c.connect(alice).report(id, round, winner, kills.map(encodeKill), "0x", "0x")).wait();
+      }
+      await (await c.finalize(id)).wait();
+      const s = await Promise.all([c.getSeat(id, 0), c.getSeat(id, 1)]);
+      const cards = await Promise.all([0, 1].flatMap((i) => [dbg8(s[i].vulnCard), dbg8(s[i].missionCard), dbg8(s[i].intrigueCard)]));
+      expect(cards[2]).to.eq(pool[slot]);
+      const sec = (i: number): SeatCards => ({ vuln: cards[3 * i], mission: cards[3 * i + 1], intrigue: cards[3 * i + 2], jackpotCoin: coinOf(pdw, i) });
+      const model = scoreModel([sec(0), sec(1)], { wins, lastKiller: last, round6Winner: r6, reports });
+      for (const i of [0, 1]) {
+        expect(await dbg8(s[i].hitsOn), `hitsOn ${i}`).to.eq(model.seats[i].hitsOn);
+        expect(await dbg8(s[i].missionKills), `missionKills ${i}`).to.eq(model.seats[i].missionKills);
+        expect(await dbg16(s[i].vulnPts), `vulnPts ${i}`).to.eq(model.seats[i].vulnPts);
+        expect(await dbg16(s[i].missionPts), `missionPts ${i}`).to.eq(model.seats[i].missionPts);
+        expect(await dbg16(s[i].bonus), `bonus ${i} kind ${kindWanted}`).to.eq(model.seats[i].bonus);
+        expect(await dbg16(s[i].total), `total ${i}`).to.eq(model.seats[i].total);
+      }
+      const out = await fhevm.publicDecryptEuint(FhevmType.euint8, (await c.getMatch(id)).outcomeHandle);
+      expect(Number(out)).to.eq(model.outcome);
+    }
+    console.log(`      Intrigue rules covered: ${[...seen].sort()}`);
+    expect(seen.size).to.eq(8);
   });
 });

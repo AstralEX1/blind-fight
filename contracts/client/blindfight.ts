@@ -9,7 +9,23 @@ export const NONE = 255;
 export const SECRET_ROUNDS = [1, 2, 6] as const;
 export type SecretCategory = 0 | 1 | 2; // 0 Vulnerability, 1 Mission, 2 Intrigue
 
-export const KIND = { NONE: 0, COMEBACK: 1, INSURANCE: 2, ALL_IN: 3, SABOTAGE: 4, FINAL_BLOW: 5, HUNTER: 6 } as const;
+export { CARDS } from "./cards.gen";
+import { CARDS, FactName } from "./cards.gen";
+export type { FactName } from "./cards.gen";
+
+/** Intrigue rule kinds (CardTable.intrigue, scripts/gen-cards.ts KINDS). */
+export const KIND = {
+  NONE: 0,
+  COMEBACK: 1,
+  INSURANCE: 2,
+  ALL_IN: 3,
+  SABOTAGE: 4,
+  FINAL_BLOW: 5,
+  BOUNTY: 6,
+  CLEAN_SHEET: 7,
+  JACKPOT: 8,
+  SAFETY_NET: 9,
+} as const;
 
 export enum Mode {
   None = 0,
@@ -87,28 +103,48 @@ export function banResult(ban: number, coin: number) {
 
 // ---------------------------------------------------------------- kills, hints
 
-export type Kill = { facts: number; killer: 0 | 1; victim: 0 | 1 };
+/** One kill record. facts = 0 marks a self-kill or self-out: the record counts for no secret card. */
+export type Kill = { facts: number; killer: 0 | 1 };
 
-export const encodeKill = (k: Kill) => ((k.facts & 0xffff) | (k.killer << 16) | (k.victim << 17)) >>> 0;
-export const decodeKill = (w: number): Kill => ({ facts: w & 0xffff, killer: ((w >>> 16) & 1) as 0 | 1, victim: ((w >>> 17) & 1) as 0 | 1 });
+export const KILLER_BIT = 0x8000;
+export const encodeKill = (k: Kill) => {
+  if (k.facts & ~CARDS.factMask) throw new Error(`facts 0x${k.facts.toString(16)} use undefined bits`);
+  return (k.facts | (k.killer << 15)) & 0xffff;
+};
+export const decodeKill = (w: number): Kill => ({ facts: w & 0x7fff, killer: ((w >>> 15) & 1) as 0 | 1 });
 
-// Card property words (scripts/gen-cards.ts, docs/DESIGN.md section 4).
-export const maskOfProps = (p: number) => p & 0xffff;
-export const hitOf = (props: number, facts: number) => (maskOfProps(props) & facts) !== 0;
+/** Kill-fact mask from fact names, e.g. factMask("CLOSE", "VICTIM_AIR"). */
+export function factMask(...names: FactName[]) {
+  return names.reduce((m, n) => m | (1 << CARDS.factBits[n]), 0);
+}
+
+export const vulnMaskOf = (card: number) => CARDS.vulnMask[card];
+export const missionMaskOf = (card: number) => CARDS.missionWord[card] & 0x7fff;
+export const missionStyleOf = (card: number) => CARDS.styles[(CARDS.missionWord[card] >>> 16) & 3];
+export const intrigueKindOf = (card: number) => (card === NONE ? 0 : CARDS.intrigueKind[card]);
 
 /**
  * Hints the owner of `seat` derives locally from its own cards and the public kill list
- * (the contract's encrypted killer hint covers the opponent's Vulnerability).
+ * (the contract's encrypted killer hint covers only the foe's Vulnerability).
  */
-export function localHints(seat: 0 | 1, myVulnProps: number, myMissionProps: number, round: number, kills: Kill[]) {
+export function localHints(seat: 0 | 1, myVuln: number, myMission: number, round: number, kills: Kill[]) {
   let myVulnHit = 0; // bit k: kill k hit my Vulnerability
   let missionHits = 0; // bit k: kill k advanced my Mission
   kills.forEach((k, i) => {
-    if (k.killer === k.victim) return;
-    if (k.victim === seat && hitOf(myVulnProps, k.facts)) myVulnHit |= 1 << i;
-    if (round >= 2 && k.killer === seat && hitOf(myMissionProps, k.facts)) missionHits |= 1 << i;
+    if (k.facts === 0) return;
+    if (k.killer !== seat && (vulnMaskOf(myVuln) & k.facts) !== 0) myVulnHit |= 1 << i;
+    if (round >= 2 && k.killer === seat && (missionMaskOf(myMission) & k.facts) !== 0) missionHits |= 1 << i;
   });
   return { myVulnHit, missionHits };
+}
+
+/** The killer's hint bits as the contract computes them: bit k = kill k (by `seat`) hit the foe's Vulnerability. */
+export function killerHint(seat: 0 | 1, foeVuln: number, kills: Kill[]) {
+  let h = 0;
+  kills.forEach((k, i) => {
+    if (k.facts !== 0 && k.killer === seat && (vulnMaskOf(foeVuln) & k.facts) !== 0) h |= 1 << i;
+  });
+  return h;
 }
 
 // ---------------------------------------------------------------- EIP-712 fight report (PvP)
@@ -122,9 +158,9 @@ export const reportTypes = {
   ],
 } as const;
 
-/** keccak256(abi.encodePacked(uint32[])): Solidity pads each array element to 32 bytes. */
+/** keccak256(abi.encodePacked(uint16[])): Solidity pads each array element to 32 bytes. */
 export const killsHash = (words: number[]) =>
-  keccak256(words.length ? encodePacked(words.map(() => "uint256" as const), words.map((w) => BigInt(w >>> 0))) : "0x");
+  keccak256(words.length ? encodePacked(words.map(() => "uint256" as const), words.map((w) => BigInt(w & 0xffff))) : "0x");
 
 export const reportDomain = (chainId: number, verifyingContract: `0x${string}`) => ({
   name: "BlindFight",
@@ -133,49 +169,62 @@ export const reportDomain = (chainId: number, verifyingContract: `0x${string}`) 
   verifyingContract,
 });
 
-// ---------------------------------------------------------------- plaintext score model
+// ---------------------------------------------------------------- plaintext score model (CARDS.md 5.2)
 
-export type SeatSecrets = { vuln: number; mission: number; intrigue: number }; // packed property words (0 = none)
-export type MatchFacts = { wins: [number, number]; lastKiller: 0 | 1 | 2; reports: { round: number; kills: Kill[] }[] };
+/** Card ids per seat (deal index; intrigue NONE = burned). */
+export type SeatCards = { vuln: number; mission: number; intrigue: number; jackpotCoin: 0 | 1 };
+export type MatchFacts = {
+  wins: [number, number];
+  lastKiller: 0 | 1 | 2;
+  round6Winner: 0 | 1 | 2;
+  reports: { round: number; kills: Kill[] }[];
+};
 
-/** Plaintext model of prepareScore + finalize. Returns the breakdown and the outcome (0 draw, 1 A, 2 B). */
-export function scoreModel(roundWinPoints: number, sec: [SeatSecrets, SeatSecrets], f: MatchFacts) {
-  const vulnHits = [0, 0];
-  const progress = [0, 0];
-  const hunter = [0, 0];
-  for (const r of f.reports) {
+export type SeatScore = {
+  hitsOn: number;
+  missionKills: number;
+  paidHitsOn: number;
+  vulnPts: number;
+  missionPts: number;
+  bonus: number;
+  total: number;
+};
+
+/** Plaintext model of prepareScore + finalize. outcome: 1 seat A wins, 2 seat B wins, 0 draw. */
+export function scoreModel(cards: [SeatCards, SeatCards], f: MatchFacts) {
+  const S = CARDS.scoring;
+  const hitsOn = [0, 0];
+  const mk = [0, 0];
+  const mkBefore6 = [0, 0];
+  for (const r of [...f.reports].sort((a, b) => a.round - b.round)) {
+    if (r.round === ROUNDS) [mkBefore6[0], mkBefore6[1]] = mk;
     for (const k of r.kills) {
-      if (k.killer === k.victim) continue;
-      if (hitOf(sec[k.victim].vuln, k.facts)) vulnHits[k.victim]++;
-      if (r.round >= 2 && hitOf(sec[k.killer].mission, k.facts)) progress[k.killer]++;
-      if (r.round === ROUNDS && hitOf(sec[k.killer].intrigue, k.facts)) hunter[k.killer]++;
+      if (k.facts === 0) continue;
+      const v = 1 - k.killer;
+      if (vulnMaskOf(cards[v].vuln) & k.facts) hitsOn[v]++;
+      if (r.round >= 2 && missionMaskOf(cards[k.killer].mission) & k.facts) mk[k.killer]++;
     }
   }
-  const kind = sec.map((s) => (s.intrigue >>> 24) & 0xf);
-  const param = sec.map((s) => (s.intrigue >>> 16) & 0xff);
-  const out = [0, 1].map((s) => {
-    const o = 1 - s;
-    const vPts = (sec[s].vuln >>> 16) & 0xff;
-    const shield = kind[s] === KIND.INSURANCE ? param[s] : 0;
-    const effHits = Math.max(0, vulnHits[s] - shield);
-    const target = (sec[s].mission >>> 24) & 0xf;
-    const mReward = (sec[s].mission >>> 16) & 0xff;
-    const base = kind[s] === KIND.ALL_IN ? mReward * 2 : mReward;
-    const cut = kind[o] === KIND.SABOTAGE ? param[o] : 0;
-    const met = progress[s] >= target;
-    const reward = met ? Math.max(0, base - cut) : 0;
-    const penalty = !met && kind[s] === KIND.ALL_IN ? param[s] : 0;
-    let bonus = hunter[s] * param[s];
-    if (f.wins[s] < f.wins[o] && kind[s] === KIND.COMEBACK) bonus += param[s];
-    if (f.lastKiller === s && kind[s] === KIND.FINAL_BLOW) bonus += param[s];
-    return { effHits, gainFromOpp: 0, reward, penalty, bonus, met, vPts };
+  const kind: number[] = cards.map((c) => intrigueKindOf(c.intrigue));
+  const paidHitsOn = [0, 1].map((s) => hitsOn[s] - (kind[s] === KIND.INSURANCE && hitsOn[s] > 0 ? 1 : 0));
+  const allInOk = [0, 1].map((s) => kind[s] === KIND.ALL_IN && (S.allInRound6Only ? mk[s] > mkBefore6[s] : mk[s] > 0));
+  const seats: SeatScore[] = [0, 1].map((s) => {
+    const q = 1 - s;
+    const perHit = kind[s] === KIND.BOUNTY ? S.vulnHit + S.bountyBonus : S.vulnHit;
+    const vulnPts = paidHitsOn[q] * perHit;
+    const cap = kind[q] === KIND.SABOTAGE ? S.missionCapSabotaged : S.missionCap;
+    const missionPts = Math.min(mk[s], cap) * (allInOk[s] ? 2 * S.missionKill : S.missionKill);
+    let bonus = 0;
+    if (kind[s] === KIND.JACKPOT && cards[s].jackpotCoin) bonus += S.jackpot;
+    if (kind[s] === KIND.CLEAN_SHEET && hitsOn[s] <= S.cleanSheetMaxHits) bonus += S.cleanSheet;
+    if (kind[s] === KIND.SAFETY_NET && mk[s] === 0) bonus += S.safetyNet;
+    if (kind[q] === KIND.ALL_IN && !allInOk[q]) bonus += S.allInFail;
+    if (kind[s] === KIND.COMEBACK && f.wins[s] < f.wins[q]) bonus += S.comeback;
+    if (kind[s] === KIND.FINAL_BLOW && f.lastKiller === s) bonus += S.finalBlow;
+    const total = vulnPts + missionPts + bonus + S.roundWin * f.wins[s];
+    return { hitsOn: hitsOn[s], missionKills: mk[s], paidHitsOn: paidHitsOn[s], vulnPts, missionPts, bonus, total };
   });
-  out[0].gainFromOpp = out[1].effHits * out[1].vPts;
-  out[1].gainFromOpp = out[0].effHits * out[0].vPts;
-  const pos = [0, 1].map((s) => roundWinPoints * f.wins[s] + out[s].gainFromOpp + out[s].reward + out[s].bonus);
-  const aStar = pos[0] + out[1].penalty;
-  const bStar = pos[1] + out[0].penalty;
-  const tie = f.wins[0] > f.wins[1] ? 1 : f.wins[1] > f.wins[0] ? 2 : 0;
-  const outcome = aStar > bStar ? 1 : bStar > aStar ? 2 : tie;
-  return { seats: out, pos, net: [pos[0] - out[0].penalty, pos[1] - out[1].penalty], outcome };
+  const tie = f.wins[0] > f.wins[1] ? 1 : f.wins[1] > f.wins[0] ? 2 : f.round6Winner < 2 ? f.round6Winner + 1 : 0;
+  const outcome = seats[0].total > seats[1].total ? 1 : seats[1].total > seats[0].total ? 2 : tie;
+  return { seats, outcome };
 }

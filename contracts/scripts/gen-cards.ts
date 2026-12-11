@@ -1,113 +1,186 @@
-// Generates contracts/CardTable.sol from cards/cards.json (single source of card data for the
-// contract). Run: npm run gen:cards. Fails on any value the contract cannot represent.
+// Generates the card data the contract and the client share, from cards/cards.json (A2's file, copied
+// verbatim from context/10-build/cards/cards.json). A card-data change (patterns, kill-fact bits, scoring
+// numbers, deal order, bot styles) is a pure data swap: copy the JSON, run `npm run gen:cards`, run the tests.
+// Outputs: contracts/CardTable.sol and client/cards.gen.ts. Fails on any value the contract cannot represent.
+// A new Intrigue rule (a new scoreFormula) is code, not data: the generator rejects unknown Intrigue ids.
 import fs from "fs";
 import path from "path";
 
-export const KINDS = { NONE: 0, COMEBACK: 1, INSURANCE: 2, ALL_IN: 3, SABOTAGE: 4, FINAL_BLOW: 5, HUNTER: 6 } as const;
-export const SIZES = { vulnerability: 8, mission: 8, intrigue: 8, upgrade: 16, curse: 8 } as const;
-export const MAX_KILLS_PER_FIGHT = 8;
-export const ROUNDS = 6;
+/** Intrigue kinds the contract implements (BlindFight.sol prepareScore/finalize). */
+export const KINDS = {
+  NONE: 0,
+  COMEBACK: 1,
+  INSURANCE: 2,
+  ALL_IN: 3,
+  SABOTAGE: 4,
+  FINAL_BLOW: 5,
+  BOUNTY: 6,
+  CLEAN_SHEET: 7,
+  JACKPOT: 8,
+  SAFETY_NET: 9,
+} as const;
+export type KindName = keyof typeof KINDS;
 
-type Fact = { bit: number; id: string };
-type Card = { id: number; name: string; facts?: string[]; points?: number; reward?: number; target?: number; style?: number; kind?: keyof typeof KINDS; param?: number };
+export const SIZES = { vulnerability: 8, mission: 8, intrigue: 8, upgrade: 16, curse: 8 } as const;
+export const MAX_KILLS_PER_FIGHT = 8; // contract bound; the game sends at most 4 (cards.json killFactEncoding)
+export const ROUNDS = 6;
+export const KILLER_BIT = 15; // kill word: uint16 = mask | killerSeat << 15
+
+type Category = keyof typeof SIZES;
+type Fact = { id: string; bit: number };
+type Card = {
+  id: string;
+  category: Category;
+  dealIndex: number | null;
+  name: string;
+  text?: string;
+  pattern?: { anyOf?: string[]; [k: string]: unknown };
+  botStyle?: string;
+};
 export type CardsJson = {
   version: string;
-  facts: Fact[];
-  scoring: { roundWinPoints: number };
-  vulnerability: Card[];
-  mission: Card[];
-  intrigue: Card[];
-  upgrade: Card[];
-  curse: Card[];
+  killFacts: Fact[];
+  scoring: Record<string, unknown>;
+  cards: Card[];
 };
 
 function fail(msg: string): never {
   throw new Error(`gen-cards: ${msg}`);
 }
 
-export function maskOf(j: CardsJson, c: Card): number {
-  let m = 0;
-  for (const f of c.facts ?? []) {
-    const fact = j.facts.find((x) => x.id === f);
-    if (!fact) fail(`card ${c.name}: unknown fact ${f}`);
-    if (fact.bit < 0 || fact.bit > 15) fail(`fact ${f}: bit must be 0..15`);
-    m |= 1 << fact.bit;
+function num(j: CardsJson, key: string, min: number, max: number): number {
+  const v = j.scoring[key];
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) fail(`scoring.${key} must be an integer ${min}..${max}, got ${String(v)}`);
+  return v;
+}
+
+export function factBits(j: CardsJson) {
+  const bits: Record<string, number> = {};
+  let all = 0;
+  for (const f of j.killFacts) {
+    if (!Number.isInteger(f.bit) || f.bit < 0 || f.bit >= KILLER_BIT) fail(`kill fact ${f.id}: bit must be 0..${KILLER_BIT - 1}`);
+    if (all & (1 << f.bit)) fail(`kill fact ${f.id}: bit ${f.bit} used twice`);
+    all |= 1 << f.bit;
+    bits[f.id] = f.bit;
   }
+  return { bits, all };
+}
+
+function maskOf(j: CardsJson, c: Card): number {
+  const { bits } = factBits(j);
+  const p = c.pattern ?? fail(`${c.id}: no pattern`);
+  const keys = Object.keys(p);
+  if (keys.length !== 1 || keys[0] !== "anyOf") fail(`${c.id}: only {anyOf: [...]} patterns are supported, got ${keys}`);
+  let m = 0;
+  for (const f of p.anyOf ?? []) {
+    if (bits[f] === undefined) fail(`${c.id}: unknown kill fact ${f}`);
+    m |= 1 << bits[f];
+  }
+  if (m === 0) fail(`${c.id}: empty pattern`);
   return m;
 }
 
-const u8 = (v: number | undefined, what: string, min = 0) => {
-  if (v === undefined || !Number.isInteger(v) || v < min || v > 255) fail(`${what}: must be an integer ${min}..255`);
-  return v;
-};
-
-/** Packed uint32 per card, layout in docs/DESIGN.md section 4. */
-export function packTable(j: CardsJson) {
-  for (const [k, n] of Object.entries(SIZES)) {
-    const arr = (j as unknown as Record<string, Card[]>)[k];
-    if (!Array.isArray(arr) || arr.length !== n) fail(`${k}: need exactly ${n} cards (power of two), got ${arr?.length}`);
-    arr.forEach((c, i) => c.id === i || fail(`${k}[${i}]: id must equal index`));
+/** Deal table of one category: cards ordered by dealIndex 0..n-1 (bench cards have dealIndex null). */
+export function dealTable(j: CardsJson, cat: Category): Card[] {
+  const n = SIZES[cat];
+  const t: Card[] = new Array(n);
+  for (const c of j.cards.filter((x) => x.category === cat && x.dealIndex !== null && x.dealIndex !== undefined)) {
+    const i = c.dealIndex as number;
+    if (!Number.isInteger(i) || i < 0 || i >= n) fail(`${c.id}: dealIndex must be 0..${n - 1}`);
+    if (t[i]) fail(`${cat}: dealIndex ${i} used twice`);
+    t[i] = c;
   }
-  const vuln = j.vulnerability.map((c) => {
-    const m = maskOf(j, c);
-    if (m === 0) fail(`vulnerability ${c.name}: empty fact mask`);
-    return (m | (u8(c.points, `vulnerability ${c.name}.points`) << 16)) >>> 0;
-  });
-  const styleCount = [0, 0, 0, 0];
-  const mission = j.mission.map((c) => {
-    const m = maskOf(j, c);
-    if (m === 0) fail(`mission ${c.name}: empty fact mask`);
-    const target = c.target ?? 0;
-    if (target < 1 || target > 15) fail(`mission ${c.name}: target must be 1..15`);
-    const style = c.style ?? -1;
-    if (style < 0 || style > 3) fail(`mission ${c.name}: style must be 0..3`);
-    styleCount[style]++;
-    return (m | (u8(c.reward, `mission ${c.name}.reward`) << 16) | (target << 24) | (style << 28)) >>> 0;
-  });
-  if (styleCount.some((n) => n !== 2)) fail(`mission styles: each of the 4 styles must be used by exactly 2 Missions, got ${styleCount}`);
-  const intrigue = j.intrigue.map((c) => {
-    const kind = KINDS[c.kind ?? "NONE"];
-    if (kind === undefined || kind === 0) fail(`intrigue ${c.name}: unknown kind ${c.kind}`);
-    const m = maskOf(j, c);
-    if (kind === KINDS.HUNTER && m === 0) fail(`intrigue ${c.name}: HUNTER needs facts`);
-    if (kind !== KINDS.HUNTER && m !== 0) fail(`intrigue ${c.name}: only HUNTER may have facts`);
-    return (m | (u8(c.param, `intrigue ${c.name}.param`) << 16) | (kind << 24)) >>> 0;
-  });
-  const W = u8(j.scoring.roundWinPoints, "scoring.roundWinPoints");
+  for (let i = 0; i < n; i++) if (!t[i]) fail(`${cat}: need exactly ${n} cards in the deal table (power of two); slot ${i} empty`);
+  return t;
+}
 
-  // Score bound: A* = posA + penaltyB must stay below 2^16 (euint16).
+export function kindOf(c: Card): number {
+  const name = c.id.replace(/^int_/, "").toUpperCase() as KindName;
+  const k = KINDS[name];
+  if (!k) fail(`Intrigue ${c.id}: no contract rule for this card (a new Intrigue rule is a code change)`);
+  return k;
+}
+
+export function packTable(j: CardsJson) {
+  const fb = factBits(j);
+  const vuln = dealTable(j, "vulnerability").map((c) => maskOf(j, c));
+  const missionCards = dealTable(j, "mission");
+  const styles = [...new Set(missionCards.map((c) => c.botStyle ?? fail(`${c.id}: botStyle missing`)))].sort();
+  if (styles.length > 4) fail(`at most 4 bot styles, got ${styles}`);
+  for (const s of styles) {
+    const n = missionCards.filter((c) => c.botStyle === s).length;
+    if (n < 2) fail(`bot style ${s} must cover at least 2 Missions (a public style must never name one Mission)`);
+  }
+  const mission = missionCards.map((c) => maskOf(j, c) | (styles.indexOf(c.botStyle!) << 16));
+  const intrigue = dealTable(j, "intrigue").map(kindOf);
+  dealTable(j, "upgrade");
+  dealTable(j, "curse");
+
+  const s = {
+    roundWin: num(j, "roundWin", 0, 50),
+    vulnHit: num(j, "vulnHit", 0, 50),
+    bountyBonus: num(j, "bountyBonus", 0, 50),
+    missionKill: num(j, "missionKill", 0, 50),
+    missionCap: num(j, "missionCap", 1, 48),
+    missionCapSabotaged: num(j, "missionCapSabotaged", 0, 48),
+    allInFail: num(j, "allInFail", 0, 100),
+    comeback: num(j, "comeback", 0, 100),
+    finalBlow: num(j, "finalBlow", 0, 100),
+    cleanSheet: num(j, "cleanSheet", 0, 100),
+    cleanSheetMaxHits: j.scoring.cleanSheetMaxHits === undefined ? 0 : num(j, "cleanSheetMaxHits", 0, 48),
+    jackpot: num(j, "jackpot", 0, 100),
+    safetyNet: j.scoring.safetyNet === undefined ? 0 : num(j, "safetyNet", 0, 100),
+    allInRound6Only: String(j.scoring.allInWindow ?? "").toLowerCase().includes("round 6") ? 1 : 0,
+  };
+  const rounds = j.scoring.rounds;
+  if (rounds !== undefined && rounds !== ROUNDS) fail(`scoring.rounds must be ${ROUNDS}`);
+  // Score bound: every total must fit euint16 with margin.
   const maxKills = MAX_KILLS_PER_FIGHT * ROUNDS;
-  const maxV = Math.max(...j.vulnerability.map((c) => c.points!));
-  const maxR = Math.max(...j.mission.map((c) => c.reward!));
-  const maxP = Math.max(...j.intrigue.map((c) => c.param!));
-  const maxPos = W * ROUNDS + maxKills * maxV + 2 * maxR + Math.max(2 * maxP, MAX_KILLS_PER_FIGHT * maxP);
-  if (maxPos + maxP >= 1 << 15) fail(`score bound ${maxPos + maxP} >= 2^15`);
-  if (maxKills * maxV >= 1 << 16) fail("vulnerability gain overflows euint16");
-  if (2 * maxR > 255 * 2) fail("mission reward overflow");
-  return { vuln, mission, intrigue, W, maxPos };
+  const maxTotal =
+    s.roundWin * ROUNDS +
+    maxKills * (s.vulnHit + s.bountyBonus) +
+    s.missionCap * s.missionKill * 2 +
+    s.comeback + s.finalBlow + s.cleanSheet + s.jackpot + s.safetyNet + s.allInFail;
+  if (maxTotal >= 1 << 15) fail(`score bound ${maxTotal} >= 2^15`);
+  return { vuln, mission, intrigue, styles, factMask: fb.all, factBits: fb.bits, s, maxTotal };
 }
 
-function hex(n: number) {
-  return "0x" + n.toString(16).padStart(8, "0");
-}
+const hex = (n: number) => "0x" + n.toString(16).padStart(4, "0");
+const hex32 = (n: number) => "0x" + n.toString(16).padStart(8, "0");
 
 export function renderSol(j: CardsJson) {
   const t = packTable(j);
   const arr = (name: string, xs: number[]) =>
     `    function ${name}() internal pure returns (uint32[8] memory t) {\n` +
-    xs.map((x, i) => `        t[${i}] = ${hex(x)};`).join("\n") +
+    xs.map((x, i) => `        t[${i}] = ${hex32(x)};`).join("\n") +
     "\n    }\n";
+  const c = (name: string, v: number) => `    uint16 internal constant ${name} = ${v};`;
   return `// SPDX-License-Identifier: BSD-3-Clause-Clear
 pragma solidity ^0.8.24;
 
 // GENERATED by scripts/gen-cards.ts from cards/cards.json (version "${j.version}"). Do not edit.
-// Packed layout: docs/DESIGN.md section 4.
+// vulnerability[i] = kill-fact mask; mission[i] = mask | botStyle << 16 (styles: ${t.styles.join(", ")});
+// intrigue[i] = rule kind (scripts/gen-cards.ts KINDS).
 
 library CardTable {
     string internal constant VERSION = "${j.version}";
-    uint16 internal constant ROUND_WIN_POINTS = ${t.W};
-    uint8 internal constant UPGRADE_CATALOG = 16;
-    uint8 internal constant CURSE_CATALOG = 8;
+    uint16 internal constant FACT_MASK = ${hex(t.factMask)};
+${c("ROUND_WIN", t.s.roundWin)}
+${c("VULN_HIT", t.s.vulnHit)}
+${c("BOUNTY_BONUS", t.s.bountyBonus)}
+${c("MISSION_KILL", t.s.missionKill)}
+${c("MISSION_CAP", t.s.missionCap)}
+${c("MISSION_CAP_SABOTAGED", t.s.missionCapSabotaged)}
+${c("ALL_IN_FAIL", t.s.allInFail)}
+${c("COMEBACK", t.s.comeback)}
+${c("FINAL_BLOW", t.s.finalBlow)}
+${c("CLEAN_SHEET", t.s.cleanSheet)}
+${c("CLEAN_SHEET_MAX_HITS", t.s.cleanSheetMaxHits)}
+${c("JACKPOT", t.s.jackpot)}
+${c("SAFETY_NET", t.s.safetyNet)}
+    bool internal constant ALL_IN_ROUND6_ONLY = ${t.s.allInRound6Only ? "true" : "false"};
+    uint8 internal constant UPGRADE_CATALOG = ${SIZES.upgrade};
+    uint8 internal constant CURSE_CATALOG = ${SIZES.curse};
 
 ${arr("vulnerability", t.vuln)}
 ${arr("mission", t.mission)}
@@ -115,11 +188,50 @@ ${arr("intrigue", t.intrigue)}}
 `;
 }
 
+export function renderTs(j: CardsJson) {
+  const t = packTable(j);
+  const ids = (cat: Category) => dealTable(j, cat).map((c) => c.id);
+  const data = {
+    version: j.version,
+    factBits: t.factBits,
+    factMask: t.factMask,
+    scoring: t.s,
+    styles: t.styles,
+    vulnMask: t.vuln,
+    missionWord: t.mission,
+    intrigueKind: t.intrigue,
+    ids: {
+      vulnerability: ids("vulnerability"),
+      mission: ids("mission"),
+      intrigue: ids("intrigue"),
+      upgrade: ids("upgrade"),
+      curse: ids("curse"),
+    },
+  };
+  const factNames = Object.keys(t.factBits).map((n) => JSON.stringify(n)).join(" | ");
+  return `// GENERATED by scripts/gen-cards.ts from cards/cards.json (version "${j.version}"). Do not edit.
+// The same numbers as contracts/CardTable.sol. Card text and art come from cards.json by id.
+export type FactName = ${factNames};
+export type CardsData = {
+  version: string;
+  factBits: Record<FactName, number>;
+  factMask: number;
+  scoring: Record<${Object.keys(t.s).map((n) => JSON.stringify(n)).join(" | ")}, number>;
+  styles: string[];
+  vulnMask: number[];
+  missionWord: number[];
+  intrigueKind: number[];
+  ids: Record<"vulnerability" | "mission" | "intrigue" | "upgrade" | "curse", string[]>;
+};
+export const CARDS: CardsData = ${JSON.stringify(data, null, 2)};
+`;
+}
+
 if (require.main === module) {
   const root = path.join(__dirname, "..");
   const src = process.argv[2] ?? path.join(root, "cards", "cards.json");
   const j = JSON.parse(fs.readFileSync(src, "utf8")) as CardsJson;
-  const out = path.join(root, "contracts", "CardTable.sol");
-  fs.writeFileSync(out, renderSol(j));
-  console.log(`gen-cards: wrote ${path.relative(root, out)} from ${path.relative(root, src)} (version ${j.version}, maxPos ${packTable(j).maxPos})`);
+  fs.writeFileSync(path.join(root, "contracts", "CardTable.sol"), renderSol(j));
+  fs.writeFileSync(path.join(root, "client", "cards.gen.ts"), renderTs(j));
+  console.log(`gen-cards: wrote contracts/CardTable.sol and client/cards.gen.ts from ${path.relative(root, src)} (version ${j.version}, max total ${packTable(j).maxTotal})`);
 }

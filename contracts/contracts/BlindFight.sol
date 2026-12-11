@@ -22,12 +22,17 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     uint64 public constant REPORT_WINDOW = 600;
     uint64 public constant JOIN_WINDOW = 600;
 
-    // Intrigue kinds (docs/DESIGN.md section 4)
+    // Intrigue rule kinds (scripts/gen-cards.ts KINDS; cards.json scoreFormula)
     uint8 internal constant K_COMEBACK = 1;
     uint8 internal constant K_INSURANCE = 2;
     uint8 internal constant K_ALL_IN = 3;
     uint8 internal constant K_SABOTAGE = 4;
     uint8 internal constant K_FINAL_BLOW = 5;
+    uint8 internal constant K_BOUNTY = 6;
+    uint8 internal constant K_CLEAN_SHEET = 7;
+    uint8 internal constant K_JACKPOT = 8;
+    uint8 internal constant K_SAFETY_NET = 9;
+    uint16 internal constant KILLER_BIT = 0x8000; // kill word: uint16 = facts | killerSeat << 15
 
     // privateDraws bit layout (contract only)
     uint8 internal constant PD_VULN_COIN = 0; // + seat
@@ -37,6 +42,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     uint8 internal constant PD_BOT_INTRIGUE = 10; // 2 bits
     uint8 internal constant PD_CURSE_COIN = 12; // + seat
     uint8 internal constant PD_BOT_CURSE_BAN = 14; // 2 bits
+    uint8 internal constant PD_JACKPOT_COIN = 16; // + seat
 
     bytes32 public constant REPORT_TYPEHASH =
         keccak256("FightReport(uint256 matchId,uint8 round,uint8 winner,bytes32 killsHash)");
@@ -58,32 +64,31 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     struct SeatState {
         euint8[3] pad; // 0 Vulnerability, 1 Mission, 2 Intrigue
         euint8 vulnCard;
-        euint32 vulnProps;
+        euint32 vulnProps; // kill-fact mask
         euint8 missionCard;
-        euint32 missionProps;
+        euint32 missionProps; // kill-fact mask | botStyle << 16
         euint8 intrigueCard;
-        euint32 intrigueProps;
+        euint32 intrigueProps; // rule kind (0 = none or burned)
         euint8 curseSlot; // public result (slot in the public Curse pool)
-        euint8 vulnHits;
-        euint8 missionProgress;
-        euint8 hunterCount;
-        // prepared score inputs
-        euint16 vPts;
-        euint8 shield;
-        euint8 target;
-        euint16 rewardIfMet;
-        euint16 penaltyIfMissed;
-        euint16 comeback;
-        euint16 finalBlow;
-        euint16 hunterParam;
-        // final breakdown
-        euint16 pos;
-        euint16 penalty;
-        euint16 gainV;
-        euint16 reward;
+        euint8 hitsOn; // foe kills that matched this seat's Vulnerability
+        euint8 missionKills; // this seat's kills (from round 2) that matched its Mission
+        euint8 missionKillsBeforeR6; // snapshot at the start of the fight-6 report (All In window)
+        // prepared score inputs (prepareScore, after the Intrigue draft)
+        ebool insurance;
+        ebool allIn;
+        ebool sabotage;
+        euint16 perHit;
+        euint16 comebackAmt;
+        euint16 finalBlowAmt;
+        euint16 cleanSheetAmt;
+        euint16 safetyNetAmt;
+        euint16 jackpotAmt;
+        // final breakdown (finalize)
+        euint8 paidHitsOn; // hits on this seat's Vulnerability that pay the foe (after Insurance)
+        euint16 vulnPts; // points from the foe's Vulnerability
+        euint16 missionPts;
         euint16 bonus;
-        euint8 effHits;
-        ebool met;
+        euint16 total;
         // PvP lock of the open secret draft
         bool locked;
         uint8 masked;
@@ -98,6 +103,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         uint8 reportsDone;
         uint8 drafted; // bit r = secret draft of round r resolved
         uint8 lastKiller; // 0, 1, or 2 = none
+        uint8 round6Winner; // 0, 1, or 2 = none (tie-break)
         bool dealsPublished;
         bool scorePrepared;
         bool breakdownDisclosed;
@@ -206,6 +212,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     function _deal(Match storage m, uint256 id) internal {
         m.phase = Phase.Active;
         m.lastKiller = 2;
+        m.round6Winner = 2;
         m.openedAt = uint64(block.timestamp);
 
         euint32 pub = FHE.randEuint32();
@@ -222,6 +229,14 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         euint32 pd = FHE.randEuint32();
         FHE.allowThis(pd);
         m.privateDraws = pd;
+
+        // Counters start as real encrypted zeros, so every later grant or disclosure acts on a stored handle.
+        for (uint8 st = 0; st < 2; st++) {
+            euint8 z = FHE.asEuint8(0);
+            FHE.allowThis(z);
+            _s[id][st].hitsOn = z;
+            _s[id][st].missionKills = z;
+        }
         id; // silence
     }
 
@@ -350,8 +365,8 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         FHE.makePubliclyDecryptable(burned);
         m.burnedMission = burned;
         if (m.mode == Mode.Bot) {
-            // Coarse public style of the bot (2 Missions per style; docs/DESIGN.md section 10).
-            euint8 style = FHE.and(FHE.asEuint8(FHE.shr(ss[1].missionProps, uint8(28))), uint8(3));
+            // Coarse public style of the bot (each style covers at least 2 Missions; gen-cards.ts checks it).
+            euint8 style = FHE.and(FHE.asEuint8(FHE.shr(ss[1].missionProps, uint8(16))), uint8(3));
             FHE.allowThis(style);
             FHE.makePubliclyDecryptable(style);
             m.botStyle = style;
@@ -374,7 +389,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             euint8 raw = _cardAt(r, step, x, slot[s]);
             if (s == 0) rawA = raw;
             euint8 card = FHE.select(same, FHE.asEuint8(NONE), raw);
-            euint32 props = FHE.select(same, FHE.asEuint32(0), _lookup8(raw, CardTable.intrigue()));
+            euint32 props = FHE.select(same, FHE.asEuint32(0), _lookup8(raw, CardTable.intrigue())); // rule kind
             _storeCard(m, s, card);
             ss[s].intrigueCard = card;
             FHE.allowThis(props);
@@ -435,14 +450,15 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
 
     // ================================================================ fight reports
 
-    /// @notice Report of one fight. Kill word: facts (bits 0-15) | killerSeat << 16 | victimSeat << 17.
+    /// @notice Report of one fight. Kill word (cards.json killFactEncoding): uint16 = facts | killerSeat << 15;
+    ///         the victim is the other seat. facts == 0 = a self-kill or self-out: no secret card counts it.
     ///         Bot mode: only seat A, no signatures (browser-attested practice). PvP: anyone submits with
     ///         EIP-712 signatures of both seats.
     function report(
         uint256 id,
         uint8 round,
         uint8 winner,
-        uint32[] calldata kills,
+        uint16[] calldata kills,
         bytes calldata sigA,
         bytes calldata sigB
     ) external {
@@ -461,6 +477,12 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             }
         }
         if (round == 4) _autoCurse(m, id);
+        if (round == ROUNDS) {
+            m.round6Winner = winner;
+            // All In window: handle copy, no FHE op (the counter only grows).
+            _s[id][0].missionKillsBeforeR6 = _s[id][0].missionKills;
+            _s[id][1].missionKillsBeforeR6 = _s[id][1].missionKills;
+        }
         _score(m, id, round, kills);
         if (winner < 2) m.wins[winner]++;
         m.reportsDone = round;
@@ -475,18 +497,15 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         bool[2] touchedK;
     }
 
-    function _score(Match storage m, uint256 id, uint8 round, uint32[] calldata kills) internal {
+    function _score(Match storage m, uint256 id, uint8 round, uint16[] calldata kills) internal {
         SeatState[2] storage ss = _s[id];
         ScoreAcc memory acc;
         for (uint256 k = 0; k < kills.length; k++) {
             _scoreKill(m, ss, acc, round, uint8(k), kills[k]);
         }
         for (uint8 s = 0; s < 2; s++) {
-            if (acc.touchedV[s]) FHE.allowThis(ss[s].vulnHits);
-            if (acc.touchedK[s]) {
-                FHE.allowThis(ss[s].missionProgress);
-                if (round == ROUNDS) FHE.allowThis(ss[s].hunterCount);
-            }
+            if (acc.touchedV[s]) FHE.allowThis(ss[s].hitsOn);
+            if (acc.touchedK[s]) FHE.allowThis(ss[s].missionKills);
             if (acc.hasHint[s]) {
                 FHE.allowThis(acc.hint[s]);
                 FHE.allow(acc.hint[s], m.seat[s]);
@@ -495,21 +514,23 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         }
     }
 
+    /// @dev One kill record. Hint bit k (kill order) = this kill hit the foe's Vulnerability; only the killer
+    ///      (a human seat) gets the hint. A record with facts == 0 is ignored, also for Final Blow.
     function _scoreKill(
         Match storage m,
         SeatState[2] storage ss,
         ScoreAcc memory acc,
         uint8 round,
         uint8 k,
-        uint32 w
+        uint16 w
     ) internal {
-        if (w >> 18 != 0) revert BadReport();
-        uint32 facts = w & 0xFFFF;
-        uint8 killer = uint8((w >> 16) & 1);
-        uint8 victim = uint8((w >> 17) & 1);
-        if (killer == victim) return; // self-kill / uncredited death: scores nothing
-        ebool hitV = FHE.ne(FHE.and(ss[victim].vulnProps, facts), uint32(0));
-        ss[victim].vulnHits = FHE.add(ss[victim].vulnHits, FHE.asEuint8(hitV));
+        uint16 facts = w & ~KILLER_BIT;
+        if (facts & ~CardTable.FACT_MASK != 0) revert BadReport();
+        if (facts == 0) return;
+        uint8 killer = (w & KILLER_BIT) != 0 ? 1 : 0;
+        uint8 victim = 1 - killer;
+        ebool hitV = FHE.ne(FHE.and(ss[victim].vulnProps, uint32(facts)), uint32(0));
+        ss[victim].hitsOn = FHE.add(ss[victim].hitsOn, FHE.asEuint8(hitV));
         acc.touchedV[victim] = true;
         if (_isHuman(m, killer)) {
             euint8 bit = FHE.shl(FHE.asEuint8(hitV), k);
@@ -517,20 +538,17 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             acc.hasHint[killer] = true;
         }
         if (round >= 2) {
-            ebool hitM = FHE.ne(FHE.and(ss[killer].missionProps, facts), uint32(0));
-            ss[killer].missionProgress = FHE.add(ss[killer].missionProgress, FHE.asEuint8(hitM));
+            // facts < 2^15, so the AND ignores the style bits (16-17) of the Mission word.
+            ebool hitM = FHE.ne(FHE.and(ss[killer].missionProps, uint32(facts)), uint32(0));
+            ss[killer].missionKills = FHE.add(ss[killer].missionKills, FHE.asEuint8(hitM));
             acc.touchedK[killer] = true;
-        }
-        if (round == ROUNDS) {
-            ebool hitH = FHE.ne(FHE.and(ss[killer].intrigueProps, facts), uint32(0));
-            ss[killer].hunterCount = FHE.add(ss[killer].hunterCount, FHE.asEuint8(hitH));
         }
         m.lastKiller = killer;
     }
 
-    // ================================================================ scoring
+    // ================================================================ scoring (cards.json scoring, CARDS.md 5.2)
 
-    /// @notice Decode the static score inputs once the Intrigue draft is resolved (background tx during fight 6).
+    /// @notice Decode the Intrigue rules once the Intrigue draft is resolved (background tx during fight 6).
     function prepareScore(uint256 id) external {
         Match storage m = _match(id);
         if (m.phase != Phase.Active) revert BadPhase();
@@ -538,68 +556,85 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         if (m.scorePrepared) revert AlreadyDone();
         m.scorePrepared = true;
         SeatState[2] storage ss = _s[id];
-        euint16 zero16 = FHE.asEuint16(0);
-        euint16[2] memory base;
-        euint16[2] memory sabCut;
+        euint16 zero = FHE.asEuint16(0);
         for (uint8 s = 0; s < 2; s++) {
             SeatState storage st = ss[s];
-            euint8 kind = FHE.and(FHE.asEuint8(FHE.shr(st.intrigueProps, uint8(24))), uint8(0x0F));
-            euint16 param = FHE.and(FHE.asEuint16(FHE.shr(st.intrigueProps, uint8(16))), uint16(0xFF));
-            euint16 mReward = FHE.and(FHE.asEuint16(FHE.shr(st.missionProps, uint8(16))), uint16(0xFF));
-            ebool allIn = FHE.eq(kind, K_ALL_IN);
-
-            st.vPts = _keep16(FHE.and(FHE.asEuint16(FHE.shr(st.vulnProps, uint8(16))), uint16(0xFF)));
-            st.target = _keep8(FHE.and(FHE.asEuint8(FHE.shr(st.missionProps, uint8(24))), uint8(0x0F)));
-            st.shield = _keep8(FHE.select(FHE.eq(kind, K_INSURANCE), FHE.asEuint8(param), FHE.asEuint8(0)));
-            st.penaltyIfMissed = _keep16(FHE.select(allIn, param, zero16));
-            st.comeback = _keep16(FHE.select(FHE.eq(kind, K_COMEBACK), param, zero16));
-            st.finalBlow = _keep16(FHE.select(FHE.eq(kind, K_FINAL_BLOW), param, zero16));
-            st.hunterParam = _keep16(param); // hunterCount is 0 unless the card is a HUNTER (mask 0 otherwise)
-            base[s] = FHE.select(allIn, FHE.shl(mReward, uint8(1)), mReward);
-            sabCut[s] = FHE.select(FHE.eq(kind, K_SABOTAGE), param, zero16);
-        }
-        for (uint8 s = 0; s < 2; s++) {
-            euint16 cut = sabCut[1 - s];
-            ss[s].rewardIfMet = _keep16(FHE.select(FHE.ge(base[s], cut), FHE.sub(base[s], cut), zero16));
+            euint8 kind = FHE.asEuint8(st.intrigueProps);
+            st.insurance = _keepB(FHE.eq(kind, K_INSURANCE));
+            st.allIn = _keepB(FHE.eq(kind, K_ALL_IN));
+            st.sabotage = _keepB(FHE.eq(kind, K_SABOTAGE));
+            st.perHit = _keep16(
+                FHE.select(
+                    FHE.eq(kind, K_BOUNTY),
+                    FHE.asEuint16(CardTable.VULN_HIT + CardTable.BOUNTY_BONUS),
+                    FHE.asEuint16(CardTable.VULN_HIT)
+                )
+            );
+            st.comebackAmt = _keep16(FHE.select(FHE.eq(kind, K_COMEBACK), FHE.asEuint16(CardTable.COMEBACK), zero));
+            st.finalBlowAmt = _keep16(FHE.select(FHE.eq(kind, K_FINAL_BLOW), FHE.asEuint16(CardTable.FINAL_BLOW), zero));
+            st.cleanSheetAmt = _keep16(FHE.select(FHE.eq(kind, K_CLEAN_SHEET), FHE.asEuint16(CardTable.CLEAN_SHEET), zero));
+            st.safetyNetAmt = _keep16(FHE.select(FHE.eq(kind, K_SAFETY_NET), FHE.asEuint16(CardTable.SAFETY_NET), zero));
+            ebool coin = FHE.ne(_bits(m.privateDraws, PD_JACKPOT_COIN + s, 1), uint8(0));
+            st.jackpotAmt = _keep16(
+                FHE.select(FHE.and(FHE.eq(kind, K_JACKPOT), coin), FHE.asEuint16(CardTable.JACKPOT), zero)
+            );
         }
         emit ScorePrepared(id);
     }
 
-    /// @notice Compute the encrypted score and the outcome handle (0 draw, 1 seat A, 2 seat B) after fight 6.
+    /// @notice Compute the encrypted totals and the outcome handle (1 seat A wins, 2 seat B wins, 0 draw)
+    ///         after fight 6. Tie-break (public): more round wins, then the winner of fight 6.
     function finalize(uint256 id) external {
         Match storage m = _match(id);
         if (m.phase != Phase.Active) revert BadPhase();
         if (m.reportsDone != ROUNDS || !m.scorePrepared) revert NotReady();
         SeatState[2] storage ss = _s[id];
-        euint16 zero16 = FHE.asEuint16(0);
+        euint16 zero = FHE.asEuint16(0);
+        ebool[2] memory allInOk;
         for (uint8 s = 0; s < 2; s++) {
             SeatState storage st = ss[s];
-            euint8 eff = FHE.select(FHE.ge(st.vulnHits, st.shield), FHE.sub(st.vulnHits, st.shield), FHE.asEuint8(0));
-            st.effHits = _keep8(eff);
-            ss[1 - s].gainV = _keep16(FHE.mul(eff, st.vPts)); // the opponent earns from this seat's Vulnerability
-            ebool met = FHE.ge(st.missionProgress, st.target);
-            FHE.allowThis(met);
-            st.met = met;
-            st.reward = _keep16(FHE.select(met, st.rewardIfMet, zero16));
-            st.penalty = _keep16(FHE.select(met, zero16, st.penaltyIfMissed));
-            euint16 bonus = FHE.mul(st.hunterCount, st.hunterParam);
-            if (m.wins[s] < m.wins[1 - s]) bonus = FHE.add(bonus, st.comeback); // public condition
-            if (m.lastKiller == s) bonus = FHE.add(bonus, st.finalBlow); // public condition
+            // Insurance: the first hit on my Vulnerability pays nothing.
+            ebool cut = FHE.and(st.insurance, FHE.ne(st.hitsOn, uint8(0)));
+            st.paidHitsOn = _keep8(FHE.sub(st.hitsOn, FHE.asEuint8(cut)));
+            ebool scored = CardTable.ALL_IN_ROUND6_ONLY
+                ? FHE.gt(st.missionKills, st.missionKillsBeforeR6)
+                : FHE.ne(st.missionKills, uint8(0));
+            allInOk[s] = FHE.and(st.allIn, scored);
+        }
+        for (uint8 s = 0; s < 2; s++) {
+            SeatState storage st = ss[s];
+            SeatState storage foe = ss[1 - s];
+            st.vulnPts = _keep16(FHE.mul(FHE.asEuint16(foe.paidHitsOn), st.perHit));
+            euint8 cap = FHE.select(
+                foe.sabotage,
+                FHE.asEuint8(uint8(CardTable.MISSION_CAP_SABOTAGED)),
+                FHE.asEuint8(uint8(CardTable.MISSION_CAP))
+            );
+            euint8 paid = FHE.select(FHE.lt(st.missionKills, cap), st.missionKills, cap);
+            euint16 perKill = FHE.select(
+                allInOk[s],
+                FHE.asEuint16(2 * CardTable.MISSION_KILL),
+                FHE.asEuint16(CardTable.MISSION_KILL)
+            );
+            st.missionPts = _keep16(FHE.mul(FHE.asEuint16(paid), perKill));
+            euint16 bonus = st.jackpotAmt;
+            bonus = FHE.add(bonus, FHE.select(FHE.le(st.hitsOn, uint8(CardTable.CLEAN_SHEET_MAX_HITS)), st.cleanSheetAmt, zero));
+            bonus = FHE.add(bonus, FHE.select(FHE.eq(st.missionKills, uint8(0)), st.safetyNetAmt, zero));
+            // The foe held All In and did not score in its window: the penalty is paid to me.
+            ebool foeFailed = FHE.and(foe.allIn, FHE.not(allInOk[1 - s]));
+            bonus = FHE.add(bonus, FHE.select(foeFailed, FHE.asEuint16(CardTable.ALL_IN_FAIL), zero));
+            if (m.wins[s] < m.wins[1 - s]) bonus = FHE.add(bonus, st.comebackAmt); // public condition
+            if (m.lastKiller == s) bonus = FHE.add(bonus, st.finalBlowAmt); // public condition
             st.bonus = _keep16(bonus);
+            st.total = _keep16(
+                FHE.add(FHE.add(FHE.add(st.vulnPts, st.missionPts), bonus), CardTable.ROUND_WIN * m.wins[s])
+            );
         }
-        for (uint8 s = 0; s < 2; s++) {
-            SeatState storage st = ss[s];
-            euint16 pos = FHE.add(FHE.add(FHE.add(st.gainV, st.reward), st.bonus), uint16(CardTable.ROUND_WIN_POINTS) * m.wins[s]);
-            st.pos = _keep16(pos);
-        }
-        // Compare without subtraction: A* = posA + penaltyB, B* = posB + penaltyA.
-        euint16 aStar = FHE.add(ss[0].pos, ss[1].penalty);
-        euint16 bStar = FHE.add(ss[1].pos, ss[0].penalty);
-        uint8 tie = m.wins[0] > m.wins[1] ? 1 : (m.wins[1] > m.wins[0] ? 2 : 0);
+        uint8 tie = m.wins[0] > m.wins[1] ? 1 : (m.wins[1] > m.wins[0] ? 2 : (m.round6Winner < 2 ? m.round6Winner + 1 : 0));
         euint8 outcome = FHE.select(
-            FHE.gt(aStar, bStar),
+            FHE.gt(ss[0].total, ss[1].total),
             FHE.asEuint8(1),
-            FHE.select(FHE.gt(bStar, aStar), FHE.asEuint8(2), FHE.asEuint8(tie))
+            FHE.select(FHE.gt(ss[1].total, ss[0].total), FHE.asEuint8(2), FHE.asEuint8(tie))
         );
         FHE.allowThis(outcome);
         FHE.makePubliclyDecryptable(outcome);
@@ -608,7 +643,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         emit MatchFinalized(id, euint8.unwrap(outcome));
     }
 
-    /// @notice Grant each human seat its own breakdown; in bot mode make the bot's secrets and breakdown public.
+    /// @notice Grant each human seat its own score rows; in bot mode make the bot's cards and rows public.
     function discloseBreakdown(uint256 id) external {
         Match storage m = _match(id);
         if (m.phase != Phase.Finalized && m.phase != Phase.Settled) revert BadPhase();
@@ -619,14 +654,11 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             SeatState storage st = ss[s];
             if (_isHuman(m, s)) {
                 address o = m.seat[s];
-                FHE.allow(st.pos, o);
-                FHE.allow(st.penalty, o);
-                FHE.allow(st.gainV, o);
-                FHE.allow(st.reward, o);
+                FHE.allow(st.vulnPts, o);
+                FHE.allow(st.missionPts, o);
                 FHE.allow(st.bonus, o);
-                FHE.allow(st.effHits, o);
-                FHE.allow(st.met, o);
-                FHE.allow(ss[1 - s].gainV, o); // what the opponent earned from my Vulnerability
+                FHE.allow(st.total, o);
+                FHE.allow(st.paidHitsOn, o);
             } else {
                 _makeSeatPublic(st);
             }
@@ -634,7 +666,8 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         emit BreakdownDisclosed(id);
     }
 
-    /// @notice PvP opt-in full disclosure of the caller's own secrets after settlement.
+    /// @notice PvP opt-in disclosure after settlement: the caller's own cards and the counters that depend
+    ///         only on them and the public kill facts. Nothing that depends on the opponent's cards.
     function disclose(uint256 id) external {
         Match storage m = _match(id);
         if (m.phase != Phase.Settled) revert BadPhase();
@@ -642,16 +675,11 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         SeatState storage st = _s[id][seat];
         if (st.disclosed || !m.breakdownDisclosed) revert NotReady();
         st.disclosed = true;
-        // Only values that depend on the caller's own secrets: not pos, reward or the caller's gainV
-        // (those include the opponent's Vulnerability, Insurance or Sabotage).
         FHE.makePubliclyDecryptable(st.vulnCard);
         FHE.makePubliclyDecryptable(st.missionCard);
         FHE.makePubliclyDecryptable(st.intrigueCard);
-        FHE.makePubliclyDecryptable(st.effHits);
-        FHE.makePubliclyDecryptable(st.met);
-        FHE.makePubliclyDecryptable(st.penalty);
-        FHE.makePubliclyDecryptable(st.bonus);
-        FHE.makePubliclyDecryptable(_s[id][1 - seat].gainV);
+        FHE.makePubliclyDecryptable(st.hitsOn);
+        FHE.makePubliclyDecryptable(st.missionKills);
         emit SeatDisclosed(id, seat);
     }
 
@@ -659,13 +687,11 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         FHE.makePubliclyDecryptable(st.vulnCard);
         FHE.makePubliclyDecryptable(st.missionCard);
         FHE.makePubliclyDecryptable(st.intrigueCard);
-        FHE.makePubliclyDecryptable(st.pos);
-        FHE.makePubliclyDecryptable(st.penalty);
-        FHE.makePubliclyDecryptable(st.gainV);
-        FHE.makePubliclyDecryptable(st.reward);
+        FHE.makePubliclyDecryptable(st.vulnPts);
+        FHE.makePubliclyDecryptable(st.missionPts);
         FHE.makePubliclyDecryptable(st.bonus);
-        FHE.makePubliclyDecryptable(st.effHits);
-        FHE.makePubliclyDecryptable(st.met);
+        FHE.makePubliclyDecryptable(st.total);
+        FHE.makePubliclyDecryptable(st.paidHitsOn);
     }
 
     // ================================================================ KMS-verified results
@@ -726,6 +752,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         uint8 winsA;
         uint8 winsB;
         uint8 lastKiller;
+        uint8 round6Winner;
         bool dealsPublished;
         uint32 publicSeedClear;
         bool scorePrepared;
@@ -752,6 +779,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         v.winsA = m.wins[0];
         v.winsB = m.wins[1];
         v.lastKiller = m.lastKiller;
+        v.round6Winner = m.round6Winner;
         v.dealsPublished = m.dealsPublished;
         v.publicSeedClear = m.publicSeedClear;
         v.scorePrepared = m.scorePrepared;
@@ -778,16 +806,13 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         bytes32 curseSlot;
         bool curseLocked;
         uint8 curseBan;
-        bytes32 vulnHits;
-        bytes32 missionProgress;
-        bytes32 hunterCount;
-        bytes32 pos;
-        bytes32 penalty;
-        bytes32 gainV;
-        bytes32 reward;
+        bytes32 hitsOn;
+        bytes32 missionKills;
+        bytes32 paidHitsOn;
+        bytes32 vulnPts;
+        bytes32 missionPts;
         bytes32 bonus;
-        bytes32 effHits;
-        bytes32 met;
+        bytes32 total;
     }
 
     /// @notice Handles of one seat. Handles are public identifiers; the ACL protects the values.
@@ -803,16 +828,13 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         v.curseSlot = euint8.unwrap(st.curseSlot);
         v.curseLocked = st.curseLocked;
         v.curseBan = st.curseBan;
-        v.vulnHits = euint8.unwrap(st.vulnHits);
-        v.missionProgress = euint8.unwrap(st.missionProgress);
-        v.hunterCount = euint8.unwrap(st.hunterCount);
-        v.pos = euint16.unwrap(st.pos);
-        v.penalty = euint16.unwrap(st.penalty);
-        v.gainV = euint16.unwrap(st.gainV);
-        v.reward = euint16.unwrap(st.reward);
+        v.hitsOn = euint8.unwrap(st.hitsOn);
+        v.missionKills = euint8.unwrap(st.missionKills);
+        v.paidHitsOn = euint8.unwrap(st.paidHitsOn);
+        v.vulnPts = euint16.unwrap(st.vulnPts);
+        v.missionPts = euint16.unwrap(st.missionPts);
         v.bonus = euint16.unwrap(st.bonus);
-        v.effHits = euint8.unwrap(st.effHits);
-        v.met = ebool.unwrap(st.met);
+        v.total = euint16.unwrap(st.total);
     }
 
     function hintOf(uint256 id, uint8 round, uint8 seat) external view returns (bytes32) {
@@ -908,6 +930,11 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     }
 
     function _keep8(euint8 v) internal returns (euint8) {
+        FHE.allowThis(v);
+        return v;
+    }
+
+    function _keepB(ebool v) internal returns (ebool) {
         FHE.allowThis(v);
         return v;
     }

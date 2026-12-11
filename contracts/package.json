@@ -67,7 +67,8 @@
     "typecheck:client": "tsc --noEmit -p client/tsconfig.json",
     "copy-worker": "mkdir -p public && cp node_modules/@zama-fhe/sdk/dist/esm/encrypt.worker.js public/",
     "gen:cards": "ts-node scripts/gen-cards.ts",
-    "smoke:sepolia": "hardhat run scripts/sepolia-smoke.ts --network sepolia"
+    "match:sepolia": "hardhat run scripts/sepolia-match.ts --network sepolia",
+    "test:save": "hardhat test 2>&1 | tee TEST_OUTPUT.txt"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",
