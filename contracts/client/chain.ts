@@ -36,7 +36,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   const walletClient = createWalletClient({ account, chain: sepolia, transport: http(rpc) }) as WalletClient;
   const fhe = initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker });
   const address = account.address;
-  const writer = acquireWriterLock(address);
+  const writer = acquireSessionLock(address);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pc = publicClient as any;
   // A reverted receipt that used its whole gas limit ran out of gas (R2-2).
@@ -60,6 +60,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       const e = await encryptBuild(fhe, opts.contract, address, values);
       return { handles: e.handles, proof: e.inputProof };
     },
+    sessionOwner: () => writer,
     async send(fn, args, o) {
       if (!(await writer)) throw new Error("this burner is in use in another tab (one writer per burner)");
       const call = { address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account } as never;
@@ -117,14 +118,18 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   };
 }
 
+/** The part of the Web Locks API the session lock uses (injectable for tests). */
+export interface LockManagerLike {
+  request: (name: string, opts: object, cb: (lock: unknown) => Promise<void>) => Promise<unknown>;
+}
+
 /**
- * One writer per burner (S10): two tabs would share the nonce stream and the persisted match. The Web Locks API holds
- * an exclusive lock for the page lifetime; a second tab gets false and its sends fail with a clear error.
- * Without the API (old browsers, Node) the lock is assumed.
+ * One owner per burner session (S10, R2-8): two tabs would share the nonce stream, the decrypt loops and the persisted
+ * match. The Web Locks API holds an exclusive lock for the page lifetime; a second tab gets false and the SDK runs it
+ * read-only (event `session.locked`). Without the API (old browsers, Node) the lock is assumed.
  */
-function acquireWriterLock(address: string): Promise<boolean> {
-  const locks = (globalThis as { navigator?: { locks?: { request: (n: string, o: object, cb: (l: unknown) => Promise<void>) => Promise<unknown> } } })
-    .navigator?.locks;
+export function acquireSessionLock(address: string, lockManager?: LockManagerLike): Promise<boolean> {
+  const locks = lockManager ?? (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
   if (!locks) return Promise.resolve(true);
   return new Promise<boolean>((resolve) => {
     void locks.request(`blindfight.burner.${address.toLowerCase()}`, { ifAvailable: true }, (lock) => {

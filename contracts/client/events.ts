@@ -25,6 +25,8 @@ export interface BotBreakdown extends BreakdownRows {
 
 export interface EventMap {
   /** `funded`: balance >= needWei (gas price x match gas x 2), the usable-balance gate of setup (S2). */
+  /** R2-8: another tab owns this burner; this client is read-only (no sends, decrypt loops or saved-state writes). */
+  "session.locked": { address: Hex };
   "session.ready": { address: Hex; funded: boolean; balanceWei: string; needWei: string };
   "funding.requested": { address: Hex; needWei: string };
   /** Setup is blocked until the burner holds needWei; retry the setup job after funding. */

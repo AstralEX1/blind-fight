@@ -5,6 +5,7 @@ import type { Hex } from "viem";
 import { BlindFightClient } from "../client/sdk";
 import type { ChainPort, ClientOptions, EventMap, EventName, TxReceipt } from "../client/sdk";
 import { BURNER_STORAGE_KEY, MemoryStore, loadBurner } from "../client/burner";
+import { acquireSessionLock } from "../client/chain";
 import { CARDS, FactName, Kill, maskPick, publicDeals, secretPools } from "../client/blindfight";
 
 const MATCH_ID = 7n;
@@ -788,6 +789,32 @@ describe("BlindFightClient (fake ChainPort)", function () {
     await s.client.whenIdle();
     for (const e of s.of("outcome.ready")) expect(e.verified).to.equal(false);
     expect(s.of("settled")[0]).to.deep.include({ outcome: 1, verified: true });
+  });
+
+  it("R2-8: the Web Locks session lock gives one owner tab; a second tab is read-only", async () => {
+    // Fake lock manager: the first request for a name holds it, later ifAvailable requests get null.
+    const held = new Set<string>();
+    const locks = {
+      request: async (name: string, _o: object, cb: (lock: unknown) => Promise<void>) => {
+        if (held.has(name)) return cb(null);
+        held.add(name);
+        return cb({ name });
+      },
+    };
+    expect(await acquireSessionLock("0xAB", locks)).to.equal(true);
+    expect(await acquireSessionLock("0xab", locks)).to.equal(false);
+
+    const store = new MemoryStore();
+    const chain = new FakeChain();
+    const second = Object.assign(Object.create(Object.getPrototypeOf(chain)), chain, { sessionOwner: () => Promise.resolve(false) });
+    const s = setup(second as FakeChain, { ...FAST, store, storeKey: "0xc3" });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s.of("session.locked")).to.have.length(1);
+    s.client.createMatch();
+    await s.client.whenIdle();
+    expect(chain.sent).to.have.length(0);
+    expect(s.of("tx.failed")[0].error).to.contain("read-only");
+    expect(store.getItem(`blindfight.match.v1:0xc3:${chain.address.toLowerCase()}`)).to.equal(null);
   });
 
   it("inspectAcl emits aclStatus", async () => {

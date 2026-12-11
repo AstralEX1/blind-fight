@@ -68,6 +68,11 @@ export interface ChainPort {
   send(fn: string, args: readonly unknown[], opts?: { gasMultiplier?: number }): Promise<Hex>;
   /** Wait for the receipt; must throw on a reverted tx. A gas-exhausted revert throws a message with "out of gas". */
   waitReceipt(hash: Hex, timeoutMs?: number): Promise<TxReceipt>;
+  /**
+   * R2-8: resolves true when this tab owns the burner session (Web Locks), false when another tab owns it.
+   * Absent = owner. The non-owner tab runs read-only: no sends, no decrypt loops, no persisted-state writes.
+   */
+  sessionOwner?(): Promise<boolean>;
   /** One look at a receipt: null = not mined (or unknown), "reverted" = mined and reverted, "out-of-gas" = gasUsed == gasLimit. */
   receiptOf(hash: Hex): Promise<TxReceipt | "reverted" | "out-of-gas" | null>;
   /** Contract view pinned to a block (public RPCs are load-balanced and stale otherwise). */
@@ -239,6 +244,9 @@ export class BlindFightClient {
   private finalizeQueued = false;
   private settleQueued = false;
   private curseResults = new Set<number>();
+  /** R2-8: whole-session ownership (sends, decrypt loops, persisted state). */
+  private ownership: Promise<boolean>;
+  private locked = false;
   private breakdownQueued = false;
   private status: { relayer?: "up" | "down"; rpc?: "up" | "down" } = {};
   private publishedResolve!: () => void;
@@ -254,6 +262,11 @@ export class BlindFightClient {
     this.store = opts.store ?? new MemoryStore();
     this.key = `blindfight.match.v1:${(opts.storeKey ?? "default").toLowerCase()}:${port.address.toLowerCase()}`;
     this.saved = this.load();
+    this.ownership = (port.sessionOwner?.() ?? Promise.resolve(true)).then((ok) => {
+      this.locked = !ok;
+      if (!ok) this.ev.emit("session.locked", { address: port.address });
+      return ok;
+    });
     this.q = new JobQueue(
       {
         retry: (job, attempt, max, reason, nextMs) => {
@@ -629,6 +642,7 @@ export class BlindFightClient {
       label: fn,
       kind: "tx",
       run: async () => {
+        if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
         await this.ensureFunds();
         if (this.saved.matchId) return this.synthetic("setup");
         this.saved.startBlock ??= await this.rpc(() => this.port.latestBlock());
@@ -733,6 +747,7 @@ export class BlindFightClient {
     args: readonly unknown[],
     o: { done?: Done; doneOnError?: RegExp; prefix?: "pick" | "report" | "final"; round?: number } = {},
   ): Promise<TxReceipt> {
+    if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
     const isDone = async () => (o.done ? o.done(await this.view()) : false);
     if (await isDone()) return this.synthetic(key);
     const prev = this.saved.hashes[key];
@@ -923,7 +938,15 @@ export class BlindFightClient {
   // ---------------------------------------------------------------- post steps (detached, off the tx queue)
 
   private detachJob(label: string, run: () => Promise<void>, round?: number) {
-    return this.q.detach({ label, kind: "decrypt", round, run });
+    return this.q.detach({
+      label,
+      kind: "decrypt",
+      round,
+      run: async () => {
+        if (!(await this.ownership)) return; // R2-8: a read-only tab runs no decrypt loops
+        await run();
+      },
+    });
   }
 
   private startSecretDeals() {
@@ -1174,6 +1197,7 @@ export class BlindFightClient {
   }
 
   private guard(label: string, f: () => Command): Command {
+    if (this.locked) return this.reject(label, "read-only: another tab owns this burner session");
     try {
       return f();
     } catch (e) {
@@ -1211,6 +1235,7 @@ export class BlindFightClient {
   }
 
   private persist() {
+    if (this.locked) return; // R2-8: only the owner tab writes the persisted match
     try {
       this.store.setItem(this.key, JSON.stringify(this.saved));
     } catch {
