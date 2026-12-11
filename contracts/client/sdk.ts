@@ -1027,9 +1027,11 @@ export class BlindFightClient {
       this.detachJob(`curse reveal ${seat}`, async () => {
         await this.waitPublicSeed();
         let s = await this.seatView(seat);
-        const until = Date.now() + 20 * 60_000;
+        // R2-7: wait for the lock only while the match is Active, bounded by the report window (600 s) + margin.
+        const until = Date.now() + 11 * 60_000;
         while (!s.curseLocked) {
-          if (Date.now() > until) throw new Error("curse not locked yet");
+          if (Date.now() > until) throw new NonRetryable("curse not locked within the report window");
+          if (num((await this.view()).phase) !== PHASE.Active) return;
           await this.sleep(this.opts.pollMs ?? 3000);
           s = await this.seatView(seat);
         }

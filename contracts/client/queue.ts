@@ -21,9 +21,18 @@ export interface RetryPolicy {
   maxAttempts: number;
   /** Total time budget in ms, measured from the first attempt. */
   deadlineMs: number;
-  /** Delay before the attempt after the failed attempt number `attempt` (1-based). */
+  /** Delay before the attempt after the failed attempt number `attempt` (1-based). The queue adds +-25% jitter. */
   delayMs: (attempt: number) => number;
+  /**
+   * R2-7: an error that is final once the job ran `elapsedMs` (for example an ACL denial that is still there after
+   * the coprocessor lag window). Before that it is treated as lag and retried.
+   */
+  fatal?: (reason: string, elapsedMs: number) => boolean;
 }
+
+/** Relayer/ACL answers that mean "not allowed". Shortly after a tx they are usually lag; later they are a real denial. */
+export const DENIAL = /not (allowed|authori[sz]ed|entitled|permitted)|acl|denied|unauthori[sz]ed/i;
+export const DENIAL_GRACE_MS = 45_000;
 
 export interface JobSpec<R = void> {
   label: string;
@@ -47,7 +56,12 @@ export const errMessage = (e: unknown) => (e instanceof Error ? e.message : Stri
 export const DEFAULT_POLICIES: Record<JobKind, RetryPolicy> = {
   tx: { maxAttempts: 3, deadlineMs: Infinity, delayMs: (a) => 1500 * a },
   // Coprocessor lag is 0-18 s after a tx; allow ~60 s before giving up.
-  decrypt: { maxAttempts: Infinity, deadlineMs: 60_000, delayMs: (a) => Math.min(1500 + 500 * a, 5000) },
+  decrypt: {
+    maxAttempts: Infinity,
+    deadlineMs: 90_000,
+    delayMs: (a) => Math.min(1500 + 500 * a, 5000),
+    fatal: (reason, elapsed) => DENIAL.test(reason) && elapsed > DENIAL_GRACE_MS,
+  },
 };
 
 interface Rec {
@@ -72,6 +86,7 @@ export class JobQueue {
     private policies: Record<JobKind, RetryPolicy> = DEFAULT_POLICIES,
     private sleep: (ms: number) => Promise<void> = sleepMs,
     private now: () => number = Date.now,
+    private random: () => number = Math.random,
   ) {}
 
   enqueue<R>(spec: JobSpec<R>): string {
@@ -148,6 +163,15 @@ export class JobQueue {
     }
   }
 
+  private bounded<T>(p: Promise<T>, deadline: number): Promise<T> {
+    if (!Number.isFinite(deadline)) return p;
+    const left = deadline - this.now();
+    if (left <= 0) return Promise.reject(new Error("job deadline passed"));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cut = new Promise<never>((_, rej) => (timer = setTimeout(() => rej(new Error("job deadline passed")), left)));
+    return Promise.race([p, cut]).finally(() => clearTimeout(timer));
+  }
+
   private async runDetached(rec: Rec): Promise<void> {
     this.detached++;
     try {
@@ -169,18 +193,25 @@ export class JobQueue {
   private async execute(rec: Rec): Promise<{ ok: true; value: unknown } | { ok: false }> {
     const pol = this.policies[rec.spec.kind];
     const start = this.now();
+    // R2-7: one absolute deadline for the whole job; each attempt is cut at the time that is left.
+    const deadline = start + pol.deadlineMs;
     for (;;) {
       rec.info.attempts++;
       rec.info.status = "running";
       try {
-        const value = await rec.spec.run();
+        const value = await this.bounded(rec.spec.run(), deadline);
         rec.info.status = "done";
         return { ok: true, value };
       } catch (e) {
         const reason = errMessage(e);
         const attempt = rec.info.attempts;
-        const delay = pol.delayMs(attempt);
-        const exhausted = e instanceof NonRetryable || attempt >= pol.maxAttempts || this.now() - start + delay > pol.deadlineMs;
+        const base = pol.delayMs(attempt);
+        const delay = Math.max(0, Math.round(base * (0.75 + 0.5 * this.random())));
+        const exhausted =
+          e instanceof NonRetryable ||
+          attempt >= pol.maxAttempts ||
+          this.now() + delay >= deadline ||
+          (pol.fatal?.(reason, this.now() - start) ?? false);
         if (exhausted) {
           rec.info.status = "failed";
           rec.info.error = reason;
