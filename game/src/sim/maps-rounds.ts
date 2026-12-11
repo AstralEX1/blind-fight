@@ -1,4 +1,5 @@
 import { MapData, parseMap } from './map';
+import type { SkinId } from './maps-kenney';
 
 // Arenas rebuilt from real ROUNDS (Landfall, 2021) maps and Stick Fight: The Game (Landfall, 2017) levels.
 // 32x18 tiles, '#' solid, 'A'/'B' spawns. Colours were sampled from the reference images.
@@ -11,6 +12,8 @@ export interface RoundsMapEntry {
   ground: number;
   accent: number;
   source: string;
+  /** Kenney tile skin used by the default renderer (the flat colours above stay for ?skin=flat). */
+  skin: SkinId;
 }
 
 export const ROUNDS_MAPS: RoundsMapEntry[] = [
@@ -42,6 +45,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0xff4eac,
     accent: 0xff4eac,
     source: 'ROUNDS Balance_M',
+    skin: 'brown',
   },
   // ROUNDS: Castle_M (Castle).
   // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 6)
@@ -71,6 +75,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0x90b24f,
     accent: 0x90b24f,
     source: 'ROUNDS Castle_M',
+    skin: 'green',
   },
   // ROUNDS: Open_M (Crystals).
   // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 30)
@@ -100,6 +105,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0xfd0045,
     accent: 0xfd0045,
     source: 'ROUNDS Open_M',
+    skin: 'blue',
   },
   // ROUNDS: Pyramid_M ((none)).
   // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 60)
@@ -129,6 +135,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0x00b0e0,
     accent: 0x00b0e0,
     source: 'ROUNDS Pyramid_M',
+    skin: 'yellow',
   },
   // ROUNDS: Steps_M (Pit).
   // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 67)
@@ -158,6 +165,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0xf80044,
     accent: 0xf80044,
     source: 'ROUNDS Steps_M',
+    skin: 'brown',
   },
   // ROUNDS: Rooms_M ((none)).
   // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 63)
@@ -187,6 +195,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0xd0e1e2,
     accent: 0xd0e1e2,
     source: 'ROUNDS Rooms_M',
+    skin: 'blue',
   },
   // ROUNDS: TreeTop_M (Church).
   // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 69)
@@ -216,6 +225,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0xff45ab,
     accent: 0xff45ab,
     source: 'ROUNDS TreeTop_M',
+    skin: 'yellow',
   },
   // Stick Fight: Woods2 (BossSloth StickFightMaps port of Stick Fight Woods level 2) (Woods 2).
   // Source image: https://i.imgur.com/EolNysn.jpg (README of https://github.com/BossSloth/StickFightMaps; local copy context/refs/maps/sf/Woods2.jpg)
@@ -245,6 +255,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0x09161c,
     accent: 0xcea554,
     source: 'Stick Fight Woods2',
+    skin: 'green',
   },
   // Stick Fight: Castle2 (BossSloth StickFightMaps port of Stick Fight Castle level 2) (Castle 2).
   // Source image: https://i.imgur.com/2IqMdXL.jpg (README of https://github.com/BossSloth/StickFightMaps; local copy context/refs/maps/sf/Castle2.jpg)
@@ -274,6 +285,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0x001321,
     accent: 0xd30120,
     source: 'Stick Fight Castle2',
+    skin: 'brown',
   },
   // Stick Fight: Snow level (name unknown; Steam store screenshot 1) (Snow).
   // Source image: https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/674940/ss_890d28277bc419dad54157059735513ccc1cfaa7.1920x1080.jpg (Stick Fight Steam screenshot; local copy context/refs/maps/sf/Snow_steam0.jpg)
@@ -303,5 +315,6 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     ground: 0x2c7a7f,
     accent: 0xf5f5eb,
     source: 'Stick Fight Snow level',
+    skin: 'blue',
   },
 ];

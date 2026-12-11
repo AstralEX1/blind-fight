@@ -1,13 +1,20 @@
 import Phaser from 'phaser';
-import { BLOCK } from '../sim/constants';
+import { BLOCK, GUN, MOVE, magazine, type WeaponId } from '../sim/constants';
+import { drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
 import { MapData, solidAt } from '../sim/map';
 import { Player } from '../sim/world';
-import { ARM, DIM, LEG, PT, Rig } from './stickman/rig';
+import { drawAlienBack, drawAlienFront } from './alien/alien';
+import { Skin, skinById } from './alien/skins';
+import { CosmeticFx, Look } from './alien/cosmetics';
+import { artFx, drawHatPiece } from './alien/cosmetics-art';
+import { ALIEN_DIM, DIM, Dims, PT, Rig, armOf, legOf } from './stickman/rig';
 
 // Stick Fight style fighter: an active ragdoll (stickman/rig.ts) whose points are pulled by damped
 // springs toward a procedural pose computed here. Client-only visual layer: the pelvis is
 // spring-locked to the sim position (hard clamp MAX_DRIFT), gameplay never reads anything from here.
 // After die() the springs switch off and the same points fall as a ragdoll (no pop).
+// Two looks share the rig and the pose code: the stickman (no skin) and a Kenney-style alien
+// (`skin` set, alien/alien.ts) with its own body plan ALIEN_DIM.
 
 // ---- tuning constants -------------------------------------------------------------------------
 export const TUNE = {
@@ -16,19 +23,28 @@ export const TUNE = {
   runLean: 0.0006, // lean (rad) per px/s of speed (video: 0-15 deg; the owner wants it visible)
   accLean: 0.00003, // lean (rad) per px/s^2 of acceleration (stop = lean back)
   maxLean: 0.38,
-  stepDist: 9, // a foot restarts when it is this far from its ideal spot
+  stepDist: 12, // a foot restarts when it is this far from its ideal spot (scaled with H 46 -> 64)
   stepLead: 0.05, // s of velocity the foot lands ahead of the hip
   stepTime: 0.055,
-  stepLift: 5,
-  maxDrift: 12, // px, hard clamp of the pelvis to the sim anchor
+  stepLift: 7,
+  maxDrift: 16, // px, hard clamp of the pelvis to the sim anchor
   recoilChest: 1.4, recoilHead: 1.9, recoilHand: 2, recoilPush: 0.8,
   hitImpulse: 460,
+  flipKick: 22, // rad/s of arm-flip velocity per standard shot (peak ~85 deg at ~0.15 s, back in ~0.45 s)
+  hitFlash: 0.04, // s of full-white body after a hit (2-3 frames at 60 Hz; ROUNDS/SF: a blink, not a glow)
+  flinchKick: 7.5, // rad/s of upper-body lean velocity per hit, along the hit direction
+  jumpStretch: 5.5, // squash spring velocity at take-off (peak stretch ~ +0.17)
+  landSquash: 0.3, // squash per 1000 px/s of landing speed (clamped 0.08..0.3)
+  hpHold: 0.42, // s the white damage chunk waits before it drains
+  hpDrain: 1.5, // bar fractions per second the chunk drains at
+  bobKick: 95, // px/s of downward hip velocity when a running foot plants
+  deathSpin: 7, // rad/s of tumble at a kill (scaled by the hit speed)
 };
 
 interface Foot { x: number; y: number; fromX: number; fromY: number; toX: number; toY: number; t: number; planted: boolean; }
 
 /** Damped spring on a scalar (semi-implicit Euler). */
-class Spring {
+export class Spring {
   x = 0; v = 0;
   constructor(public w: number, public z: number) {}
   step(target: number, dt: number): void {
@@ -36,6 +52,9 @@ class Spring {
     this.x += this.v * dt;
   }
 }
+
+/** Result of ik2: one shared object, read it before the next call (zero allocation per frame). */
+const IK = { x: 0, y: 0 };
 
 export function ik2(hx: number, hy: number, tx: number, ty: number, a: number, b: number, bend: 1 | -1) {
   const dx = tx - hx;
@@ -45,60 +64,177 @@ export function ik2(hx: number, hy: number, tx: number, ty: number, a: number, b
   const base = Math.atan2(dy, dx);
   const cosA = (a * a + d * d - b * b) / (2 * a * d);
   const ang = base + bend * Math.acos(Math.max(-1, Math.min(1, cosA)));
-  return { x: hx + Math.cos(ang) * a, y: hy + Math.sin(ang) * a };
+  IK.x = hx + Math.cos(ang) * a;
+  IK.y = hy + Math.sin(ang) * a;
+  return IK;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export class FighterView {
-  rig = new Rig();
+  rig!: Rig;
+  dim: Dims = DIM;
+  skin: Skin | null = null;
   feet: [Foot, Foot];
   bend = new Spring(30, 0.4); // knee flex: 0 straight, 1 deep crouch, <0 stretched
   kick = new Spring(28, 0.35); // gun arm pushed back along the aim (px)
+  flip = new Spring(8, 0.4); // gun arm swings up and back after a shot (rad; research/09: revolver ~130 deg in 0.1 s, back in 0.5 s)
   pushX = new Spring(16, 0.45); // whole body shove (px), clamped by MAX_DRIFT
   pushY = new Spring(16, 0.45);
+  /** Squash (<0) / stretch (>0) of the drawn body about its pivot (fraction of height); render only. */
+  sq = new Spring(20, 0.3);
+  /** Upper-body lean (rad) kicked by hits and shots; adds to the speed lean. */
+  flinch = new Spring(15, 0.3);
   flash = 0;
   face: 1 | -1 = 1;
   twoHand = false; // heavy weapon: the off hand reaches the fore-grip
   dead = false;
+  /** Face expression timers and accessory sway (alien skins, alien/alien.ts). */
+  hurtT = 0;
+  blinkT = 0;
+  sway = new Spring(13, 0.16);
+  /** Cosmetics (hat, face, back; render/alien/cosmetics.ts). Visual only: nothing in the sim reads them. */
+  look: Look | null = null;
+  cfx = new CosmeticFx();
+  /** false in the character builder preview: no HP bar, ammo dots or crown. */
+  showHud = true;
+  airUp = false;
+  map: MapData | null = null;
+  gunDir = 0;
+  private pumpT = 0;
+  private weaponPop: WeaponId = 'pistol';
+  private weaponPopT = 0;
+  private weaponText: Phaser.GameObjects.Text | null = null;
+  time = 0;
+  /** Fist swing: seconds since the 'punch' event (99 = none), its aim, and which hand throws it (alternates). */
+  punchAge = 99;
+  punchDir = 0;
+  punchHand: 0 | 1 = 0;
+  /** Wall-slide pose weight 0..1 (smoothed) and the side of the wall. */
+  wallK = 0;
+  wallSide = 1;
+  /** Drawn width factor of the alien body (1 / sqrt of the squash); read by alien/alien.ts. */
+  sx = 1;
+  /** Overrides the name tag (default: 'YOU' for player 0, the skin name for the bot). */
+  nameTag: string | null = null;
+  // HP bar state: the green fill is the real HP, the white chunk is the damage taken that drains after a hold.
+  private hpTrail = -1;
+  private hpFrac = 1;
+  private hpHold = 0;
+  private barKick = 0;
+  private crownT = 0;
+  private nameT: Phaser.GameObjects.Text | null = null;
+  private nameKey = '';
+  private nameW = 0;
+  // Squash transform of the drawn points (applied in draw, undone after it).
+  private xfOn = false;
+  private xfSx = 1;
+  private xfSy = 1;
+  private xfX = 0;
+  private xfY = 0;
+  private pivK = 1;
+  private landSq = 0;
+  private breathPh = Math.random() * 6.28;
+  private saved = new Float64Array(22);
+  private nextBlink = 2 + Math.random() * 2;
   private prevVx = 0;
+  private prevVy = 0;
   private accel = 0;
-  private map: MapData | null = null;
   private landT = 0;
   private landBend = 0;
   private needSnap = true;
-  private gunDir = 0;
-  private time = 0;
 
-  constructor(public color: number, public dark: number, x: number, y: number) {
-    const mk = (ox: number): Foot => ({ x: x + ox, y: y + 18, fromX: x, fromY: y, toX: x, toY: y, t: 1, planted: true });
-    this.feet = [mk(-5), mk(5)];
+  constructor(public color: number, public dark: number, x: number, y: number, skin: Skin | null = null) {
+    const mk = (ox: number): Foot => ({ x: x + ox, y: y + MOVE.hh, fromX: x, fromY: y, toX: x, toY: y, t: 1, planted: true });
+    this.feet = [mk(-7), mk(7)];
+    this.setSkin(skin);
+  }
+
+  /** Switches the look and the body plan; the rig is rebuilt and snapped on the next update. */
+  setSkin(skin: Skin | null): void {
+    this.skin = skin;
+    this.dim = skin ? ALIEN_DIM : DIM;
+    this.rig = new Rig(this.dim);
+    this.needSnap = true;
+    this.dead = false;
+  }
+
+  /** Sets the whole look: the body skin and the cosmetics. */
+  setLook(look: Look): void {
+    this.look = look;
+    const sk = skinById(look.skin) ?? null;
+    if (sk !== this.skin) this.setSkin(sk);
+    this.cfx.piece = null;
   }
 
   reset(x: number, y: number): void {
-    for (const [i, f] of this.feet.entries()) { f.x = x + (i ? 5 : -5); f.y = y + 18; f.t = 1; f.planted = true; }
+    this.cfx.reset();
+    for (const [i, f] of this.feet.entries()) { f.x = x + (i ? 7 : -7); f.y = y + MOVE.hh; f.t = 1; f.planted = true; }
     this.bend.x = this.bend.v = 0;
     this.kick.x = this.kick.v = 0;
+    this.flip.x = this.flip.v = 0;
     this.pushX.x = this.pushX.v = this.pushY.x = this.pushY.v = 0;
     this.flash = 0;
+    this.sq.x = this.sq.v = 0;
+    this.flinch.x = this.flinch.v = 0;
+    this.wallK = 0;
+    this.sx = 1;
+    this.xfOn = false;
+    this.hpTrail = -1;
+    this.hpHold = 0;
+    this.barKick = 0;
+    this.landSq = 0;
+    this.punchAge = 99;
+    this.pumpT = this.weaponPopT = 0;
+    this.weaponText?.setVisible(false);
     this.dead = false;
     this.needSnap = true;
     this.landT = 0;
     this.accel = 0;
     this.prevVx = 0;
+    this.prevVy = 0;
     this.rig.dead = false;
   }
 
   // ---- events ---------------------------------------------------------------------------------
 
+  /** Swing start ('punch' event): the fist shoots out along `dir`, the body leans into it. */
+  onPunch(dir = this.gunDir): void {
+    if (this.dead) return;
+    this.punchAge = 0;
+    this.punchDir = dir;
+    this.punchHand = this.punchHand === 0 ? 1 : 0;
+    const dx = Math.cos(dir);
+    const dy = Math.sin(dir);
+    const P = this.rig;
+    P.impulse(PT.CHEST, dx * 260, dy * 120);
+    P.impulse(PT.HEAD, dx * 200, dy * 80);
+    this.pushX.v += dx * 90;
+  }
+
   /** `recoil` is the 'shot' event field (px/s of kick); heavy weapons pass more. */
-  onShot(recoil = 160, aim = this.gunDir): void {
+  onPickup(kind: WeaponId): void {
+    this.weaponPop = kind;
+    this.weaponPopT = 0.8;
+  }
+
+  onShot(recoil = 160, aim = this.gunDir, kind: WeaponId = 'pistol'): void {
     if (this.dead) return;
     const dx = Math.cos(aim);
     const dy = Math.sin(aim);
-    const r = Math.max(60, recoil);
+    const r = Math.max(0, recoil);
+    if (kind === 'shotgun') {
+      this.pumpT = 0.15;
+      const pel = this.rig.pts[PT.PELVIS];
+      const spin = (Math.sign(dx) || this.face) * -10; // not in sources: chosen
+      for (const q of this.rig.pts) {
+        q.vx += -dx * r - spin * (q.y - pel.y);
+        q.vy += -dy * r + spin * (q.x - pel.x);
+      }
+    }
     this.kick.v += -r * 0.35; // hand snaps back, springs forward
-    this.kick.x = Math.min(8, this.kick.x + r * 0.03);
+    this.kick.x = Math.min(11, this.kick.x + r * 0.04);
+    this.flip.v += TUNE.flipKick * clamp(r / 160, 0, 2.4); // not in sources: chosen (small automatic kicks, readable heavy kick)
     const P = this.rig;
     P.impulse(PT.CHEST, -dx * r * TUNE.recoilChest, -dy * r * TUNE.recoilChest);
     P.impulse(PT.HEAD, -dx * r * TUNE.recoilHead, -dy * r * TUNE.recoilHead - r * 0.2);
@@ -107,6 +243,9 @@ export class FighterView {
     this.pushX.v += -dx * r * TUNE.recoilPush;
     this.pushY.v += -dy * r * TUNE.recoilPush * 0.5;
     this.bend.v += r * 0.012; // knees give a little
+    // The upper body rocks back against the shot, the whole body squishes a hair (Stick Fight revolver: 10-20 deg back lean).
+    this.flinch.v -= dx * clamp(r / 160, 0.7, 2) * 2.6;
+    this.sq.v -= clamp(r / 160, 0.7, 2) * 0.9;
   }
 
   /** Bullet hit: impulse on the body part nearest to (x, y), flinch, white flash. */
@@ -124,8 +263,14 @@ export class FighterView {
       R.impulse(PT.HAND_B, ux * 260, uy * 260);
       this.pushX.v += ux * 150;
       this.bend.v += 5;
+      // Flinch: the upper body whips along the hit, the body squashes against it (white flash below).
+      this.flinch.v += ux * TUNE.flinchKick;
+      this.sq.v -= 2.4 + Math.abs(uy) * 1.2;
     }
-    this.flash = 0.07;
+    this.flash = TUNE.hitFlash;
+    this.hurtT = 0.45;
+    this.barKick = 1;
+    this.hpHold = TUNE.hpHold;
   }
 
   /** Fallback when the caller has no hit position. */
@@ -137,26 +282,69 @@ export class FighterView {
     this.landBend = clamp(speed / 1500, 0.2, 0.6);
     this.landT = 0.17; // squash holds ~0.17 s, then recovers (research/09)
     this.bend.v += this.landBend * 14;
+    // Impact squash: instant on contact, held with the crouch, then it springs back past rest (small overshoot).
+    const a = clamp(speed / 1000 * TUNE.landSquash, 0.08, 0.3);
+    this.landSq = a * 0.6;
+    this.sq.x = Math.min(this.sq.x, -a);
+    this.sq.v = 0;
+    this.flinch.v += (Math.random() - 0.5) * 0.8;
   }
 
   onJump(): void {
-    // Stick Fight: no wind-up, the legs tuck at once (research/09 jump section).
+    // Stick Fight: no wind-up, the legs tuck at once (research/09 jump section). The body stretches up at take-off.
     this.bend.v += 7;
     this.landT = 0;
+    this.landSq = 0;
+    this.sq.x = Math.max(this.sq.x, 0);
+    this.sq.v += TUNE.jumpStretch;
   }
 
   /** Motors off; keeps the current pose and velocities, adds the killing hit's momentum. */
   die(vx: number, vy: number): void {
     if (this.dead) return;
     this.dead = true;
-    this.rig.kill(vx, vy);
+    // Fling: the body tumbles in the direction of the killing hit (spin ~ hit speed) and hops up a little so it
+    // clears the floor before the ragdoll settles. One white frame pair marks the kill (the hit flash already ran).
+    const sp = Math.hypot(vx, vy);
+    const dirX = Math.abs(vx) > 40 ? Math.sign(vx) : this.face * -1;
+    const spin = dirX * TUNE.deathSpin * clamp(sp / 700, 0.55, 1.5) * (0.85 + Math.random() * 0.3);
+    this.rig.kill(vx, vy - clamp(sp * 0.18, 120, 320), spin);
+    this.flash = TUNE.hitFlash * 1.5;
+    this.hpHold = TUNE.hpHold;
+    this.barKick = 1;
+    this.sq.x = this.sq.v = 0;
+    this.sx = 1;
+    // The hat leaves the head as its own small rigid piece (Stick Fight style).
+    const lh = this.cfx.lastHat;
+    if (this.look && this.look.hat !== 'none' && lh) {
+      const hd = this.rig.pts[PT.HEAD];
+      const pop = 300 + Math.random() * 140;
+      this.cfx.piece = {
+        x: lh.x, y: lh.y, vx: hd.vx + lh.ux * pop + (Math.random() - 0.5) * 140, vy: hd.vy + lh.uy * pop - 60,
+        a: Math.atan2(lh.ux, -lh.uy), av: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 9), id: this.look.hat, f: lh.f, k: lh.k, still: false, tint: this.look.tint?.hat ?? 0,
+      };
+    }
   }
 
-  /** Visual muzzle position (gun tip), for muzzle flash alignment. */
-  muzzle(): { x: number; y: number } {
+  /** Drawn gun angle: the aim, rotated up and back by the recoil flip. */
+  gunAng(): number { return this.gunDir - this.face * clamp(this.flip.x, -0.5, 2.2); }
+
+  private swordAngle(): number {
+    const t = this.punchAge;
+    const arc = t < 0.08 ? -0.95 * (1 - t / 0.08) : t < 0.18 ? Math.sin((t - 0.08) * Math.PI / 0.1) * 0.7 : 0;
+    return arc * this.face; // not in sources: chosen
+  }
+
+  /** Visual muzzle position (front end of the gun block), for muzzle flash alignment. */
+  muzzle(kind: WeaponId = 'pistol'): { x: number; y: number } {
     const h = this.rig.pts[PT.HAND_A];
-    const l = DIM.gun - 2;
-    return { x: h.x + Math.cos(this.gunDir) * l, y: h.y + Math.sin(this.gunDir) * l };
+    const l = WEAPON_ART[kind].tip;
+    const a = this.gunAng();
+    const x = h.x + Math.cos(a) * l;
+    const y = h.y + Math.sin(a) * l;
+    // The body is drawn squashed about (xfX, xfY): the flash must come out of the drawn barrel.
+    if (this.xfOn) return { x: this.xfX + (x - this.xfX) * this.xfSx, y: this.xfY + (y - this.xfY) * this.xfSy };
+    return { x, y };
   }
 
   // ---- simulation -----------------------------------------------------------------------------
@@ -164,9 +352,32 @@ export class FighterView {
   update(p: Player, map: MapData, dt: number): void {
     if (dt <= 0) return;
     this.time += dt;
+    this.punchAge += dt;
+    this.pumpT = Math.max(0, this.pumpT - dt);
+    this.weaponPopT = Math.max(0, this.weaponPopT - dt);
     this.map = map;
     this.flash = Math.max(0, this.flash - dt);
-    if (this.dead) { this.rig.step(map, dt); return; }
+    this.hurtT = Math.max(0, this.hurtT - dt);
+    this.blinkT = Math.max(0, this.blinkT - dt);
+    this.nextBlink -= dt;
+    // Blink: a short lid close; one in five is a double blink.
+    if (this.nextBlink <= 0) { this.blinkT = 0.09; this.nextBlink = Math.random() < 0.2 ? 0.22 : 2.2 + Math.random() * 2.8; }
+    this.crownT += dt;
+    this.barKick = Math.max(0, this.barKick - dt * 5);
+    // HP bar: the white chunk (damage taken) holds, then drains to the real value; healing / a new round snaps it.
+    const frac = clamp(p.hp / p.stats.maxHp, 0, 1);
+    if (this.hpTrail < 0 || frac > this.hpTrail) this.hpTrail = frac;
+    if (frac < this.hpFrac - 1e-4 && this.hpHold < TUNE.hpHold * 0.5) this.hpHold = TUNE.hpHold;
+    this.hpFrac = frac;
+    if (this.hpTrail > frac) {
+      if (this.hpHold > 0) this.hpHold -= dt;
+      else this.hpTrail = Math.max(frac, this.hpTrail - (TUNE.hpDrain + (this.hpTrail - frac) * 2) * dt);
+    }
+    const hd = this.rig.pts[PT.HEAD];
+    this.sway.step(clamp(-(hd.vx - (this.dead ? 0 : p.vx)) * 0.0035, -0.9, 0.9), dt);
+    this.airUp = !p.grounded && p.vy < -150;
+    this.cfx.step(dt, hd.vx - (this.dead ? 0 : p.vx), hd.vy - (this.dead ? 0 : p.vy), this.dead ? 0 : p.vx, this.dead ? 0 : p.vy, this.face, this.airUp || (!p.grounded && !this.dead));
+    if (this.dead) { this.xfOn = false; this.rig.step(map, dt); this.cfx.stepPiece(dt, (x, y) => solidAt(map, x, y)); return; }
 
     // Facing with hysteresis so the body does not flicker when aiming straight up or down.
     const c = Math.cos(p.aim);
@@ -174,7 +385,18 @@ export class FighterView {
     else if (c < -0.12) this.face = -1;
     this.gunDir = p.aim;
 
-    const a = (p.vx - this.prevVx) / dt;
+    // Alien: a sudden hitbox velocity change (jump, landing, edge bounce) carries the body with it.
+    // Without this the big helmet on its long neck lags ~25 px at take-off and the head flops sideways.
+    const dvx = p.vx - this.prevVx;
+    const dvy = p.vy - this.prevVy;
+    this.prevVy = p.vy;
+    if (this.skin && (Math.abs(dvx) > 300 || Math.abs(dvy) > 300)) {
+      for (const q of this.rig.pts) {
+        if (Math.abs(dvx) > 300) q.vx += dvx * 0.85;
+        if (Math.abs(dvy) > 300) q.vy += dvy * 0.85;
+      }
+    }
+    const a = dvx / dt;
     this.prevVx = p.vx;
     this.accel += (clamp(a, -9000, 9000) - this.accel) * (1 - Math.exp(-dt * 22));
 
@@ -187,18 +409,54 @@ export class FighterView {
     this.bend.step(bendT, dt);
     this.bend.x = clamp(this.bend.x, -0.2, 1.15);
     this.kick.step(0, dt);
+    this.flip.step(0, dt);
     this.pushX.step(0, dt);
     this.pushY.step(0, dt);
+    this.flinch.step(0, dt);
+    this.flinch.x = clamp(this.flinch.x, -0.6, 0.6);
 
+    // Squash / stretch target: held crouch after a landing, speed stretch in the air, breathing when idle.
+    let sqT: number;
+    if (!p.grounded) sqT = clamp(Math.abs(p.vy) / 1500, 0, 1) * 0.12;
+    else if (this.landT > 0) sqT = -this.landSq;
+    else sqT = moving ? 0 : Math.sin(this.time * 2.7 + this.breathPh) * 0.014;
+    this.sq.step(sqT, dt);
+    this.sq.x = clamp(this.sq.x, -0.34, 0.26);
+    // Wall slide: weight follows wall contact in the air (not while still rising fast off the wall).
+    const onWall = !p.grounded && p.wallDir !== 0 && p.vy > -260;
+    if (onWall) this.wallSide = p.wallDir;
+    this.wallK += ((onWall ? 1 : 0) - this.wallK) * (1 - Math.exp(-dt * 20));
+    // Transform of the drawn points: scale about the soles on the ground, about the hips in the air.
+    this.pivK += ((p.grounded ? 1 : 0) - this.pivK) * (1 - Math.exp(-dt * 24));
+    this.xfSy = 1 + this.sq.x;
+    this.xfSx = 1 - this.sq.x * 0.6;
+    this.sx = this.xfSx;
+    this.xfX = p.x;
+    this.xfY = p.y + p.hh * this.pivK;
+    this.xfOn = Math.abs(this.sq.x) > 0.004;
+
+    if (this.pumpT > 0 && p.lockT > 0 && !this.needSnap) {
+      this.xfOn = false;
+      for (const q of this.rig.pts) { q.k = q.c = 0; q.g = MOVE.gravity; }
+      const a = this.anchor(p);
+      this.rig.step(map, dt, { x: a.x, y: a.y, maxDrift: TUNE.maxDrift });
+      return;
+    }
     this.updateFeet(p, map, dt);
     this.setTargets(p);
     const anchor = this.anchor(p);
-    if (this.needSnap) { this.rig.snap(); this.needSnap = false; return; }
+    if (this.needSnap) {
+      // Targets of child points depend on the parent's current position: settle the chain first (no pop at spawn).
+      for (let i = 0; i < 3; i++) { this.rig.snap(); this.setTargets(p); }
+      this.rig.snap();
+      this.needSnap = false;
+      return;
+    }
     this.rig.step(map, dt, { x: anchor.x, y: anchor.y, maxDrift: TUNE.maxDrift });
   }
 
   private hipH(): number {
-    return LEG * TUNE.hipFactor * (1 - clamp(this.bend.x, -0.2, 1.15) * TUNE.bendToHip);
+    return legOf(this.dim) * TUNE.hipFactor * (1 - clamp(this.bend.x, -0.2, 1.15) * TUNE.bendToHip);
   }
 
   private anchor(p: Player): { x: number; y: number } {
@@ -206,15 +464,23 @@ export class FighterView {
   }
 
   private updateFeet(p: Player, map: MapData, dt: number): void {
-    const spread = 4.5 + clamp(this.bend.x, 0, 1) * 3;
+    const spread = 6 + clamp(this.bend.x, 0, 1) * 4;
     if (!p.grounded) {
       for (let i = 0; i < 2; i++) {
         const f = this.feet[i];
         const side = i === 0 ? -1 : 1;
         const front = side === this.face; // rising: front knee up, back leg trails; falling: legs reach down
         const rise = p.vy < 0;
-        f.x = p.x + (rise ? (front ? this.face * 5 : -this.face * 9) : side * 4) - p.vx * 0.01;
-        f.y = p.y + p.hh - (rise && front ? 7 : 0);
+        f.x = p.x + (rise ? (front ? this.face * 7 : -this.face * 12) : side * 6) - p.vx * 0.012;
+        f.y = p.y + p.hh - (rise && front ? 10 : 0);
+        if (this.wallK > 0.01) {
+          // Wall slide: both soles press the wall, one a little higher with the knee out (ROUNDS blob hugging the wall).
+          const wd = this.wallSide;
+          const wx = p.x + wd * (MOVE.hw + 1);
+          const wy = p.y + p.hh - (i === 0 ? 2 : 15);
+          f.x += (wx - f.x) * this.wallK;
+          f.y += (wy - f.y) * this.wallK;
+        }
         f.planted = false;
         f.t = 1;
       }
@@ -232,6 +498,8 @@ export class FighterView {
       }
       if (f.t < 1) {
         f.t = Math.min(1, f.t + dt / TUNE.stepTime);
+        // The sole lands: the hips dip (run bob, Stick Fight +-3 px at one stride per 0.175 s).
+        if (f.t >= 1) this.pushY.v += TUNE.bobKick * clamp(Math.abs(p.vx) / 260, 0.3, 1);
         const e = f.t;
         f.x = f.fromX + (f.toX - f.fromX) * e;
         f.y = f.fromY + (f.toY - f.fromY) * e - Math.sin(Math.PI * e) * TUNE.stepLift * clamp(Math.abs(p.vx) / 260, 0.35, 1);
@@ -262,8 +530,6 @@ export class FighterView {
   private setTargets(p: Player): void {
     const P = this.rig.pts;
     const f = this.face;
-    const ca = Math.cos(p.aim);
-    const sa = Math.sin(p.aim);
     const an = this.anchor(p);
     const bend = clamp(this.bend.x, -0.2, 1.15);
     const crouch = clamp(bend, 0, 1);
@@ -273,62 +539,148 @@ export class FighterView {
       q.tvx = p.vx; q.tvy = p.vy;
     };
     // Lean follows speed and acceleration (a stop leans back), crouch hunches forward.
-    const lean = clamp(p.vx * TUNE.runLean + this.accel * TUNE.accLean + f * (0.06 + 0.6 * crouch) + (p.grounded ? 0 : p.vy * 0.00006 * f), -TUNE.maxLean, TUNE.maxLean);
+    // Alien bean body: the air tuck does not hunch it forward (it read as a dive); the ground crouch still does.
+    const hunch = this.skin && !p.grounded ? 0.12 : 0.6;
+    // Flinch lean (hits, shots) adds on top; against a wall the body leans away from it.
+    const lean = clamp(p.vx * TUNE.runLean + this.accel * TUNE.accLean + f * (0.06 + hunch * crouch) + (p.grounded ? 0 : p.vy * 0.00006 * f) + this.flinch.x - this.wallSide * 0.2 * this.wallK, -TUNE.maxLean - 0.2, TUNE.maxLean + 0.2);
     const pel = P[PT.PELVIS];
-    const breathe = 1 + 0.025 * Math.sin(this.time * 2.4);
+    const breathe = 1 + 0.035 * Math.sin(this.time * 2.7 + this.breathPh) * (moving(p) ? 0.3 : 1);
     set(PT.PELVIS, an.x, an.y, 46, 0.85);
-    const cx = pel.x + Math.sin(lean) * DIM.torso * breathe;
-    const cy = pel.y - Math.cos(lean) * DIM.torso * breathe;
+    const D = this.dim;
+    const ARM = armOf(D);
+    const cx = pel.x + Math.sin(lean) * D.torso * breathe;
+    const cy = pel.y - Math.cos(lean) * D.torso * breathe;
     set(PT.CHEST, cx, cy, 30, 0.5);
     const ch = P[PT.CHEST];
     const headAng = lean * 0.55 + f * 0.2 + (p.grounded ? 0 : (p.vy < 0 ? -0.05 : 0.1) * f);
-    set(PT.HEAD, ch.x + Math.sin(headAng) * DIM.neck, ch.y - Math.cos(headAng) * DIM.neck, 22, 0.3);
+    // The alien head is a big helmet on a long lever (neck 18.5): a stiffer, better damped spring keeps it from flopping.
+    set(PT.HEAD, ch.x + Math.sin(headAng) * D.neck, ch.y - Math.cos(headAng) * D.neck, this.skin ? 34 : 22, this.skin ? 0.55 : 0.3);
 
+    if (!p.weapon) {
+      this.setFistTargets(set, ch, f, ARM, crouch);
+      this.setLegTargets(p.grounded, set, pel, f);
+      return;
+    }
+    const heavy = this.twoHand || p.weapon === 'minigun' || p.weapon === 'shotgun' || p.weapon === 'sniper' || p.weapon === 'rocket';
+    const swing = p.weapon === 'sword' ? this.swordAngle() : 0;
     // Gun arm: hand on the aim ray; heavy weapon pulls the grip hand back and the off hand to the fore-grip.
-    const reach = (this.twoHand ? 10 : ARM * 0.9) - this.kick.x;
-    set(PT.HAND_A, ch.x + ca * reach, ch.y + sa * reach, 36, 0.55);
+    const reach = (heavy ? 14 : ARM * 0.9) - this.kick.x;
+    const ga = this.gunAng() + swing;
+    set(PT.HAND_A, ch.x + Math.cos(ga) * reach, ch.y + Math.sin(ga) * reach, 36, 0.55);
     const ha = P[PT.HAND_A];
-    const eA = ik2(ch.x, ch.y, ha.x, ha.y, DIM.upper, DIM.lower, f as 1 | -1);
+    const eA = ik2(ch.x, ch.y, ha.x, ha.y, D.upper, D.lower, f as 1 | -1);
     set(PT.ELB_A, eA.x, eA.y, 26, 0.5);
 
     // Off arm: swings against the legs while running, raised in the air, fore-grip with two hands.
     const fL = this.feet[0];
     const fR = this.feet[1];
     let bx: number; let by: number;
-    if (this.twoHand) {
+    if (heavy) {
       const r2 = ARM * 0.95 - this.kick.x * 0.7;
-      bx = ch.x + ca * r2; by = ch.y + sa * r2 + 1.5;
+      bx = ch.x + Math.cos(ga) * r2; by = ch.y + Math.sin(ga) * r2 + 1.5;
     } else {
       let ang: number; // from straight down, + toward +x
       if (!p.grounded) ang = -f * (p.vy < 0 ? 2.5 : 1.9);
       else ang = clamp((fL.x - fR.x) * 0.06, -1.1, 1.1) * (moving(p) ? 1 : 0.2) - f * (0.12 + 0.5 * crouch) + Math.sin(this.time * 1.7) * 0.05;
       const len = ARM * 0.93;
       bx = ch.x + Math.sin(ang) * len; by = ch.y + Math.cos(ang) * len;
+      if (this.wallK > 0.01) { // wall slide: the free hand reaches up the wall
+        bx += (ch.x + this.wallSide * len * 0.5 - bx) * this.wallK;
+        by += (ch.y - len * 0.85 - by) * this.wallK;
+      }
     }
     set(PT.HAND_B, bx, by, 24, 0.35);
     const hb = P[PT.HAND_B];
-    const eB = ik2(ch.x, ch.y, hb.x, hb.y, DIM.upper, DIM.lower, f as 1 | -1);
+    const eB = ik2(ch.x, ch.y, hb.x, hb.y, D.upper, D.lower, f as 1 | -1);
     set(PT.ELB_B, eB.x, eB.y, 22, 0.45);
 
+    this.setLegTargets(p.grounded, set, pel, f);
+  }
+
+  /** Unarmed arms: both fists in a boxing guard; a swing throws one fist along the aim and pulls it back. */
+  private setFistTargets(set: (i: number, tx: number, ty: number, w: number, z: number) => void, ch: { x: number; y: number }, f: number, ARM: number, crouch: number): void {
+    const P = this.rig.pts;
+    const D = this.dim;
+    const age = this.punchAge;
+    const out = age < 0.08 ? age / 0.08 : Math.max(0, 1 - (age - 0.08) / 0.24); // 0 guard .. 1 arm straight
+    const bob = Math.sin(this.time * 5) * 1.5;
+    for (const h of [0, 1] as const) {
+      const hand = h === 0 ? PT.HAND_A : PT.HAND_B;
+      const elb = h === 0 ? PT.ELB_A : PT.ELB_B;
+      // Guard: front fist up by the chin, rear fist lower; the hunch of a crouch pulls them in.
+      const gx = ch.x + f * ARM * (h === 0 ? 0.62 : 0.42);
+      const gy = ch.y + ARM * ((h === 0 ? 0.0 : 0.22) + 0.18 * crouch) + bob * (h === 0 ? 1 : -1);
+      let tx = gx;
+      let ty = gy;
+      let w = 30;
+      if (h === 1 && this.wallK > 0.01) { // wall slide: the rear fist reaches up the wall
+        tx += (ch.x + this.wallSide * ARM * 0.5 - tx) * this.wallK;
+        ty += (ch.y - ARM * 0.85 - ty) * this.wallK;
+      }
+      if (this.punchHand === h && out > 0 && !this.dead) {
+        const l = ARM * 0.98 * out;
+        const ex = ch.x + Math.cos(this.punchDir) * l;
+        const ey = ch.y + Math.sin(this.punchDir) * l;
+        tx = gx + (ex - gx) * out;
+        ty = gy + (ey - gy) * out;
+        w = 60;
+      }
+      set(hand, tx, ty, w, 0.6);
+      const q = P[hand];
+      const e = ik2(ch.x, ch.y, q.x, q.y, D.upper, D.lower, f as 1 | -1);
+      set(elb, e.x, e.y, 26, 0.5);
+    }
+  }
+
+  private setLegTargets(grounded: boolean, set: (i: number, tx: number, ty: number, w: number, z: number) => void, pel: { x: number; y: number }, f: number): void {
+    const P = this.rig.pts;
+    const D = this.dim;
+    const fL = this.feet[0];
+    const fR = this.feet[1];
     // Legs: feet follow the gait targets, knees follow IK from the real hip and foot.
     const fl = P[PT.FOOT_L];
     const fr = P[PT.FOOT_R];
-    const planted = p.grounded;
+    const planted = grounded;
     set(PT.FOOT_L, fL.x, fL.y, planted ? 52 : 26, planted ? 0.8 : 0.4);
     set(PT.FOOT_R, fR.x, fR.y, planted ? 52 : 26, planted ? 0.8 : 0.4);
-    const kL = ik2(pel.x, pel.y, fl.x, fl.y, DIM.thigh, DIM.shin, (f === 1 ? -1 : 1));
-    const kR = ik2(pel.x, pel.y, fr.x, fr.y, DIM.thigh, DIM.shin, (f === 1 ? -1 : 1));
+    const kb = (f === 1 ? -1 : 1) as 1 | -1;
+    const kL = ik2(pel.x, pel.y, fl.x, fl.y, D.thigh, D.shin, kb);
     set(PT.KNEE_L, kL.x, kL.y, 28, 0.5);
+    const kR = ik2(pel.x, pel.y, fr.x, fr.y, D.thigh, D.shin, kb);
     set(PT.KNEE_R, kR.x, kR.y, 28, 0.5);
   }
 
   // ---- drawing --------------------------------------------------------------------------------
 
-  draw(g: Phaser.GameObjects.Graphics, p: Player, time: number): void {
+  /**
+   * `leader`: this player has more round wins (gold crown, research/08 item 12).
+   * Look: Stick Fight strokes (research/08 1.1-1.3); HP bar, ammo dots from ROUNDS (items 7, 13).
+   */
+  draw(g: Phaser.GameObjects.Graphics, p: Player, time: number, leader = false): void {
+    // Squash / stretch: the rig points are scaled about the pivot for the duration of the draw, then restored
+    // (zero allocation; the rig itself and the sim never see the transform).
+    const on = this.xfOn && !this.dead;
+    const P = this.rig.pts;
+    const S = this.saved;
+    if (on) {
+      const sx = this.xfSx; const sy = this.xfSy; const ox = this.xfX; const oy = this.xfY;
+      for (let i = 0; i < P.length; i++) {
+        const q = P[i];
+        S[i * 2] = q.x; S[i * 2 + 1] = q.y;
+        q.x = ox + (q.x - ox) * sx;
+        q.y = oy + (q.y - oy) * sy;
+      }
+    }
+    if (this.dead) this.hideName();
+    this.drawBody(g, p, time, leader);
+    this.weaponText = drawWeaponPop(g, p, this.weaponPop, this.weaponPopT, this.weaponText);
+    if (on) for (let i = 0; i < P.length; i++) { P[i].x = S[i * 2]; P[i].y = S[i * 2 + 1]; }
+  }
+
+  private drawBody(g: Phaser.GameObjects.Graphics, p: Player, time: number, leader: boolean): void {
     const P = this.rig.pts;
     const white = this.flash > 0;
     const col = white ? 0xffffff : this.color;
-    const gunCol = white ? 0xffffff : 0xcfd3e4;
     const w = DIM.line;
 
     const poly = (...idx: number[]) => {
@@ -341,57 +693,191 @@ export class FighterView {
       for (const i of idx) g.fillCircle(P[i].x, P[i].y, w / 2);
     };
 
-    // Block shield ring (anchored to the hitbox, not the wobbling body)
+    // Block shield ring (anchored to the hitbox, not the wobbling body); sized to cover the 64 px body.
     if (!this.dead && p.blockT > 0) {
       const a = p.blockT / BLOCK.duration;
+      const r = MOVE.hh + 8 + (1 - a) * 12;
       g.lineStyle(4, 0xffffff, 0.9 * a);
-      g.strokeCircle(p.x, p.y, 28 + (1 - a) * 10);
+      g.strokeCircle(p.x, p.y, r);
       g.fillStyle(0xffffff, 0.12 * a);
-      g.fillCircle(p.x, p.y, 28 + (1 - a) * 10);
+      g.fillCircle(p.x, p.y, r);
     }
 
-    poly(PT.PELVIS, PT.KNEE_L, PT.FOOT_L);
-    poly(PT.PELVIS, PT.KNEE_R, PT.FOOT_R);
-    poly(PT.PELVIS, PT.CHEST);
-    poly(PT.CHEST, PT.ELB_B, PT.HAND_B);
-    // Neck + head
-    poly(PT.CHEST, PT.HEAD);
-    g.fillStyle(col, 1);
-    g.fillCircle(P[PT.HEAD].x, P[PT.HEAD].y, DIM.head);
-    // Gun arm and gun on top
-    poly(PT.CHEST, PT.ELB_A, PT.HAND_A);
-    const h = P[PT.HAND_A];
-    const ang = this.dead ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x) : this.gunDir;
-    const gx = Math.cos(ang);
-    const gy = Math.sin(ang);
-    let gl = DIM.gun;
-    if (this.dead && this.map) while (gl > 3 && solidAt(this.map, h.x + gx * gl, h.y + gy * gl)) gl -= 2; // dropped gun stays out of the floor
-    g.lineStyle(5, gunCol, 1);
-    g.lineBetween(h.x - gx * 3, h.y - gy * 3, h.x + gx * gl, h.y + gy * gl);
-    const side = Math.cos(ang) >= 0 ? 1 : -1; // grip hangs below the barrel
-    g.lineStyle(3, gunCol, 1);
-    g.lineBetween(h.x - gx, h.y - gy, h.x - gx * 2 - gy * side * 5, h.y - gy * 2 + gx * side * 5);
-    if (this.dead) return;
-    // Ammo pips above the head, reload arc while reloading (anchored to the hitbox)
-    const ammo = p.ammo;
-    const max = p.stats.ammo;
-    const py = p.y - p.hh - 22;
-    const px0 = p.x;
-    if (p.reloadT > 0) {
-      const t = 1 - p.reloadT / (1.6 * p.stats.reloadMul);
-      g.lineStyle(3, 0xffffff, 0.8);
-      g.beginPath();
-      g.arc(px0, py, 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(1, t)));
-      g.strokePath();
-    } else {
-      for (let i = 0; i < max; i++) {
-        const px = px0 + (i - (max - 1) / 2) * 8;
-        g.fillStyle(0xffffff, i < ammo ? 0.95 : 0.18);
-        g.fillCircle(px, py, 2.6);
-      }
+    if (this.skin) drawAlienBack(g, this, this.skin);
+    else {
+      poly(PT.PELVIS, PT.KNEE_L, PT.FOOT_L);
+      poly(PT.PELVIS, PT.KNEE_R, PT.FOOT_R);
+      poly(PT.PELVIS, PT.CHEST);
+      poly(PT.CHEST, PT.ELB_B, PT.HAND_B);
+      // Neck + head
+      poly(PT.CHEST, PT.HEAD);
+      g.fillStyle(col, 1);
+      g.fillCircle(P[PT.HEAD].x, P[PT.HEAD].y, DIM.head);
+      // Gun arm, then the gun block over the hand (the hand sits inside the block, no hand disc).
+      poly(PT.CHEST, PT.ELB_A, PT.HAND_A);
     }
+    const h = P[PT.HAND_A];
+    if (!p.weapon) {
+      // Fists: a round hand on each arm end, no gun.
+      const fr = DIM.line * 0.62;
+      g.fillStyle(this.skin ? (white ? 0xffffff : this.skin.body) : col, 1);
+      g.fillCircle(h.x, h.y, fr);
+      g.fillCircle(P[PT.HAND_B].x, P[PT.HAND_B].y, fr);
+      if (this.skin) drawAlienFront(g, this, this.skin);
+      if (this.dead) {
+        if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false));
+        return;
+      }
+      this.drawBars(g, p, leader, false);
+      return;
+    }
+    const limp = this.dead || (this.pumpT > 0 && p.lockT > 0);
+    const ang = limp ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x)
+      : this.gunAng() + (p.weapon === 'sword' ? this.swordAngle() : 0);
+    drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white);
+    if (p.weapon === 'sniper' && p.alive && this.map) {
+      const tip = WEAPON_ART.sniper.tip;
+      drawSight(g, this.map, h.x + Math.cos(ang) * tip, h.y + Math.sin(ang) * tip, p.aim);
+    }
+    if (this.skin) drawAlienFront(g, this, this.skin); // alien hand wraps the grip
+    if (this.dead) {
+      if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false));
+      return;
+    }
+    this.drawBars(g, p, leader, true);
     void time;
   }
+
+  /** Crown, HP bar and (with a gun) ammo dots. */
+  private drawBars(g: Phaser.GameObjects.Graphics, p: Player, leader: boolean, armed: boolean): void {
+    const P = this.rig.pts;
+    const h = P[PT.HAND_A];
+    if (!this.showHud) { this.hideName(); return; }
+
+    // ROUNDS HP bar above the head: lime fill, dark olive rim, shrinks from the right. Damage shows as a white
+    // chunk that holds for a moment, then drains to the green edge; a hit makes the bar pop and shake for a few frames.
+    const bw = 48;
+    const bh0 = 5;
+    const kick = this.barKick;
+    const bh = bh0 + kick * 1.5;
+    const bx = p.x - bw / 2 + (kick > 0.3 ? Math.sin(this.time * 90) * 1.4 * kick : 0);
+    const by = p.y - p.hh - 12 - bh0 - kick * 1.5;
+    const frac = Math.max(0, Math.min(1, p.hp / p.stats.maxHp));
+    const trail = Math.max(frac, this.hpTrail);
+    g.fillStyle(0x33490b, 1);
+    g.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
+    g.fillStyle(0x182204, 1); // empty track
+    g.fillRect(bx, by, bw, bh);
+    if (trail > frac) {
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(bx + bw * frac, by, bw * (trail - frac), bh);
+    }
+    g.fillStyle(kick > 0.6 ? 0xe9ff9a : 0x9fca21, 1);
+    g.fillRect(bx, by, bw * frac, bh);
+    if (frac > 0) { // soft top highlight on the fill
+      g.fillStyle(0xd2ee6c, 0.5);
+      g.fillRect(bx, by, bw * frac, bh * 0.38);
+    }
+
+    // Name tag above the bar (ROUNDS: white small caps), the gold crown of the round leader beside it.
+    this.drawTag(g, p, p.x, by - 9, leader);
+
+    if (!armed || !p.weapon) return;
+    const max = magazine(p.weapon, p.stats);
+    const cx0 = h.x;
+    // Alien helmets sit right above the gun hand: keep their ammo clear of the face.
+    const cy0 = this.skin ? Math.min(h.y - 14, P[PT.HEAD].y - this.dim.head - 5) : h.y - 14;
+    const loaded = p.reloadT > 0 ? Math.floor((1 - p.reloadT / (GUN.reload * p.stats.reloadMul)) * max) : p.ammo;
+    const color = WEAPON_ART[p.weapon].color;
+    if (max > 8) {
+      const w = 38; // not in sources: chosen (high-capacity magazines use one compact bar)
+      g.fillStyle(0x211825, 0.9); g.fillRect(cx0 - w / 2, cy0 - 3, w, 5);
+      g.fillStyle(color, 1); g.fillRect(cx0 - w / 2 + 1, cy0 - 2, (w - 2) * loaded / max, 3);
+      return;
+    }
+    for (let i = 0; i < max; i++) {
+      const o = (i - (max - 1) / 2) * 8;
+      g.fillStyle(color, i < loaded ? 1 : 0.25);
+      g.fillCircle(cx0 + o, cy0, 2);
+    }
+  }
+
+  // ---- name tag + crown -------------------------------------------------------------------------
+
+  private nameString(p: Player): string {
+    if (this.nameTag) return this.nameTag;
+    if (p.id === 0) return 'YOU';
+    return this.skin ? this.skin.name.toUpperCase() : 'BOT';
+  }
+
+  private hideName(): void {
+    if (this.nameT && this.nameT.visible) this.nameT.setVisible(false);
+  }
+
+  /**
+   * Name in the fighter's colour with a dark outline (Stick Fight S13 / ROUNDS R6), one pooled Text per fighter that
+   * only re-renders when the string or colour changes. The leader's gold crown sits beside it (small, bobbing,
+   * with a glint every few seconds) instead of on the head, where hats and the helmet would cover it.
+   */
+  private drawTag(g: Phaser.GameObjects.Graphics, p: Player, cx: number, cy: number, leader: boolean): void {
+    const sc = g.scene;
+    let t = this.nameT;
+    if (!t || !t.active || t.scene !== sc) {
+      t = sc.add.text(0, 0, '', { fontFamily: 'Rubik, system-ui, sans-serif', fontSize: '12px', fontStyle: '800', color: '#ffffff', stroke: '#0a1020', strokeThickness: 3 });
+      t.setOrigin(0.5, 0.5).setResolution(3);
+      sc.children.moveAbove(t, g);
+      this.nameT = t;
+      this.nameKey = '';
+      if (typeof document !== 'undefined' && document.fonts) void document.fonts.load('800 12px Rubik').then(() => { this.nameKey = ''; });
+    }
+    const str = this.nameString(p);
+    const key = str + this.color;
+    if (key !== this.nameKey) {
+      this.nameKey = key;
+      t.setText(str);
+      t.setColor('#' + mixHex(this.color, 0xffffff, 0.45).toString(16).padStart(6, '0'));
+      this.nameW = t.width;
+    }
+    const cw = leader ? 14 : 0; // crown cell width incl. gap
+    const total = this.nameW + cw;
+    const tx = cx - total / 2 + cw + this.nameW / 2;
+    t.setPosition(tx, cy + g.y);
+    t.setAlpha(g.alpha);
+    t.setVisible(g.visible);
+    if (!leader) return;
+
+    // Crown (gold #f8c828): band, three points with round tips, a red gem, darker underside; bobs and glints.
+    const kx = cx - total / 2 + 5.5;
+    const ky = cy + 5 + Math.sin(this.crownT * 3.2) * 0.8;
+    g.fillStyle(0x7a5410, 0.55); // underside shadow
+    g.fillRect(kx - 5.5, ky - 0.5, 11, 1.5);
+    g.fillStyle(0xf8c828, 1);
+    g.fillRect(kx - 5.5, ky - 3.5, 11, 3.5);
+    g.fillTriangle(kx - 5.5, ky - 3.5, kx - 2, ky - 3.5, kx - 5.5, ky - 9);
+    g.fillTriangle(kx - 2.6, ky - 3.5, kx + 2.6, ky - 3.5, kx, ky - 10);
+    g.fillTriangle(kx + 2, ky - 3.5, kx + 5.5, ky - 3.5, kx + 5.5, ky - 9);
+    g.fillStyle(0xffe680, 1);
+    g.fillCircle(kx - 5.5, ky - 9, 1.1);
+    g.fillCircle(kx, ky - 10, 1.2);
+    g.fillCircle(kx + 5.5, ky - 9, 1.1);
+    g.fillStyle(0xd0342c, 1);
+    g.fillCircle(kx, ky - 1.8, 1.1);
+    const gl = (this.crownT % 3.1) / 0.3; // 0..1 during the first 0.3 s of every 3.1 s
+    if (gl < 1) {
+      const r = Math.sin(gl * Math.PI) * 3.2;
+      g.fillStyle(0xffffff, 0.95);
+      g.fillTriangle(kx + 2 - r, ky - 6, kx + 2 + r, ky - 6, kx + 2, ky - 6 - r * 1.3);
+      g.fillTriangle(kx + 2 - r, ky - 6, kx + 2 + r, ky - 6, kx + 2, ky - 6 + r * 1.3);
+    }
+  }
+}
+
+/** Linear mix of two 0xRRGGBB colours without allocation (t = 0 -> a, 1 -> b). */
+function mixHex(a: number, b: number, t: number): number {
+  const r = ((a >> 16) & 255) + ((((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+  const g = ((a >> 8) & 255) + ((((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+  const bl = (a & 255) + (((b & 255) - (a & 255)) * t);
+  return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
 }
 
 function moving(p: Player): boolean {

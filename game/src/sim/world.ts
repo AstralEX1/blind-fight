@@ -1,6 +1,12 @@
-import { BLOCK, DT, EDGE, GUN, MOVE, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
+import { BLOCK, DT, EDGE, GUN, ITEM, MECH, MOVE, PUNCH, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
 import { COLS, ROWS, TILE } from './constants';
-import { MapData, solidAt } from './map';
+import { K, MapData, cloneMap, kindAt, lineOfSight, solidAt } from './map';
+import { hopDistances, standable } from './nav';
+import { Body, BodyKind, HazardSrc, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, nested, playerHazards, punchBody, pushBody, stepProps } from './props';
+import { PROP } from './constants';
+import { fieldsPre, gatePlayer, stepFields } from './fields';
+import { WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
+import { bladeMeets, fireWeapon, projectileBlast, rollWeapon, shoulderY, stepGrenade, tossWeapon } from './weapons';
 
 export interface PlayerInput {
   /** -1..1 horizontal move */
@@ -49,10 +55,39 @@ export interface Player {
   blockT: number;
   blockCd: number;
   alive: boolean;
+  /** Soft platforms are ignored while > 0 (Down pressed on a soft platform). */
+  dropT: number;
+  /** Launched by a spring: the jump-cut does not apply until the fall starts. */
+  launched: boolean;
+  /** Null at spawn: fire input punches instead of shooting. */
+  weapon: WeaponId | null;
+  prevFire: boolean;
+  pickupFire: boolean;
+  spinT: number;
+  /** Seconds until the punch lands (0 = no swing in progress). */
+  punchT: number;
+  /** Aim of the swing in progress. */
+  punchDir: number;
+}
+
+/** A gun lying on the floor or falling toward it. */
+export interface GunItem {
+  id: number;
+  kind: WeaponId;
+  x: number;
+  y: number;
+  vy: number;
+  landed: boolean;
+  expiresAt: number;
 }
 
 export interface Bullet {
   id: number;
+  shotId?: number;
+  blockCredit?: number;
+  kind: ProjectileKind;
+  weapon: WeaponId;
+  gravity: number;
   owner: 0 | 1;
   x: number;
   y: number;
@@ -66,7 +101,8 @@ export interface Bullet {
 }
 
 export type SimEvent =
-  | { t: 'shot'; p: 0 | 1; x: number; y: number; a: number; recoil: number }
+  | { t: 'shot'; p: 0 | 1; x: number; y: number; a: number; recoil: number; weapon: WeaponId }
+  | { t: 'throw'; p: 0 | 1; x: number; y: number; a: number; weapon: WeaponId }
   | { t: 'hit'; p: 0 | 1; by: 0 | 1; x: number; y: number; vx: number; vy: number; dmg: number }
   | { t: 'bounce'; x: number; y: number; nx: number; ny: number; owner: 0 | 1 }
   | { t: 'impact'; x: number; y: number; nx: number; ny: number; owner: 0 | 1 }
@@ -79,16 +115,58 @@ export type SimEvent =
   | { t: 'reflect'; p: 0 | 1; x: number; y: number }
   | { t: 'edge'; p: 0 | 1; side: EdgeSide; x: number; y: number; dmg: number }
   | { t: 'edgeBounce'; p: 0 | 1; side: EdgeSide; x: number; y: number }
-  | { t: 'empty'; p: 0 | 1 };
+  /** A map cell changed: a crate cracked or broke, or a phase block switched. */
+  | { t: 'tile'; c: number; r: number; k: number; solid: boolean; hp: number }
+  | { t: 'spring'; p: 0 | 1; x: number; y: number }
+  | { t: 'hazard'; p: 0 | 1; x: number; y: number; dmg: number; blocked: boolean; src?: HazardSrc }
+  /** A loose or moving body: punched, bumped, landed hard, broke, was cut, burned or fell out of the world. */
+  | { t: 'body'; id: number; kind: BodyKind; x: number; y: number; what: 'punch' | 'bump' | 'land' | 'break' | 'cut' | 'burn' | 'out'; speed: number }
+  /** A barrel was lit (blast after PROP.fuse s). */
+  | { t: 'fuse'; id: number; x: number; y: number }
+  | { t: 'explode'; x: number; y: number; r: number }
+  /** A laser beam switched on (i = index in w.props.lasers). */
+  | { t: 'laser'; i: number; x: number; y: number; on: boolean }
+  | { t: 'empty'; p: 0 | 1 }
+  /** Swing start (dir = radians). */
+  | { t: 'punch'; p: 0 | 1; x: number; y: number; dir: number; weapon: 'sword' | null }
+  /** A punch landed (p = victim). */
+  | { t: 'punchHit'; p: 0 | 1; by: 0 | 1; x: number; y: number; vx: number; vy: number; dmg: number }
+  | { t: 'gunSpawn'; id: number; x: number; y: number }
+  | { t: 'gunExpire'; x: number; y: number; weapon: WeaponId }
+  | { t: 'pickup'; p: 0 | 1; x: number; y: number; weapon: WeaponId }
+  /** Field mechanics (sim/fields.ts): who = fighter 0/1, -1 bullet, -2 gun went through a gate; -3 a black hole ate a bullet. */
+  | { t: 'gate'; who: number; x: number; y: number; x2: number; y2: number };
 
 export type EdgeSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface World {
+  /** Per-fight copy of the arena (own `solid` array: crates break, phase blocks switch). */
   map: MapData;
   players: [Player, Player];
   bullets: Bullet[];
   nextBulletId: number;
   time: number;
+  /** Hit points of crate cells (index = r * COLS + c). */
+  crateHp: Uint8Array;
+  /** Indices of phase cells (red and green). */
+  phaseCells: number[];
+  /** Active phase set: 0 red, 1 green. */
+  phase: 0 | 1;
+  /** Top of the damaging bottom zone: WORLD_H, or the rising lava surface. */
+  lavaY: number;
+  /** Gun items (falling or on the floor). */
+  guns: GunItem[];
+  nextGunId: number;
+  /** Time of the next gun drop. */
+  nextGunT: number;
+  /** Seeded stream for drops (mulberry32 state), so a round is reproducible from its seed. */
+  rngState: number;
+  shotRngState: number;
+  pickupRngState: number;
+  /** Hop distances from both spawns, filled at the first drop. */
+  reach: [Int16Array, Int16Array] | null;
+  /** Loose bodies, moving parts and hazards (sim/props.ts). */
+  props: PropState;
 }
 
 export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseStats()): Player {
@@ -101,11 +179,20 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     ammo: stats.ammo, reloadT: 0, cooldown: 0, sinceShot: 99,
     lockT: 0, blockT: 0, blockCd: 0,
     alive: true,
+    dropT: 0, launched: false,
+    weapon: null, prevFire: false, pickupFire: false, spinT: 0, punchT: 0, punchDir: 0,
   };
 }
 
-export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
-  return {
+export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1): World {
+  const map = cloneMap(template);
+  const crateHp = new Uint8Array(COLS * ROWS);
+  const phaseCells: number[] = [];
+  for (let i = 0; i < map.kind.length; i++) {
+    if (map.kind[i] === K.CRATE) crateHp[i] = MECH.crateHp;
+    if (map.kind[i] === K.PHASE_R || map.kind[i] === K.PHASE_G) phaseCells.push(i);
+  }
+  const w: World = {
     map,
     players: [
       makePlayer(0, map.spawns[0].x, spawnY(map.spawns[0].y), stats[0]),
@@ -114,7 +201,21 @@ export function makeWorld(map: MapData, stats: [Stats, Stats]): World {
     bullets: [],
     nextBulletId: 1,
     time: 0,
+    crateHp,
+    phaseCells,
+    phase: 0,
+    lavaY: WORLD_H,
+    guns: [],
+    nextGunId: 1,
+    nextGunT: ITEM.firstDelay,
+    rngState: seed >>> 0,
+    shotRngState: (seed ^ 0x9e3779b9) >>> 0,
+    pickupRngState: (seed ^ 0x85ebca6b) >>> 0,
+    reach: null,
+    props: emptyProps(),
   };
+  initProps(w);
+  return w;
 }
 
 const HW = MOVE.hw;
@@ -149,20 +250,95 @@ function overlapsSolid(map: MapData, x: number, y: number, hh: number): boolean 
   return false;
 }
 
-/** Moves along one axis in small steps and stops at the first solid contact. */
-function moveAxis(map: MapData, p: Player, dx: number, dy: number): boolean {
+/** Columns under the hitbox. */
+function cols(x: number): [number, number] {
+  return [Math.floor((x - HW + 0.01) / TILE), Math.floor((x + HW - 0.01) / TILE)];
+}
+
+/** Top y of a soft platform that feet moving from `feet` to `nf` (downward) land on, or -1. */
+function softCross(map: MapData, x: number, feet: number, nf: number): number {
+  const r = Math.floor(nf / TILE);
+  const top = r * TILE;
+  if (!(feet <= top + 0.01 && nf > top)) return -1;
+  const [c0, c1] = cols(x);
+  for (let c = c0; c <= c1; c++) if (kindAt(map, c, r) === K.SOFT) return top;
+  return -1;
+}
+
+/** Standing exactly on a soft platform top (and not dropping through). */
+function onSoft(map: MapData, p: Player): boolean {
+  if (p.dropT > 0) return false;
+  const feet = p.y + p.hh;
+  const r = Math.round(feet / TILE);
+  if (Math.abs(feet - r * TILE) > 0.5) return false;
+  const [c0, c1] = cols(p.x);
+  for (let c = c0; c <= c1; c++) if (kindAt(map, c, r) === K.SOFT) return true;
+  return false;
+}
+
+/** Kinds of the solid cells right under the feet. */
+function groundKinds(map: MapData, p: Player): number[] {
+  const r = Math.floor((p.y + p.hh + 1) / TILE);
+  const [c0, c1] = cols(p.x);
+  const out: number[] = [];
+  for (let c = c0; c <= c1; c++) if (r >= 0 && r < ROWS && c >= 0 && c < COLS && map.solid[r * COLS + c]) out.push(map.kind[r * COLS + c]);
+  return out;
+}
+
+/** A body the fighter box at (x, y) runs into, ignoring bodies it already overlaps at its current spot (no trap). */
+function bodyBlock(w: World, p: Player, x: number, y: number): Body | null {
+  const b = bodyHit(w, x, y, HW, p.hh);
+  if (!b) return null;
+  if (bodyHit(w, p.x, p.y, HW, p.hh) === b) {
+    // Already inside this one: only the moves that do not go deeper are blocked by other bodies.
+    const ex = bodyHit(w, x, y, HW, p.hh, b);
+    return ex && bodyHit(w, p.x, p.y, HW, p.hh, ex) !== ex ? ex : null;
+  }
+  return b;
+}
+
+/** Heaviest body pushed by a fighter in this step (the walk speed drops), 0 = none. */
+let pushedMass = 0;
+
+/** Moves along one axis in small steps and stops at the first solid contact (or a soft platform top when falling). */
+export function moveAxis(w: World, p: Player, dx: number, dy: number): boolean {
+  const map = w.map;
   const dist = Math.abs(dx) + Math.abs(dy);
   if (dist === 0) return false;
   const steps = Math.max(1, Math.ceil(dist / 4));
   const sx = dx / steps;
   const sy = dy / steps;
   for (let i = 0; i < steps; i++) {
+    if (sy > 0 && p.dropT <= 0) {
+      const top = softCross(map, p.x, p.y + p.hh, p.y + p.hh + sy);
+      if (top >= 0) {
+        p.y = top - p.hh;
+        return true;
+      }
+    }
     if (overlapsSolid(map, p.x + sx, p.y + sy, p.hh)) {
       // Slide to contact with 1 px resolution.
       for (let k = 0; k < 4; k++) {
         const fx = Math.sign(sx);
         const fy = Math.sign(sy);
-        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh)) break;
+        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh) || bodyBlock(w, p, p.x + fx, p.y + fy)) break;
+        p.x += fx;
+        p.y += fy;
+      }
+      return true;
+    }
+    const b = bodyBlock(w, p, p.x + sx, p.y + sy);
+    if (b) {
+      // Walking into a loose body shoves it (a chain of up to 3); a body moving the fighter never pushes others.
+      if (sy === 0 && b.dyn && !nested && p.alive && pushBody(w, b, sx, 0, p.id) && !bodyBlock(w, p, p.x + sx, p.y)) {
+        pushedMass = Math.max(pushedMass, b.mass);
+        p.x += sx;
+        continue;
+      }
+      for (let k = 0; k < 4; k++) {
+        const fx = Math.sign(sx);
+        const fy = Math.sign(sy);
+        if (overlapsSolid(map, p.x + fx, p.y + fy, p.hh) || bodyBlock(w, p, p.x + fx, p.y + fy)) break;
         p.x += fx;
         p.y += fy;
       }
@@ -174,6 +350,12 @@ function moveAxis(map: MapData, p: Player, dx: number, dy: number): boolean {
   return false;
 }
 
+/** Loose or moving body right under the feet. */
+function groundBody(w: World, p: Player): Body | null {
+  const b = bodyHit(w, p.x, p.y + 1, HW, p.hh);
+  return b && b.y - b.hh >= p.y + p.hh - 1.5 ? b : null;
+}
+
 /** Who won a fight: the survivor, or the one who died later when both are dead. */
 export function winnerOf(w: World): 0 | 1 {
   const [a, b] = w.players;
@@ -181,7 +363,7 @@ export function winnerOf(w: World): 0 | 1 {
   return a.deadAt > b.deadAt ? 0 : 1;
 }
 
-function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[]): void {
+export function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEvent[]): void {
   p.hp = 0;
   p.alive = false;
   p.deadAt = w.time;
@@ -189,19 +371,28 @@ function kill(w: World, p: Player, by: 0 | 1, vx: number, vy: number, ev: SimEve
 }
 
 function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
-  if (p.edgeCd > 0) return;
+  if (p.edgeCd > 0) {
+    // Cooldown: no damage, but the screen still holds the fighter (else a fall or a knock in this window leaves it).
+    if (p.x - HW < 0) { p.x = HW; p.vx = Math.max(p.vx, 0); }
+    else if (p.x + HW > WORLD_W) { p.x = WORLD_W - HW; p.vx = Math.min(p.vx, 0); }
+    if (p.y + p.hh > WORLD_H) { p.y = WORLD_H - p.hh; p.vy = Math.min(p.vy, 0); }
+    else if (p.y - p.hh < 0) { p.y = p.hh; p.vy = Math.max(p.vy, 0); }
+    return;
+  }
   let side: EdgeSide | null = null;
   if (p.x - HW < 0) side = 'left';
   else if (p.x + HW > WORLD_W) side = 'right';
-  else if (p.y + p.hh > WORLD_H) side = 'bottom';
+  else if (p.y + p.hh > w.lavaY) side = 'bottom';
   else if (p.y - p.hh < 0) side = 'top';
   if (!side) return;
   const bounce = p.blockT > 0 || p.sinceBlock < EDGE.blockWindow;
   const table = bounce ? EDGE.bounce : EDGE.push;
-  // Put the fighter back inside and launch it.
+  // Put the fighter back inside and launch it (vertical launches keep their height in low gravity).
+  const g = Math.sqrt(w.map.rules.gravity);
   if (side === 'left') { p.x = HW; p.vx = table.side; }
   else if (side === 'right') { p.x = WORLD_W - HW; p.vx = -table.side; }
-  else if (side === 'bottom') { p.y = WORLD_H - p.hh; p.vy = -table.bottom; }
+  // Bottom: back inside the screen only (risen lava never moves a fighter into a block); the launch lifts it out.
+  else if (side === 'bottom') { p.y = Math.min(p.y, WORLD_H - p.hh); p.vy = -table.bottom * g; }
   else { p.y = p.hh; p.vy = table.top; }
   p.grounded = false;
   p.edgeCd = EDGE.cooldown;
@@ -215,10 +406,45 @@ function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
   if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
 }
 
+/** Spikes: touching the lower part of a spike cell hurts and launches up; a block turns it into a free bounce. */
+function spikeCheck(w: World, p: Player, ev: SimEvent[]): void {
+  if (p.edgeCd > 0) return;
+  const [c0, c1] = cols(p.x);
+  const r0 = Math.floor((p.y - p.hh + 0.01) / TILE);
+  const r1 = Math.floor((p.y + p.hh - 0.01) / TILE);
+  const feet = p.y + p.hh;
+  let hit = false;
+  let sx = 0;
+  for (let r = r0; r <= r1 && !hit; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (kindAt(w.map, c, r) !== K.SPIKES) continue;
+      if (feet > r * TILE + TILE * (1 - MECH.spikeDepth) && p.y - p.hh < (r + 1) * TILE) {
+        hit = true;
+        sx = p.x - (c * TILE + TILE / 2);
+        break;
+      }
+    }
+  }
+  if (!hit) return;
+  const blocked = p.blockT > 0 || p.sinceBlock < EDGE.blockWindow;
+  const g = Math.sqrt(w.map.rules.gravity);
+  p.vy = -MECH.spikeLaunch * g * (blocked ? 1.25 : 1);
+  p.vx += (Math.sign(sx) || (p.id === 0 ? 1 : -1)) * 120;
+  p.grounded = false;
+  p.edgeCd = EDGE.cooldown;
+  p.lockT = EDGE.lock * 0.5;
+  const dmg = blocked ? 0 : MECH.spikeDamage;
+  p.hp -= dmg;
+  ev.push({ t: 'hazard', p: p.id, x: p.x, y: feet, dmg, blocked });
+  if (p.hp <= 0) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev);
+}
+
 function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
   if (!p.alive) return;
   const s = p.stats;
   const map = w.map;
+  const x0 = p.x; // research/17: start of the step, for gate crossings (gatePlayer, before the edge check)
+  const y0 = p.y;
 
   // Timers
   p.cooldown = Math.max(0, p.cooldown - DT);
@@ -231,6 +457,8 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.blockCd = Math.max(0, p.blockCd - DT);
   p.wallRestoreT = Math.max(0, p.wallRestoreT - DT);
   p.edgeCd = Math.max(0, p.edgeCd - DT);
+  p.dropT = Math.max(0, p.dropT - DT);
+  const gm = map.rules.gravity;
   if (inp.block && p.blockCd <= 0) {
     p.blockT = BLOCK.duration;
     p.blockCd = BLOCK.cooldown;
@@ -238,6 +466,12 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   }
   p.sinceBlock = p.blockT > 0 ? 0 : p.sinceBlock + DT;
 
+  // Down on a soft platform (and no solid ground under the feet): drop through it instead of crouching.
+  if (inp.crouch && p.grounded && !p.crouching && onSoft(map, p) && groundKinds(map, p).length === 0) {
+    p.dropT = MECH.softDrop;
+    p.grounded = false;
+    p.coyote = 0;
+  }
   // Crouch: half-height hitbox on the ground (feet stay put); stand up only if there is room.
   const dh = MOVE.hh - MOVE.crouchHalf;
   if (inp.crouch && p.grounded && !p.crouching) {
@@ -245,7 +479,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     p.hh = MOVE.crouchHalf;
     p.y += dh;
   } else if (p.crouching && !(inp.crouch && p.grounded)) {
-    if (!overlapsSolid(map, p.x, p.y - dh, MOVE.hh)) {
+    if (!overlapsSolid(map, p.x, p.y - dh, MOVE.hh) && !bodyBlock(w, p, p.x, p.y - dh - (MOVE.hh - p.hh))) {
       p.crouching = false;
       p.hh = MOVE.hh;
       p.y -= dh;
@@ -253,15 +487,21 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   }
 
   // Horizontal
-  const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul;
-  const acc = p.grounded ? MOVE.accGround : MOVE.accAir;
+  const slow = inp.fire && p.weapon ? WEAPONS[p.weapon].slow ?? 1 : 1;
+  const gatling = p.weapon === 'minigun' && inp.fire && p.spinT + 1e-9 >= WEAPONS.minigun.spin!;
+  const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul * slow;
+  // Ice: low grip when every solid cell under the feet is ice.
+  const under = p.grounded ? groundKinds(map, p) : [];
+  const ice = under.length > 0 && under.every((k) => k === K.ICE);
+  const acc = p.grounded ? MOVE.accGround * (ice ? MECH.iceAccMul : 1) : MOVE.accAir;
   if (p.lockT > 0) {
     // Right after an edge bounce the input is ignored briefly.
   } else if (Math.abs(inp.mx) > 0.05) {
     const d = target - p.vx;
     p.vx += Math.sign(d) * Math.min(Math.abs(d), acc * DT);
   } else if (p.grounded) {
-    p.vx -= Math.sign(p.vx) * Math.min(Math.abs(p.vx), MOVE.friction * DT);
+    const drag = gatling ? 0.15 : 1; // not in sources: chosen (recoil carries between shots)
+    p.vx -= Math.sign(p.vx) * Math.min(Math.abs(p.vx), MOVE.friction * drag * (ice ? MECH.iceFrictionMul : 1) * DT);
   } else {
     p.vx *= 0.995;
   }
@@ -305,12 +545,14 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     }
   }
   // Variable jump height: releasing the button cuts the rise (not while climbing a wall).
-  if (p.prevJumpHeld && !inp.jumpHeld && p.vy < 0 && p.wallDir === 0) p.vy *= MOVE.jumpCut;
+  if (p.vy >= 0) p.launched = false;
+  if (p.prevJumpHeld && !inp.jumpHeld && p.vy < 0 && p.wallDir === 0 && !p.launched) p.vy *= MOVE.jumpCut;
   p.prevJumpHeld = inp.jumpHeld;
 
   // Gravity, wall stick, air crouch
   const fastFall = !p.grounded && inp.crouch && p.vy > 0;
-  p.vy += MOVE.gravity * (p.vy > 0 ? MOVE.fallMul : 1) * (fastFall ? MOVE.crouchFall : 1) * DT;
+  const thrust = gatling && !p.grounded ? 1 - 0.63 * Math.max(0, Math.sin(p.aim)) : 1; // not in sources: chosen (downward burst can lift at full spin)
+  p.vy += MOVE.gravity * gm * (p.vy > 0 ? MOVE.fallMul : 1) * (fastFall ? MOVE.crouchFall : 1) * thrust * DT;
   const pushingWall = !p.grounded && p.wallDir !== 0 && Math.sign(inp.mx) === p.wallDir;
   if (pushingWall && p.vy > MOVE.wallSlide) p.vy = MOVE.wallSlide;
   const maxFall = fastFall ? MOVE.maxFallCrouch : MOVE.maxFall;
@@ -318,20 +560,49 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
 
   // Integrate with collision
   const fallSpeed = p.vy;
-  if (moveAxis(map, p, p.vx * DT, 0)) p.vx = 0;
+  // Conveyors and moving bodies under the feet carry the fighter.
+  if (p.grounded) {
+    const gk = groundKinds(map, p);
+    const belt = gk.reduce((a, k) => a + (k === K.BELT_R ? 1 : k === K.BELT_L ? -1 : 0), 0);
+    if (belt) moveAxis(w, p, Math.sign(belt) * PROP.belt * DT, 0);
+    const gb = groundBody(w, p);
+    if (gb && gb.dyn && Math.abs(gb.vx) > 1) moveAxis(w, p, gb.vx * DT, 0);
+  }
+  pushedMass = 0;
+  if (moveAxis(w, p, p.vx * DT, 0)) p.vx = 0;
+  if (pushedMass > 0) {
+    // Pushing a body: the walk slows down (heavier bodies more).
+    const cap = PROP.pushSpeed / Math.sqrt(pushedMass);
+    if (Math.abs(p.vx) > cap) p.vx = Math.sign(p.vx) * cap;
+  }
   const wasGrounded = p.grounded;
-  if (moveAxis(map, p, 0, p.vy * DT)) {
-    if (p.vy > 0) {
-      p.grounded = true;
-      if (!wasGrounded) ev.push({ t: 'land', p: p.id, x: p.x, y: p.y + p.hh, speed: fallSpeed });
-    }
+  if (moveAxis(w, p, 0, p.vy * DT)) {
+    const landed = p.vy > 0;
     p.vy = 0;
+    if (landed) {
+      p.grounded = true;
+      if (groundKinds(map, p).includes(K.SPRING)) {
+        // Spring: launch up (same height in any gravity), the stored jump comes back.
+        p.vy = -MECH.spring * Math.sqrt(gm);
+        p.grounded = false;
+        p.coyote = 0;
+        p.launched = true;
+        p.jumpsLeft = maxJumps;
+        ev.push({ t: 'spring', p: p.id, x: p.x, y: p.y + p.hh });
+      } else if (!wasGrounded) ev.push({ t: 'land', p: p.id, x: p.x, y: p.y + p.hh, speed: fallSpeed });
+    }
   } else {
-    p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh);
+    p.grounded = overlapsSolid(map, p.x, p.y + 1, p.hh) || onSoft(map, p) || !!groundBody(w, p);
   }
 
-  // Screen edges: damage + push back (or bounce with a block). No instant death.
+  // Gates first (research/17): a gate near a screen edge wraps the fighter before the edge can hurt it.
+  gatePlayer(w, p, x0, y0, ev);
+  // Screen edges and lava: damage + push back (or bounce with a block). No instant death.
   edgeCheck(w, p, ev);
+  if (!p.alive) return;
+  spikeCheck(w, p, ev);
+  if (!p.alive) return;
+  playerHazards(w, p, ev);
   if (!p.alive) return;
 
   // Reload: only when the magazine is empty.
@@ -343,50 +614,198 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     }
   }
 
-  // Fire
-  if (inp.fire && p.cooldown <= 0) {
-    if (p.ammo > 0 && p.reloadT <= 0) {
-      fire(w, p, ev);
-    } else if (p.sinceShot > 0.25) {
-      ev.push({ t: 'empty', p: p.id });
-      p.sinceShot = 0;
-      p.cooldown = 0.25;
-    }
+  // Finish an in-progress swing before pickup can replace the equipped weapon.
+  if (p.punchT > 0) {
+    p.punchT = Math.max(0, p.punchT - DT);
+    if (p.punchT === 0) punchLand(w, p, ev);
+  }
+  if (p.punchT === 0 && p.weapon === 'sword' && p.ammo === 0) tossWeapon(w, p, 'sword', ev);
+}
+
+function stepAttack(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
+  if (!p.alive) return;
+  const pressed = inp.fire && !p.prevFire;
+  p.prevFire = inp.fire;
+  const weapon = p.weapon;
+  if (!weapon) {
+    if (inp.fire && p.cooldown <= 1e-9 && p.punchT === 0) punchStart(p, ev);
+    return;
+  }
+  const a = WEAPONS[weapon];
+  p.spinT = a.spin && inp.fire ? Math.min(a.spin, p.spinT + DT) : 0;
+  if (!(a.auto ? inp.fire : pressed || p.pickupFire) || p.cooldown > 1e-9 || p.spinT + 1e-9 < (a.spin ?? 0)) return;
+  p.pickupFire = false;
+  if (p.ammo > 0 && p.reloadT <= 0) {
+    if (weapon === 'sword') punchStart(p, ev);
+    else fireWeapon(w, p, weapon, ev);
+  } else if (p.sinceShot > 0.25) {
+    ev.push({ t: 'empty', p: p.id });
+    p.sinceShot = 0;
   }
 }
 
-function fire(w: World, p: Player, ev: SimEvent[]): void {
-  const s = p.stats;
-  const cx = Math.cos(p.aim);
-  const cy = Math.sin(p.aim);
-  const sy = p.y + GUN.shoulderY * (p.hh / MOVE.hh); // the drawn shoulder drops when crouching
-  let mx = p.x + cx * GUN.muzzle;
-  let my = sy + cy * GUN.muzzle;
-  if (solidAt(w.map, mx, my)) {
-    mx = p.x;
-    my = sy;
+function punchStart(p: Player, ev: SimEvent[]): void {
+  const sword = p.weapon === 'sword';
+  p.cooldown = sword ? WEAPONS.sword.cooldown : PUNCH.cooldown;
+  if (sword) p.ammo--;
+  p.punchT = PUNCH.windup;
+  p.punchDir = p.aim;
+  p.vx += Math.cos(p.aim) * PUNCH.lunge;
+  ev.push({ t: 'punch', p: p.id, x: p.x, y: shoulderY(p), dir: p.aim, weapon: sword ? 'sword' : null });
+}
+
+function punchLand(w: World, p: Player, ev: SimEvent[]): void {
+  const foe = w.players[p.id === 0 ? 1 : 0];
+  const ox = p.x;
+  const oy = shoulderY(p);
+  const cx = Math.cos(p.punchDir);
+  const cy = Math.sin(p.punchDir);
+  const sword = p.weapon === 'sword';
+  const reach = sword ? WEAPONS.sword.reach! : PUNCH.reach;
+  const fx = ox + cx * reach;
+  const fy = oy + cy * reach;
+  if (sword) for (const b of w.bullets) {
+    if (bladeMeets(w, p, b, ox, oy, cx, cy)) reflect(w, p, b, ev, false);
   }
-  const speed = GUN.bulletSpeed * s.bulletSpeedMul;
-  w.bullets.push({
-    id: w.nextBulletId++,
-    owner: p.id,
-    x: mx, y: my,
-    vx: cx * speed, vy: cy * speed,
-    bounces: s.bounces,
-    bounced: false,
-    life: GUN.life,
-    damage: GUN.damage * s.damageMul,
-    knock: GUN.knock * s.knockMul,
+  if (punchGlass(w, ox, oy, fx, fy, ev)) return;
+  // A punch kicks the nearest loose body at the fist (crates fly, barrels light).
+  let best: Body | null = null;
+  let bd = Infinity;
+  for (const b of w.props.bodies) {
+    if (!b.alive) continue;
+    const qx = Math.max(b.x - b.hw, Math.min(b.x + b.hw, fx));
+    const qy = Math.max(b.y - b.hh, Math.min(b.y + b.hh, fy));
+    const d = Math.hypot(fx - qx, fy - qy);
+    if (d <= PUNCH.radius + 6 && d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  if (best) punchBody(w, best, cx, cy, p.id, ev);
+  if (!foe.alive) return;
+  if (capsuleDist(foe, fx, fy) > HW + PUNCH.radius) return;
+  if (!lineOfSight(w.map, ox, oy, foe.x, Math.max(foe.y - foe.hh + 4, Math.min(foe.y + foe.hh - 4, oy)))) return; // a wall between
+  if (foe.blockT > 0) {
+    p.vx -= cx * 240; // stopped dead and bounced off the block
+    ev.push({ t: 'blocked', p: foe.id, x: fx, y: fy });
+    return;
+  }
+  const dmg = (sword ? WEAPONS.sword.damage : PUNCH.damage) * p.stats.damageMul;
+  const knock = (sword ? WEAPONS.sword.knock : PUNCH.knock) * p.stats.knockMul;
+  foe.hp -= dmg;
+  foe.vx += cx * knock;
+  foe.vy = cy * knock * 0.4 - PUNCH.lift;
+  foe.grounded = false;
+  foe.lockT = Math.max(foe.lockT, PUNCH.stun);
+  foe.punchT = 0; // a hit interrupts the foe's swing
+  ev.push({ t: 'punchHit', p: foe.id, by: p.id, x: fx, y: fy, vx: cx, vy: cy, dmg });
+  if (foe.hp <= 0) kill(w, foe, p.id, cx * 900 + foe.vx * 0.3, cy * 900 - 300, ev);
+}
+
+function pickUp(w: World, inputs: [PlayerInput, PlayerInput], ev: SimEvent[]): void {
+  let picked = 0;
+  for (let i = 0; i < w.guns.length; i++) {
+    const g = w.guns[i];
+    if (w.time + 1e-9 >= g.expiresAt) continue;
+    const dist = (p: Player) => !p.alive || p.punchT > 0 || (picked & (1 << p.id)) !== 0
+      || (p.weapon !== null && (p.weapon !== 'pistol' || g.kind === 'pistol')) ? Infinity : capsuleDist(p, g.x, g.y);
+    const [a, b] = w.players;
+    const da = dist(a), db = dist(b);
+    if (Math.min(da, db) > HW + ITEM.pickupR) continue;
+    const p = Math.abs(da - db) < 1e-9 ? w.players[rand(w, 'pickupRngState') < 0.5 ? 0 : 1] : da < db ? a : b;
+    w.guns.splice(i--, 1);
+    picked |= 1 << p.id;
+    p.weapon = g.kind;
+    p.ammo = magazine(g.kind, p.stats);
+    p.reloadT = 0;
+    p.cooldown = Math.max(p.cooldown, 0.15);
+    p.pickupFire = inputs[p.id].fire && !WEAPONS[g.kind].auto;
+    ev.push({ t: 'pickup', p: p.id, x: g.x, y: g.y, weapon: g.kind });
+  }
+}
+
+export function rand(w: World, stream: 'rngState' | 'shotRngState' | 'pickupRngState' = 'rngState'): number {
+  w[stream] = (w[stream] + 0x6d2b79f5) >>> 0;
+  let t = w[stream];
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/** Columns where a drop lands on a standable cell that a fighter can reach; the first drop favours equal walking distance. */
+function dropSpots(w: World, first: boolean): number[] {
+  if (!w.reach) {
+    // From the spawn markers (a fighter may be mid-air or hanging on a wall at the moment of the drop).
+    const reach = (i: 0 | 1) => hopDistances(w.map, Math.floor(w.map.spawns[i].x / TILE), Math.floor(w.map.spawns[i].y / TILE));
+    w.reach = [reach(0), reach(1)];
+  }
+  const [d0, d1] = w.reach;
+  const spots: { c: number; gap: number }[] = [];
+  for (let c = 1; c < COLS - 1; c++) {
+    let r = 0;
+    while (r < ROWS && !(w.map.solid[r * COLS + c] === 1 || kindAt(w.map, c, r) === K.SOFT)) r++;
+    r--; // the standing cell above the first floor under the sky
+    if (r < 1 || !standable(w.map, c, r)) continue;
+    if (r * TILE + TILE > w.lavaY - TILE) continue;
+    const a = d0[r * COLS + c];
+    const b = d1[r * COLS + c];
+    if (a < 0 && b < 0) continue;
+    spots.push({ c, gap: first ? Math.abs((a < 0 ? 99 : a) - (b < 0 ? 99 : b)) : 0 });
+  }
+  if (first) spots.sort((x, y) => x.gap - y.gap);
+  const keep = first ? Math.max(1, Math.ceil(spots.length * (1 - ITEM.duel))) : spots.length;
+  return spots.slice(0, keep).map((s) => s.c);
+}
+
+function stepGuns(w: World, ev: SimEvent[]): void {
+  w.guns = w.guns.filter(g => {
+    if (w.time + 1e-9 < g.expiresAt) return true;
+    ev.push({ t: 'gunExpire', x: g.x, y: g.y, weapon: g.kind });
+    return false;
   });
-  p.ammo--;
-  p.cooldown = GUN.cooldown;
-  p.sinceShot = 0;
-  if (p.ammo <= 0) p.reloadT = GUN.reload * s.reloadMul;
-  // Recoil: a small push against the aim direction, stronger in the air.
-  const k = p.grounded ? GUN.recoilAir * 0.35 : GUN.recoilAir;
-  p.vx -= cx * k;
-  if (!p.grounded) p.vy -= cy * k * 0.6;
-  ev.push({ t: 'shot', p: p.id, x: mx, y: my, a: p.aim, recoil: k });
+  // Drops: the first one early, then one every ITEM.interval while fewer than ITEM.cap lie on the floor.
+  if (w.time >= w.nextGunT && w.guns.length < ITEM.cap) {
+    const first = w.nextGunId === 1;
+    const spots = dropSpots(w, first);
+    if (spots.length) {
+      const c = spots[Math.floor(rand(w) * spots.length)];
+      const g: GunItem = { id: w.nextGunId++, kind: first ? 'pistol' : rollWeapon(w), x: c * TILE + TILE / 2, y: ITEM.spawnY, vy: 0, landed: false, expiresAt: w.time + 12 };
+      w.guns.push(g);
+      ev.push({ t: 'gunSpawn', id: g.id, x: g.x, y: g.y });
+    }
+    w.nextGunT = w.time + (spots.length ? ITEM.interval : 1);
+  } else if (w.time >= w.nextGunT) w.nextGunT = w.time + 1;
+  const gm = w.map.rules.gravity;
+  w.guns = w.guns.filter((g) => {
+    const c = Math.floor(g.x / TILE);
+    const supported = (r: number) => r >= 0 && r < ROWS && (w.map.solid[r * COLS + c] === 1 || kindAt(w.map, c, r) === K.SOFT);
+    // A gun lying on a loose or moving body rides it.
+    const under = bodyAtPoint(w, g.x, g.y + ITEM.halfH + 1);
+    if (g.landed) {
+      if (under && Math.abs(under.y - under.hh - (g.y + ITEM.halfH)) < 2.5) {
+        g.x += under.vx * DT;
+        g.y = under.y - under.hh - ITEM.halfH;
+        return g.y + ITEM.halfH < w.lavaY;
+      }
+      if (supported(Math.floor((g.y + ITEM.halfH + 1) / TILE))) return g.y + ITEM.halfH < w.lavaY;
+      g.landed = false;
+    }
+    g.vy = Math.min(ITEM.maxFall, g.vy + ITEM.gravity * gm * DT);
+    const b0 = g.y + ITEM.halfH;
+    const b1 = b0 + g.vy * DT;
+    const r = Math.floor(b1 / TILE);
+    const top = bodyAtPoint(w, g.x, b1);
+    if (top && b0 <= top.y - top.hh + 2 && g.vy >= 0) {
+      g.y = top.y - top.hh - ITEM.halfH;
+      g.vy = 0;
+      g.landed = true;
+    } else if (supported(r) && b0 <= r * TILE + 0.01 && b1 >= r * TILE) {
+      g.y = r * TILE - ITEM.halfH;
+      g.vy = 0;
+      g.landed = true;
+    } else g.y += g.vy * DT;
+    return g.y < WORLD_H && g.y + ITEM.halfH < w.lavaY + 1;
+  });
 }
 
 function stepBullets(w: World, ev: SimEvent[]): void {
@@ -394,17 +813,25 @@ function stepBullets(w: World, ev: SimEvent[]): void {
   const keep: Bullet[] = [];
   for (const b of w.bullets) {
     b.life -= DT;
-    b.vy += GUN.bulletGravity * DT;
+    b.vy += b.gravity * map.rules.gravity * DT;
+    if (b.kind === 'grenade') {
+      if (stepGrenade(w, b, ev)) keep.push(b);
+      continue;
+    }
+    const rocket = b.kind === 'rocket';
     const speed = Math.hypot(b.vx, b.vy);
     const steps = Math.max(1, Math.ceil((speed * DT) / 6));
     let dead = b.life <= 0;
+    if (rocket && dead) projectileBlast(w, b, ev);
     for (let i = 0; i < steps && !dead; i++) {
       const nx = b.x + (b.vx * DT) / steps;
       const ny = b.y + (b.vy * DT) / steps;
       if (solidAt(map, nx, ny)) {
-        // Which axis did we cross?
+        if (rocket) { projectileBlast(w, b, ev); dead = true; break; }
+        // Which axis did we cross? Check before a breakable tile is damaged.
         const hitX = solidAt(map, nx, b.y);
         const hitY = solidAt(map, b.x, ny);
+        damageTile(w, nx, ny, ev);
         let nX = 0;
         let nY = 0;
         if (hitX) nX = -Math.sign(b.vx);
@@ -425,6 +852,16 @@ function stepBullets(w: World, ev: SimEvent[]): void {
         }
         continue;
       }
+      const body = bodyAtPoint(w, nx, ny);
+      if (body) {
+        if (rocket) { projectileBlast(w, b, ev); dead = true; break; }
+        bulletHitsBody(w, body, b.vx, b.vy, b.owner, ev);
+        const nX = Math.abs(b.x - body.x) >= body.hw - 1 ? Math.sign(b.x - body.x) : 0;
+        const nY = nX === 0 ? Math.sign(b.y - body.y) : 0;
+        ev.push({ t: 'impact', x: b.x, y: b.y, nx: nX, ny: nY, owner: b.owner });
+        dead = true;
+        continue;
+      }
       b.x = nx;
       b.y = ny;
       // Player hits. Own bullets hurt only after a bounce (ROUNDS rule).
@@ -432,11 +869,12 @@ function stepBullets(w: World, ev: SimEvent[]): void {
         if (!p.alive) continue;
         if (p.id === b.owner && !b.bounced) continue;
         if (capsuleDist(p, b.x, b.y) <= HW + GUN.bulletR) {
-          if (p.blockT > 0) {
+          if (p.blockT > 0 && !rocket) {
             reflect(w, p, b, ev);
             break;
           }
-          hitPlayer(w, p, b, ev);
+          if (rocket) projectileBlast(w, b, ev);
+          else hitPlayer(w, p, b, ev);
           dead = true;
           break;
         }
@@ -449,7 +887,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
 }
 
 /** Block: the bullet flies back toward its shooter, now owned by the blocker; the block lasts longer. */
-function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
+function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[], block = true): void {
   const shooter = w.players[b.owner];
   const speed = Math.hypot(b.vx, b.vy) || GUN.bulletSpeed;
   let dx = -b.vx;
@@ -458,7 +896,7 @@ function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
     // Aim at the shooter, lifted a little to cancel the drop over the flight time.
     const t = Math.hypot(shooter.x - p.x, shooter.y - p.y) / speed;
     dx = shooter.x - p.x;
-    dy = shooter.y - 0.5 * GUN.bulletGravity * t * t - p.y;
+    dy = shooter.y - 0.5 * b.gravity * w.map.rules.gravity * t * t - p.y;
   }
   const d = Math.hypot(dx, dy) || 1;
   dx /= d;
@@ -477,8 +915,15 @@ function reflect(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
     b.x = ox;
     b.y = oy;
   }
-  p.blockT += BLOCK.extend;
-  ev.push({ t: 'blocked', p: p.id, x: b.x, y: b.y });
+  const credit = 1 << p.id;
+  if (block && !((b.blockCredit ?? 0) & credit)) {
+    b.blockCredit = (b.blockCredit ?? 0) | credit;
+    if (b.shotId !== undefined) for (const other of w.bullets) {
+      if (other.shotId === b.shotId) other.blockCredit = (other.blockCredit ?? 0) | credit;
+    }
+    p.blockT = Math.min(BLOCK.duration, p.blockT + BLOCK.extend);
+    ev.push({ t: 'blocked', p: p.id, x: b.x, y: b.y });
+  }
   ev.push({ t: 'reflect', p: p.id, x: b.x, y: b.y });
 }
 
@@ -487,8 +932,13 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   const dirX = b.vx / sp;
   const dirY = b.vy / sp;
   p.hp -= b.damage;
-  p.vx += dirX * b.knock;
-  p.vy += dirY * b.knock * 0.6 - 140;
+  const pellets = b.kind === 'pellet' ? WEAPONS.shotgun.pellets! : 1;
+  const kx = dirX * b.knock;
+  const ky = dirY * b.knock * 0.6 - 140 / pellets;
+  // Divide one finite impulse budget across the shot, including the lift.
+  const scale = b.kind === 'pellet' ? Math.min(1, (1.5 * GUN.knock) / (pellets * (Math.hypot(kx, ky) || 1))) : 1;
+  p.vx += kx * scale;
+  p.vy += ky * scale;
   p.grounded = false;
   ev.push({ t: 'hit', p: p.id, by: b.owner, x: b.x, y: b.y, vx: dirX, vy: dirY, dmg: b.damage });
   if (p.hp <= 0) {
@@ -496,12 +946,99 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   }
 }
 
+function breakGlass(w: World, c: number, r: number, ev: SimEvent[]): void {
+  w.map.solid[r * COLS + c] = 0;
+  w.reach = null; // Drop reachability must be recomputed without the broken support.
+  ev.push({ t: 'tile', c, r, k: K.GLASS, solid: false, hp: 0 });
+}
+
+/** One punch shatters the closest exposed glass tile touched by the fist circle. */
+function punchGlass(w: World, ox: number, oy: number, fx: number, fy: number, ev: SimEvent[]): boolean {
+  const radius = PUNCH.radius;
+  let best = -1, dist = Infinity;
+  for (let r = Math.max(0, Math.floor((fy - radius) / TILE)); r <= Math.min(ROWS - 1, Math.floor((fy + radius) / TILE)); r++) {
+    for (let c = Math.max(0, Math.floor((fx - radius) / TILE)); c <= Math.min(COLS - 1, Math.floor((fx + radius) / TILE)); c++) {
+      const i = r * COLS + c;
+      if (w.map.kind[i] !== K.GLASS || !w.map.solid[i]) continue;
+      const x = Math.max(c * TILE, Math.min((c + 1) * TILE, fx));
+      const y = Math.max(r * TILE, Math.min((r + 1) * TILE, fy));
+      const d = Math.hypot(x - fx, y - fy);
+      // Test visibility to the first face towards the shoulder, not to a point inside the glass.
+      const qx = Math.max(c * TILE, Math.min((c + 1) * TILE, ox));
+      const qy = Math.max(r * TILE, Math.min((r + 1) * TILE, oy));
+      if (d > radius || d >= dist || !lineOfSight(w.map, ox, oy, qx, qy)) continue;
+      best = i;
+      dist = d;
+    }
+  }
+  if (best < 0) return false;
+  breakGlass(w, best % COLS, Math.floor(best / COLS), ev);
+  return true;
+}
+
+/** A bullet shatters glass or chips a crate at the point of impact. */
+function damageTile(w: World, x: number, y: number, ev: SimEvent[]): void {
+  const c = Math.floor(x / TILE);
+  const r = Math.floor(y / TILE);
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+  const i = r * COLS + c;
+  if (!w.map.solid[i]) return;
+  if (w.map.kind[i] === K.GLASS) {
+    breakGlass(w, c, r, ev);
+    return;
+  }
+  if (w.map.kind[i] !== K.CRATE || w.crateHp[i] === 0) return;
+  w.crateHp[i]--;
+  if (w.crateHp[i] === 0) w.map.solid[i] = 0;
+  ev.push({ t: 'tile', c, r, k: K.CRATE, solid: w.crateHp[i] > 0, hp: w.crateHp[i] });
+}
+
+/** Does a player's hitbox overlap cell i? */
+function playerInCell(w: World, i: number): boolean {
+  const c = i % COLS;
+  const r = (i - c) / COLS;
+  for (const p of w.players) {
+    if (!p.alive) continue;
+    if (p.x + HW > c * TILE && p.x - HW < (c + 1) * TILE && p.y + p.hh > r * TILE && p.y - p.hh < (r + 1) * TILE) return true;
+  }
+  return false;
+}
+
+/** Phase blocks and rising lava: everything here is a function of World.time (deterministic). */
+function stepMap(w: World, ev: SimEvent[]): void {
+  const rules = w.map.rules;
+  if (w.phaseCells.length) {
+    w.phase = (Math.floor(w.time / rules.phasePeriod) % 2) as 0 | 1;
+    for (const i of w.phaseCells) {
+      const k = w.map.kind[i];
+      const want = (k === K.PHASE_R) === (w.phase === 0);
+      const has = w.map.solid[i] === 1;
+      // A block turns solid only when no fighter stands in it (it waits instead of trapping anyone).
+      if (want === has || (want && playerInCell(w, i))) continue;
+      w.map.solid[i] = want ? 1 : 0;
+      const c = i % COLS;
+      ev.push({ t: 'tile', c, r: (i - c) / COLS, k, solid: want, hp: 0 });
+    }
+  }
+  if (rules.lava && w.time > rules.lava.delay) {
+    w.lavaY = Math.max(rules.lava.topRow * TILE, WORLD_H - (w.time - rules.lava.delay) * rules.lava.speed);
+  }
+}
+
 /** Advances the world by one fixed step (DT) and returns the events of that step. */
 export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
   const ev: SimEvent[] = [];
+  stepMap(w, ev);
+  stepProps(w, ev);
+  const fpre = fieldsPre(w); // research/17: gates, black holes, wind
   stepPlayer(w, w.players[0], inputs[0], ev);
   stepPlayer(w, w.players[1], inputs[1], ev);
+  pickUp(w, inputs, ev);
+  stepAttack(w, w.players[0], inputs[0], ev);
+  stepAttack(w, w.players[1], inputs[1], ev);
+  stepGuns(w, ev);
   stepBullets(w, ev);
+  stepFields(w, fpre, ev);
   w.time += DT;
   return ev;
 }

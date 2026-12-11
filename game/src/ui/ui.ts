@@ -1,7 +1,9 @@
 import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
 
-// DOM overlay: start screen, score pips, card pick, match over. Plain DOM keeps text sharp.
+// DOM overlay: start screen, score pips, card pick, match over, and the round-flow presentation
+// (kill dim, ROUNDS score circles, Stick Fight announcer words, FIGHT pop, map-swap fade-in). Plain DOM keeps text sharp.
+// Evidence for the round flow: research/14c A10-A16 and B (S1, S2, R1-R3, R18), 14b section 7.
 
 interface Handlers {
   onStart(): void;
@@ -12,8 +14,26 @@ interface Handlers {
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
+/** Restart a CSS animation that is driven by a class. */
+function restart(el: HTMLElement, cls: string): void {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+/** Stick Fight announcer words (research/14c S1). The kill of a player and the kill of the bot read differently. */
+const WORDS_WIN = ['REAL NICE', 'SMASHED', 'WOW!', 'OWNAGE', 'SWEET DREAMS', 'GOOD JOB!', 'NICE SHOT!'];
+const WORDS_LOSE = ['OUCH!', 'SMASHED', 'OWNED!', 'SWEET DREAMS'];
+
+/** Round end timing in seconds after the kill (research/14c A10-A11: word +0.07, dim ~+0.1, circles +0.12 after the dim, text +0.3 after that). */
+export const ROUND_END = { dimAt: 0, dimMs: 60 }; // Arena delays the call itself (END_DIM_AT)
+
 export class Ui {
   private stake = false;
+  private bannerT = 0;
+  private lastWord = '';
+  private clearT = 0;
+  private prevPips: string[][] = [[], []];
 
   constructor(private h: Handlers) {
     $('#btn-play').addEventListener('click', () => {
@@ -48,13 +68,40 @@ export class Ui {
     for (const p of [0, 1]) {
       const el = $(`#score-${p}`);
       el.innerHTML = '';
+      const states: string[] = [];
       for (let i = 0; i < rules.roundsToWin; i++) {
+        const st = i < rounds[p] ? 'won' : i === rounds[p] && battle[p] > 0 ? 'half' : '';
+        states.push(st);
         const dot = document.createElement('span');
-        dot.className = 'dot' + (i < rounds[p] ? ' won' : i === rounds[p] && battle[p] > 0 ? ' half' : '');
+        // a pip that just changed pops (scale overshoot + ring pulse)
+        dot.className = 'dot' + (st ? ' ' + st : '') + (st && st !== this.prevPips[p][i] ? ' pop' : '');
         el.appendChild(dot);
       }
+      this.prevPips[p] = states;
     }
     $('#hud').hidden = false;
+  }
+
+  /** World banner (research/13): world number, name and its one new mechanic, shown when a match enters a world. */
+  showWorld(n: number, name: string, line: string, color: string): void {
+    const el = $('#world-banner');
+    $('#wb-tag').textContent = `WORLD ${n}`;
+    $('#wb-name').textContent = name;
+    $('#wb-line').textContent = line;
+    el.style.setProperty('--wc', color);
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth; // restart the CSS animation
+    el.classList.add('show');
+    clearTimeout(this.bannerT);
+    this.bannerT = window.setTimeout(() => { el.hidden = true; }, 2600);
+  }
+
+  /** Small world label in the HUD (top centre). */
+  setWorld(n: number, name: string, color: string): void {
+    const el = $('#world-chip');
+    el.textContent = `${n} · ${name}`;
+    el.style.setProperty('--wc', color);
   }
 
   /** ROUNDS picked-card chips: two-letter code per picked card, one row per player. */
@@ -64,6 +111,89 @@ export class Ui {
       el.innerHTML = picked[p].map((c) => `<span class="chip" title="${c.name}">${c.name.slice(0, 2)}</span>`).join('');
     }
   }
+
+  // ---------- round flow ----------
+
+  /**
+   * Stick Fight announcer word at a kill: pops 0.5 -> 1 in 130 ms (70 ms after the kill), holds, shrinks out (CSS `annKill`).
+   * `color` is the killer's team colour, `youWon` picks the word pool.
+   */
+  announce(color: string, youWon: boolean): void {
+    const pool = youWon ? WORDS_WIN : WORDS_LOSE;
+    let w = pool[Math.floor(Math.random() * pool.length)];
+    if (w === this.lastWord) w = pool[(pool.indexOf(w) + 1) % pool.length];
+    this.lastWord = w;
+    const el = $('#announce-word');
+    el.textContent = w;
+    el.style.setProperty('--ac', color);
+    restart(el, 'kill');
+  }
+
+  /**
+   * ROUNDS round end: the map dims to ~22 % within 50 ms, two score circles pop in player colours (0.15 -> 1.2 -> 1.0), the
+   * fills animate from `before` to `after` (0..1 of the round), thin text names the winner. All timing is CSS (style.css, `.show`).
+   */
+  roundEnd(o: { winner: 0 | 1; colors: [string, string]; names: [string, string]; before: [number, number]; after: [number, number]; label: string }): void {
+    clearTimeout(this.clearT);
+    const root = $('#roundend');
+    root.style.setProperty('--wc', o.colors[o.winner]);
+    $('#re-text').textContent = `${o.label} ${o.names[o.winner]}`.trim();
+    root.classList.remove('show');
+    const fills: HTMLElement[] = [];
+    for (const p of [0, 1]) {
+      const c = $(`#re-c${p}`);
+      c.style.setProperty('--pc', o.colors[p]);
+      c.classList.toggle('win', p === o.winner);
+      const f = c.firstElementChild as HTMLElement;
+      f.style.transition = 'none';
+      f.style.width = `${Math.round(o.before[p] * 100)}%`;
+      fills.push(f);
+    }
+    void root.offsetWidth;
+    root.classList.add('show');
+    for (const p of [0, 1]) {
+      fills[p].style.transition = '';
+      fills[p].style.width = `${Math.round(o.after[p] * 100)}%`;
+    }
+    const dim = $('#dim');
+    dim.style.setProperty('--dim-delay', `${ROUND_END.dimAt}s`);
+    dim.style.setProperty('--dim-ms', `${ROUND_END.dimMs}ms`);
+    dim.classList.add('on');
+  }
+
+  /** A short FIGHT! pop at the end of the intro (Stick Fight countdown word, research/14c S2). */
+  fight(): void {
+    restart($('#fight-pop .ann-word'), 'go');
+  }
+
+  /**
+   * Hard cut to the next map (ROUNDS: dim and circles vanish in one frame, the new map fades in from dark in ~130 ms).
+   * Also drops the kill word, which a cut ends as in Stick Fight.
+   */
+  cut(): void {
+    this.clearEnd(0);
+    restart($('#cut'), 'go');
+  }
+
+  /** Remove the round-end layers: circles and word at once, the dim after `fadeMs` (0 = same frame). */
+  clearEnd(fadeMs = 0): void {
+    clearTimeout(this.clearT);
+    $('#roundend').classList.remove('show');
+    $('#announce-word').classList.remove('kill');
+    const dim = $('#dim');
+    if (fadeMs <= 0) {
+      dim.classList.add('instant');
+      dim.classList.remove('on');
+      void dim.offsetWidth;
+      dim.classList.remove('instant');
+    } else {
+      dim.style.setProperty('--dim-delay', '0s');
+      dim.style.setProperty('--dim-ms', `${fadeMs}ms`);
+      dim.classList.remove('on');
+    }
+  }
+
+  // ---------- card pick ----------
 
   /** Card slots on the 1280x720 stage (research/08 item 9): centre x, centre y, rotation in degrees. */
   private static SLOTS: [number, number, number][] = [[145, 448, -12], [378, 315, -6], [628, 258, 0], [880, 310, 6], [1112, 435, 10]];
@@ -75,24 +205,27 @@ export class Ui {
   }
 
   showPick(cards: Card[], color: string, title = 'PICK A CARD'): void {
+    this.clearEnd(0); // hard cut to the card screen (ROUNDS)
     const root = $('#screen-pick');
     root.style.setProperty('--team', color);
     $('#pick-title').textContent = title;
     this.fitStage();
     const row = $('#pick-row');
     row.innerHTML = '';
+    row.classList.remove('picked');
     const slots = cards.length === 1 ? [[640, 380, 0] as [number, number, number]] : (Ui.PICK[cards.length] ?? [0, 1, 2, 3, 4]).map((i) => Ui.SLOTS[i]);
+    const els: HTMLElement[] = [];
     cards.forEach((card, i) => {
       const el = document.createElement('button');
       const [x, y, r] = slots[i];
       el.className = `card r-${card.rarity.toLowerCase()}` + (cards.length === 1 ? ' lit' : '');
-      el.style.cssText = `--x:${x}px;--y:${y}px;--r:${r}deg;animation-delay:${i * 70}ms`;
+      el.style.cssText = `--x:${x}px;--y:${y}px;--r:${r}deg;animation-delay:${i * 60}ms`;
       const line = (t: string) => {
         const sp = t.indexOf(' ');
         return sp > 0 ? `<b>${t.slice(0, sp)}</b>${t.slice(sp + 1)}` : `<b>${t}</b>`;
       };
       el.innerHTML = `
-        <div class="card-in" style="animation-delay:${i * 70}ms">
+        <div class="card-in" style="animation-delay:${i * 60}ms">
           <div class="card-title">${card.name}</div>
           <div class="card-face">
             <div class="card-art"><img src="${card.icon}" alt="" /></div>
@@ -104,20 +237,41 @@ export class Ui {
           </div>
         </div>`;
       el.addEventListener('mouseenter', () => this.h.sound('card_hover'));
+      // hover tilt: the card leans toward the pointer (perspective, +-8 deg)
+      const inner = el.firstElementChild as HTMLElement;
+      el.addEventListener('mousemove', (ev) => {
+        const b = el.getBoundingClientRect();
+        const px = ((ev.clientX - b.left) / Math.max(1, b.width)) * 2 - 1;
+        const py = ((ev.clientY - b.top) / Math.max(1, b.height)) * 2 - 1;
+        inner.style.setProperty('--rx', `${(-py * 8).toFixed(2)}deg`);
+        inner.style.setProperty('--ry', `${(px * 10).toFixed(2)}deg`);
+      });
+      el.addEventListener('mouseleave', () => { inner.style.setProperty('--rx', '0deg'); inner.style.setProperty('--ry', '0deg'); });
       el.addEventListener('click', () => {
+        if (row.classList.contains('picked')) return; // one pick only (the others are falling away)
+        row.classList.add('picked');
         el.classList.add('chosen');
-        setTimeout(() => this.h.onPick(card), 260);
-      }, { once: true });
+        els.forEach((o, j) => {
+          if (o === el) return;
+          o.classList.add('fall');
+          o.style.setProperty('--fr', `${(j - i) * 7 + (j % 2 ? 6 : -6)}deg`);
+          o.style.setProperty('--fd', `${Math.abs(j - i) * 25}ms`);
+        });
+        setTimeout(() => this.h.onPick(card), 300);
+      });
+      els.push(el);
       row.appendChild(el);
     });
     root.hidden = false;
   }
 
   showBotPicking(color: string): void {
+    this.clearEnd(0);
     const root = $('#screen-pick');
     root.style.setProperty('--team', color);
     $('#pick-title').textContent = 'OPPONENT PICKS A CARD';
     this.fitStage();
+    $('#pick-row').classList.remove('picked');
     $('#pick-row').innerHTML = '<div class="card card-back lit" style="--x:640px;--y:380px;--r:0deg"><div class="card-in"><div class="card-face"></div></div></div>';
     root.hidden = false;
   }
@@ -126,18 +280,36 @@ export class Ui {
     $('#screen-pick').hidden = true;
   }
 
+  /** Red edge vignette (subtle, one short pulse; style.css `#hurt`). */
   hurtFlash(): void {
-    const el = $('#hurt');
-    el.classList.remove('on');
-    void el.offsetWidth;
-    el.classList.add('on');
+    restart($('#hurt'), 'on');
   }
 
   showMatchOver(winner: number, name: string, color: string, picked: Card[][]): void {
+    this.clearEnd(220); // the dim eases out under the fading match-over screen
     const root = $('#screen-over');
     root.style.setProperty('--team', color);
+    root.classList.toggle('lose', winner !== 0);
     $('#over-title').textContent = winner === 0 ? 'YOU WIN' : `${name} WINS`;
     $('#over-cards').textContent = picked[0].length ? `Your cards: ${picked[0].map((c) => c.name).join(', ')}` : '';
+    root.querySelectorAll('.confetti').forEach((n) => n.remove());
+    if (winner === 0) this.confetti(root, color);
+    for (const sel of ['#over-title', '#over-cards', '#btn-rematch']) restart($(sel), 'in');
     root.hidden = false;
+  }
+
+  /** ~40 DOM confetti pieces from the top; CSS-driven, removed after the fall. */
+  private confetti(root: HTMLElement, color: string): void {
+    const cols = [color, '#ffffff', '#ffd24a', color];
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 40; i++) {
+      const s = document.createElement('i');
+      s.className = 'confetti';
+      s.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};--dx:${(Math.random() * 2 - 1) * 14}vw;--dr:${(Math.random() * 2 - 1) * 720}deg;` +
+        `animation-delay:${(Math.random() * 0.5).toFixed(2)}s;animation-duration:${(1.8 + Math.random() * 1.4).toFixed(2)}s;width:${6 + Math.random() * 6}px;height:${9 + Math.random() * 8}px`;
+      frag.appendChild(s);
+    }
+    root.appendChild(frag);
+    setTimeout(() => root.querySelectorAll('.confetti').forEach((n) => n.remove()), 4000);
   }
 }

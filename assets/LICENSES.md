@@ -10,6 +10,8 @@ Every file in `assets/` -> source -> author -> license -> attribution. Only CC0,
 - **Fonts (SIL OFL 1.1)**: no on-screen attribution required; OFL.txt files are shipped next to each font in `assets/fonts/` (keep them if the fonts are redistributed).
 - CC0 items need no attribution. Optional courtesy credits: Kenney (kenney.nl), Deva (@Shades), Dan Knoflicek, Theodore Kerr (Wolfgang_).
 
+Fighter looks (`game/src/render/alien/`) are drawn in code, no image files are shipped. Five skins (green, pink, beige, blue, yellow) copy the colours and shapes of the aliens in Kenney "Platformer Art Extended Enemies" (https://kenney.nl/assets/platformer-art-extended-enemies, CC0 1.0); the other skins are new designs in the same style. No file from the pack is in the repo.
+
 Zeromancer's `heart` icon is CC0 (game-icons marks Zeromancer and Viscious Speed as CC0), no credit needed; crediting is harmless.
 
 ## Files
@@ -174,6 +176,7 @@ Zeromancer's `heart` icon is CC0 (game-icons marks Zeromancer and Viscious Speed
 | fonts/RubikMonoOne-Regular.ttf | https://fonts.google.com/specimen/Rubik+Mono+One (https://github.com/google/fonts) | The Rubik Project Authors (Hubert & Fischer) | SIL OFL 1.1 | - (OFL.txt shipped) |
 | fonts/Rubik-Variable.ttf | https://fonts.google.com/specimen/Rubik (https://github.com/google/fonts) | The Rubik Project Authors (Hubert & Fischer) | SIL OFL 1.1 | - (OFL.txt shipped) |
 | fonts/Inter-Variable.ttf | https://fonts.google.com/specimen/Inter (https://github.com/google/fonts) | The Inter Project Authors (Rasmus Andersson) | SIL OFL 1.1 | - (OFL.txt shipped) |
+| kenney-abstract/* (tiles, other, items spritesheets; bg/set1-4 layers; License.txt) | https://kenney.nl/assets/abstract-platformer | Kenney (Kenney Vleugels) | CC0 1.0 | none required (optional: Kenney.nl) |
 
 ## Notes
 - Kenney pack licenses read from each pack's `License.txt` (CC0). OpenGameArt items: license read from the item page (CC0).

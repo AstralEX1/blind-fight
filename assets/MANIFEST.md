@@ -168,6 +168,14 @@ Variant naming: `name_1..N` - pick randomly and vary pitch +-10%.
 - `music/action_boss_145bpm.ogg` = energetic 8-bit action track, 145 BPM (62.9s, loopable per author)
 - `music/battle_loop_8bit.ogg` = short energetic 8-bit battle loop (26.7s, loops)
 
+## Map tiles (Kenney Abstract Platformer, CC0)
+
+- `kenney-abstract/spritesheet_tiles.{png,xml}` = 4 colour sets (Green, Blue, Yellow, Brown) x 27 tiles, 64 px; tile numbers differ per set, roles are in `game/src/render/kenney.ts` (`SKINS`)
+- `kenney-abstract/spritesheet_other.{png,xml}` = plants, vines, fences, fluids (bottom-edge hazard), signs, doors
+- `kenney-abstract/spritesheet_items.{png,xml}` = gems, keys, coins (floating decoration)
+- `kenney-abstract/bg/set{1..4}_{background,tiles,hills}.png` = 640x480 background layers (1 tan, 2 purple, 3 cream, 4 brown)
+- `kenney-abstract/License.txt` = pack licence (CC0)
+
 ## Fonts
 
 - `fonts/Bungee-Regular.ttf` = display: bold signage caps (titles, numbers) - candidate B
