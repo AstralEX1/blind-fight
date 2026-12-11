@@ -118,10 +118,11 @@ export class Ui {
    * Stick Fight announcer word at a kill: pops 0.5 -> 1 in 130 ms (70 ms after the kill), holds, shrinks out (CSS `annKill`).
    * `color` is the killer's team colour, `youWon` picks the word pool.
    */
-  announce(color: string, youWon: boolean): void {
+  announce(color: string, youWon: boolean, selfOut = false): void {
     const pool = youWon ? WORDS_WIN : WORDS_LOSE;
     let w = pool[Math.floor(Math.random() * pool.length)];
     if (w === this.lastWord) w = pool[(pool.indexOf(w) + 1) % pool.length];
+    if (selfOut) w = 'FELL';
     this.lastWord = w;
     const el = $('#announce-word');
     el.textContent = w;

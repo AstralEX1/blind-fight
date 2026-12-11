@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { LIVE_BATTLE_TIMEOUT_S } from '../match-config';
 import { makeBattleWorld } from '../sim/fight-runner';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
@@ -71,8 +72,8 @@ const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
 /** Dev flags: ?autoplay=1 the human fighter is bot-controlled and drafts pick by themselves; ?speed=N runs the sim N times faster. */
 const AUTOPLAY = PARAMS.get('autoplay') === '1';
 const SPEED = Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1));
-/** A battle with no kill after this many seconds goes to the fighter with more health (a tie is replayed). */
-const BATTLE_TIMEOUT = 45;
+const PORTRAIT_FIGHT = matchMedia('(max-width: 760px) and (orientation: portrait)');
+const DEV_FIGHT_RESULT = import.meta.env.DEV && AUTOPLAY ? PARAMS.get('journeyResult') : null;
 /** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
 const END_DIM_AT = 0.45;
 
@@ -123,6 +124,7 @@ export class Arena extends Phaser.Scene {
   private acc = 0;
   private phase: Phase = 'intro';
   private phaseT = 0;
+  private rotate = document.getElementById('rotate')!;
   private battle = [0, 0];
   private rounds = [0, 0];
   private lastInput: PlayerInput = IDLE_INPUT;
@@ -262,7 +264,7 @@ export class Arena extends Phaser.Scene {
     this.phase = 'draft';
     this.ui.clearEnd(0);
     try {
-      await this.flow.draft();
+      await this.flow.draft(this.cur.name);
     } catch (err) {
       console.error('draft failed', err);
     }
@@ -352,7 +354,7 @@ export class Arena extends Phaser.Scene {
   }
 
   /** The killing blow just landed: announcer word, kill dim and ROUNDS score circles (all timing in CSS / ui.ts). endBattle() books the score later. */
-  private beginEnd(): void {
+  private beginEnd(selfOut = false): void {
     const w = winnerOf(this.world);
     const n = this.battle[w] + 1;
     const full = n >= RULES.battlesPerRound;
@@ -361,7 +363,7 @@ export class Arena extends Phaser.Scene {
     const before: [number, number] = [frac(this.battle[0]), frac(this.battle[1])];
     const after: [number, number] = [...before];
     after[w] = frac(n);
-    this.ui.announce(PALETTE.p[w].css, w === 0);
+    this.ui.announce(PALETTE.p[w].css, w === 0, selfOut);
     // The dim + score circles wait until the death explosion has peaked (it would be hidden under the dim otherwise).
     this.pendingEnd = {
       winner: w,
@@ -376,6 +378,10 @@ export class Arena extends Phaser.Scene {
 
   update(_t: number, deltaMs: number): void {
     const realDt = Math.min(0.05, deltaMs / 1000);
+    const inBattle = this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
+    const rotate = inBattle && PORTRAIT_FIGHT.matches;
+    this.rotate.hidden = !rotate;
+    if (rotate) return;
     this.phaseT += realDt;
 
     // Idle moments (menu, card pick): build the backdrop textures of the worlds one part per 50 ms, so a round start never has to.
@@ -404,7 +410,7 @@ export class Arena extends Phaser.Scene {
 
     if (this.camRig.hitStop > 0) {
       // sim frozen (hit-stop)
-    } else if (this.phase === 'fight' || this.phase === 'dying') {
+    } else if ((this.phase === 'fight' || this.phase === 'dying') && !DEV_FIGHT_RESULT) {
       this.acc += realDt * this.camRig.timeScale * SPEED;
       let jp = inp.jumpPressed;
       while (this.acc >= DT) {
@@ -429,7 +435,13 @@ export class Arena extends Phaser.Scene {
     this.light.update(realDt, this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
     this.light.propShadows(this.world.props, this.camRig.mapOffsetY); // moving parts cast wedges from the same light
 
-    if (this.phase === 'fight' && this.phaseT > BATTLE_TIMEOUT) this.timeoutBattle();
+    if (this.phase === 'fight' && DEV_FIGHT_RESULT && this.phaseT > 1.7) {
+      // Exercise the real round booking, settlement and verdict with a deterministic fight score.
+      const forcedWinner = DEV_FIGHT_RESULT === 'tie' ? this.flow.round % 2 : DEV_FIGHT_RESULT === 'lose' ? 1 : 0;
+      this.world.players[forcedWinner === 0 ? 1 : 0].hp = 0;
+      this.timeoutBattle();
+    }
+    if (this.phase === 'fight' && this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;
@@ -441,7 +453,7 @@ export class Arena extends Phaser.Scene {
     this.render();
   }
 
-  /** No kill within BATTLE_TIMEOUT: the fighter with more health wins; a tie is replayed with no point. */
+  /** No kill within LIVE_BATTLE_TIMEOUT_S: the fighter with more health wins; a tie is replayed with no point. */
   private timeoutBattle(): void {
     const [a, b] = this.world.players;
     if (a.hp === b.hp) {
@@ -503,7 +515,7 @@ export class Arena extends Phaser.Scene {
           if (this.phase === 'fight') {
             this.phase = 'dying';
             this.phaseT = 0;
-            this.beginEnd();
+            this.beginEnd(e.selfOut);
           }
           break;
         }

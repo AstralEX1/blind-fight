@@ -1,3 +1,4 @@
+import { cardRule } from '../match-config';
 // CardView: the ONE card component of the game. Front = public card, back = sealed (secret) card.
 // All card visuals live here and in cardview.css, so the final art is a re-skin of this file and that CSS only.
 // A sealed back never carries card data: an opponent's secret card is always the same element with the same timing.
@@ -10,6 +11,7 @@ export interface CardViewOpts {
   /** Card id (cards-data.json). Null = a back with no known face (opponent secret, or not yet opened). */
   id: string | null;
   category: CardCategory;
+  ledgerKind?: 'simulated' | 'chain';
   /** Show the sealed back. */
   sealed?: boolean;
   /** Key shown on the card (1-4). */
@@ -35,7 +37,8 @@ export class CardView {
   private _id: string | null;
   readonly category: CardCategory;
 
-  constructor(o: CardViewOpts) {
+  constructor(private readonly opts: CardViewOpts) {
+    const o = this.opts;
     this.category = o.category;
     this._id = o.id;
     this._sealed = !!o.sealed;
@@ -70,12 +73,12 @@ export class CardView {
     this.front.innerHTML = `
       <span class="cv-top"><span class="cv-cat">${CAT_LABEL[this.category]}</span>${SECRET[this.category] ? '<span class="cv-lock">🔒 ONLY YOU</span>' : '<span class="cv-pub">PUBLIC</span>'}</span>
       <span class="cv-name">${esc(c.name)}</span>
-      <span class="cv-text">${esc(c.text)}</span>
+      <span class="cv-text">${esc(cardRule(c.text, this.opts.ledgerKind ?? 'simulated'))}</span>
       ${tag}
       <span class="cv-key"></span>`;
     const k = this.el.dataset.hotkey;
     (this.front.querySelector('.cv-key') as HTMLElement).textContent = k ? k : '';
-    this.el.setAttribute('aria-label', `${CAT_LABEL[this.category]}: ${c.name}. ${c.text}`);
+    this.el.setAttribute('aria-label', `${CAT_LABEL[this.category]}: ${c.name}. ${cardRule(c.text, this.opts.ledgerKind ?? 'simulated')}`);
   }
   private sync(): void {
     this.el.classList.toggle('is-sealed', this._sealed);

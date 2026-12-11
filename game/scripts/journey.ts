@@ -1,5 +1,5 @@
 // Journey test: plays full bot matches in a real browser (Playwright) from the title to the WIN / LOSE screen.
-//   npm run test:journey            runs lat=0 (real time), lat=40 and fail=1, then a 390x844 phone run
+//   npm run test:journey            runs real-time lat=0, delayed/retried ledgers and phone layouts
 //   JOURNEY_FAST=1 npm run test:journey   all runs at ?speed=4 (sim speed only, chain latency stays real)
 // Starts its own Vite dev server on a free port and stops it at the end. Screenshots go to game/test-artifacts/.
 import { chromium, type Page } from 'playwright';
@@ -50,7 +50,7 @@ const INIT = () => {
   const log: { t: number; kind: string; title: string }[] = [];
   const t0 = performance.now();
   let lastKey = '';
-  const idle = { max: 0, since: 0 as number, where: '' };
+  const idle = { max: 0, since: 0 as number, where: '', observed: 0 };
   const consoleErrors: string[] = [];
   w.__j = { log, idle, consoleErrors, t0 };
   window.addEventListener('unhandledrejection', (e) => consoleErrors.push('unhandledrejection: ' + String(e.reason)));
@@ -60,13 +60,14 @@ const INIT = () => {
     const kind = sc ? (sc.classList.contains('bf-settle') ? 'settle' : sc.classList.contains('bf-count') ? 'count' : sc.classList.contains('dealing') ? 'dealing' : 'draft') : '';
     const title = sc?.querySelector('h2')?.textContent ?? '';
     const key = kind + '|' + title;
-    if (kind && key !== lastKey) log.push({ t: (performance.now() - t0) / 1000, kind, title });
+    if (kind && key !== lastKey && !(kind === 'settle' && lastKey.startsWith('settle|'))) log.push({ t: (performance.now() - t0) / 1000, kind, title });
     lastKey = kind ? key : '';
     // Waiting elements must move: a running CSS animation on the element or inside it.
     const anims = document.getAnimations().filter((a) => a.playState === 'running');
     let bad = '';
     for (const el of Array.from(document.querySelectorAll('[data-waiting]'))) {
       if (!visible(el)) continue;
+      idle.observed++;
       const moving = anims.some((a) => { const tg = (a.effect as KeyframeEffect | null)?.target; return !!tg && (el === tg || el.contains(tg)); });
       if (!moving) { bad = el.className || el.tagName; break; }
     }
@@ -75,13 +76,14 @@ const INIT = () => {
   }, 100);
 };
 
-interface RunCfg { name: string; query: string; viewport: { width: number; height: number }; maxS: number }
+interface RunCfg { name: string; query: string; viewport: { width: number; height: number }; maxS: number; rotate?: boolean; verdict?: 'WIN' | 'LOSE'; tied?: boolean }
 interface RunResult { name: string; ok: boolean; totalS: number; fightS: number; order: string[]; verdict: string; errors: string[]; maxIdle: number; idleWhere: string; shots: number }
 
 async function shot(page: Page, cfg: RunCfg, label: string, seen: Set<string>): Promise<void> {
   if (seen.has(label)) return;
   seen.add(label);
-  await page.screenshot({ path: join(OUT, `${cfg.name}-${cfg.viewport.width}x${cfg.viewport.height}-${String(seen.size).padStart(2, '0')}-${label}.png`) });
+  const viewport = page.viewportSize()!;
+  await page.screenshot({ path: join(OUT, `${cfg.name}-${viewport.width}x${viewport.height}-${String(seen.size).padStart(2, '0')}-${label}.png`) });
 }
 
 async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
@@ -94,6 +96,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   await page.addInitScript(INIT);
   const seen = new Set<string>();
   const start = Date.now();
+  try {
   await page.goto(`${base}/?${cfg.query}`);
   await page.waitForSelector('#screen-start:not([hidden])', { timeout: 15000 }).catch(() => undefined);
   await shot(page, cfg, 'title', seen);
@@ -118,6 +121,19 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
         banner: !!document.querySelector('.bf-banner.in'), live,
       };
     });
+    if (cfg.rotate && await page.locator('#rotate').isVisible()) {
+      const firstRotate = !seen.has('rotate');
+      await shot(page, cfg, 'rotate', seen);
+      const before = st.phase;
+      if (firstRotate) await page.waitForTimeout(600);
+      if (firstRotate) check(`${cfg.name}: portrait fight stays paused`, await page.evaluate(() => (window as unknown as { __bf: { phase(): string } }).__bf.phase()) === before);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.locator('#rotate').waitFor({ state: 'hidden' });
+      // Do not count overlay wait time as combat. Return to portrait on the next draft.
+      last = Date.now();
+    } else if (cfg.rotate && (st.cls.includes('bf-draft') || st.cls.includes('bf-settle')) && page.viewportSize()?.width !== cfg.viewport.width) {
+      await page.setViewportSize(cfg.viewport);
+    }
     const now = Date.now();
     if (st.phase === 'fight' || st.phase === 'intro' || st.phase === 'dying') fightMs += now - last;
     last = now;
@@ -130,34 +146,78 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
     if (key) {
       stable[key] = (stable[key] ?? 0) + 1;
       const need = key.startsWith('settle') ? 4 : 8;
-      if (stable[key] === need) await shot(page, cfg, key, seen);
+      if (stable[key] === need) {
+        await shot(page, cfg, key, seen);
+        if (key.startsWith('draft2')) {
+          const layout = await page.evaluate(() => {
+            const rect = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+            const body = rect('.bf-body');
+            const foot = rect('.bf-foot');
+            const chip = rect('.bf-chip');
+            const head = rect('.bf-head');
+            const lock = document.querySelector('.bf-lock')!;
+            const b = lock.getBoundingClientRect();
+            const clear = lock.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+            return body.bottom <= foot.top && (chip.bottom <= head.top || head.right <= chip.left) && clear && b.bottom <= innerHeight;
+          });
+          check(`${cfg.name}: draft footer tappable and header clear`, layout);
+          if (cfg.viewport.width === 1920) {
+            const hints = await page.evaluate(() => {
+              const panel = document.querySelector('.bf-ticker')!;
+              const first = document.querySelector('.bf-cards .cv')!;
+              const clear = panel.getBoundingClientRect().right < first.getBoundingClientRect().left;
+              return clear && [...panel.children].every((line) => parseFloat(getComputedStyle(line).fontSize) >= 14);
+            });
+            check(`${cfg.name}: hints align beside cards with text at least 14px`, hints);
+          }
+        }
+      }
     }
     if (st.phase === 'fight' && !st.cls) {
       const k = `fight-r${st.round}`;
       stable[k] = (stable[k] ?? 0) + 1;
-      if (stable[k] === 14 && fightShot < 6) { fightShot++; await shot(page, cfg, k, seen); }
+      if (stable[k] === 7 && fightShot < 6) { fightShot++; await shot(page, cfg, k, seen); }
     }
-    if (st.done) { done = true; break; }
+    if (st.done) {
+      await page.locator('.bf-verdict b').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => document.querySelector('.bf-verdict b')!.getAnimations().every((a) => a.playState === 'finished'));
+      done = true;
+      break;
+    }
   }
   const totalS = (Date.now() - start) / 1000;
   const j = await page.evaluate(() => {
-    const x = (window as unknown as { __j: { log: { t: number; kind: string; title: string }[]; idle: { max: number; where: string }; consoleErrors: string[] } }).__j;
+    const x = (window as unknown as { __j: { log: { t: number; kind: string; title: string }[]; idle: { max: number; where: string; observed: number }; consoleErrors: string[] } }).__j;
     return { log: x.log, idle: x.idle, ce: x.consoleErrors, verdict: document.querySelector('.bf-verdict')?.textContent ?? '' };
   });
-  await shot(page, cfg, 'result', seen);
-  await browser.close();
+  if (done) {
+    await shot(page, cfg, 'result', seen);
+    const result = await page.evaluate(() => {
+      const fullyVisible = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+      return {
+        fit: ['.bf-verdict', '.bf-ledger', '.bf-sbtns'].every(fullyVisible),
+        local: document.querySelector('#bf-verify')!.textContent === 'Simulated ledger - not on chain' && (document.querySelector('#bf-receipt') as HTMLElement).hidden,
+        score: document.querySelector('#bf-score-summary')!.textContent ?? '',
+      };
+    });
+    if (cfg.viewport.width === 1920) check(`${cfg.name}: verdict, table and buttons fit without scrolling`, result.fit);
+    check(`${cfg.name}: simulated result, no receipt`, result.local);
+    if (cfg.tied) check(`${cfg.name}: 3-3 tiebreak copy`, /Fights 3 – 3\..*tie/i.test(result.score), result.score);
+  }
   const order = j.log.filter((l) => l.kind === 'draft').map((l) => l.title);
   const settle = j.log.some((l) => l.kind === 'settle');
   const all = [...errors, ...j.ce];
   const r: RunResult = { name: cfg.name, ok: done, totalS, fightS: fightMs / 1000, order, verdict: j.verdict, errors: all, maxIdle: j.idle.max, idleWhere: j.idle.where, shots: seen.size };
   check(`${cfg.name}: result screen reached`, done, `${totalS.toFixed(1)} s`);
   check(`${cfg.name}: six drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
-  check(`${cfg.name}: verdict shown`, /YOU (WIN|LOSE)/.test(j.verdict), j.verdict);
+  check(`${cfg.name}: verdict shown`, cfg.verdict ? j.verdict.includes('YOU ' + cfg.verdict) : /YOU (WIN|LOSE)/.test(j.verdict), j.verdict);
   check(`${cfg.name}: no console error / unhandled rejection`, all.length === 0, all.slice(0, 3).join(' | '));
   check(`${cfg.name}: no waiting state without motion > 2 s`, j.idle.max <= 2, `max ${j.idle.max.toFixed(2)} s ${j.idle.where}`);
+  if (cfg.name === 'lat40') check('lat40: waiting motion probe saw waiting elements', j.idle.observed > 0, `${j.idle.observed} observations`);
   check(`${cfg.name}: Upgrades and Curses reach the live fighter Stats`, statsOk, statsInfo);
   check(`${cfg.name}: screenshots taken`, seen.size >= 10, `${seen.size}`);
   return r;
+  } finally { await browser.close(); }
 }
 
 const server = await startServer();
@@ -169,14 +229,25 @@ try {
     { name: 'lat0', query: `autoplay=1&lat=0${sp}`, viewport: big, maxS: 600 },
     { name: 'lat40', query: `autoplay=1&lat=40&speed=4`, viewport: big, maxS: 600 },
     { name: 'fail1', query: `autoplay=1&lat=3&fail=1&speed=4`, viewport: big, maxS: 600 },
-    { name: 'phone', query: `autoplay=1&lat=3&fail=1&speed=4`, viewport: { width: 390, height: 844 }, maxS: 600 },
+    { name: 'phone', query: 'autoplay=1&lat=0&speed=4', viewport: { width: 390, height: 844 }, maxS: 600, rotate: true },
+    { name: 'phone-small', query: 'autoplay=1&lat=0&speed=4&journeyResult=win', viewport: { width: 360, height: 740 }, maxS: 180, rotate: true, verdict: 'WIN' },
+    { name: 'phone-land', query: 'autoplay=1&lat=0&speed=4&journeyResult=tie', viewport: { width: 844, height: 390 }, maxS: 180, tied: true },
+    { name: 'lose', query: 'autoplay=1&lat=0&speed=4&journeyResult=lose', viewport: big, maxS: 180, verdict: 'LOSE' },
   ];
-  for (const c of cfgs) {
+  const selected = process.env.JOURNEY_RUN;
+  const runs = selected ? cfgs.filter((c) => selected.split(',').includes(c.name)) : cfgs;
+  if (runs.length === 0) throw new Error('No matching JOURNEY_RUN');
+  for (const c of runs) {
     console.log(`--- run ${c.name}: ?${c.query} at ${c.viewport.width}x${c.viewport.height}`);
     try { results.push(await playMatch(server.url, c)); } catch (e) { check(`${c.name}: run finished`, false, String(e)); }
   }
 } finally {
-  server.proc.kill('SIGTERM');
+  if (server.proc.exitCode === null && server.proc.signalCode === null) {
+    await new Promise<void>((resolve) => {
+      server.proc.once('exit', () => resolve());
+      server.proc.kill('SIGTERM');
+    });
+  }
 }
 const lat0 = results.find((r) => r.name === 'lat0');
 if (lat0) console.log(`lat0 match time: ${lat0.totalS.toFixed(1)} s total, ${(lat0.totalS / 6).toFixed(1)} s per fight incl. its draft; fights only ${(lat0.fightS / 6).toFixed(1)} s avg (speed ${FAST ? 4 : 1})`);

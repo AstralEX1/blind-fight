@@ -73,6 +73,7 @@ const nowS = (): number => performance.now() / 1000;
 type Listener = (e: ChainEvent) => void;
 
 export class SimulatedChainLedger implements SecretLedger {
+  readonly kind: 'simulated' | 'chain' = 'simulated';
   private listeners = new Set<Listener>();
   private active: ChainJob[] = [];
   private nextId = 1;

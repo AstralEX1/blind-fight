@@ -17,8 +17,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #1c1e28; color: var(--ink); overflow: hidden;
-  font-family: 'Rubik', system-ui, sans-serif; -webkit-user-select: none; user-select: none; touch-action: none; }
-#game { position: fixed; inset: 0; }
+  font-family: 'Rubik', system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+#game { position: fixed; inset: 0; touch-action: none; }
 #game canvas { display: block; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 
@@ -194,10 +194,9 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 .tbtn { position: absolute; pointer-events: auto; width: 68px; height: 68px; border-radius: 50%; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.2); font-size: 11px; font-weight: 700; touch-action: none; }
 #btn-jump { right: 176px; bottom: 36px; }
 #btn-block { right: 176px; bottom: 116px; }
-#rotate { display: none; }
-@media (pointer: coarse) and (orientation: portrait) {
-  #rotate { display: grid; place-items: center; position: fixed; inset: 0; background: #1c1e28; font-family: 'Lilita One', sans-serif; font-size: 28px; z-index: 10; }
-}
+#rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: #1c1e28; }
+#rotate strong { font: 32px/1 'Lilita One', sans-serif; }
+#rotate span { color: #c9cde0; }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(.4); opacity: 0; } }

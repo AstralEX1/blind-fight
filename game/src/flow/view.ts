@@ -1,7 +1,8 @@
 // FlowView: every DOM screen of the between-fight flow (FLOW.md section 4): title steps, draft, countdown, HUD slots,
 // chain chip, banners, hint ticker, settlement. It only reads FlowModel state and never waits on the ledger.
 // Every element that waits for the chain carries [data-waiting] and a running CSS animation (the journey test checks it).
-import { CARD_BY_ID, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
+import { BOT_PRACTICE_LABEL } from '../match-config';
+import { CARD_BY_ID, FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import type { SecretKind } from '../sim/sim-chain-ledger';
 import { CardView, isSecretCategory } from './cardview';
 import type { Banner, FlowModel, ModelEvent } from './model';
@@ -23,6 +24,10 @@ const TIPS = [
   'Your hidden cards were picked and rolled by the contract, not by this page.',
   'The bot cannot see your Vulnerability. You cannot see its Mission.',
 ];
+const PRACTICE_TIPS = ['The local ledger counts your secret cards in this browser.', 'The bot does not use your hidden cards.', 'Self-outs award a fight point, but never match a secret card.'];
+const LOCAL_STAGE: Record<string, string> = { sent: 'queued', mined: 'received', scoring: 'scoring locally', decrypting: 'preparing reveal', done: 'done' };
+const SECRET_HELP = 'Secrets only count kills your foe caused.';
+const FACT_LABELS: Record<keyof typeof FACT_BIT, string> = { MELEE: 'melee', BLAST: 'blast', WORLD: 'the arena', CLOSE: 'point-blank', LONG: 'from range', VICTIM_AIR: 'in the air', KILLER_AIR: 'in mid-air', REBOUND: 'ricochet', BLOCK: 'after you block', FLAWLESS: 'barely hurt' };
 const STAGE_TXT: Record<string, string> = { sent: 'sent', mined: 'mined', scoring: 'scoring on encrypted data', decrypting: 'decrypting', done: 'done' };
 const JOB_TXT: Record<string, string> = { hints: 'fight report', setup: 'match setup', final: 'final score', vulnerability: 'Vulnerability', mission: 'Mission', intrigue: 'Intrigue' };
 
@@ -103,15 +108,19 @@ export class FlowView {
 
   // ---------- title ----------
 
+  private get simulated(): boolean { return this.model.ledger.kind === 'simulated'; }
+
   private paintTitle(): void {
     const box = this.title;
     if (!box || !this.model) return;
     const s = this.model.setup;
+    document.getElementById('bf-title-ledger')!.textContent = this.simulated ? 'secret builds' : 'secrets on chain';
+    document.getElementById('bf-practice')!.textContent = BOT_PRACTICE_LABEL[this.model.ledger.kind];
     const step = (done: boolean, run: boolean, txt: string) =>
       `<li class="${done ? 'ok' : run ? 'run' : ''}"${run && !done ? ' data-waiting' : ''}>${done ? '<b>✓</b>' : run ? spin() : '<b>·</b>'}<span>${txt}</span></li>`;
     box.innerHTML = [
       step(true, false, 'Session ready'),
-      step(s.ready || s.created, !s.created && !s.ready, s.retry ? `Retrying match setup… attempt ${s.retry + 1}` : 'Dealing every card of the match on chain (FHE random)'),
+      step(s.ready || s.created, !s.created && !s.ready, s.retry ? `Retrying match setup… attempt ${s.retry + 1}` : this.simulated ? 'Dealing your cards in the local ledger' : 'Dealing your cards on chain (FHE random)'),
       step(s.ready, s.created && !s.ready, 'Your secret pools are ready'),
     ].join('');
   }
@@ -131,8 +140,9 @@ export class FlowView {
       const label = JOB_TXT[j.label] ?? j.label;
       const extra = jobs.length > 1 ? ` (+${jobs.length - 1})` : '';
       cls += ' busy';
-      html = `${spin()}<span>${label}: ${STAGE_TXT[j.stage]} · ${(nowS() - j.startedAt).toFixed(1)} s${extra}</span>`;
-    } else html = '<b>✓</b><span>chain: all sealed</span>';
+      html = `${spin()}<span>${label}: ${(this.simulated ? LOCAL_STAGE : STAGE_TXT)[j.stage]} · ${(nowS() - j.startedAt).toFixed(1)} s${extra}</span>`;
+    } else html = '<b>✓</b><span>' + (this.simulated ? 'local practice ledger' : 'chain: all sealed') + '</span>';
+    if (this.simulated && jobs.length) html = html.replace('<span>', '<span>Local ledger · ');
     if (c.dataset.k !== html || c.className !== cls) { c.className = cls; c.innerHTML = html; c.dataset.k = html; }
     if (jobs.length) c.setAttribute('data-waiting', ''); else c.removeAttribute('data-waiting');
   }
@@ -183,7 +193,7 @@ export class FlowView {
     const id = this.model.slots[k].card;
     if (!id) return;
     const pop = h('div', 'bf-pop');
-    const cv = new CardView({ id, category: k });
+    const cv = new CardView({ id, category: k, ledgerKind: this.model.ledger.kind });
     cv.el.disabled = true;
     pop.append(cv.el, h('div', 'bf-pop-note', '🔒 ONLY YOU'));
     this.hud.append(pop);
@@ -223,13 +233,13 @@ export class FlowView {
   closeScreen(): void { this.screen?.remove(); this.screen = null; this.tickerEl = null; this.tickerRound = 0; this.ticks.delete(this.tickerTick); this.ticks.delete(this.dealTick); }
 
   /** DEALING: card backs shimmer while the setup is not ready; the timer is hidden (FLOW.md 4.2). */
-  async dealing(cat: CardCategory, round: number, ready: Promise<unknown>): Promise<void> {
+  async dealing(cat: CardCategory, round: number, ready: Promise<unknown>, worldName: string): Promise<void> {
     const n = DRAFT[cat].shown;
     const s = this.mount('bf-draft dealing');
-    s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div><h2>${NAMES[cat]}</h2></header>
+    s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div><h2>${NAMES[cat]}</h2><p class="bf-next">NEXT: ${esc(worldName)}</p></header>
       <div class="bf-cards"></div>
-      <p class="bf-deal" data-waiting>${spin()}<span>Dealing from the on-chain shuffle… <b id="bf-deal-t">0.0</b> s · the timer starts when the cards land</span></p>
-      <p class="bf-deal-slow" hidden>The chain is slow right now. Your match is safe; cards land as soon as the deal opens.</p>`;
+      <p class="bf-deal" data-waiting>${spin()}<span>${this.simulated ? 'Dealing locally…' : 'Dealing from the on-chain shuffle…'} <b id="bf-deal-t">0.0</b> s · the timer starts when the cards land</span></p>
+      <p class="bf-deal-slow" hidden>${this.simulated ? 'The local ledger is taking longer than usual.' : 'The chain is slow right now. Cards land as soon as the deal opens.'}</p>`;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     for (let i = 0; i < n; i++) { const c = new CardView({ id: null, category: cat, sealed: true }); c.el.disabled = true; c.el.classList.add('shimmer'); row.append(c.el); }
     const t0 = nowS();
@@ -246,7 +256,7 @@ export class FlowView {
   private dealTick: () => void = () => undefined;
 
   /** CHOOSING + lock. Resolves at lock or time-out; the cards stay on screen for the resolve beat. */
-  choose(o: { cat: CardCategory; round: number; ids: string[]; secs: number; onboard: string[] }): Promise<DraftChoice> {
+  choose(o: { cat: CardCategory; round: number; ids: string[]; secs: number; worldName: string; onboard: string[] }): Promise<DraftChoice> {
     const { cat, round } = o;
     const secret = isSecretCategory(cat);
     const ban = cat === 'vulnerability' || cat === 'curse';
@@ -256,7 +266,8 @@ export class FlowView {
       <header class="bf-head">
         <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div>
         <h2>${NAMES[cat]}</h2>
-        <p class="bf-rule">${RULES[cat]}</p>
+        <p class="bf-rule">${this.simulated && cat === 'vulnerability' ? 'Ban 1 of 3. The local ledger randomly gives you one of the other two.' : RULES[cat]}</p>
+        <p class="bf-next">NEXT: ${esc(o.worldName)}</p>
         ${o.onboard.map((l) => `<p class="bf-onboard">${esc(l)}</p>`).join('')}
       </header>
       <div class="bf-body"><aside class="bf-ticker" aria-label="Hints from the last fight"></aside><div class="bf-cards" role="group" aria-label="Choose a card"></div></div>
@@ -274,8 +285,8 @@ export class FlowView {
     const btn = s.querySelector('.bf-lock') as HTMLButtonElement;
     const bar = s.querySelector('.bf-timer i') as HTMLElement;
     const num = s.querySelector('.bf-timer b') as HTMLElement;
-    opp.innerHTML = secret ? 'Bot: sealed on chain at match start 🔒' : `Bot: choosing<span class="bf-dots"></span>`;
-    this.cards = o.ids.map((id, i) => new CardView({ id, category: cat, hotkey: i + 1 }));
+    opp.innerHTML = secret ? (this.simulated ? 'Bot: sealed in the local ledger 🔒' : 'Bot: sealed on chain at match start 🔒') : `Bot: choosing<span class="bf-dots"></span>`;
+    this.cards = o.ids.map((id, i) => new CardView({ id, category: cat, hotkey: i + 1, ledgerKind: this.model.ledger.kind }));
     this.cards.forEach((c, i) => {
       c.el.style.setProperty('--d', `${i * 70}ms`);
       c.el.classList.add('deal');
@@ -374,7 +385,7 @@ export class FlowView {
     if (!el || !m) return;
     const r = this.tickerRound;
     if (r < 1) {
-      el.innerHTML = '<h3>HINTS</h3><p class="bf-tk-note">No fight yet. After each fight, your private hints show here.</p>';
+      el.innerHTML = '<h3>HINTS</h3><p class="bf-tk-note">No fight yet. After each fight, your private hints show here.</p><p class="bf-tk-legend">' + SECRET_HELP + '</p>';
       return;
     }
     const row = m.hints.get(r);
@@ -382,16 +393,18 @@ export class FlowView {
     const lines: string[] = [];
     if (!row || row.state === 'none') lines.push(`<p class="bf-tk-row">No kills by you in fight ${r}: no Vulnerability hints.</p>`);
     else if (row.state === 'pending') {
-      lines.push(`<p class="bf-tk-row" data-waiting>Your kills on the bot's Vulnerability: ${Array.from({ length: row.kills }, () => '<i class="bf-dot wait"></i>').join('')} <span class="bf-wait">decrypting… <span data-elapsed>${(nowS() - row.since).toFixed(1)} s</span></span> ${spin()}</p>`);
+      lines.push(`<p class="bf-tk-row" data-waiting>Your kills on the bot's Vulnerability: ${Array.from({ length: row.kills }, () => '<i class="bf-dot wait"></i>').join('')} <span class="bf-wait">${this.simulated ? 'opening hints…' : 'decrypting…'} <span data-elapsed>${(nowS() - row.since).toFixed(1)} s</span></span> ${spin()}</p>`);
     } else {
-      lines.push(`<p class="bf-tk-row flash">Your kills on the bot's Vulnerability: ${row.bits.map((b) => `<i class="bf-dot ${b ? 'hit' : 'miss'}" aria-label="${b ? 'hit' : 'miss'}">${b ? '●' : '○'}</i>`).join('')}</p>`);
+      const credited = row.recs.filter((rec) => !rec.selfOut && rec.killer === 0);
+      const facts = (i: number) => Object.entries(FACT_BIT).filter(([, bit]) => ((credited[i]?.mask ?? 0) & (1 << bit)) !== 0).map(([id]) => FACT_LABELS[id as keyof typeof FACT_BIT]).join(', ');
+      lines.push(`<p class="bf-tk-row flash">Your kills on the bot's Vulnerability: ${row.bits.map((b, i) => `<i title="${esc(facts(i))}" class="bf-dot ${b ? 'hit' : 'miss'}" aria-label="${b ? 'hit' : 'miss'}">${b ? '●' : '○'}</i>`).join('')}</p>`);
     }
     const sealed = (txt: string) => `<p class="bf-tk-row dim">${txt}: still sealed, shows once it opens</p>`;
     lines.push(loc.vuln === null ? sealed('Bot hits on your Vulnerability') : `<p class="bf-tk-row">Bot hit your Vulnerability ×${loc.vuln}</p>`);
     if (r >= 2) lines.push(loc.mission === null ? sealed('Your Mission') : `<p class="bf-tk-row">Mission +${loc.mission} (${loc.missionTotal}/${loc.cap})</p>`);
     const t = m.totalHits();
     lines.push(`<p class="bf-tk-foot">So far: ${t.dots} ● of ${t.kills} kills</p>`);
-    if (m.onboarding && r === 1) lines.push('<p class="bf-tk-legend">● = your kill hit their hidden Vulnerability. ○ = it did not. Only you see this.</p>');
+    if (m.onboarding && r === 1) lines.push('<p class="bf-tk-legend">● = this kill hit their Vulnerability. ○ = it did not. Only you see this.</p>');
     el.innerHTML = `<h3>HINTS · FIGHT ${r}</h3>${lines.join('')}`;
   }
 
@@ -411,7 +424,7 @@ export class FlowView {
     if (opts.secret) {
       left.forEach((x) => x.setSealed(true));
       this.screen?.classList.add('shuffle');
-      this.say('The contract flips a fair coin between the other two…');
+      this.say(this.simulated ? 'The local ledger flips a coin between the other two…' : 'The contract flips a fair coin between the other two…');
       await sleep(1100);
       this.screen?.classList.remove('shuffle');
       // Which back stays is arbitrary: the result is sealed and not known to this page yet.
@@ -444,7 +457,7 @@ export class FlowView {
   async beatSecretPick(opts: { slot: number; cat: CardCategory }): Promise<void> {
     this.cards.forEach((c, i) => { if (i !== opts.slot) c.el.classList.add('dim'); });
     this.cards[opts.slot].setSealed(true);
-    this.cards[opts.slot].setCaption('SEALED · burn check on chain');
+    this.cards[opts.slot].setCaption(this.simulated ? 'SEALED · local burn check' : 'SEALED · burn check on chain');
     this.say('If the bot picked the same card, it burns in public. You then get a hidden new ' + (opts.cat === 'mission' ? 'Mission.' : 'Intrigue: no, nobody gets one.'));
     await sleep(1100);
   }
@@ -490,27 +503,34 @@ export class FlowView {
   settlement(o: { wins: [number, number]; again: () => void }): void {
     const m = this.model;
     const s = this.mount('bf-settle');
+    const local = this.simulated;
+    const tips = local ? PRACTICE_TIPS : TIPS;
+    const lead = o.wins[0] === o.wins[1] ? null : o.wins[0] > o.wins[1] ? 0 : 1;
+    const fightScore = `Fights ${o.wins[0]} – ${o.wins[1]}.`;
+    const stageLabels = local ? ['Report queued locally', 'Report received locally', 'Secret cards scored locally', 'Result ready']
+      : ['sent', 'mined', 'scored on encrypted data', 'KMS decrypted the winner and your rows'];
     this.closePop();
     const row = (id: string, label: string, pub = false) =>
       `<tr data-row="${id}"><th>${label}</th><td data-c="${id}0" class="${pub ? 'pub' : 'cipher'}"></td><td data-c="${id}1" class="${pub ? 'pub' : 'cipher'}"></td></tr>`;
     s.innerHTML = `
       <div class="bf-settle-in">
-        <h2>COUNTING THE ENCRYPTED LEDGER</h2>
-        <p class="bf-sub">Fights ${o.wins[0]} – ${o.wins[1]}. The hidden points decide the match.</p>
+        <h2 id="bf-settle-title">${local ? 'COUNTING THE LOCAL LEDGER' : 'COUNTING THE ENCRYPTED LEDGER'}</h2>
+        <p class="bf-sub" id="bf-score-summary">${fightScore} ${lead === null ? 'Fight points are tied.' : 'Adding the secret points.'}</p>
+        <div class="bf-verdict" id="bf-verdict" hidden></div>
         <div class="bf-settle-grid">
           <table class="bf-ledger" aria-label="Ledger">
             <thead><tr><th></th><th>YOU</th><th>BOT <small>(disclosed after the match)</small></th></tr></thead>
             <tbody>${row('fights', 'Fights won <small>public</small>', true)}${row('vuln', 'Hits on the other\'s Vulnerability')}${row('mission', 'Missions')}${row('intrigue', 'Intrigue')}${row('total', 'Total')}</tbody>
           </table>
-          <div class="bf-steps"><h3>WHAT THE CHAIN IS DOING</h3><ol id="bf-steps"></ol><p class="bf-tip" id="bf-tip"></p><p class="bf-slow" id="bf-slow" hidden>Still working. Keep watching: the result is safe on chain and arrives as soon as the relayer answers. You can open the receipt meanwhile.</p></div>
+          <div class="bf-steps"><h3>${local ? 'WHAT THE LOCAL LEDGER IS DOING' : 'WHAT THE CHAIN IS DOING'}</h3><ol id="bf-steps"></ol><p class="bf-tip" id="bf-tip"></p><p class="bf-slow" id="bf-slow" hidden>${local ? 'Still waiting for the local result.' : 'Still working. Keep watching, or open the receipt meanwhile.'}</p></div>
         </div>
-        <div class="bf-verdict" id="bf-verdict" hidden></div>
         <div class="bf-sbtns">
           <button class="btn alt" id="bf-skip" type="button" disabled>SKIP TO RESULT</button>
-          <button class="btn alt" id="bf-receipt" type="button">RECEIPT</button>
+          <button class="btn alt" id="bf-receipt" type="button" ${local ? 'hidden' : ''}>RECEIPT</button>
           <button class="btn" id="bf-again" type="button" hidden>PLAY AGAIN</button>
         </div>
-        <p class="bf-verify" id="bf-verify" data-waiting hidden>${spin()}<span>verifying on chain…</span></p>
+        <p class="bf-practice" id="bf-result-practice" hidden>${BOT_PRACTICE_LABEL[m.ledger.kind]}</p>
+        <p class="bf-verify" id="bf-verify" ${local ? '' : 'data-waiting'} hidden>${local ? 'Simulated ledger - not on chain' : spin() + '<span>verifying on chain…</span>'}</p>
         <pre class="bf-receipt" id="bf-rec" hidden></pre>
       </div>`;
     const q = <T extends HTMLElement>(sel: string) => s.querySelector(sel) as T;
@@ -524,7 +544,7 @@ export class FlowView {
     const hex = () => '0x' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0') + '…';
     const sealedIds = ['vuln', 'mission', 'intrigue', 'total'].flatMap((k) => [`${k}0`, `${k}1`]);
     const open = new Set<string>();
-    const scramble = () => { for (const id of sealedIds) if (!open.has(id)) cell(id).textContent = hex(); };
+    const scramble = () => { for (const id of sealedIds) if (!open.has(id)) cell(id).textContent = local ? 'Pending' : hex(); };
     scramble();
     this.ticks.add(scramble);
     // Steps.
@@ -532,7 +552,7 @@ export class FlowView {
     const st = { sent: false, mined: false, scored: false, decrypt: false, red: '' };
     const t0 = nowS();
     const paintSteps = () => {
-      const seq: [boolean, string][] = [[st.sent, 'sent'], [st.mined, 'mined'], [st.scored, 'scored on encrypted data'], [dataIn, 'KMS decrypting the winner and your rows']];
+      const seq: [boolean, string][] = [[st.sent, stageLabels[0]], [st.mined, stageLabels[1]], [st.scored, stageLabels[2]], [dataIn, local ? 'Preparing the local result' : 'KMS decrypting the winner and your rows']];
       let runIdx = seq.findIndex(([ok]) => !ok);
       stepsEl.innerHTML = seq.map(([ok, txt], i) => {
         const run = i === runIdx;
@@ -541,15 +561,15 @@ export class FlowView {
     };
     let dataIn = false;
     let revealing = false;
-    let finished = false;
+
     let skip = false;
     const tip = q<HTMLElement>('#bf-tip');
     let tipN = 0;
-    const tipTick = () => { const k = Math.floor((nowS() - t0) / 5) % TIPS.length; if (k !== tipN || !tip.textContent) { tipN = k; tip.textContent = TIPS[k]; } };
+    const tipTick = () => { const k = Math.floor((nowS() - t0) / 5) % tips.length; if (k !== tipN || !tip.textContent) { tipN = k; tip.textContent = tips[k]; } };
     tipTick();
     const slow = q<HTMLElement>('#bf-slow');
     const upd = () => {
-      if (!finished) paintSteps();
+      if (!dataIn) paintSteps();
       tipTick();
       if (!dataIn && nowS() - t0 > 90) slow.hidden = false;
     };
@@ -573,7 +593,7 @@ export class FlowView {
       revealing = true;
       dataIn = true;
       skipBtn.disabled = false;
-      this.paintStepsDone(stepsEl);
+      this.paintStepsDone(stepsEl, stageLabels);
       const L = m.settleLines;
       const win = m.outcome as 0 | 1;
       const steps: [string, string, string][] = [];
@@ -607,15 +627,21 @@ export class FlowView {
       } else {
         for (const id of sealedIds) { open.add(id); cell(id).classList.remove('cipher'); cell(id).textContent = '🔒 sealed'; }
       }
-      finished = true;
+
       this.ticks.delete(scramble);
       const youWin = win === 0;
-      const fightsWin = o.wins[0] > o.wins[1] ? 0 : o.wins[1] > o.wins[0] ? 1 : null;
+      const fightsWin = lead;
+      const totalTie = !!L && L.total[0] === L.total[1];
+      q<HTMLElement>('#bf-score-summary').textContent = fightScore + ' ' + (lead === null
+        ? (totalTie ? 'The final fight breaks the points tie.' : 'Secret points break the fight tie.')
+        : lead !== win ? 'Secret points overturn the fight score.'
+        : 'The fight lead holds after secret points.');
       const twist = fightsWin !== null && fightsWin !== win
         ? `You ${fightsWin === 0 ? 'won' : 'lost'} the fights ${o.wins[0]}–${o.wins[1]} and ${youWin ? 'won' : 'lost'} the match.` : '';
       verdictEl.hidden = false;
       verdictEl.className = `bf-verdict ${youWin ? 'win' : 'lose'}`;
       verdictEl.innerHTML = `<b>${youWin ? 'YOU WIN' : 'YOU LOSE'}</b>${twist ? `<span>${twist}</span>` : ''}`;
+      q<HTMLElement>('#bf-settle-title').textContent = 'MATCH RESULT';
       this.host.sound(youWin ? 'match_win_fanfare' : 'death');
       s.classList.add('done');
       againBtn.hidden = false;
@@ -624,17 +650,17 @@ export class FlowView {
       const seeVerified = () => {
         if (m.verified) { verify.innerHTML = '<b>✓</b><span>Verified on chain</span>'; verify.removeAttribute('data-waiting'); verify.classList.add('ok'); this.ticks.delete(seeVerified); }
       };
-      this.ticks.add(seeVerified);
-      seeVerified();
-      againBtn.focus();
+      if (!local) { this.ticks.add(seeVerified); seeVerified(); }
+      q<HTMLElement>('#bf-result-practice').hidden = false;
+      againBtn.focus({ preventScroll: true });
     };
     const poll = () => {
       for (const l of m.ledger.log) {
         if (l.e.t === 'final.sent') st.sent = true;
         else if (l.e.t === 'final.mined') st.mined = true;
         else if (l.e.t === 'job.stage' && l.e.label === 'final' && (l.e.stage === 'scoring' || l.e.stage === 'decrypting' || l.e.stage === 'done')) st.scored = true;
-        else if (l.e.t === 'decrypt.retry' && l.e.label === 'final' && !dataIn) st.red = `Relayer slow — retrying automatically (attempt ${l.e.attempt + 1})`;
-        else if (l.e.t === 'tx.retry' && l.e.label === 'final' && !dataIn) st.red = `Transaction dropped — sending again (attempt ${l.e.attempt + 1})`;
+        else if (l.e.t === 'decrypt.retry' && l.e.label === 'final' && !dataIn) st.red = `${local ? 'Local reveal' : 'Relayer slow'} — retrying automatically (attempt ${l.e.attempt + 1})`;
+        else if (l.e.t === 'tx.retry' && l.e.label === 'final' && !dataIn) st.red = `${local ? 'Local report' : 'Transaction dropped'} — trying again (attempt ${l.e.attempt + 1})`;
       }
       if (!dataIn && m.outcome !== null && (m.settleLines !== null || m.ledger.log.some((l) => l.e.t === 'breakdown.ready'))) { this.ticks.delete(poll); void reveal(); }
     };
@@ -642,7 +668,7 @@ export class FlowView {
     poll();
   }
 
-  private paintStepsDone(el: HTMLElement): void {
-    el.innerHTML = ['sent', 'mined', 'scored on encrypted data', 'KMS decrypted the winner and your rows'].map((t) => `<li class="ok"><b>✓</b><span>${t}</span></li>`).join('');
+  private paintStepsDone(el: HTMLElement, labels: string[]): void {
+    el.innerHTML = labels.map((t) => `<li class="ok"><b>✓</b><span>${t}</span></li>`).join('');
   }
 }

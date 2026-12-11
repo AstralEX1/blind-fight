@@ -1,6 +1,7 @@
 // FlowModel: the match, the simulated chain and everything the between-fight screens show about them. No DOM.
 // The model never waits on the ledger: chain results arrive as events (FLOW.md section 7) and change state here; the
 // view subscribes. A chain-backed ledger with the same on() / jobs() replaces SimulatedChainLedger without touching this.
+import { cardRule } from '../match-config';
 import { CARD_BY_ID, SCORING, patternMask } from '../sim/carddata';
 import type { FightHint, Seat } from '../sim/ledger';
 import { LocalLedger } from '../sim/local-ledger';
@@ -116,7 +117,7 @@ export class FlowModel {
   }
 
   private newRow(round: number, recs: KillRecord[]): HintRow {
-    const kills = recs.filter((r) => r.killer === 0 && r.victim === 1).length;
+    const kills = recs.filter((r) => !r.selfOut && r.killer === 0).length;
     return { round, state: kills ? 'pending' : 'none', kills, bits: [], since: nowS(), recs };
   }
 
@@ -147,13 +148,14 @@ export class FlowModel {
   }
 
   private onChain(e: ChainEvent): void {
+    const simulated = this.ledger.kind === 'simulated';
     this.emit({ t: 'chain', e });
     switch (e.t) {
       case 'match.setupSent': this.setup.sent = true; this.emit({ t: 'setup' }); break;
       case 'match.created': this.setup.created = true; this.emit({ t: 'setup' }); break;
       case 'deals.secretReady': this.setup.ready = true; this.emit({ t: 'setup' }); break;
-      case 'tx.retry': this.chainErr = `${e.label}: tx dropped, re-sending #${e.attempt + 1}`; if (e.label === 'setup') this.setup.retry = e.attempt; this.emit({ t: 'setup' }); break;
-      case 'decrypt.retry': this.chainErr = `${e.label}: relayer slow, retrying #${e.attempt + 1}`; break;
+      case 'tx.retry': this.chainErr = `${e.label}: ${simulated ? 'local retry' : 'tx dropped, re-sending'} #${e.attempt + 1}`; if (e.label === 'setup') this.setup.retry = e.attempt; this.emit({ t: 'setup' }); break;
+      case 'decrypt.retry': this.chainErr = `${e.label}: ${simulated ? 'local retry' : 'relayer slow, retrying'} #${e.attempt + 1}`; break;
       case 'job.stage': if (e.stage === 'done') this.chainErr = null; break;
       case 'card.ready': this.onCard(e); break;
       case 'burn.revealed': this.onBurn(e); break;
@@ -170,7 +172,7 @@ export class FlowModel {
   private onCard(e: Extract<ChainEvent, { t: 'card.ready' }>): void {
     const kind = e.kind;
     const name = e.card ? CARD_BY_ID[e.card].name : '';
-    const text = e.card ? CARD_BY_ID[e.card].text : '';
+    const text = e.card ? cardRule(CARD_BY_ID[e.card].text, this.ledger.kind) : '';
     if (!e.card) {
       // Burned Intrigue: nobody gets one.
       this.slots[kind] = { state: 'none', card: null, note: 'burned', since: nowS() };
@@ -184,7 +186,7 @@ export class FlowModel {
     } else if (e.replacement) {
       this.banner('private', false, '🔒 ONLY YOU', `Your hidden new ${kind === 'mission' ? 'Mission' : 'Intrigue'}: ${name.toUpperCase()} — the bot knows only that it is not the burned one.`);
     } else {
-      this.banner('private', true, '🔒 ONLY YOU', `No burn: your ${kind === 'mission' ? 'Mission' : 'Intrigue'} ${name.toUpperCase()} is sealed on chain ✓`);
+      this.banner('private', true, '🔒 ONLY YOU', `No burn: your ${kind === 'mission' ? 'Mission' : 'Intrigue'} ${name.toUpperCase()} is ${this.ledger.kind === 'chain' ? 'sealed on chain' : 'set in the local ledger'} ✓`);
     }
   }
 

@@ -1,6 +1,7 @@
 // Flow: the controller Arena talks to. One match = one FlowModel (match + simulated chain) shown by one FlowView.
 // Arena calls: newMatch() -> draft() -> [battles: battle()] -> ... -> settlement(). Nothing here awaits a chain result
 // except the two places FLOW.md allows: DEALING before the first draft and the settlement verdict.
+import { COMBAT_DRAFT_TIMEOUT_S } from '../match-config';
 import { DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import type { Stats } from '../sim/constants';
 import type { BattleResult } from '../sim/match';
@@ -12,7 +13,7 @@ import { FlowView, type ViewHost } from './view';
 const ONBOARD_UPGRADE = ['New layer — Combat Build: Upgrades are public and change how you fight from the next second.', 'Second Upgrade: fix your Curse or double down.'];
 const ONBOARD: Partial<Record<CardCategory, string>> = {
   vulnerability: 'New layer — Secret Build: a hidden weakness. When the opponent kills you that way, they score points nobody can see.',
-  mission: 'New layer — Mission: a secret goal that scores hidden points. Nobody, not even the bot, can read it.',
+  mission: 'New layer — Mission: a secret goal that scores hidden points. The bot does not use your Mission when it fights.',
   curse: 'New layer — Curse: a public debuff. You choose what you can live without.',
   intrigue: 'Last secret — Intrigue: a hidden score twist that only counts at the end.',
 };
@@ -57,14 +58,14 @@ export class Flow {
   setHold(h: boolean): void { this.view.setHold(h); }
 
   /** The draft of the current round, from header to the end of the countdown. */
-  async draft(): Promise<void> {
+  async draft(worldName: string): Promise<void> {
     const model = this.model;
     let m = model.match;
     const round = m?.round ?? 1;
     const category: CardCategory = m?.category ?? 'vulnerability';
     if (!m) {
       // DEALING: the setup is not done yet (only possible for draft 1).
-      await this.view.dealing(category, round, model.matchReady);
+      await this.view.dealing(category, round, model.matchReady, worldName);
       m = model.match;
       if (!m) throw new Error('match setup failed');
     }
@@ -76,8 +77,8 @@ export class Flow {
       else if (ONBOARD[category]) onboard.push(ONBOARD[category] as string);
     }
     if (category === 'upgrade') this.upgradeN++;
-    const secs = model.onboarding && round === 1 ? 25 : secret ? 15 : 12;
-    const choice = await this.view.choose({ cat: category, round, ids, secs, onboard: onboard.filter(Boolean) });
+    const secs = model.onboarding && round === 1 ? 25 : secret ? 15 : COMBAT_DRAFT_TIMEOUT_S;
+    const choice = await this.view.choose({ cat: category, round, ids, secs, worldName, onboard: onboard.filter(Boolean) });
     if (secret) model.lockSecret(category as SecretKind);
     const evStart = m.events.length;
     const reveal = await m.draft([choice.slot, undefined]);
