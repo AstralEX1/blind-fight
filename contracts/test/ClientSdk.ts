@@ -35,6 +35,14 @@ class FakeChain implements ChainPort {
   /** fn -> number of receipts to lose (waitReceipt throws although the tx mined). */
   loseReceipt = new Map<string, number>();
   gasPrice_ = 1n;
+  /** fn -> number of sends that mine as gas-exhausted reverts (R2-2). */
+  outOfGas = new Map<string, number>();
+  /** gasMultiplier passed with each send, in send order. */
+  gasMult: (number | undefined)[] = [];
+  /** Encryptions that hang forever before one succeeds (R2-3). */
+  hangEncrypt = 0;
+  /** Reads keep showing dealsPublished = false after the publish tx mined (lagging node, R2-3). */
+  staleDeals = false;
 
   /** Stable handle for a name; `v` registers its clear value. */
   h(name: string, v?: number): Hex {
@@ -77,8 +85,9 @@ class FakeChain implements ChainPort {
   async chainTime() {
     return 1_700_000_000 + this.block;
   }
-  async receiptOf(hash: Hex): Promise<TxReceipt | null> {
+  async receiptOf(hash: Hex): Promise<TxReceipt | "out-of-gas" | null> {
     const fn = this.txs.get(hash);
+    if (fn?.startsWith("OOG:")) return "out-of-gas";
     return fn ? this.rc(hash, fn) : null;
   }
   async matchesCreated() {
@@ -95,8 +104,11 @@ class FakeChain implements ChainPort {
       st.reportsDone = Number(args[1]);
       if (st.reportsDone === 4) st.curse = [true, true];
     }
-    if (fn === "lockCurseBan") st.curse[0] = st.curse[1] = true; // bot seat locks with the human
-    if (fn === "publishPublicDeals") st.dealsPublished = true;
+    if (fn === "lockCurseBan") {
+      if (st.reportsDone !== 3) throw new Error("reverted: BadRound"); // round-4 screen only
+      st.curse[0] = st.curse[1] = true; // bot seat locks with the human
+    }
+    if (fn === "publishPublicDeals" && !this.staleDeals) st.dealsPublished = true;
     if (fn === "prepareScore") st.scorePrepared = true;
     if (fn === "finalize") st.phase = 3;
     if (fn === "settle") {
@@ -116,13 +128,26 @@ class FakeChain implements ChainPort {
   }
   async encrypt8(values: readonly number[]) {
     expect(values).to.deep.equal(PADS);
+    if (this.hangEncrypt > 0) {
+      this.hangEncrypt--;
+      return new Promise<never>(() => undefined);
+    }
     return { handles: values.map((_, i) => this.h(`pad${i}`)), proof: "0xabcd" as Hex };
   }
-  async send(fn: string, args: readonly unknown[]): Promise<Hex> {
+  async send(fn: string, args: readonly unknown[], o?: { gasMultiplier?: number }): Promise<Hex> {
     const left = this.failSend.get(fn);
     if (left !== undefined && left > 0) {
       this.failSend.set(fn, left - 1);
       throw new Error(`rpc error on ${fn}`);
+    }
+    this.gasMult.push(o?.gasMultiplier);
+    const oog = this.outOfGas.get(fn);
+    if (oog) {
+      this.outOfGas.set(fn, oog - 1);
+      this.sent.push({ fn: `OOG:${fn}`, args });
+      const h = ("0x" + this.sent.length.toString(16).padStart(64, "0")) as Hex;
+      this.txs.set(h, `OOG:${fn}`);
+      return h;
     }
     this.apply(fn, args);
     this.sent.push({ fn, args });
@@ -133,6 +158,7 @@ class FakeChain implements ChainPort {
   async waitReceipt(hash: Hex): Promise<TxReceipt> {
     this.block++;
     const fn = this.txs.get(hash)!;
+    if (fn.startsWith("OOG:")) throw new Error(`out of gas: ${hash}`);
     const lose = this.loseReceipt.get(fn);
     if (lose) {
       this.loseReceipt.set(fn, lose - 1);
@@ -238,8 +264,8 @@ async function playMatch(s: ReturnType<typeof setup>) {
   client.submitReport(1, 0, [K(0, "CLOSE", "VICTIM_AIR"), K(1, "WORLD"), K(0, "MELEE", "CLOSE")]);
   client.submitPick(2, 1);
   client.submitReport(2, 1, [K(1, "LONG"), K(1, "BLOCK")]);
-  client.lockCurseBan(1);
   client.submitReport(3, 0, []);
+  client.lockCurseBan(1); // round-4 screen
   client.submitReport(4, 1, [K(1, "CLOSE")]);
   client.submitReport(5, 0, [K(0, "FLAWLESS")]);
   client.submitPick(6, 3);
@@ -258,7 +284,7 @@ const before = (names: EventName[], a: string, b: string) => {
 describe("BlindFightClient (fake ChainPort)", function () {
   it("bot match happy path: tx order, event order, payloads", async () => {
     const s = setup();
-    s.chain.hints.set(1, 0b001).set(3, 0b000);
+    s.chain.hints.set(1, 0b001).set(3, 0b000).set(5, 0); // the contract writes a hint for every round with own kills
     await playMatch(s);
     await s.client.whenIdle();
 
@@ -269,8 +295,8 @@ describe("BlindFightClient (fake ChainPort)", function () {
       "report",
       "draft", // r2
       "report",
-      "lockCurseBan",
-      "report",
+      "report", // r3
+      "lockCurseBan", // round-4 screen
       "report",
       "report",
       "draft", // r6
@@ -612,6 +638,156 @@ describe("BlindFightClient (fake ChainPort)", function () {
     expect(s.of("tx.failed")[0].error).to.contain("auto-locked at report 4");
     expect(s.of("curse.ready")).to.have.length(2);
     before(s.names(), "report.mined", "curse.ready");
+  });
+
+  // ------------------------------------------------------------------ review round 2
+
+  const toRound3 = async (s: ReturnType<typeof setup>) => {
+    s.client.createMatch();
+    await s.waitFor("deals.publicReady");
+    s.client.submitPick(1, 0);
+    s.client.submitReport(1, 0, []);
+    s.client.submitPick(2, 0);
+    s.client.submitReport(2, 0, []);
+    s.client.submitReport(3, 0, []);
+  };
+
+  it("R2-2: a gas-exhausted report is resent with more gas (ordinary report and the report-4 sealed-Curse path)", async () => {
+    const s = setup();
+    s.chain.outOfGas.set("report", 1);
+    await toRound3(s);
+    await s.client.whenIdle();
+    s.chain.outOfGas.set("report", 2); // report 4 also draws the sealed Curse bans: two bumps
+    s.client.submitReport(4, 0, [K(0, "CLOSE")]);
+    await s.client.whenIdle();
+    expect(s.of("tx.failed")).to.have.length(0);
+    expect(s.of("tx.gasBump").map((b) => b.attempt)).to.deep.equal([1, 1, 2]);
+    expect(s.chain.st.reportsDone).to.equal(4);
+    const multipliers = s.chain.gasMult.filter((m) => m !== undefined);
+    expect(multipliers).to.deep.equal([1.5, 1.5, 2]);
+  });
+
+  it("R2-2: the gas bump is bounded; a third gas-exhausted receipt fails the job", async () => {
+    const s = setup();
+    s.chain.outOfGas.set("report", 3);
+    await toRound3(s);
+    await s.client.whenIdle();
+    expect(s.of("tx.failed").map((f) => f.error).join()).to.contain("out of gas after 2 gas bumps");
+  });
+
+  it("R2-3: settle waits on chain state, reports pending, and settles after another account published the deals", async () => {
+    const s = setup(new FakeChain(), { ...FAST, pollMs: 1, timeouts: { settleWaitMs: 30 } });
+    s.chain.staleDeals = true;
+    await playMatch(s);
+    await s.client.whenIdle();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(s.of("settle.pending")).to.have.length(1);
+    expect(s.chain.sent.map((x) => x.fn)).to.not.include("settle");
+    s.chain.st.dealsPublished = true; // the node caught up
+    s.client.retrySettlement();
+    await s.waitFor("settled");
+    await s.client.whenIdle();
+    expect(s.of("settled")[0].verified).to.equal(true);
+  });
+
+  it("R2-3: another account published the deals first: no publish tx, settle proceeds", async () => {
+    const s = setup();
+    s.chain.st.dealsPublished = true;
+    await playMatch(s);
+    await s.waitFor("settled");
+    await s.client.whenIdle();
+    expect(s.chain.sent.map((x) => x.fn)).to.not.include("publishPublicDeals");
+  });
+
+  it("R2-3: a hung encryption times out and a retry encrypts again", async () => {
+    const chain = new FakeChain();
+    chain.hangEncrypt = 1;
+    const s = setup(chain, { ...FAST, timeouts: { relayMs: 20 } });
+    s.client.createMatch();
+    await s.waitFor("match.created");
+    expect(s.of("match.created")).to.have.length(1);
+  });
+
+  it("R2-4: a zero hint handle with own credited kills is not a negative hint", async () => {
+    const s = setup();
+    s.client.createMatch();
+    await s.waitFor("deals.publicReady");
+    s.client.submitPick(1, 0);
+    s.client.submitReport(1, 0, [K(0, "CLOSE")]); // no hint registered -> zero handle
+    await s.client.whenIdle();
+    expect(s.of("hint.ready").filter((h) => h.round === 1)).to.have.length(0);
+    expect(s.of("hint.unavailable")).to.deep.equal([{ round: 1 }]);
+  });
+
+  it("R2-5: the ban opens on the round-4 screen; awaitCurse is on time", async () => {
+    const s = setup();
+    s.client.createMatch();
+    await s.waitFor("deals.publicReady");
+    s.client.lockCurseBan(1);
+    expect(s.of("tx.failed")[0].error).to.contain("round-4 screen");
+    s.client.submitPick(1, 0);
+    s.client.submitReport(1, 0, []);
+    s.client.submitPick(2, 0);
+    s.client.submitReport(2, 0, []);
+    s.client.submitReport(3, 0, []);
+    s.client.lockCurseBan(1);
+    expect(await s.client.awaitCurse(2000)).to.equal("ready");
+    s.client.submitReport(4, 0, []);
+    await s.client.whenIdle();
+    const fns = s.chain.sent.map((x) => x.fn);
+    expect(fns.indexOf("lockCurseBan")).to.be.lessThan(fns.lastIndexOf("report"));
+  });
+
+  it("R2-5: a late Curse result resolves 'late' (applies from fight 5)", async () => {
+    const s = setup(new FakeChain(), { ...FAST, policies: { ...FAST.policies, decrypt: { deadlineMs: 5_000, delayMs: () => 20 } } });
+    await toRound3(s);
+    await s.client.whenIdle();
+    s.chain.failPublicDecrypt = 1e6;
+    s.chain.failUserDecrypt = 1e6;
+    s.client.lockCurseBan(0);
+    expect(await s.client.awaitCurse(5)).to.equal("late");
+    expect(s.of("curse.late")[0]).to.deep.equal({ seat: 0, appliesFromFight: 5 });
+    s.chain.failPublicDecrypt = s.chain.failUserDecrypt = 0;
+    await s.client.whenIdle();
+  });
+
+  it("R2-5: a skipped ban: report 4 goes, both Curses come from the sealed draw", async () => {
+    const s = setup();
+    await toRound3(s);
+    s.client.submitReport(4, 0, []);
+    await s.client.whenIdle();
+    expect(s.chain.sent.map((x) => x.fn)).to.not.include("lockCurseBan");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.of("curse.ready")).to.have.length(2);
+  });
+
+  it("R2-5: a reload between the ban and report 4 sends the saved ban before report 4", async () => {
+    const store = new MemoryStore();
+    const chain = new FakeChain();
+    const a = setup(chain, { ...FAST, store, storeKey: "0xc2" });
+    chain.failSend.set("lockCurseBan", Infinity);
+    await toRound3(a);
+    a.client.lockCurseBan(2);
+    a.client.submitReport(4, 0, []);
+    await a.client.whenIdle();
+    expect(chain.st.reportsDone).to.equal(3);
+    chain.failSend.delete("lockCurseBan");
+    const b = setup(chain, { ...FAST, store, storeKey: "0xc2" });
+    b.client.resume();
+    await b.waitFor("deals.publicReady");
+    await b.client.whenIdle();
+    const fns = chain.sent.map((x) => x.fn);
+    expect(fns.indexOf("lockCurseBan")).to.be.greaterThan(-1);
+    expect(fns.indexOf("lockCurseBan")).to.be.lessThan(fns.lastIndexOf("report"));
+    expect(chain.st.reportsDone).to.equal(4);
+  });
+
+  it("R2-4: verified only from a read that shows Settled", async () => {
+    const s = setup();
+    await playMatch(s);
+    await s.client.whenIdle();
+    for (const e of s.of("outcome.ready")) expect(e.verified).to.equal(false);
+    expect(s.of("settled")[0]).to.deep.include({ outcome: 1, verified: true });
   });
 
   it("inspectAcl emits aclStatus", async () => {

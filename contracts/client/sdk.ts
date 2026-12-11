@@ -61,12 +61,15 @@ export interface ChainPort {
   chainTime(): Promise<number>;
   /** Encrypt euint8 values in one input proof for (contract, burner). */
   encrypt8(values: readonly number[]): Promise<{ handles: Hex[]; proof: Hex }>;
-  /** Submit a contract call; resolves with the tx hash once the RPC accepted it. */
-  send(fn: string, args: readonly unknown[]): Promise<Hex>;
-  /** Wait for the receipt; must throw on a reverted tx. */
+  /**
+   * Submit a contract call; resolves with the tx hash once the RPC accepted it. The port estimates gas and adds
+   * headroom; `gasMultiplier` (R2-2) scales the limit after a gas-exhausted receipt.
+   */
+  send(fn: string, args: readonly unknown[], opts?: { gasMultiplier?: number }): Promise<Hex>;
+  /** Wait for the receipt; must throw on a reverted tx. A gas-exhausted revert throws a message with "out of gas". */
   waitReceipt(hash: Hex, timeoutMs?: number): Promise<TxReceipt>;
-  /** One look at a receipt: null = not mined (or unknown), "reverted" = mined and reverted. */
-  receiptOf(hash: Hex): Promise<TxReceipt | "reverted" | null>;
+  /** One look at a receipt: null = not mined (or unknown), "reverted" = mined and reverted, "out-of-gas" = gasUsed == gasLimit. */
+  receiptOf(hash: Hex): Promise<TxReceipt | "reverted" | "out-of-gas" | null>;
   /** Contract view pinned to a block (public RPCs are load-balanced and stale otherwise). */
   readAt<T = unknown>(block: number, fn: string, args: readonly unknown[]): Promise<T>;
   /** MatchCreated events with seatA = this address from `fromBlock` (reconciles a lost setup hash). */
@@ -123,6 +126,8 @@ export interface Timeouts {
   rpcMs: number;
   /** One relayer call (encrypt, user or public decrypt). */
   relayMs: number;
+  /** R2-3: how long settle waits for the public deals on chain before it reports "pending verification". */
+  settleWaitMs: number;
   /** Wait for one receipt. */
   receiptMs: number;
 }
@@ -204,7 +209,13 @@ interface Saved {
   reports: Record<number, { winner: number; words: number[]; sigs?: [Hex, Hex] }>;
   curseBan?: number;
   finalize?: boolean;
+  /** R2-2: gas bumps used per write key (persisted so a reload does not reset the bound). */
+  gasBumps?: Record<string, number>;
 }
+
+/** R2-2: at most this many resends with a higher gas limit after a gas-exhausted receipt. */
+export const MAX_GAS_BUMPS = 2;
+const OUT_OF_GAS = /out of gas/i;
 
 type Done = (m: MatchViewLite) => boolean;
 
@@ -227,6 +238,7 @@ export class BlindFightClient {
   private report4Queued = false;
   private finalizeQueued = false;
   private settleQueued = false;
+  private curseResults = new Set<number>();
   private breakdownQueued = false;
   private status: { relayer?: "up" | "down"; rpc?: "up" | "down" } = {};
   private publishedResolve!: () => void;
@@ -238,7 +250,7 @@ export class BlindFightClient {
       tx: { ...DEFAULT_POLICIES.tx, ...opts.policies?.tx },
       decrypt: { ...DEFAULT_POLICIES.decrypt, ...opts.policies?.decrypt },
     };
-    this.t = { rpcMs: 30_000, relayMs: 90_000, receiptMs: 180_000, ...opts.timeouts };
+    this.t = { rpcMs: 30_000, relayMs: 90_000, receiptMs: 180_000, settleWaitMs: 300_000, ...opts.timeouts };
     this.store = opts.store ?? new MemoryStore();
     this.key = `blindfight.match.v1:${(opts.storeKey ?? "default").toLowerCase()}:${port.address.toLowerCase()}`;
     this.saved = this.load();
@@ -386,12 +398,18 @@ export class BlindFightClient {
           if (drafted & (1 << 6)) this.q.enqueue({ label: "prepareScore", kind: "tx", run: () => this.tx("prepareScore", "prepareScore", [this.id()], { done: (v) => v.scorePrepared || num(v.phase) >= PHASE.Finalized }) });
           if (reportsDone >= 4 || s.curseBan !== undefined) this.startCurseReveal();
           for (const [r, slot] of Object.entries(s.picks)) if (!this.submitted.has(`pick${r}`)) this.submitPick(Number(r), slot);
-          for (const [r, rep] of Object.entries(s.reports)) {
-            if (this.submitted.has(`report${r}`)) continue;
-            const sigs = rep.sigs ? { a: rep.sigs[0], b: rep.sigs[1] } : undefined;
-            this.submitReport(Number(r), rep.winner as 0 | 1 | 2, rep.words, sigs);
-          }
+          // R2-5: reports 1-3, then the saved ban, then reports 4-6, so the lane never sends report 4 before the ban.
+          const again = (from: number, to: number) => {
+            for (const [r, rep] of Object.entries(s.reports)) {
+              const n = Number(r);
+              if (n < from || n > to || this.submitted.has(`report${r}`)) continue;
+              const sigs = rep.sigs ? { a: rep.sigs[0], b: rep.sigs[1] } : undefined;
+              this.submitReport(n, rep.winner as 0 | 1 | 2, rep.words, sigs);
+            }
+          };
+          again(1, 3);
           if (s.curseBan !== undefined && reportsDone < 4) this.lockCurseBan(s.curseBan, true);
+          again(4, 6);
           if (phase === PHASE.Finalized || phase === PHASE.Settled || s.finalize) {
             this.finalizeQueued = true;
             if (phase === PHASE.Active) this.queueFinalize();
@@ -425,8 +443,10 @@ export class BlindFightClient {
   }
 
   /**
-   * Public Curse ban (0..2). Must reach the chain before report 4; otherwise the contract draws a sealed ban at
-   * report 4 (the result then arrives after fight 4 has started: see ChainLedger for the late-Curse policy).
+   * Public Curse ban (0..2), sent on the round-4 screen (owner decision D-A1-1): after submitReport(3), before
+   * submitReport(4). The contract accepts it only while reportsDone == 3. The SDK sends it before report 4 in the
+   * serial lane. Then call awaitCurse(): the game shows the roll animation and starts fight 4 on time; if the
+   * result is late the Curse applies from fight 5 (never mid-fight). A skipped ban is drawn sealed at report 4.
    */
   lockCurseBan(ban: number, resumed = false): Command {
     return this.guard("lockCurseBan", () => {
@@ -435,6 +455,7 @@ export class BlindFightClient {
       if (!this.createJob) return this.reject(label, "createMatch() was not called");
       if (this.submitted.has("curse")) return this.reject(label, "curse ban already sent");
       if (this.report4Queued) return this.reject(label, "too late: curse is auto-locked at report 4");
+      if (!this.submitted.has("report3")) return this.reject(label, "the Curse ban opens on the round-4 screen (after submitReport(3))");
       if (this.saved.curseBan !== undefined && !resumed) return this.reject(label, "curse ban already sent");
       this.submitted.add("curse");
       this.saved.curseBan = ban;
@@ -446,11 +467,50 @@ export class BlindFightClient {
         run: async () => {
           const s = await this.seatView(seat);
           if (s.curseLocked) return this.synthetic("curse");
+          // The lane runs report 3 first; a stale read must not send the ban before reportsDone == 3 is visible.
+          let v = await this.view();
+          for (let i = 0; num(v.reportsDone) < 3 && i < 20; i++) {
+            await this.sleep(this.opts.pollMs ?? 3000);
+            v = await this.view();
+          }
+          if (num(v.reportsDone) > 3) return this.synthetic("curse"); // report 4 drew a sealed ban
           return this.tx("curse", "lockCurseBan", [this.id(), ban], { doneOnError: /AlreadyDone/ });
         },
         after: () => this.startCurseReveal(),
       });
       return { jobId };
+    });
+  }
+
+  /**
+   * Round-4 screen: resolves "ready" when this seat's Curse result is known within `timeoutMs` (default 20 s),
+   * else emits `curse.late` and resolves "late": start fight 4 without the Curse; it applies from fight 5.
+   */
+  awaitCurse(timeoutMs = 20_000): Promise<"ready" | "late"> {
+    const me = this.seat;
+    if (this.curseResults.has(me)) return Promise.resolve("ready");
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        un();
+        this.ev.emit("curse.late", { seat: me, appliesFromFight: 5 });
+        resolve("late");
+      }, timeoutMs);
+      const un = this.ev.on("curse.ready", (c) => {
+        if (c.seat !== me) return;
+        clearTimeout(timer);
+        un();
+        resolve("ready");
+      });
+    });
+  }
+
+  /** R2-3: after `settle.pending` (or a failed settle), run the outcome -> settle -> breakdown chain again. */
+  retrySettlement(): Command {
+    return this.guard("retrySettlement", () => {
+      if (!this.saved.matchId) return this.reject("retrySettlement", "no match");
+      this.settleQueued = false;
+      this.startOutcome();
+      return { jobId: null };
     });
   }
 
@@ -604,7 +664,7 @@ export class BlindFightClient {
     const prev = this.saved.hashes.setup;
     if (prev) {
       const r = await this.rpc(() => this.port.receiptOf(prev));
-      if (r && r !== "reverted") {
+      if (r && r !== "reverted" && r !== "out-of-gas") {
         this.takeMatchId(r);
         return r;
       }
@@ -678,7 +738,8 @@ export class BlindFightClient {
     const prev = this.saved.hashes[key];
     if (prev) {
       const r = await this.rpc(() => this.port.receiptOf(prev));
-      if (r && r !== "reverted") return this.mined(o, r);
+      if (r === "out-of-gas") this.bumpGas(key, prev);
+      if (r && r !== "reverted" && r !== "out-of-gas") return this.mined(o, r);
       if (r === null) {
         try {
           return this.mined(o, await this.receipt(prev, Math.min(this.t.receiptMs, 30_000)));
@@ -688,9 +749,10 @@ export class BlindFightClient {
         }
       }
     }
+    const bumps = this.saved.gasBumps?.[key] ?? 0;
     let hash: Hex;
     try {
-      hash = await this.rpc(() => this.port.send(fn, args));
+      hash = await this.rpc(() => this.port.send(fn, args, bumps ? { gasMultiplier: 1 + 0.5 * bumps } : undefined));
     } catch (e) {
       if (o.doneOnError?.test(errMessage(e))) return this.synthetic(key);
       if (await isDone()) return this.synthetic(key);
@@ -705,11 +767,24 @@ export class BlindFightClient {
       return this.mined(o, await this.receipt(hash));
     } catch (e) {
       if (await isDone()) return this.synthetic(key);
+      if (OUT_OF_GAS.test(errMessage(e))) this.bumpGas(key, hash);
       throw e;
     }
   }
 
+  /** R2-2: record a gas-exhausted receipt; the queue's retry resends with a higher limit, bounded by MAX_GAS_BUMPS. */
+  private bumpGas(key: string, hash: Hex) {
+    const b = (this.saved.gasBumps ??= {});
+    const n = (b[key] ?? 0) + 1;
+    if (n > MAX_GAS_BUMPS) throw new NonRetryable(`out of gas after ${MAX_GAS_BUMPS} gas bumps: ${hash}`);
+    b[key] = n;
+    delete this.saved.hashes[key];
+    this.persist();
+    this.ev.emit("tx.gasBump", { key, hash, attempt: n });
+  }
+
   private mined(o: { prefix?: "pick" | "report" | "final"; round?: number }, rc: TxReceipt): TxReceipt {
+    this.seen(rc.blockNumber);
     if (o.prefix === "pick") this.ev.emit("pick.mined", { round: o.round!, hash: rc.hash, block: rc.blockNumber });
     if (o.prefix === "report") this.ev.emit("report.mined", { round: o.round!, hash: rc.hash, block: rc.blockNumber });
     if (o.prefix === "final") this.ev.emit("final.mined", { hash: rc.hash, block: rc.blockNumber });
@@ -718,20 +793,33 @@ export class BlindFightClient {
 
   /** Receipt of a step that is already on chain (this or another account did it). */
   private async synthetic(key: string): Promise<TxReceipt> {
-    const block = await this.rpc(() => this.port.latestBlock());
+    const block = await this.readBlock();
     return { hash: this.saved.hashes[key] ?? ZERO32, blockNumber: block, events: [] };
   }
 
-  private receipt(hash: Hex, ms = this.t.receiptMs) {
-    return this.rpc(() => this.port.waitReceipt(hash, ms), ms + 5000);
+  private async receipt(hash: Hex, ms = this.t.receiptMs) {
+    const rc = await this.rpc(() => this.port.waitReceipt(hash, ms), ms + 5000);
+    this.seen(rc.blockNumber);
+    return rc;
+  }
+
+  /** R2-4: the highest block of any receipt this client saw. A read is never pinned below it. */
+  private minBlock = 0;
+  private seen(block: number) {
+    if (block > this.minBlock) this.minBlock = block;
+  }
+  /** A block to pin reads at: max(latest from the node, last receipt block). A node behind it fails the read and the rpc retry runs. */
+  private async readBlock(): Promise<number> {
+    const latest = await this.rpc(() => this.port.latestBlock());
+    return Math.max(latest, this.minBlock);
   }
 
   private async view(block?: number): Promise<MatchViewLite> {
-    const b = block ?? (await this.rpc(() => this.port.latestBlock()));
+    const b = Math.max(block ?? (await this.readBlock()), this.minBlock);
     return this.rpc(() => this.port.readAt<MatchViewLite>(b, "getMatch", [this.id()]));
   }
   private async seatView(seat: number, block?: number): Promise<SeatViewLite> {
-    const b = block ?? (await this.rpc(() => this.port.latestBlock()));
+    const b = Math.max(block ?? (await this.readBlock()), this.minBlock);
     return this.rpc(() => this.port.readAt<SeatViewLite>(b, "getSeat", [this.id(), seat]));
   }
 
@@ -948,6 +1036,7 @@ export class BlindFightClient {
         const pd = await this.relay(() => this.port.publicDecrypt([s.curseSlot]));
         const slot = Number(val(pd.clearValues, s.curseSlot));
         const pool = publicDeals(this.publicSeed!).curse;
+        this.curseResults.add(seat);
         this.ev.emit("curse.ready", { seat, slot, card: catalogRef("curse", pool[slot]) });
       });
     }
@@ -964,12 +1053,17 @@ export class BlindFightClient {
   private startHint(round: number, kills: Kill[]) {
     const me = this.seat;
     this.detachJob("hint", async () => {
-      const b = await this.rpc(() => this.port.latestBlock());
+      const ownKills = kills.some((k) => k.killer === me && !k.selfOut);
+      const b = await this.readBlock();
       const h = await this.rpc(() => this.port.readAt<Hex>(b, "hintOf", [this.id(), round, me]));
       let mask = 0;
       if (h !== ZERO32) {
         const v = await this.relay(() => this.port.userDecrypt([h]));
         mask = Number(val(v, h));
+      } else if (ownKills) {
+        // R2-4: a zero handle with own credited kills is a stale or missing read, never a negative hint.
+        this.ev.emit("hint.unavailable", { round });
+        return;
       }
       const bits: boolean[] = [];
       kills.forEach((k, i) => {
@@ -990,15 +1084,33 @@ export class BlindFightClient {
       this.ev.emit("outcome.ready", { outcome, winner: this.label(outcome), signatures, verified: false });
       if (this.settleQueued) return;
       this.settleQueued = true;
-      if (!m.dealsPublished) await this.published; // S1: settle never waits in the lane behind its own dependency
+      // R2-3: wait on chain state (dealsPublished, by any account), bounded; never on a local promise.
+      if (!m.dealsPublished) {
+        const until = Date.now() + this.t.settleWaitMs;
+        let v = m;
+        while (!v.dealsPublished) {
+          if (Date.now() > until) {
+            this.settleQueued = false;
+            this.ev.emit("settle.pending", { reason: "public deals not published yet; call retrySettlement()" });
+            return;
+          }
+          await this.sleep(this.opts.pollMs ?? 3000);
+          v = await this.view();
+        }
+      }
       this.q.enqueue({
         label: "settle",
         kind: "tx",
         run: () => this.tx("settle", "settle", [id, outcome, pd.proof], { done: (v) => num(v.phase) === PHASE.Settled }),
         after: async (rc) => {
-          const v = await this.view().catch(() => undefined);
-          const onChain = v ? (num(v.outcome) as 0 | 1 | 2) : outcome;
-          this.ev.emit("settled", { outcome: onChain, hash: rc.hash, verified: true });
+          // R2-4: verified only from a read that shows phase Settled at or after the settle receipt.
+          let v = await this.view(rc.blockNumber);
+          for (let i = 0; num(v.phase) !== PHASE.Settled && i < 10; i++) {
+            await this.sleep(this.opts.pollMs ?? 3000);
+            v = await this.view();
+          }
+          if (num(v.phase) !== PHASE.Settled) throw new Error("settle mined but phase is not Settled in reads yet");
+          this.ev.emit("settled", { outcome: num(v.outcome) as 0 | 1 | 2, hash: rc.hash, verified: true });
           this.queueBreakdown();
         },
       });
@@ -1139,7 +1251,8 @@ export class BlindFightClient {
   private encrypted() {
     const pads = this.pads();
     if (!this.encP) {
-      const p = this.port.encrypt8(pads);
+      // R2-3: a hung encryption times out and is dropped, so a retry encrypts again.
+      const p = withTimeout(this.port.encrypt8(pads), this.t.relayMs * 2, "encrypt");
       this.encP = p;
       p.catch(() => {
         if (this.encP === p) this.encP = undefined; // allow a later attempt to re-encrypt

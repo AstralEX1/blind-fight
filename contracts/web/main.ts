@@ -8,6 +8,7 @@ import { address as contractAddress } from "../deployments/sepolia/BlindFight.js
 import { createBlindFightClient } from "../client/chain";
 import type { EventMap, EventName } from "../client/sdk";
 import { CARDS } from "../client/blindfight";
+import { makeSponsorFunder, sponsorConfig } from "./sponsor";
 import type { FactName, Kill } from "../client/blindfight";
 
 type Entry = { t: number; name: string; payload: unknown };
@@ -28,17 +29,26 @@ const line = (s: string) => {
 };
 const K = (killer: 0 | 1, ...names: FactName[]): Kill => ({ killer, facts: names.reduce((a, n) => a | (1 << CARDS.factBits[n]), 0) });
 
+// Funding (R2-1): the Playwright runner's operator top-up, else the public sponsor service (VITE_SPONSOR_URL, ?invite=),
+// else none: the page shows the burner address to fund by hand.
+const sponsor = sponsorConfig();
+const sponsorFunder = makeSponsorFunder(sponsor.url, sponsor.invite);
+const funder = window.fundBurner
+  ? async (address: string, need: bigint) => {
+      const hash = await window.fundBurner!(address, need.toString());
+      line(`operator top-up tx ${hash}`);
+    }
+  : sponsorFunder;
 const client = createBlindFightClient(
   { contract: contractAddress as Hex, abi: abi as Abi, offloadWorker: "/encrypt.worker.js" },
-  {
-    funder: async (address, need) => {
-      if (!window.fundBurner) throw new Error("no sponsor available");
-      const hash = await window.fundBurner(address, need.toString());
-      line(`sponsor tx ${hash}`);
-    },
-    fundingWaitMs: 180_000,
-  },
+  { funder, fundingWaitMs: 180_000 },
 );
+const notice = document.getElementById("notice")!;
+client.on("funding.needed", (f) => {
+  if (funder) return;
+  const eth = (Number(f.needWei) / 1e18).toFixed(5);
+  notice.textContent = `No sponsor configured. Send about ${eth} Sepolia ETH to ${f.address}; the match starts when it arrives.`;
+});
 state.address = client.address;
 line(`burner ${client.address}`);
 
@@ -73,8 +83,10 @@ async function play() {
   client.submitReport(1, 0, [K(0, "CLOSE", "VICTIM_AIR"), K(1, "WORLD"), K(0, "MELEE", "CLOSE")]);
   client.submitPick(2, 1);
   client.submitReport(2, 1, [K(1, "LONG"), { killer: 0, facts: 0, selfOut: true }, K(1, "BLOCK")]);
-  client.lockCurseBan(1);
   client.submitReport(3, 0, [K(0, "BLAST", "VICTIM_AIR"), K(0, "REBOUND", "LONG")]);
+  // Round-4 screen: ban, roll animation, fight 4 starts on time (a late Curse applies from fight 5).
+  client.lockCurseBan(1);
+  state.marks.curse = (await client.awaitCurse(20_000)) === "ready" ? now() : -1;
   client.submitReport(4, 1, [K(1, "CLOSE"), K(0, "WORLD", "VICTIM_AIR"), K(1, "MELEE", "CLOSE")]);
   client.submitReport(5, 0, [K(0, "KILLER_AIR", "VICTIM_AIR"), K(0, "FLAWLESS")]);
   client.submitPick(6, 3);

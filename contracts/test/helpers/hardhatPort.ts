@@ -6,6 +6,7 @@ import { BlindFight } from "../../types";
 import { BlindFightClient } from "../../client/sdk";
 import type { ChainPort, EventMap, EventName, TxReceipt } from "../../client/sdk";
 import { reportDomain, reportTypes } from "../../client/blindfight";
+import { gasWithHeadroom } from "../../client/gas";
 
 /** FHE type is byte 30 of a handle; the mock user decrypt needs it. */
 const typeOf = (h: string) => parseInt(h.slice(2 + 60, 2 + 62), 16);
@@ -35,9 +36,11 @@ export class HardhatPort implements ChainPort {
     const e = await inp.encrypt();
     return { handles: e.handles.map((h) => ethers.hexlify(h) as Hex), proof: ethers.hexlify(e.inputProof) as Hex };
   }
-  async send(fn: string, args: readonly unknown[]): Promise<Hex> {
-    const f = (this.c as unknown as Record<string, (...a: unknown[]) => Promise<{ hash: string }>>)[fn];
-    const tx = await f(...args);
+  async send(fn: string, args: readonly unknown[], o?: { gasMultiplier?: number }): Promise<Hex> {
+    const f = this.c.getFunction(fn);
+    // Same headroom rule as the browser port (client/chain.ts, R2-2).
+    const gas = gasWithHeadroom(await f.estimateGas(...args), o?.gasMultiplier ?? 1);
+    const tx = await f(...args, { gas });
     return tx.hash as Hex;
   }
   private parse(rc: { hash: string; blockNumber: number; logs: readonly { topics: readonly string[]; data: string }[] }): TxReceipt {
@@ -59,7 +62,7 @@ export class HardhatPort implements ChainPort {
     for (;;) {
       const rc = await ethers.provider.getTransactionReceipt(hash);
       if (rc) {
-        if (rc.status !== 1) throw new Error(`tx reverted: ${hash}`);
+        if (rc.status !== 1) throw new Error((await this.receiptOf(hash)) === "out-of-gas" ? `out of gas: ${hash}` : `tx reverted: ${hash}`);
         return this.parse(rc);
       }
       await new Promise((r) => setTimeout(r, fhevm.isMock ? 5 : 2000));
@@ -68,7 +71,9 @@ export class HardhatPort implements ChainPort {
   async receiptOf(hash: Hex) {
     const rc = await ethers.provider.getTransactionReceipt(hash);
     if (!rc) return null;
-    return rc.status === 1 ? this.parse(rc) : ("reverted" as const);
+    if (rc.status === 1) return this.parse(rc);
+    const tx = await ethers.provider.getTransaction(hash);
+    return tx && tx.gasLimit === rc.gasUsed ? ("out-of-gas" as const) : ("reverted" as const);
   }
   async readAt<T>(block: number, fn: string, args: readonly unknown[]): Promise<T> {
     const f = (this.c as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[fn];

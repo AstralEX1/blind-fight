@@ -8,6 +8,7 @@ import { browserStore, loadBurner } from "./burner";
 import type { KeyStore } from "./burner";
 import { DEFAULT_SEPOLIA_RPC, encryptBuild, initFhe } from "./fhe";
 import { reportDomain, reportTypes } from "./blindfight";
+import { gasWithHeadroom } from "./gas";
 import { BlindFightClient } from "./sdk";
 import type { ChainPort, ClientOptions, TxReceipt } from "./sdk";
 
@@ -38,6 +39,8 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   const writer = acquireWriterLock(address);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pc = publicClient as any;
+  // A reverted receipt that used its whole gas limit ran out of gas (R2-2).
+  const outOfGas = async (hash: Hex, gasUsed: bigint) => (await publicClient.getTransaction({ hash })).gas === gasUsed;
   const parse = (rc: { transactionHash: Hex; blockNumber: bigint; logs: unknown[] }): TxReceipt => {
     const logs = parseEventLogs({ abi: opts.abi, logs: rc.logs as never });
     const events = logs.map((l) => ({ name: String((l as { eventName?: string }).eventName), args: ((l as { args?: unknown }).args ?? {}) as Record<string, unknown> }));
@@ -57,19 +60,23 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       const e = await encryptBuild(fhe, opts.contract, address, values);
       return { handles: e.handles, proof: e.inputProof };
     },
-    async send(fn, args) {
+    async send(fn, args, o) {
       if (!(await writer)) throw new Error("this burner is in use in another tab (one writer per burner)");
-      return walletClient.writeContract({ address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account, chain: sepolia } as never);
+      const call = { address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account } as never;
+      const estimate = await publicClient.estimateContractGas(call);
+      const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
+      return walletClient.writeContract({ ...(call as object), chain: sepolia, gas } as never);
     },
     async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
       const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: timeoutMs });
-      if (rc.status !== "success") throw new Error(`tx reverted: ${hash}`);
+      if (rc.status !== "success") throw new Error((await outOfGas(hash, rc.gasUsed)) ? `out of gas: ${hash}` : `tx reverted: ${hash}`);
       return parse(rc as never);
     },
     async receiptOf(hash) {
       try {
         const rc = await publicClient.getTransactionReceipt({ hash });
-        return rc.status === "success" ? parse(rc as never) : "reverted";
+        if (rc.status === "success") return parse(rc as never);
+        return (await outOfGas(hash, rc.gasUsed)) ? "out-of-gas" : "reverted";
       } catch (e) {
         if (/not be found|not found/i.test(String((e as Error).message))) return null;
         throw e;

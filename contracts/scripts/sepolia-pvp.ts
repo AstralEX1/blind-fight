@@ -53,9 +53,12 @@ async function main() {
   a.submitPick(2, 1);
   b.submitPick(2, 2);
   await report(2, 1, [K(1, "LONG"), { killer: 0, facts: 0, selfOut: true }, K(1, "BLOCK")]);
+  await report(3, 0, [K(0, "BLAST")]);
+  // Round-4 screen: both seats ban, the game shows the roll and starts fight 4 on time; a late Curse applies from fight 5.
   a.lockCurseBan(0);
   b.lockCurseBan(2);
-  await report(3, 0, [K(0, "BLAST")]);
+  const [ca, cb] = await Promise.all([a.awaitCurse(20_000), b.awaitCurse(20_000)]);
+  console.log(`curse on time: A ${ca} B ${cb}`);
   await report(4, 2, []);
   await report(5, 1, [K(1, "FLAWLESS")]);
   a.submitPick(6, 3);

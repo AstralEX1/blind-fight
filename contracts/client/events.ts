@@ -57,6 +57,14 @@ export interface EventMap {
   /** bits[i] is for the i-th own kill (killer seat 0) in kill order: true = it hit the foe Vulnerability. */
   "hint.ready": { round: number; bits: boolean[]; mask: number };
   "curse.ready": { seat: 0 | 1; slot: number; card: CardRef };
+  /** awaitCurse timed out: start fight 4 without the Curse; it applies from fight 5. */
+  "curse.late": { seat: 0 | 1; appliesFromFight: 5 };
+  /** R2-4: the hint handle read as zero although this seat made credited kills; no hint is shown (never a negative). */
+  "hint.unavailable": { round: number };
+  /** R2-3: settle waited the bounded time for the public deals; the result stays "pending verification". */
+  "settle.pending": { reason: string };
+  /** R2-2: a gas-exhausted receipt; the write is resent with a higher gas limit. */
+  "tx.gasBump": { key: string; hash: Hex; attempt: number };
   "tx.retry": { jobId: string; label: string; attempt: number; maxAttempts: number; reason: string; nextInSec: number };
   /** `jobId` is null when the command was rejected before a job existed (nothing to retry). */
   "tx.failed": { jobId: string | null; label: string; error: string; kind: JobKind };

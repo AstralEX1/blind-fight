@@ -66,7 +66,15 @@ async function main() {
       if (Date.now() - t0 > 30 * 60_000) throw new Error("browser match did not finish in 30 min");
       await new Promise((r) => setTimeout(r, 2000));
     }
-    const bf = await page.evaluate(() => (window as any).__bf);
+    type Entry = { t: number; name: string; payload: unknown };
+    const bf = (await page.evaluate(() => (window as unknown as { __bf: unknown }).__bf)) as {
+      log: Entry[];
+      marks: Record<string, number>;
+      done: boolean;
+      error?: string;
+      address?: string;
+      matchId?: string;
+    };
     const nav = await page.evaluate(() => {
       const n = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
       const res = (performance.getEntriesByType("resource") as PerformanceResourceTiming[])

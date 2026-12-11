@@ -162,8 +162,8 @@ async function main() {
       out.missionBurned = burned === NONE ? null : CARDS.ids.mission[burned];
       out.botStyle = CARDS.styles[style];
     }
-    if (round === 3) {
-      // Curse ban sent during the round-3 screen; the result is public ~15 s later.
+    if (round === 4) {
+      // Curse ban sent on the round-4 screen (after report 3, before report 4); the result is public ~15 s later.
       await send("lockCurseBan (ban slot 2)", () => c.lockCurseBan(id, 2));
       const s0 = await read("getSeat", () => c.getSeat(id, 0, at()));
       const s1 = await read("getSeat", () => c.getSeat(id, 1, at()));

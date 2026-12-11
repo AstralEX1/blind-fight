@@ -47,8 +47,9 @@ describe("BlindFightClient on the FHEVM mock (real contract)", function () {
     client.submitReport(1, 0, [K(0, "CLOSE", "VICTIM_AIR"), K(1, "WORLD"), K(0, "MELEE")]);
     client.submitPick(2, 1);
     client.submitReport(2, 1, [K(1, "LONG"), { killer: 0, facts: 0, selfOut: true }, K(1, "BLOCK")]);
-    client.lockCurseBan(1);
     client.submitReport(3, 0, [K(0, "BLAST"), K(0, "REBOUND")]);
+    client.lockCurseBan(1); // round-4 screen
+    expect(await client.awaitCurse(60_000)).to.equal("ready");
     client.submitReport(4, 1, [K(1, "CLOSE"), K(1, "WORLD")]);
     client.submitReport(5, 0, [K(0, "FLAWLESS"), K(0, "LONG")]);
     client.submitPick(6, 3);
@@ -101,10 +102,10 @@ describe("BlindFightClient on the FHEVM mock (real contract)", function () {
     a.submitPick(2, 1);
     b.submitPick(2, 2);
     await report(a, b, 2, 1, [K(1, "LONG"), K(1, "BLOCK")]);
-    a.lockCurseBan(0);
+    await report(a, b, 3, 0, [K(0, "BLAST")]);
+    a.lockCurseBan(0); // round-4 screen
     b.lockCurseBan(2);
     await Promise.all([wa.waitFor("curse.ready", (x) => x.seat === 1), wb.waitFor("curse.ready", (x) => x.seat === 0)]);
-    await report(a, b, 3, 0, [K(0, "BLAST")]);
     await report(a, b, 4, 2, []);
     await report(a, b, 5, 1, [K(1, "FLAWLESS")]);
     a.submitPick(6, 3);
