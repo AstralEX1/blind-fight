@@ -1,5 +1,5 @@
-// Browser proof for the battle, not a draft mock. The real sim awards both
-// pickups and expires the loan. Only the local fighter's position is scripted.
+// Check the real practice opener. Both fighters start empty-handed.
+// Only the local position is scripted, after the first public drop lands.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -31,7 +31,7 @@ try {
       assert.deepEqual(errors,[]);
       throw new Error('Starter browser check stalled during '+phase,{cause});
     });
-    const starter = await page.evaluate(async origin => {
+    const pickup = await page.evaluate(async origin => {
       const a = (window as any).__arena;
       const {step,IDLE_INPUT} = await import(origin+'src/sim/world.ts');
       const w = a.world;
@@ -46,53 +46,35 @@ try {
         a.handleEvents(e);
         return e;
       };
-      const collect = (boost: boolean) => {
-        const g = w.guns.find((o:any) => (o.kind === 'boost') === boost);
-        if (!g) throw new Error('Drop never reached the arena');
-        const p = w.players[0];
-        p.x = g.x;
-        p.y = g.y - p.hh + 6;
-        p.vx = p.vy = 0;
-        a.views[0].reset(p.x,p.y);
-        const events = tick();
-        render(4);
-        return events.some((e:any) => e.p === 0 && e.t === (boost ? 'boost' : 'pickup'));
+      if (w.players.some((p:any) => p.stats.starter || p.weapon)) throw new Error('Unexpected starting equipment');
+      for (let i = 0; i < 6*60 && !w.guns.some((g:any) => g.landed); i++) tick();
+      const g = w.guns.find((o:any) => o.landed);
+      if (!g || g.kind === 'boost' || g.kind === 'health') throw new Error('Expected playable equipment');
+      render(4);
+      const p = w.players[0], view = a.views[0];
+      p.x = g.x;
+      p.y = g.y - p.hh + 6;
+      p.vx = p.vy = 0;
+      view.reset(p.x,p.y);
+      const event = tick().find((e:any) => e.p === 0 && e.t === 'pickup');
+      render(4);
+      return {
+        kind: g.kind, held: p.weapon, announced: event?.weapon, label: view.weaponText?.text,
+        visible: view.weaponText?.visible, consumed: !w.guns.includes(g),
       };
-      const waitDrop = (boost: boolean) => {
-        for (let i = 0; i < 6*60; i++) {
-          tick();
-          if (w.guns.some((g:any) => g.landed && (g.kind === 'boost') === boost)) break;
-        }
-        render(5);
-      };
-      (window as any).__kitTest = {tick,render,collect,waitDrop};
-      waitDrop(true);
-      return w.players[0].stats.starter;
     },origin);
-    const slot = page.locator('.bf-loadout[data-seat="0"]');
-    assert.ok(starter);
-    assert.equal(await slot.getAttribute('data-starter'),starter);
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('#fight-pop .ann-word')!).opacity === '0');
-    await page.screenshot({path:out+'/bolt.png'});
-    assert.ok(await page.evaluate(()=>(window as any).__kitTest.collect(true)));
-    assert.equal(await slot.getAttribute('data-boosted'),'');
-    await page.screenshot({path:out+'/charged.png'});
-    assert.ok(await page.evaluate(()=>{
-      const f = (window as any).__kitTest;
-      f.waitDrop(false);
-      return f.collect(false);
-    }));
-    assert.equal(await slot.getAttribute('data-borrowing'),'');
-    assert.equal(await slot.getAttribute('data-boosted'),'');
-    await page.screenshot({path:out+'/borrowed.png'});
-    await page.evaluate(()=>{
-      const f = (window as any).__kitTest;
-      for(let i=0;i<301;i++)f.tick();
-      f.render(5);
+    assert.equal(await page.locator('.bf-loadout').count(), 0);
+    assert.equal(pickup.held, pickup.kind);
+    assert.equal(pickup.announced, pickup.kind);
+    assert.ok(pickup.consumed && pickup.visible && pickup.label?.trim());
+    await page.screenshot({path:out+'/pickup.png'});
+    await page.evaluate(() => {
+      const a = (window as any).__arena;
+      let clock = performance.now();
+      for (let i = 0; i < 65; i++) a.game.step(clock += 1000/60, 1000/60);
     });
-    assert.equal(await slot.getAttribute('data-borrowing'),null);
-    assert.equal(await slot.getAttribute('data-boosted'),'');
+    assert.equal(await page.evaluate(() => (window as any).__arena.views[0].weaponText?.visible), false);
     assert.deepEqual(errors,[]);
-    console.log('PASS real practice bolt, charged socket, ordinary loan, expiry and kit return');
+    console.log('PASS unarmed practice start, first pickup, label and expiry');
   } finally { await browser.close(); }
 } finally { await app.close(); }
