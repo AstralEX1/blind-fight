@@ -1,0 +1,22 @@
+[Unit]
+Description=BLIND FIGHT rooms, league and play credits
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=blind-fight-rooms
+StateDirectoryMode=0700
+Environment=LEAGUE_DB=/var/lib/blind-fight-rooms/league.sqlite
+Environment=HOST=127.0.0.1 PORT=21878 MAX_ROOMS=80
+WorkingDirectory=/opt/blind-fight/league-current
+ExecStart=/opt/node-v24.22.0-linux-x64/bin/node /opt/blind-fight/league-current/rooms.mjs
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

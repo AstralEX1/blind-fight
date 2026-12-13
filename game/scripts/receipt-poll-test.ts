@@ -59,3 +59,14 @@ test('one deadline covers polling and a stalled read, including a late RPC failu
   fail(new Error('late RPC failure'));
   await new Promise<void>(resolve => setImmediate(resolve));
 });
+
+test('an early timer cannot trigger a final extra RPC read', async t => {
+  // Simulate a timer firing before the wall clock advances to the deadline.
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  let calls = 0;
+  await assert.rejects(pollMinedReceipt(hash, async () => {
+    if (++calls > 1) throw new Error('unexpected read after final delay');
+    throw new TransactionReceiptNotFoundError({ hash });
+  }, noRevert, 5, 1000), /receipt timeout/);
+  assert.equal(calls, 1);
+});

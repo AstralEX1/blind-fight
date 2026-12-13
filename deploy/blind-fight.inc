@@ -1,4 +1,4 @@
-    root /var/www/blind-fight-speed;
+    root /var/www/blind-fight-league;
     gzip_static on;
     gzip_vary on;
     location = /encrypt.worker.js {
@@ -29,10 +29,10 @@
         access_log off;
     }
     location = /health {
-        proxy_pass http://127.0.0.1:21876/health;
+        proxy_pass http://127.0.0.1:21878/health;
     }
     location = /v5/ws {
-        proxy_pass http://127.0.0.1:21876/ws;
+        proxy_pass http://127.0.0.1:21878/ws;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -59,6 +59,10 @@
         add_header Cross-Origin-Embedder-Policy credentialless always;
     }
     location @prior_client {
+        root /var/www/blind-fight-static-681919c5;
+        try_files $uri @first_speed_assets;
+    }
+    location @first_speed_assets {
         root /var/www/blind-fight-static-26c8b03d;
         try_files $uri @trial_assets;
     }

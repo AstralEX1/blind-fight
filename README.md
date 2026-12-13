@@ -49,11 +49,13 @@ For local play run `npm --prefix game run dev` with no chain settings. The produ
 
 ## Production handoff
 
-The December 13 release serves a single entry point from the `/var/www/blind-fight-speed` symlink. The build emits gzip copies alongside the original files. Upload both to a new release directory, verify their checksums and switch the symlink atomically. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Keep previous hashed assets available so players with an open tab can finish their matches. The encryption worker has a short cache lifetime and must remain compatible with open tabs.
+See the [deployment and rollback guide](deploy/OPERATIONS.md) for the dedicated Node.js 24 runtime, database and read-only checks.
 
-- The [room service](deploy/blind-fight-rooms.service) accepts the site's `/v5/ws` traffic on loopback port 21876. The public `/health` endpoint returns `ok`. The league build needs the updated systemd unit and a persistent `/var/lib/blind-fight-rooms` directory. Keep it across upgrades.
+The December 13 release serves a single entry point from the `/var/www/blind-fight-league` symlink. The build emits gzip copies alongside the original files. Upload both to a new release directory, verify their checksums and switch the symlink atomically. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Keep previous hashed assets available so players with an open tab can finish their matches. The encryption worker has a short cache lifetime and must remain compatible with open tabs.
+
+- The [room service](deploy/blind-fight-league.service) accepts the site's `/v5/ws` traffic on loopback port 21878. The public `/health` endpoint returns `ok`. The league build needs the updated systemd unit and a persistent `/var/lib/blind-fight-rooms` directory. Keep it across upgrades.
 - The [gas sponsor](deploy/blind-fight-sponsor.service) accepts same-origin requests via `POST /gas/fund` on loopback port 21877. It uses a separate Sepolia account with a 0.009 ETH aggregate grant cap. State persists in `/var/lib/blind-fight-sponsor`. Preserve this directory across releases.
-- Check service status with `systemctl is-active blind-fight-rooms blind-fight-sponsor`. Service logs stay in the systemd journal. Browser checks write local diagnostics under `game/test-artifacts`. Keep these out of Git.
+- Check service status with `systemctl is-active blind-fight-league blind-fight-sponsor nginx`. Service logs stay in the systemd journal. Browser checks write local diagnostics under `game/test-artifacts`. Keep these out of Git.
 - For subsequent releases, compare the static checksums, verify sponsor balance and remaining allowance locally on the server, then test a room and a receipt from a clean browser. Retain a working nginx route until those checks pass. Never refill a sponsor automatically.
 
 The deployed bot match is a testnet demo. Public testnet services can delay encryption, funding and settlement. Keep the original tab open until the verdict appears. A receipt can verify a completed game, but cannot resume an unfinished one.

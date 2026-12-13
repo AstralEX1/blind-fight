@@ -42,9 +42,14 @@
     1188,
     800
   ],
+  "champion": "0x3f6226325b3ba09162b461506e2c5421a3ce7e20d0c235281d2a21d324f82b00",
+  "finalBalances": [
+    1200,
+    800
+  ],
   "gasBudgetWei": "50000000000000000",
-  "spentWei": "21763207459430",
-  "totalMaximumWei": "178851631000000",
+  "spentWei": "22089785474832",
+  "totalMaximumWei": "181477625000000",
   "participants": "Two CPU players and two test wallets",
   "mapReproducible": true,
   "reports": [
@@ -644,6 +649,30 @@
       "block": 12326097,
       "costWei": "259006929512",
       "gasLimit": "986972",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Close Mission Cup",
+      "hash": "0x1ad1489f73b0998ddd0b849bbbd3324c3dcab0b269465bd542859d9ae9772c89",
+      "block": 12326254,
+      "costWei": "146010598834",
+      "gasLimit": "1088091",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Verify champion",
+      "hash": "0xb08a70b7edbea88179077c3be270ad380fa683802efe29cc1676e2ae854aca4b",
+      "block": 12326255,
+      "costWei": "126411328080",
+      "gasLimit": "992459",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Claim Cup A",
+      "hash": "0x846f71eb61b1c1ba2afaadd9e15133830609d8fd15713653a5723e9a49aa6702",
+      "block": 12326256,
+      "costWei": "54156088488",
+      "gasLimit": "545444",
       "maxFeePerGas": "1000000"
     }
   ]

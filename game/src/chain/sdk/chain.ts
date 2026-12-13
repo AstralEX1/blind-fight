@@ -98,6 +98,8 @@ export async function pollMinedReceipt<T extends Pick<TransactionReceipt, "trans
       const left = deadline - Date.now();
       if (left <= 0) throw new Error("receipt timeout");
       await new Promise<void>((resolve) => setTimeout(resolve, Math.min(left, pollMs)));
+      // Timers can wake a fraction early. A full poll interval no longer fits.
+      if (left <= pollMs) throw new Error("receipt timeout");
       continue;
     }
     const block = Number(rc.blockNumber);

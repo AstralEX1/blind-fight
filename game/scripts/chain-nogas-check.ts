@@ -123,7 +123,9 @@ try {
   await page.waitForURL(/practice=1/);
   await play.waitFor();
   await page.waitForTimeout(850);
-  assert.equal((await play.innerText()).trim(), 'PLAY VS BOT');
+  assert.equal((await play.innerText()).trim(), 'PLAY');
+  assert.equal((await page.locator('#mode-name').innerText()).trim(), 'PRACTICE');
+  assert.equal(await page.locator('#btn-league').isVisible(), false);
   assert.doesNotMatch(page.url(), /autoplay|speed=|journeyResult/);
   assert.equal(await failure.count(), 0);
   assert.deepEqual(refused, []);
