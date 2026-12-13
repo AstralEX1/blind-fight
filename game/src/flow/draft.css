@@ -55,6 +55,7 @@
   gap:clamp(8px,1.5vh,20px); overflow:hidden;
 }
 .bf-screen.bf-draft[data-hand="3"] { --cols:3; }
+.bf-screen.bf-draft[data-hand="5"] { --cols:5; }
 .bf-screen.bf-draft .bf-head { display:grid; gap:clamp(6px,1vh,12px); justify-items:center; max-width:min(890px,88vw); }
 .bf-screen.bf-draft .bf-tag { display:flex; align-items:center; gap:7px; font:1000 12px/1.2 var(--bf-sans); letter-spacing:.15em; padding:5px 13px; border-radius:7px; box-shadow:none; }
 .bf-screen.bf-draft .bf-tag.sec { color:#ede8ff; background:#554097; }
@@ -391,3 +392,31 @@
     to { transform: none; }
   }
 }
+.bf-draft.secret .bf-rule .bf-forecast { color:var(--bf-yellow); }
+.bf-draft.secret .bf-rule.predicting .bf-forecast { white-space:normal; text-wrap:balance; }
+
+/* Preserve all four D5 offers. The fifth public choice uses a short bottom
+   row on portrait phones, leaving the first two pairs in thumb reach. */
+@media (max-width:760px) and (orientation:portrait), (max-width:520px) {
+  .bf-screen.bf-draft[data-hand="5"] .bf-cards {
+    grid-template-rows:repeat(2,minmax(0,1fr)) clamp(66px,11vh,104px);
+    --hand-gap:clamp(7px,1.25vh,12px);
+  }
+  .bf-screen.bf-draft[data-hand="5"] .bf-cards .cv {
+    --cw:min(calc((100cqw - var(--hand-gap)) / 2),calc((100cqh - 2 * var(--hand-gap) - clamp(66px,11vh,104px)) / 2.1));
+    height:min(100%,calc(var(--cw) * 1.44));
+  }
+  .bf-screen.bf-draft[data-hand="5"] .bf-cards .cv:last-child { grid-column:1 / -1; width:min(100%,370px); height:100%; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-front {
+    display:grid; grid-template:clamp(19px,3.6vh,31px) minmax(0,1fr) / 18% minmax(0,1fr); padding:6px 9px 8px; gap:0 7px;
+  }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-win { grid-row:1/3; height:100%; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-top { display:none; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-name { text-align:left; font-size:15px; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-text { padding:1px 4px; font-size:11px; line-height:1.06; min-height:0; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-award { position:absolute; right:9px; top:7px; font-size:12px; padding:1px 6px; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-num { font-size:12px; }
+  .bf-draft[data-hand="5"] .cv:last-child .cv-flip::after { left:3%; top:5%; width:24px; height:24px; }
+}
+.bf-draft .cv.my-pick.bot-pick::before { content:'YOU + ' attr(data-rival); right:50%; transform:translateX(50%); white-space:nowrap; }
+.bf-draft .cv.my-pick.bot-pick::after { display:none; }

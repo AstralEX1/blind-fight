@@ -40,7 +40,8 @@ test('unstaged players still spawn empty and keep the original capacities, first
     assert.equal(magazine('pistol', p.stats), GUN.ammo);
   }
   tick(w, Math.ceil(ITEM.firstDelay / DT) + 2);
-  assert.deepEqual(w.guns.map(g => g.kind), ['pistol']);
+  assert.equal(w.guns.length,1);
+  assert.ok(w.guns[0].kind !== 'boost' && w.guns[0].kind !== 'health');
 });
 
 test('melee reach scales only the current starter, including its charged row and return from a loan', () => {
@@ -133,9 +134,8 @@ test('practice magazines, block refill, and starter recharge share one capacity 
   assert.equal(magazine('pistol', practice), 6);
   assert.equal(magazine('pistol', {...practice, ammo: practice.ammo + 2}), 8);
   assert.equal(magazine('pistol', {...practice, ammoMul: 0.5}), 3);
-  assert.equal(magazine('jelly', practice), 1, 'the single-use pad stays single-use');
   for (const id of Object.keys(WEAPONS) as WeaponId[]) {
-    if (id !== 'jelly') assert.ok(magazine(id, practice) > magazine(id, baseStats()), id);
+    assert.ok(magazine(id, practice) > magazine(id, baseStats()), id);
   }
   for (const starter of ['pistol', 'sniper', 'sword'] as const) {
     const w = duel(starter);
@@ -159,7 +159,7 @@ test('practice magazines, block refill, and starter recharge share one capacity 
 
 test('each kind of loan returns to the same kit after five seconds or after the final attack', () => {
   for (const starter of STYLES) {
-    for (const item of ['pistol','sniper','sword','mitt','jelly','uzi','loop'] as const) {
+    for (const item of ['pistol','sniper','sword','chainsaw','swordShield','uzi','hammer'] as const) {
       const w = duel(starter), p = w.players[0];
       drop(w, item);
       assert.equal(p.weapon, item);
@@ -197,7 +197,7 @@ test('each kind of loan returns to the same kit after five seconds or after the 
 test('waiting on another drop does not silently replace the starter again at the end of the loan', () => {
   const w = duel('fists');
   const p = w.players[0];
-  drop(w,'mitt');
+  drop(w,'chainsaw');
   tick(w,60);
   drop(w,'uzi');
   tick(w,241);
@@ -210,7 +210,7 @@ test('waiting on another drop does not silently replace the starter again at the
   assert.equal(p.weapon,'uzi');
 });
 
-test('holding the stick repeats through reloads and loans only in local kit play', () => {
+test('holding attack repeats through reloads, loans and ordinary pickups', () => {
   function heldShots(w: World, seconds: number) {
     let fired = 0;
     for (let i = 0; i < seconds / DT; i++) {
@@ -221,7 +221,7 @@ test('holding the stick repeats through reloads and loans only in local kit play
   }
   const w = duel('pistol');
   assert.ok(heldShots(w, 3.5) > magazine('pistol',w.players[0].stats), 'stopped on reload');
-  for (const item of ['pistol','sword','mitt'] as const) {
+  for (const item of ['pistol','sword','chainsaw'] as const) {
     const loan = duel('fists');
     drop(loan,item);
     assert.ok(heldShots(loan,1) >= 2, 'stopped on pickup of ' + item);
@@ -230,7 +230,7 @@ test('holding the stick repeats through reloads and loans only in local kit play
   plain.nextGunT = Infinity;
   drop(plain,'pistol');
   tick(plain,10);
-  assert.equal(heldShots(plain,1),1, 'standard controls changed');
+  assert.equal(heldShots(plain,1),3, 'standard hold empties magazine');
 });
 
 test('all four starter attacks gain power on collecting a bolt, without inflating other gear', () => {
@@ -309,7 +309,7 @@ test('equal swings heal both fighters equally and still allow double KOs', () =>
   }
 });
 
-test('a starter swing connects inside the tip radius, but never hits behind the fighter', () => {
+test('a melee swing turns toward close rivals on either side', () => {
   for (const starter of ['fists','sword'] as const) for (const assist of [false, true]) {
     const w = duel(starter), [p, foe] = w.players;
     drop(w,'boost');
@@ -321,7 +321,7 @@ test('a starter swing connects inside the tip radius, but never hits behind the 
     u.players[1].x = u.players[0].x - 27;
     step(u,[input({fire:true}), IDLE_INPUT]);
     tick(u,8);
-    assert.equal(u.players[1].hp, u.players[1].stats.maxHp);
+    assert.ok(u.players[1].hp < u.players[1].stats.maxHp);
   }
 });
 
@@ -343,7 +343,7 @@ test('a drawn-out fight can roll heavy equipment without sacrificing the other p
   assert.notEqual(draw(7,19.6),'boost');
 });
 
-test('drop timing ramps up, featured toys stay first, boosts are reachable and replay identically', () => {
+test('drop timing ramps up, featured items stay first, boosts are reachable and replay identically', () => {
   function schedule(name: string) {
     const w = makeBattleWorld({...lane, name}, [kit('sniper'), kit('sword')], 611, 1);
     const result: { time: number; kind: GunItem['kind']; x: number }[] = [];
@@ -365,7 +365,7 @@ test('drop timing ramps up, featured toys stay first, boosts are reachable and r
   assert.ok(a[1].kind !== 'boost');
   assert.ok(a.length >= 7);
   assert.ok(a.at(-1)!.time - a.at(-2)!.time < a[2].time - a[1].time);
-  for (const [name, item] of Object.entries({ Bookends:'puff', Footprints:'hopstar', Turnstile:'loop', 'High Five':'mitt', 'Trapdoor Derby':'jelly' })) {
+  for (const [name, item] of Object.entries({ Bookends:'shotgun', Footprints:'chainsaw', Turnstile:'uzi', 'High Five':'hammer', 'Trapdoor Derby':'swordShield' })) {
     const sequence = schedule(name);
     assert.equal(sequence[0].kind, item);
     assert.equal(sequence[1].kind, 'boost');

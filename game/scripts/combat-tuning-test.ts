@@ -54,23 +54,23 @@ assert.equal(baseStats().maxHp, MOVE.hp);
   assert.ok(recovered, `landed punch did not pull forward during recovery; vx=${attacker.vx}`);
 }
 
-// The fictional Arc Lance pickup is a distinct long-reach dash melee attack and spends one charge.
+// The fictional Spear pickup is a distinct long-reach dash melee attack and spends one charge.
 {
   const w = world();
   const [attacker, target] = w.players;
   attacker.x = 500;
   target.x = 640;
   attacker.y = target.y;
-  attacker.weapon = 'arcLance';
-  attacker.ammo = magazine('arcLance', attacker.stats);
+  attacker.weapon = 'spear';
+  attacker.ammo = magazine('spear', attacker.stats);
   attacker.aim = 0;
   const tap = step(w, [input({ fire: true, aim: 0 }), IDLE_INPUT]);
-  assert.ok(tap.some((e) => e.t === 'punch' && e.weapon === 'arcLance'));
-  assert.ok(attacker.vx > 600, `Arc Lance dash impulse: ${attacker.vx}`);
-  assert.equal(attacker.ammo, magazine('arcLance', attacker.stats) - 1);
+  assert.ok(tap.some((e) => e.t === 'punch' && e.weapon === 'spear'));
+  assert.ok(attacker.vx > 600, `Spear dash impulse: ${attacker.vx}`);
+  assert.equal(attacker.ammo, magazine('spear', attacker.stats) - 1);
   let hit = false;
   for (let i = 0; i < 15; i++) hit ||= step(w, [IDLE_INPUT, IDLE_INPUT]).some((e) => e.t === 'punchHit' && e.by === 0);
-  assert.ok(hit, 'Arc Lance dash did not reach the target');
+  assert.ok(hit, 'Spear dash did not reach the target');
 }
 
 // Extra drops arrive sooner; seeded rolls repeat and include varied ranged and melee pickups.
@@ -83,7 +83,7 @@ function rollSequence(): string[] {
 const rolls = rollSequence();
 assert.deepEqual(rolls, rollSequence(), 'weapon drop roll sequence must be deterministic');
 assert.ok(new Set(rolls).size >= 8, `drop variety: ${new Set(rolls).size}`);
-assert.ok(rolls.includes('sword') && rolls.includes('arcLance'), 'melee pickups missing from seeded drops');
+assert.ok(rolls.includes('sword') && rolls.includes('spear'), 'melee pickups missing from seeded drops');
 {
   const w = world(911);
   w.nextGunT = w.time + ITEM.firstDelay;

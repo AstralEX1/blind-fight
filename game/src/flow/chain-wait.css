@@ -117,7 +117,7 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
   .bf-spar-keys { top:calc(50% + 29vw + 10px); bottom:auto; width:max-content; }
   body:has(.bf-warmup) #touch .stick { width:min(28vw,112px); height:min(28vw,112px); }
   body:has(.bf-warmup) #stick-move { left:3vw; }
-  body:has(.bf-warmup) #stick-aim { right:3vw; }
+  body:has(.bf-warmup) #touch #btn-aim { left:auto; right:3vw; bottom:30px; }
   body:has(.bf-warmup) #touch .tbtn { left:calc(50% - 28px); right:auto; width:56px; height:56px; }
   body:has(.bf-warmup) #btn-block { bottom:94px; }
   body:has(.bf-warmup) #btn-jump { bottom:30px; }
@@ -125,3 +125,5 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
 @media (orientation:portrait) and (max-height:740px) {
   .bf-spar-keys { display:none; }
 }
+.bf-spar-label span { max-width:min(55vw,520px); line-height:1.3; text-wrap:balance; }
+@media (orientation:portrait) { .bf-spar-label span { max-width:90vw; text-align:center; } }

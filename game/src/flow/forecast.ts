@@ -1,17 +1,18 @@
 import { CARD_BY_ID } from '../sim/carddata';
 import { BLOCK, GUN, TILE, magazine, type Stats } from '../sim/constants';
+import { OFFLINE_VERSION } from '../sim/practice-cards';
 import { buildStats } from '../sim/upgrades';
 import { practiceStats } from '../sim/builds';
 import { STARTER_PROFILES, type StarterId } from '../sim/starters';
 import type { Match } from '../sim/match';
 
-type PublicBuild = Pick<Match, 'upgrades' | 'curse'> & Partial<Pick<Match, 'starters'>>;
+type PublicBuild = Pick<Match, 'upgrades' | 'curse'> & Partial<Pick<Match, 'starters' | 'pools'>>;
 type Measure = readonly [label: string, value: (s: Stats) => string | number];
 
 const rounded = (n: number) => Math.round(n * 100) / 100;
 const percent = (n: number) => rounded(100 * n) + '%';
 const hp: Measure = ['Max HP', s => s.maxHp];
-const magazineSize: Measure = ['Starter ammo', s => magazine('pistol', s)];
+const magazineSize: Measure = ['Pistol ammo', s => magazine('pistol', s)];
 const cooldown: Measure = ['Block cooldown', s => rounded(s.blockCdMul * BLOCK.cooldown) + 's'];
 const reload: Measure = ['Reload time', s => rounded(s.reloadMul * GUN.reload) + 's'];
 const code: Record<string, Measure> = {
@@ -25,6 +26,7 @@ const code: Record<string, Measure> = {
   upg_mirror: ['Reflect damage', s => percent(s.reflectDmgMul)],
   upg_railgun: ['Shot speed', s => percent(s.bulletSpeedMul)],
   upg_buckshot: ['Extra shots', s => s.extraShots],
+  upg_double_shot: ['Extra shots', s => s.extraShots],
   upg_boom: ['Max blast damage', s => s.explodeDmg],
   upg_homing: ['Homing', s => s.homing ? 'On' : 'Off'],
   upg_phoenix: hp,
@@ -62,7 +64,7 @@ function forKit(id: string, kit: StarterId): Measure {
     return kit==='fists' ? cooldown : ['Reload time', s => rounded(s.reloadMul * basic.reload) + 's'];
   if (id==='upg_haymaker' || id==='upg_big_shot') return close ? strike : shot;
   if (close) {
-    if (['upg_railgun', 'upg_burn', 'upg_buckshot', 'upg_boom'].includes(id)) return strike;
+    if (['upg_railgun', 'upg_burn', 'upg_buckshot', 'upg_double_shot', 'upg_boom'].includes(id)) return strike;
     if (id==='upg_ricochet') return code.upg_sprinter;
     if (id==='upg_freeze') return hp;
     if (id==='upg_homing') return ['Melee reach',s=>percent(s.meleeReachMul??1)];
@@ -81,7 +83,7 @@ export function forecastPick(id: string, match: PublicBuild | null) {
   const powers = match.upgrades[seat], curse = match.curse[seat];
   const suffix = curse ? [curse] : [];
   const kit = match.starters?.[seat];
-  const stats = (ids: string[]) => kit ? practiceStats(kit,ids) : buildStats(ids);
+  const stats = (ids: string[]) => kit || match.pools?.version === OFFLINE_VERSION ? practiceStats(kit,ids) : buildStats(ids);
   const [label, read] = kit ? forKit(id, kit) : metric;
   const from = read(stats([...powers, ...suffix]));
   const to = read(stats(seat ? [...powers, id] : [...powers, id, ...suffix]));

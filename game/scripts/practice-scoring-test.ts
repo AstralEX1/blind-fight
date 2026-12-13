@@ -18,9 +18,8 @@ for (const row of Object.values(DISPLAY_CARDS)) {
     const banner = revealRule(row, offline);
     if (row.category === 'mission') assert.ok(banner.startsWith(`+${SCORING.missionKill} pts`));
     if (row.category === 'vulnerability') {
-      assert.ok(banner.startsWith(offline ? `−${SCORING.vulnHit} pts` : `+${SCORING.vulnHit} rival pts`));
-      if (offline) assert.doesNotMatch(text, /(?:they|rival) score/i);
-      else assert.match(text, /^They score if /);
+      assert.ok(banner.startsWith(`−${SCORING.vulnHit} pts`));
+      assert.doesNotMatch(text, /(?:they|rival) score/i);
     }
     if (row.id === 'int_all_in') assert.match(banner, /×2 mission points.*round 6.*\+2/);
     if (row.id === 'mis_dive_bomb') assert.doesNotMatch(text, /blast|explosion/i);

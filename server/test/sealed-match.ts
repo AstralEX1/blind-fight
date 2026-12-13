@@ -285,12 +285,12 @@ test('two sealed clients replay and co-sign all six real Room rounds before loca
           await m.draft([me, ack.picks[1 - me]]);
         } else {
           assert.ok(ack.picks === null);
-          model.lockSecret(cat, round);
+          if (round !== 3) model.lockSecret(cat, round);
           await m.draft([(round + me) % m.shown().length, undefined]);
-          assert.equal(port.picks.at(-1), round);
+          assert.equal(port.picks.at(-1), round === 3 ? 2 : round);
         }
         ack = undefined;
-        // Rounds four and five have another draft, and no intermediate countdown.
+        // Rounds four through six have another draft, and no intermediate countdown.
         if (m.phase === 'fight') session.go(round);
       },
       frame() {
@@ -348,10 +348,10 @@ test('two sealed clients replay and co-sign all six real Room rounds before loca
   assert.ok(room.reports.every(r => r.sigs.every(Boolean) && r.kills.length <= CARDS.maxKills));
   assert.equal(receipts, 1);
   for (const seat of seats) room.onMessage(seat, { t: 'sign', n: 6, sig: room.reports[5].sigs[seat]!, hash: '' });
-  const drafts = ['1/vulnerability', '2/mission', '3/upgrade', '4/vulnerability', '4/curse', '5/mission', '5/upgrade', '6/intrigue'];
+  const drafts = ['1/vulnerability', '2/mission', '3/vulnerability', '4/vulnerability', '4/upgrade', '5/mission', '5/curse', '6/intrigue', '6/upgrade'];
   for (const c of clients) {
     assert.deepEqual(c.seen.drafts, drafts);
-    assert.equal(c.seen.privateLocks, 5);
+    assert.equal(c.seen.privateLocks, 6);
     assert.equal(c.seen.publicLocks, 3);
     assert.deepEqual(c.seen.go, expected);
     assert.equal(c.seen.done, 1);

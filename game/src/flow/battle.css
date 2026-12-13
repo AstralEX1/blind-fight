@@ -66,6 +66,7 @@ body #score .dots[data-side=rival] { border-right:4px solid var(--pc); border-ra
 .bf-hud button b { display:none; }
 .bf-hud :is(.bf-slot,.bf-pill) svg { display:block; width:74%; height:74%; filter:none; }
 .bf-hud .bf-slots .bf-slot.known { border-radius:calc(var(--hud-tile) * .15); }
+.bf-hud .bf-slot.planned { background:#191536; color:var(--accent); border:2px dashed var(--accent); }
 .bf-hud .bf-vacant {
   border:1.5px dashed #78779a; background:#0e0d25a1; box-shadow:inset 0 2px 2px #050519a6;
 }
@@ -153,12 +154,12 @@ body:has(#world-banner:not([hidden])) .bf-banners { visibility:hidden; }
 
 /* A thumb should see the difference between steering and firing without looking away from its fighter. */
 body.touch #touch { --tint:#74efff; }
-#touch :is(#stick-aim,#btn-block) { --tint:#ffe074; }
-body.touch #touch :is(.stick,.tbtn) { -webkit-tap-highlight-color:transparent; background:#272643d9; border:2px solid #69637f; box-shadow:0 4px 0 #0b0a22; }
+#touch :is(#btn-aim,#btn-block) { --tint:#ffe074; }
+body.touch #touch :is(.stick,.tbtn) { -webkit-tap-highlight-color:transparent; background:#272643a8; border:2px solid #c9c7ed91; box-shadow:0 4px 0 #0b0a22; }
 body.touch #touch .stick { box-shadow:inset 0 0 0 6px #1c1b34, 0 4px 0 #0b0a22; }
 body.touch #touch .knob { background:color-mix(in srgb,var(--tint) 25%,#3a385c); box-shadow:0 4px 0 #100f2a; pointer-events:none; display:grid; place-items:center; }
 body.touch #touch .knob::before { content:"↔"; font:1000 25px/1 var(--bf-sans); color:var(--tint); }
-body.touch #touch #stick-aim .knob::before { content:""; width:38%; height:38%; border-radius:50%; border:2px solid var(--tint); background:radial-gradient(circle,var(--tint) 0 21%,transparent 24%); }
+body.touch #touch #btn-aim::before { width:21px; height:21px; clip-path:none; border-radius:50%; border:2px solid currentColor; background:radial-gradient(circle,currentColor 0 22%,transparent 25%); }
 body.touch #touch .tbtn { color:var(--tint); font:1000 10px/1 var(--bf-sans); transition:scale 90ms var(--bf-out); }
 body.touch #touch .tbtn::before { content:""; display:block; width:19px; height:15px; margin:0 auto 4px; background:currentColor; clip-path:polygon(0 60%,50% 0,100% 60%,75% 60%,75% 100%,25% 100%,25% 60%); }
 body.touch #touch #btn-block::before { clip-path:polygon(9% 0,91% 0,89% 56%,75% 80%,50% 100%,25% 80%,11% 56%); }
@@ -166,6 +167,10 @@ body.touch #touch .tbtn[data-held],body.touch #touch .stick[data-held] .knob { b
 body.touch #touch .stick[data-held] .knob::before { --tint:var(--bf-ink); }
 body.touch #touch .stick[data-held] { border-color:var(--tint); }
 body.touch #touch .tbtn[data-held] { scale:.93; }
+@media (orientation: landscape) {
+  body.touch #touch.near-left .stick, body.touch #touch.near-right .tbtn { opacity:.44; }
+  body.touch #touch.near-left .stick[data-held], body.touch #touch.near-right .tbtn[data-held] { opacity:.64; }
+}
 
 @media (max-width:1100px), (max-height:590px) {
   :root {
@@ -251,3 +256,49 @@ body #world-chip.closing {
 }
 body #world-chip.closing #world-name::before,body #world-chip.closing:has(#pause-fight:not([hidden])) #world-name::before { content:none; }
 body.touch :is(button,.stick,select) { -webkit-tap-highlight-color:transparent; }
+
+/* A private KO receipt lives outside the arena canvas, including during a double KO. */
+body:has(.bf-card-cues) .bf-banners { visibility:hidden; }
+body:has(.bf-card-cues) #announce { top:max(22%,calc(var(--hud-bottom) + 80px)); }
+.bf-card-cues {
+  position:fixed; left:50%; top:calc(var(--hud-bottom) + 8px); transform:translateX(-50%);
+  z-index:16; pointer-events:none; display:flex; gap:8px; perspective:500px;
+}
+.bf-card-cue {
+  --cue:#6ffabd; display:flex; align-items:center; gap:10px; color:#fff8ec;
+  padding:5px 13px 5px 6px; background:#131129f5; border:2px solid var(--cue);
+  border-radius:12px; box-shadow:0 4px #0b0923a1; white-space:nowrap; text-align:left;
+  position:relative; animation:bf-cue-in 2.46s ease-out both;
+}
+.bf-card-cue.loss { --cue:#ff727e; }
+.bf-card-cue.saved { --cue:#ffda77; }
+.bf-card-cue .bf-turn { position:relative; display:grid; place-items:center; width:38px; height:48px; background:var(--cue); color:#15122a; border-radius:7px; }
+.bf-card-cue .bf-turn svg { width:82%; height:82%; }
+.bf-card-cue .bf-turn::after {
+  content:"✓"; position:absolute; bottom:-2px; right:-3px; display:grid; place-items:center;
+  background:#15122a; border:1px solid currentColor; width:16px; height:16px; border-radius:50%; color:var(--cue); font:900 12px/1 var(--bf-sans);
+}
+.bf-card-cue.loss .bf-turn::after { content:"!"; }
+.bf-card-cue small { display:block; color:var(--cue); font:900 10px/1 var(--bf-sans); text-transform:uppercase; letter-spacing:.08em; }
+.bf-card-cue b { font:400 19px/1.15 var(--bf-display); }
+.bf-card-cue strong { text-align:center; color:var(--cue); font:400 30px/.95 var(--bf-display); }
+@keyframes bf-cue-in { 0%,100% {opacity:0} 10%,82% {opacity:1} }
+@keyframes bf-cue-halo { from { opacity:.68; transform:scale(.98); } to { opacity:0; transform:scale(1.13,1.48); } }
+@keyframes bf-cue-score { 0% {transform:scale(.75)} 46% {transform:scale(1.22)} 100% {transform:scale(1)} }
+@keyframes bf-cue-turn { from {transform:perspective(300px) rotateY(-270deg) scale(.7)} 75% {transform:perspective(300px) rotateY(15deg) scale(1.06)} to {transform:none} }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.bf-calm) .bf-card-cue::before {
+    content:""; position:absolute; inset:-2px; border:2px solid var(--cue); border-radius:inherit;
+    box-shadow:0 0 14px var(--cue); animation:bf-cue-halo .58s .19s ease-out both;
+  }
+  :root:not(.bf-calm) .bf-card-cue strong { animation:bf-cue-score .36s .22s ease-out both; }
+  :root:not(.bf-calm) .bf-card-cue .bf-turn { animation:bf-cue-turn .52s cubic-bezier(.19,.78,.4,1) both; }
+}
+@media (max-height:490px) {
+  body:has(.bf-card-cues) #announce { top:calc(var(--hud-bottom) + 56px); }
+  .bf-card-cues { top:calc(var(--hud-bottom) + 3px); }
+  .bf-card-cue { gap:6px; padding:3px 9px 3px 4px; }
+  .bf-card-cue .bf-turn { width:28px; height:36px; }
+  .bf-card-cue b { font-size:15px; }
+  .bf-card-cue strong { font-size:24px; }
+}

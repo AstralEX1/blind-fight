@@ -7,7 +7,7 @@ import { PRACTICE_CARDS } from '../src/sim/practice-cards';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, watch: null, hmr: false } });
 await server.listen();
-const browser = await chromium.launch({ args:['--disable-gpu'] });
+const browser = await chromium.launch({ args:process.platform==='darwin'?['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist']:[] });
 try {
   const url = server.resolvedUrls!.local[0];
   const dir = 'test-artifacts/practice';
@@ -45,14 +45,14 @@ try {
   assert.equal(new Set(art.map(x=>x.art)).size,art.length);
   assert.match(await page.locator('#bf-practice').innerText(),/not verified/i);
   await page.locator('#btn-play').click();
-  await page.locator('.bf-kit[data-kit="sword"]').click();
-  await page.locator('.bf-kit-lock').click();
+  await page.locator('.bf-draft[data-category=mission]').waitFor();
+  assert.equal(await page.locator('.bf-kit').count(),0);
   const cards = page.locator('.bf-draft:not(.dealing) .bf-cards .cv');
   await cards.first().waitFor();
   await page.evaluate(()=>document.fonts.ready);
   for (const [width,height] of [[1280,800],[390,844],[844,390],[360,740]]) {
     await page.setViewportSize({width,height});
-    await page.waitForFunction(() => document.querySelectorAll('.bf-cards .cv .cv-art').length === 3, null, {timeout:4500});
+    await page.waitForFunction(() => document.querySelectorAll('.bf-cards .cv .cv-art').length === 4, null, {timeout:4500});
     await page.screenshot({path:`${dir}/cards-${width}.png`});
     const overflow = await cards.evaluateAll(els => els.flatMap(el => [...el.querySelectorAll<HTMLElement>('.cv-text,.cv-name')].filter(a=>a.scrollHeight>a.clientHeight+1 || a.scrollWidth>a.clientWidth+1).map(a=>a.innerText)));
     assert.deepEqual(overflow,[],`clipped at ${width}: ${overflow}`);
@@ -64,7 +64,11 @@ try {
   }
   await cards.first().click();
   await page.locator('.bf-lock').click();
-  await page.waitForFunction(() => !document.querySelector('.bf-draft'));
+  await page.locator('#rotate').waitFor();
+  await page.setViewportSize({width:844,height:390});
+  await page.locator('#rotate').waitFor({state:'hidden'});
+  await page.waitForFunction(() => (window as any).__arena.phase === 'fight');
+  assert.equal(await page.evaluate(() => (window as any).__arena.flow.model.planned.size),1);
   assert.deepEqual(errors,[]);
   console.log('PASS offline entry, ten distinct illustrations, awards, four draft sizes, selection and lock');
 } finally { await browser.close(); await server.close(); }

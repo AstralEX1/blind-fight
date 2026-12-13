@@ -48,13 +48,18 @@ try {
       if (a.phase !== 'warmup') throw Error('Warm-up must be playable');
     });
     assert.equal(await page.locator('#rotate').isVisible(), false);
+    if (width < 900) {
+      // Chromium only lets Playwright resize a window after leaving native fullscreen.
+      await page.waitForFunction(() => document.fullscreenElement === document.documentElement, null, { timeout: 2000 });
+      await page.evaluate(() => document.exitFullscreen());
+    }
     if (width === 390) {
       for (const w of [320, 390]) {
         await page.setViewportSize({width:w, height:height});
         assert.ok(await page.evaluate(() => {
           const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
           const jump = box('#btn-jump');
-          return box('#stick-move').right < jump.left && jump.right < box('#stick-aim').left;
+          return box('#stick-move').right < jump.left && jump.right < box('#btn-aim').left;
         }), 'Thumb controls do not overlap in portrait');
       }
     }
@@ -80,8 +85,11 @@ try {
     if (width === 390) await page.setViewportSize({width:844, height:390});
     await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', repeat:true})));
     assert.equal(await page.locator('.bf-cards .cv.is-picked').count(), 0, 'Held warm-up inputs cannot select a card');
-    await page.locator('.bf-cards .cv:enabled').first().click();
-    await page.locator('.bf-lock:enabled').click();
+    for (const category of ['mission','vulnerability']) {
+      const row = page.locator(`.bf-draft[data-category="${category}"]:not(.locked)`);
+      await row.locator('.bf-cards .cv:enabled').first().click();
+      await row.locator('.bf-lock:enabled').click();
+    }
     await page.waitForFunction(() => (window as any).__bf.phase() === 'fight');
     await page.waitForTimeout(850);
     await page.evaluate(() => {

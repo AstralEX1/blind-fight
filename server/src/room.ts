@@ -251,7 +251,7 @@ export class Room {
       if (r.sigs[0] && r.sigs[1]) this.send(i, { t: 'signed', n: r.n, sigs: [...r.sigs] });
     }
     if (this.phase === 'draft' || this.phase === 'drafted') {
-      // Rounds 4/5 advance straight into a public choice. A commitment confirms that the previous
+      // Rounds 4–6 advance straight into a public choice. A commitment confirms that the previous
       // reply arrived. D5 has no commitments, so NetSession deduplicates this slot-free reply.
       const key = secretKey(m.round);
       if (m.doubleDraft && this.isPublic() && key && !this.commits[i][key]) {
@@ -372,7 +372,7 @@ export class Room {
       case 'lock': this.onLock(seatIdx, m.round, m.slot); return;
       case 'commit': {
         if (this.sealed) return;
-        // Clients commit on receipt of "drafted". In rounds 4/5 the public draft may already be open.
+        // Clients commit on receipt of "drafted". In rounds 4–6 the public draft may already be open.
         if (!this.match || (this.phase !== 'draft' && this.phase !== 'drafted') ||
           typeof m.kind !== 'string' || m.kind !== secretKey(this.match.round) ||
           typeof m.c !== 'string' || !/^0x[0-9a-f]{64}$/.test(m.c)) return;

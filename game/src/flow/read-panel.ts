@@ -1,7 +1,6 @@
 import { FACT_BIT, patternMask, SCORING, type FactId } from '../sim/carddata';
 import { DISPLAY_CARDS } from '../sim/practice-cards';
 import { cardLabel } from './card-copy';
-import type { CardView } from './cardview';
 import type { FlowModel } from './model';
 import { missionFit, type ReadResult, weaknessOffers } from './read';
 
@@ -22,39 +21,14 @@ export function readHeadline(read: ReadResult): string {
   return cardLabel(DISPLAY_CARDS[read.candidates[0]]);
 }
 
-function markLinks(cards: readonly CardView[], read: ReadResult | null): string {
-  let first = '';
-  for (const card of cards) {
-    if (card.category !== 'mission' || !card.id) continue;
-    const text = read && missionFit(read, card.id) === 'all'
-      ? trigger(patternMask(DISPLAY_CARDS[card.id]) & read.commonMask) : '';
-    const top = card.el.querySelector('.cv-top');
-    if (!top) continue;
-    let mark = top.querySelector<HTMLElement>('.bf-linked');
-    if (!text) {
-      mark?.remove();
-      card.el.removeAttribute('aria-description');
-      delete card.el.dataset.link;
-      continue;
-    }
-    if (!mark) {
-      mark = document.createElement('span');
-      mark.className = 'bf-linked';
-      mark.setAttribute('aria-hidden', 'true');
-      mark.textContent = 'LINK';
-      top.appendChild(mark);
-    }
-    first ||= text;
-    card.el.dataset.link = text;
-    card.el.setAttribute('aria-description', `${text} fits this mission and all remaining rival weaknesses.`);
-  }
-  return first;
-}
-
-// Presentation is ephemeral. No telemetry, server message, local storage or shared effect.
-export function paintRead(el: HTMLElement, m: FlowModel, cards: readonly CardView[], round: number) {
+// Private cards are already picked. Match the owner's active mission against
+// every weakness still consistent with the personal hit/miss history.
+export function paintRead(el: HTMLElement, m: FlowModel, round: number) {
   const read = m.readFor(round);
-  const link = markLinks(cards, read);
+  const slot = round < 5 ? 2 : 5;
+  const mission = m.picks.get(slot) ?? m.planned.get(slot);
+  const link = read && mission && missionFit(read, mission) === 'all'
+    ? trigger(patternMask(DISPLAY_CARDS[mission]) & read.commonMask) : '';
   const prev = round - 1;
   const row = m.hints.get(prev);
   const info = m.localRows(prev);
@@ -85,14 +59,8 @@ export function paintRead(el: HTMLElement, m: FlowModel, cards: readonly CardVie
         const labels = card.pattern!.anyOf.map(fact => triggers[fact]).join(' / ');
         return alive ? `<p>${cardLabel(card)}<small>${labels}</small></p>` : `<p><s>${cardLabel(card)}</s></p>`;
       }).join('') + '</div>');
-      if (link) {
-        parts.push('<p class="bf-options">One KO can fit both cards.</p>');
-        cards.forEach(({id, el:card}, index) => {
-          if (id && card.dataset.link && !card.disabled) {
-            parts.push(`<button type="button" class="bf-options bf-suggest" data-suggest="${index}">
-              <span>${card.dataset.link}</span> Pick ${cardLabel(DISPLAY_CARDS[id])}</button>`);
-          }
-        });
+      if (link && mission) {
+        parts.push(`<p class="bf-options">${link} fits both ${cardLabel(DISPLAY_CARDS[mission])} and their weakness.</p>`);
       }
     } else if (!prev || reset) {
       parts.push('<p class="bf-options">Your KOs give you private clues.</p>');
@@ -106,14 +74,12 @@ export function paintRead(el: HTMLElement, m: FlowModel, cards: readonly CardVie
   }
   if (prev && info.vuln !== null) {
     const cost = info.vuln * SCORING.vulnHit;
-    parts.push(`<p class="bf-tk-row">R${prev} · Exposed <b>${m.offline && cost ? `−${cost}` : `×${info.vuln}`}</b></p>`);
+    parts.push(`<p class="bf-tk-row">R${prev} · Exposed <b>${cost ? `−${cost}` : `×${info.vuln}`}</b></p>`);
   }
-  if (prev >= 2 && info.missionTotal !== null) parts.push(`<p class="bf-tk-row">Mission <b>${info.missionTotal}/${info.cap}</b></p>`);
+  if (prev >= (m.offline ? 1 : 2) && info.missionTotal !== null) parts.push(`<p class="bf-tk-row">Mission <b>${info.missionTotal}/${info.cap}</b></p>`);
   if (!canRead && parts.length === 1) parts.push('<p class="bf-tk-row">Picks sealed</p>');
   el.classList.toggle('has-read', active);
   const focus = el.contains(document.activeElement);
-  const slot = (document.activeElement as HTMLElement | null)?.dataset.suggest;
   el.innerHTML = parts.join('');
-  if (focus) (el.querySelector<HTMLElement>(`[data-suggest="${slot}"]`) ??
-    el.querySelector<HTMLElement>('.bf-read-toggle'))?.focus({preventScroll:true});
+  if (focus) el.querySelector<HTMLElement>('.bf-read-toggle')?.focus({preventScroll:true});
 }

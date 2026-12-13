@@ -1,5 +1,5 @@
 // Local, wallet-free UI journey. Run from game with node --import tsx scripts/loot-browser.ts.
-// No test rewards or special flags in the app. The FHE UI fixture runs only after real play.
+// Exercise controlled knockouts and end-of-match rewards with the regular game UI.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -52,7 +52,7 @@ async function draft() {
   await lock.waitForElementState('hidden');
 }
 try {
-  await page.goto(origin + '?practice=1&lat=0&seed=642&nolf&speed=5');
+  await page.goto(origin + '?practice=1&lat=0&seed=642&nolf');
   await loc('#open-collection').waitFor({timeout:60000});
   await page.evaluate(() => document.fonts.ready);
   await snap('menu');
@@ -62,51 +62,83 @@ try {
   await snap('chances');
   await action('close');
   await click('#btn-play');
-  await click('.bf-kit');
-  await click('.bf-kit-lock');
-  await draft();
-  await loc('#loot-panel[open]').waitFor({timeout:90000});
-  assert.equal((await saved()).earned,1);
+  for (const category of ['mission']) {
+    const row = loc(`.bf-draft[data-category="${category}"]:not(.locked)`);
+    await row.locator('.bf-cards .cv:enabled').first().click();
+    await row.locator('.bf-lock:enabled').click();
+  }
+  const snapshots = new Set<string>();
+  const finish = Date.now() + 90000;
+  // Deterministic KO fixtures exercise the real end-of-battle path, including the shared cap.
+  while (Date.now() < finish && !await loc('.bf-settle').count()) {
+    if (await loc('.bf-draft:not(.locked):not(.dealing) .cv:enabled').count()) {
+      await draft();
+      continue;
+    }
+    const outcome = await page.evaluate(() => {
+      const a = (window as any).__arena;
+      if (a.phase === 'intro') a.introLen = 0;
+      if (a.phase !== 'fight') return;
+      if (a.battleN === 1 && a.world.players.some((p:any) => p.weapon || p.stats.starter)) throw Error('Armed on spawn');
+      if (document.querySelector('#loot-panel[open]') || JSON.parse(localStorage.getItem('bf.wardrobe.v1') ?? '{}').earned)
+        throw Error('Rewards before settlement');
+      const victim = a.flow.round === 2 ? 0 : 1;
+      const player = a.world.players[victim];
+      Object.assign(player, {alive:false, hp:0, deadAt:a.world.time});
+      a.world.kills.push({killer:1-victim, victim, tick:1, cause:'melee', mask:1023, selfOut:false});
+      const sounds: string[] = [];
+      const play = a.sound.play;
+      a.sound.play = function(key: string, ...args: unknown[]) {
+        sounds.push(key);
+        return play.call(this,key,...args);
+      };
+      try {
+        a.handleEvents([{t:'jump',p:victim,kind:'air',x:player.x,y:player.y},
+          {t:'land',p:victim,speed:400,x:player.x,y:player.y},
+          {t:'death',p:victim,vx:0,vy:0,selfOut:false}]);
+      } finally { a.sound.play = play; }
+      return { battle:a.battleN, insured:a.flow.model.planned.get(6) === 'int_insurance',sounds };
+    });
+    if (outcome) {
+      const kind = outcome.battle === 3 && outcome.insured ? 'saved' : [3,4].includes(outcome.battle) ? 'loss' : outcome.battle <= 5 ? 'gain' : '';
+      // Only the card trigger should play a sound, with no jump, landing or KO jingle.
+      assert.deepEqual(outcome.sounds.map(key => key.replace(/_[0-9]+$/, '')),
+        kind ? [kind === 'gain' ? 'coin_stake' : kind === 'saved' ? 'card_land' : 'ui_error'] : []);
+      if (kind) {
+        const cue = loc('.bf-card-cue.' + kind);
+        await cue.locator('.bf-turn').waitFor({timeout:1200});
+        if (kind !== 'saved') assert.match(await cue.innerText(), kind === 'gain' ? /[+]2/ : /[−-]2/);
+        if (!snapshots.has(kind)) {
+          assert.equal(await cue.evaluate(el => getComputedStyle(el).animationDuration),'2.46s');
+          await snap(kind);
+          snapshots.add(kind);
+        }
+        if (outcome.battle === 2) {
+          await page.waitForTimeout(1450);
+          assert.ok(await cue.isVisible());
+          assert.equal(await loc('.bf-draft').count(),0);
+        }
+      } else assert.equal(await loc('.bf-card-cue.gain').count(),0);
+      await page.evaluate(() => {
+        const a=(window as any).__arena;
+        if (a.phase==='dying') a.phaseT=1.5;
+      });
+    }
+    await page.waitForTimeout(90);
+  }
+  assert.ok(snapshots.has('gain') && snapshots.has('loss'));
+  await loc('.bf-settle.done #loot-results:visible').waitFor({timeout:15000});
+  const earned = (await saved()).earned;
+  assert.equal(earned,5);
   assert.equal((await saved()).pending[0].tier,'legendary');
   assert.deepEqual((await saved()).owned,['hat:cap','body:scarf']);
-  console.log('First scored fight passed');
-  await layout('first-chest');
-  await action('open');
-  await loc('.loot-card').first().waitFor();
-  assert.equal(await loc('.loot-card').count(),6);
-  assert.equal((await saved()).owned.length,8);
-  await layout('reveal');
-  await action('set');
-  assert.equal(await loc('.loot-card[aria-pressed=true]').count(),6);
-  assert.ok(['aurora','solstice'].includes((await look()).finish));
-  await snap('equipped');
-  await action('close');
-  await loc('#pause-fight:visible').waitFor();
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('bf.wardrobe.v1')!).earned >= 2, null, {timeout:90000});
-  assert.equal((await saved()).pending.length,1);
-  console.log('Second scored fight passed');
-  await snap('second-receipt');
-  // Play the full match with actual card buttons. The local training player stands still.
-  const finish = Date.now() + 300000;
-  while (Date.now() < finish && !await loc('.bf-settle').count()) {
-    if (await loc('.bf-cards .cv:visible').count()) await draft();
-    else if (await loc('#pause-fight:visible').count()) {
-      await click('#pause-fight');
-      await click('#loot-paused');
-      await page.keyboard.press('Escape');
-      await loc('#loot-panel').waitFor({state:'hidden'});
-      assert.equal(await loc('#practice-pause[open]').count(),1);
-      await click('#resume-fight');
-      break;
-    } else await page.waitForTimeout(120);
-  }
-  while (Date.now() < finish && !await loc('.bf-settle').count()) {
-    if (await loc('.bf-cards .cv:visible').count()) await draft();
-    else await page.waitForTimeout(180);
-  }
-  await loc('.bf-settle.done #loot-results:visible').waitFor({timeout:45000});
-  const earned = (await saved()).earned;
-  assert.ok(earned >= 12 && earned <= 18, 'one per scored fight, got ' + earned);
+  // A chest from another match belongs to the collection, outside this result.
+  await page.evaluate(async () => {
+    const path='/src/loot/store.ts';
+    const { wardrobe } = await import(path);
+    await wardrobe.grant();
+  });
+  assert.match(await loc('#loot-results').getAttribute('aria-label') ?? '', /5 chest/i);
   await snap('result');
   // A chest must stay reachable alongside the rematch and menu on small phones.
   for (const [width,height] of [[520,320],[568,320],[390,844],[1366,768]]) {
@@ -124,10 +156,21 @@ try {
     assert.match(await loc('#loot-results').getAttribute('aria-label') ?? '', /^Open .*chest/i);
   }
   await click('#loot-results');
-  await click('#loot-panel .loot-close');
+  assert.match(await loc('#loot-panel [data-do=all]').innerText(), /5/);
+  await layout('first-chest');
+  await action('open');
+  await loc('.loot-card').first().waitFor();
+  assert.equal(await loc('.loot-card').count(),2);
+  assert.equal((await saved()).owned.length,4);
+  await layout('reveal');
+  await action('set');
+  assert.equal(await loc('.loot-card[aria-pressed=true]').count(),2);
+  assert.ok(['aurora','solstice'].includes((await look()).finish));
+  await snap('equipped');
+  await action('close');
   await page.reload();
   await loc('#open-collection').waitFor({timeout:60000});
-  assert.equal((await saved()).pending.length, earned - 1);
+  assert.equal((await saved()).pending.length, earned);
   await click('#open-collection');
   await click('#btn-chests');
   await action('all');
@@ -135,7 +178,7 @@ try {
   assert.equal((await saved()).pending.length,0);
   await snap('bulk');
   await action('close');
-  console.log('Full match, pause, reload and bulk opening passed, fights:', earned);
+  console.log('Full match, private cues, reload and bulk opening passed, chests:', earned);
   // Fixture checks only presentation and local inventory. D5 itself is tested by ChestBridge.ts.
   await page.evaluate(async () => {
     const path = '/src/loot/store.ts';

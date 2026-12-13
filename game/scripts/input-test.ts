@@ -22,7 +22,7 @@ function localChecks(): void {
     querySelector() { return this; }
     getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; }
   }
-  const pads = { '#stick-move': new Pad(), '#stick-aim': new Pad(), '#btn-jump': new Pad(), '#btn-block': new Pad() };
+  const pads = { '#stick-move': new Pad(), '#btn-aim': new Pad(), '#btn-jump': new Pad(), '#btn-block': new Pad() };
   const touchUi = { hidden: true, querySelector: (s: keyof typeof pads) => pads[s] };
   const orientation = new EventTarget();
   const win = Object.assign(new EventTarget(), {
@@ -46,19 +46,19 @@ function localChecks(): void {
   const start = () => { input.setMode('off'); input.setMode('ready'); input.setMode('fight'); };
   const hold = () => {
     thumb('#stick-move', 1, 95);
-    thumb('#stick-aim', 2, 95);
+    thumb('#btn-aim', 2, 95);
     thumb('#btn-jump', 3);
     thumb('#btn-block', 4);
   };
   start();
   hold();
   const live = read();
-  check('Both sticks and two action buttons can be held together', live.mx > .8 && live.fire && live.jumpPressed && live.block);
+  check('Movement, aim and two action buttons can be held together', live.mx > .8 && live.fire && live.jumpPressed && live.block);
   send(win, 'blur');
   check('Blur releases every captured finger and pending tap', idle());
   hold();
   send(orientation, 'change');
-  thumb('#stick-aim', 2, 5, 50, 'pointermove');
+  thumb('#btn-aim', 2, 5, 50, 'pointermove');
   check('A tablet layout rotation releases thumbs even when the fight remains visible', idle());
   hold();
   send(win, 'orientationchange');
@@ -103,6 +103,23 @@ function localChecks(): void {
   thumb('#btn-jump', 3, 50, 50, 'pointercancel');
   thumb('#stick-move', 1, 50, 0, 'pointercancel');
   check('Cancelling both jump sources leaves no phantom jump', idle());
+  start();
+  thumb('#stick-move', 1, 50, 0);
+  const player = {grounded:true,jumpsLeft:2,wallDir:0,vy:0} as any;
+  const heldUp = () => input.read(0,0,0,player);
+  check('Up triggers takeoff',heldUp().jumpPressed);
+  input.consume(); player.grounded = false; player.jumpsLeft=1; player.vy=-300;
+  check('Held up preserves the air jump while rising',!heldUp().jumpPressed);
+  player.vy=5;
+  check('Held up uses the second jump at the apex',heldUp().jumpPressed);
+  input.consume(); player.jumpsLeft=0;
+  check('Empty jump storage cannot repeat in the air',!heldUp().jumpPressed);
+  player.grounded = true;
+  check('Held up repeats after landing without recentering',heldUp().jumpPressed);
+  thumb('#stick-move',1,50,50,'pointerup');
+  input.consume();
+  check('Releasing the stick ends the jump cycle',!heldUp().jumpPressed);
+
 }
 
 async function enterFight(page: Page): Promise<void> {
@@ -354,12 +371,10 @@ async function touch(page: Page): Promise<void> {
   check('Touch controls stay hidden on the title screen', await controls.isHidden());
   await enterFight(page);
   check('Touch controls are active during battle', await controls.isVisible());
-  check('The canvas fits between the controls from the first playable frame', await page.evaluate(() => {
+  check('One stick and a button overlay a full-bleed arena', await page.evaluate(() => {
     const b = document.querySelector('#game canvas')!.getBoundingClientRect();
-    const left = document.querySelector('#stick-move')!.getBoundingClientRect().right;
-    const right = document.querySelector('#stick-aim')!.getBoundingClientRect().left;
-    return b.left >= left && b.right <= right && Math.abs(b.right + b.left - innerWidth) < 2
-      && b.top >= 0 && b.bottom <= innerHeight + 1;
+    return document.querySelectorAll('#touch .stick').length === 1 && !!document.querySelector('button#btn-aim')
+      && b.left <= 0 && b.right >= innerWidth && b.top <= 0 && b.bottom >= innerHeight;
   }));
   await page.locator('#btn-jump').tap();
   await page.locator('#btn-block').tap();
@@ -368,29 +383,21 @@ async function touch(page: Page): Promise<void> {
   const unheld = await sample(page, 17);
   check('Released touch buttons stay released', !unheld.jumpPressed && !unheld.block && !unheld.jumpHeld);
   const session = await page.context().newCDPSession(page);
-  const aim = (await page.locator('#stick-aim').boundingBox())!;
+  const aim = (await page.locator('#btn-aim').boundingBox())!;
   const point = { id: 1, x: aim.x + 0.92 * aim.width, y: aim.y + 0.5 * aim.height };
   const second = { id: 2, x: aim.x + 0.08 * aim.width, y: point.y };
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point, second] });
   const simultaneous = await sample(page, 17);
-  check('Second finger cannot steal an occupied aim stick', simultaneous.fire && simultaneous.touch && Math.abs(simultaneous.aim) < 0.05);
+  check('Aim button tracks the rival regardless of finger position', simultaneous.fire && simultaneous.touch && Number.isFinite(simultaneous.aim));
   await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   const cancel = await sample(page, 17);
-  check('Touch cancellation releases the stick', !cancel.touch && !cancel.fire);
-  const diagonal = { id: 1, x: aim.x + 0.8 * aim.width, y: aim.y + 0.2 * aim.height };
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [diagonal] });
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  check('Touch cancellation releases aim', !cancel.touch && !cancel.fire);
+  await page.locator('#btn-aim').tap();
   const flick = await sample(page, 17);
-  check('A quick directional flick fires once in its original direction', flick.fire && Math.abs(flick.aim + Math.PI / 4) < 0.05);
+  check('A tap aims and fires once', flick.fire && Number.isFinite(flick.aim));
   const idle = await sample(page, 17);
-  check('No firing after the flick', !idle.fire);
-  check('On release, the fighter keeps looking along the last touch aim', Math.abs(idle.aim - flick.aim) < 0.05);
-  const center = { id: 1, x: aim.x + 0.5 * aim.width, y: aim.y + 0.5 * aim.height };
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [center] });
-  const dead = await sample(page, 17);
-  check('A centred aim thumb keeps the last direction without firing', !dead.fire && Math.abs(dead.aim - flick.aim) < 0.05);
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  check('No firing after the tap', !idle.fire);
   const move = (await page.locator('#stick-move').boundingBox())!;
   const go = { id: 1, x: move.x + move.width * 0.93, y: move.y + move.height * 0.5 };
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [go] });
@@ -411,7 +418,7 @@ async function touch(page: Page): Promise<void> {
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   const cleared = await sample(page, 17);
-  check('Blur recenters touch aim and clears firing', !cleared.fire && !cleared.touch && (await page.locator('#stick-aim .knob').evaluate(el => (el as HTMLElement).style.transform)) === '');
+  check('Blur releases the aim button and clears firing', !cleared.fire && !cleared.touch);
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   check('Touch focus loss pauses local practice', await page.locator('#practice-pause').isVisible());
   await page.locator('#resume-fight').tap();
@@ -425,7 +432,7 @@ async function touch(page: Page): Promise<void> {
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
   await page.setViewportSize({ width: 390, height: 844 });
   await sample(page, 17);
-  check('Portrait overlay releases both sticks and hides controls', await controls.isHidden() &&
+  check('Portrait overlay releases controls and hides controls', await controls.isHidden() &&
     await page.locator('#rotate').isVisible() && await page.locator('#touch [data-held]').count() === 0);
   await page.setViewportSize({ width: 844, height: 390 });
   const rotateBack = await sample(page, 17);
@@ -434,17 +441,16 @@ async function touch(page: Page): Promise<void> {
     [1024, 768], [1194, 834], [834, 1194], [1366, 768]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    check(`All touch controls stay clear of the arena at ${width}×${height}`, await page.evaluate(() => {
+    check(`All controls remain reachable over the arena at ${width}×${height}`, await page.evaluate(() => {
       // Manually run the size check while Phaser's game loop is asleep.
       const { scale } = (window as any).__arena;
       if (scale.getParentBounds()) scale.refresh();
       const b = document.querySelector('#game canvas')!.getBoundingClientRect();
       const pads = Array.from(document.querySelectorAll('#touch .stick, #touch .tbtn'));
-      return b.top >= 0 && b.bottom <= innerHeight + 1 && Math.abs(b.left + b.right - innerWidth) < 2
+      return (innerWidth < innerHeight || (b.left <= 0 && b.right >= innerWidth && b.top <= 0 && b.bottom >= innerHeight))
         && pads.length === 4 && pads.every(el => {
           const p = el.getBoundingClientRect();
-          return p.width > 0 && p.left >= 0 && p.right <= innerWidth && p.top >= 0 && p.bottom <= innerHeight
-            && (p.right <= b.left || p.left >= b.right || p.top >= b.bottom || p.bottom <= b.top);
+          return p.width > 0 && p.left >= 0 && p.right <= innerWidth && p.top >= 0 && p.bottom <= innerHeight;
         });
     }));
   }

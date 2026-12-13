@@ -1,4 +1,4 @@
-// Headless test: every Upgrade (24) and Curse (8) of cards-data.json changes the sim as its rule says.
+// Headless test: every Upgrade (25) and Curse (8) of cards-data.json changes the sim as its rule says.
 // Run: npx tsx scripts/cards-test.ts   (or: npm run test:cards)
 import { BLOCK, DT, GUN, MOVE, PUNCH, WORLD_H, WEAPONS, baseStats, magazine, type Stats } from '../src/sim/constants';
 import { parseMap } from '../src/sim/map';
@@ -92,8 +92,8 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 
 // ---- Data: loader, deal tables, every param has a rule -------------------------------------------------
 {
-  check('data: 16 upgrades in the deal table, 8 on the bench, 8 curses',
-    dealTable('upgrade').length === 16 && ALL_CARDS.filter((c) => c.category === 'upgrade' && c.dealIndex === null).length === 8 && dealTable('curse').length === 8);
+  check('data: 16 upgrades in the deal table, 9 outside the chain pool, 8 curses',
+    dealTable('upgrade').length === 16 && ALL_CARDS.filter((c) => c.category === 'upgrade' && c.dealIndex === null).length === 9 && dealTable('curse').length === 8);
   const unknown = ALL_CARDS.filter((c) => c.category === 'upgrade' || c.category === 'curse')
     .flatMap((c) => Object.keys(c.params ?? {}).filter((k) => !hasRule(k)).map((k) => `${c.id}.${k}`));
   check('data: every Upgrade and Curse param has an engine rule', unknown.length === 0, unknown.join(' '));
@@ -178,6 +178,10 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   card('upg_railgun', 'speed x1.8, no gravity, damage x0.9', near(Math.hypot(b.vx, b.vy), WEAPONS.pistol.speed * 1.8, 0.5) && b.gravity === 0 && near(b.damage, GUN.damage * 0.9, 1e-9), `speed ${Math.hypot(b.vx, b.vy).toFixed(0)} g ${b.gravity} dmg ${b.damage}`);
 }
 {
+  const pair = duel(buildStats(['upg_double_shot']));
+  shoot(pair,1);
+  card('upg_double_shot','one charge fires two tightly spaced rounds', pair.bullets.length===2 &&
+    pair.bullets[0].vy < pair.bullets[1].vy && near(pair.bullets[0].damage,GUN.damage*.7,1e-9) && pair.players[0].ammo===GUN.ammo-1);
   const w = duel(buildStats(['upg_buckshot']));
   arm(w, 0);
   step(w, [inp({ fire: true, aim: 0 }), inp()]);
@@ -369,7 +373,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 {
   const missing = ALL_CARDS.filter((c) => (c.category === 'upgrade' || c.category === 'curse') && !tested.has(c.id)).map((c) => c.id);
   const unknown = [...tested].filter((id) => !CARD_BY_ID[id]);
-  check('coverage: 24 upgrades + 8 curses tested, none missing', tested.size === 32 && missing.length === 0 && unknown.length === 0, `tested ${tested.size} missing [${missing}]`);
+  check('coverage: 25 upgrades + 8 curses tested, none missing', tested.size === 33 && missing.length === 0 && unknown.length === 0, `tested ${tested.size} missing [${missing}]`);
 }
 void DT; void WORLD_H;
 console.log(failed === 0 ? 'ALL PASSED' : `${failed} FAILED`);

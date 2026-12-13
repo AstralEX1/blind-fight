@@ -10,7 +10,7 @@ const rules = path.resolve(process.argv[2] || path.resolve(__dirname, '../../con
 const game = path.dirname(manifest);
 const load = createRequire(manifest)('tsx/cjs/api').require;
 const { LocalLedger } = load('./src/sim/local-ledger.ts', manifest);
-const { Match } = load('./src/sim/match.ts', manifest);
+const { Match, PRIVATE_BUILD, pickRound } = load('./src/sim/match.ts', manifest);
 const { SCORING, dealTable, patternMask, FACT_BIT } = load('./src/sim/carddata.ts', manifest);
 const { seededRng } = load('./src/sim/pools.ts', manifest);
 const { packRecord, unpackRecord } = load('./src/sim/killfacts.ts', manifest);
@@ -92,13 +92,26 @@ console.log('card IDs, masks, scoring constants, kill codec matched', wireCases)
     const idx = (n) => Math.floor(rng() * n);
     const cards = [{}, {}],
       reports = [];
-    const active = [{}, {}];
+    const active = [{}, {}], plan = new Map();
     for (let round = 1; round <= 6; round++) {
+      for (const [slot, kind] of PRIVATE_BUILD) {
+        if (pickRound(slot, false) !== round) continue;
+        const hand = m.privateHand(slot, kind);
+        plan.set(slot, [hand[idx(hand.length)], hand[idx(hand.length)]]);
+      }
       while (m.phase === 'draft') {
-        const cat = m.category,
-          list = m.shown(),
-          slots = [idx(list.length), idx(list.length)];
-        if (!['upgrade', 'curse'].includes(cat)) {
+        const cat = m.category, list = m.shown();
+        const secret = !['upgrade', 'curse'].includes(cat);
+        const slots = secret ? plan.get(m.secretSlot).map(id => list.indexOf(id)) : [idx(list.length), idx(list.length)];
+        assert(slots.every(slot => slot >= 0));
+        if (round === 3) {
+          // Both clients signal readiness. The first weakness still scores this round.
+          assert.equal(m.secretSlot, 4);
+          assert.equal(await m.draft(slots), null);
+          continue;
+        }
+        if (secret) {
+          assert.equal(m.secretSlot, round);
           if (slots[0] === slots[1]) samePick++;
           for (let s = 0; s < 2; s++) {
             const i = CARDS.ids[cat].indexOf(list[slots[s]]);

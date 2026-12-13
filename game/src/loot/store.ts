@@ -78,6 +78,9 @@ export class LootStore {
     return result;
   }
 
+  grantBatch(seals: (Seal | undefined)[]): Promise<Chest[]> {
+    return this.update(state => seals.map(seal => earn(state, this.rng, seal)));
+  }
   grant(seal?: Seal): Promise<Chest> { return this.update(state => earn(state, this.rng, seal)); }
   open(ids: readonly number[]) { return this.update(state => openChests(state, ids, this.rng)); }
   buy(key: string) { return this.update(state => unlock(state, key)); }

@@ -242,12 +242,12 @@ for (const weapon of ['fist', 'sword'] as const) {
   assert.ok(swing, `${weapon}: starts a swing`);
   assert.ok(Math.abs(shortAngle(player.punchDir, targetAngle)) < 1e-7, `${weapon}: locks the swing onto the target`);
   assert.equal(player.aim, 2.8, `${weapon}: raw aim remains unchanged`);
-  assert.ok(player.vx < 0, `${weapon}: lunge still follows raw aim`);
+  assert.ok(player.vx > 0, `${weapon}: lunge follows the assisted strike`);
   let landed: SimEvent[] = [];
   for (let i = 0; i < 12; i++) landed.push(...step(world, [{ ...IDLE_INPUT, aim: -Math.PI / 2 }, IDLE_INPUT]));
   assert.ok(landed.some((event) => event.t === 'punchHit'), `${weapon}: the unchanged attack geometry can hit after assisted targeting`);
 }
-console.log('PASS  fist and sword auto-aim at attack start while lunge keeps raw aim');
+console.log('PASS  fist and sword auto-aim at attack start and lunge toward the target');
 
 const crouchedTarget = lab();
 setDuel(crouchedTarget, null, 250);
@@ -345,8 +345,8 @@ assert.ok(!deadEvents.some((event) => event.t === 'punchHit'), 'a bot that dies 
 assert.equal(deadTarget.world.players[1].hp, baseStats().maxHp, 'a dead bot takes no assisted damage');
 
 const unchangedManual = startMelee('fist', false, 250);
-assert.equal(unchangedManual.world.players[0].punchDir, 2.8, 'manual melee aim stays raw when assist is off');
-assert.ok(!('punchAssist' in unchangedManual.world.players[0]) || !unchangedManual.world.players[0].punchAssist, 'manual swings are not marked as assisted');
+assert.equal(unchangedManual.world.players[0].punchDir, unchangedManual.targetAngle, 'melee aim is automatic with the option off');
+assert.ok(unchangedManual.world.players[0].punchAssist, 'close melee is always assisted');
 console.log('PASS  melee range, cover at start/impact, blocking, death, and manual aim');
 
 const pointerSourcePolicy = (aimAssist as unknown as Record<string, unknown>).inputPointerSource;

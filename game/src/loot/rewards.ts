@@ -4,12 +4,11 @@ import { GEAR, POOL, STARTERS, TIERS, type Gear, type Tier } from './catalog';
 // Basis points from Supercell's Standard Lucky Chest (one-star start, final distribution).
 // Only chest weights use the reference. All other values below tune the BLIND FIGHT wardrobe.
 export const RULES = {
-  common:    { weight: 3144, clothes: 2, bonus: 25, refund: 5,   price: 50 },
-  rare:      { weight: 4571, clothes: 3, bonus: 50, refund: 10,  price: 120 },
-  epic:      { weight: 1853, clothes: 4, bonus: 75, refund: 25,  price: 300 },
-  legendary: { weight: 432,  clothes: 5, bonus: 100, refund: 75,  price: 900 },
+  common:    { weight: 3144, clothes: 1, bonus: 25, refund: 5,   price: 50 },
+  rare:      { weight: 4571, clothes: 1, bonus: 50, refund: 10,  price: 120 },
+  epic:      { weight: 1853, clothes: 1, bonus: 75, refund: 25,  price: 300 },
+  legendary: { weight: 432,  clothes: 1, bonus: 100, refund: 75,  price: 900 },
 } as const;
-export const EXTRA = { common: 55, rare: 29, epic: 13, legendary: 3 };
 // Hackathon boost. A judge sees every rarity in the preview, and a top-tier drop early in play.
 export const PROTECTED = 18;
 export const GUARANTEE = 1;
@@ -36,10 +35,10 @@ export function emptyInventory(): Inventory {
   return { earned: 0, pending: [], owned: [...STARTERS], shards: 0 };
 }
 
-export function rollTier(random: Random, extra = false): Tier {
-  let value = Math.floor(random() * (extra ? 100 : 10_000));
+export function rollTier(random: Random): Tier {
+  let value = Math.floor(random() * 10_000);
   for (const t of TIERS) {
-    value -= extra ? EXTRA[t] : RULES[t].weight;
+    value -= RULES[t].weight;
     if (value < 0) return t;
   }
   throw new RangeError('Expected random in [0, 1)');
@@ -77,38 +76,22 @@ export function openChests(state: Inventory, ids: readonly number[], random: Ran
     if (!wanted.has(chest.id)) return true;
     result.first ??= chest;
     const protectedRoll = opened++ < PROTECTED;
-    const picked = new Set<string>();
-    const slots = new Set<string>();
-    const welcome = (chest.id === GUARANTEE || chest.seal?.source === 'deal') && chest.tier === 'legendary';
     function pick(tier: Tier, finish: boolean): void {
       const group = pools.get(tier)!;
-      let pool = (finish ? group.finishes : group.clothes).filter(item => !picked.has(item.key));
-      if (welcome && !finish) {
-        const compatible = pool.filter(item => !slots.has(item.slot));
-        if (compatible.length) pool = compatible;
-      }
+      let pool = finish ? group.finishes : group.clothes;
       if (protectedRoll) {
         const fresh = pool.filter(item => !owned.has(item.key));
         if (fresh.length) pool = fresh;
       }
       const fixed = finish ? sealedFinish(chest.seal) : undefined;
       const item = fixed ?? pool[Math.floor(random() * pool.length)];
-      slots.add(item.slot);
-      picked.add(item.key);
       const shards = owned.has(item.key) ? RULES[tier].refund : 0;
       owned.add(item.key);
       result.drops.push({ item, shards, fhe: fixed ? chest.seal?.source : undefined });
       result.shards += shards;
     }
     const rule = RULES[chest.tier];
-    // One collectible from every tier plus an extra common from a different slot
-    // make the first chest an immediately wearable set, even in a single-fight demo.
-    if (welcome) {
-      for (const t of ['legendary', 'epic', 'rare', 'common', 'common'] as const) pick(t, false);
-    } else {
-      pick(chest.tier, false);
-      for (let i = 1; i < rule.clothes; i++) pick(rollTier(random, true), false);
-    }
+    pick(chest.tier, false);
     if (chest.seal || random() * 100 < rule.bonus) pick(chest.tier, true);
     result.count++;
     return false;

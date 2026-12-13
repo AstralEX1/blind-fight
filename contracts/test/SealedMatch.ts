@@ -26,6 +26,8 @@ describe('Two sealed game clients → D5 (local FHEVM)', function () {
     const { SealedDuel } = load('./src/chain/sealed-duel.ts', manifest);
     const { ChainLedger } = load('./src/chain/chain-ledger.ts', manifest);
     const { FlowModel } = load('./src/flow/model.ts', manifest);
+    const { ownerScore } = load('./src/flow/score-note.ts', manifest);
+    const { PRIVATE_BUILD, pickRound } = load('./src/sim/match.ts', manifest);
     const { CARD_BY_ID, patternMask } = load('./src/sim/carddata.ts', manifest);
     const [, alice, bob] = await ethers.getSigners();
     const game = (await (await ethers.getContractFactory('BlindFight')).deploy()) as BlindFight;
@@ -98,14 +100,21 @@ describe('Two sealed game clients → D5 (local FHEVM)', function () {
       }
       const weakness = [0, 0];
       for (let n = 1; n <= 6; n++) {
+        for (const [key, kind] of PRIVATE_BUILD) {
+          if (pickRound(key, false) !== n) continue;
+          for (const s of players) models[s].planned.set(key, matches[s].privateHand(key, kind)[s]);
+        }
         while (matches[0].phase === 'draft') {
           const kind = matches[0].category;
           const secret = kind !== 'upgrade' && kind !== 'curse';
           const offers: string[] = matches[0].shown();
           expect(matches[1].shown()).to.deep.equal(offers);
           for (const s of players) {
-            if (secret) models[s].lockSecret(kind, n);
-            if (kind === 'vulnerability') {
+            if (secret) {
+              expect(models[s].planned.get(matches[s].secretSlot) === offers[s]).to.equal(true);
+              if (n !== 3) models[s].lockSecret(kind, n, offers[s]);
+            }
+            if (kind === 'vulnerability' && n !== 3) {
               // The fixture picks slots A=0/B=1. Generate one matching public fact from the displayed offers.
               const mask: number = patternMask(CARD_BY_ID[offers[s]]);
               weakness[s] = mask & -mask;
@@ -113,7 +122,10 @@ describe('Two sealed game clients → D5 (local FHEVM)', function () {
             }
             await matches[s].draft([s, secret ? undefined : 1 - s]);
           }
-          if (secret) {
+          if (n === 3) {
+            // This is a readiness signal. The planned card stays local until round four.
+            expect(models.every(m => !m.picks.has(3) && !m.picks.has(4))).to.equal(true);
+          } else if (secret) {
             await until('both private cards', () => models.every(m => m.picks.has(n)));
             for (const s of players) {
               expect(models[s].picks.get(n) === offers[s]).to.equal(true);
@@ -183,7 +195,8 @@ describe('Two sealed game clients → D5 (local FHEVM)', function () {
         const details = log.of('breakdown.ready');
         expect(details.length).to.equal(1);
         expect(details[0].bot).to.equal(null);
-        expect(model.personalScore === details[0].mine).to.equal(true);
+        expect(model.personalScore).to.deep.equal(ownerScore(details[0].mine, model.picks.get(6)));
+        expect(model.personalScore.vulnPts).to.equal(-2 * details[0].mine.paidHitsOn);
         const breakdown = ledgers[s].log.filter(({ e }: { e: { t: string } }) => e.t.startsWith('breakdown.'));
         expect(breakdown.length).to.equal(1);
         expect(Object.keys(breakdown[0].e).sort()).to.deep.equal(['mine', 't']);

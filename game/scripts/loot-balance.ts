@@ -1,6 +1,6 @@
 // Run from game/ with node --import tsx scripts/loot-balance.ts > loot-balance.md
 import { POOL, STARTERS, TIERS } from '../src/loot/catalog';
-import { EXTRA, GUARANTEE, PROTECTED, ROLLS, RULES, earn, emptyInventory, openChests, tierChance, unlock } from '../src/loot/rewards';
+import { GUARANTEE, PROTECTED, ROLLS, RULES, earn, emptyInventory, openChests, tierChance, unlock } from '../src/loot/rewards';
 import { seededRng } from '../src/sim/pools';
 
 const profiles = 2500, seed = 20261213, domain = 291;
@@ -41,9 +41,9 @@ function simulate(spend: boolean) {
       if (n === intro) {
         const items = receipt.drops.map(d => d.item);
         const tiers = items.filter(i => i.slot !== 'finish').map(i => i.rarity).sort().join(',');
-        if (chest.tier !== 'legendary' || tiers !== 'common,common,epic,legendary,rare'
+        if (chest.tier !== 'legendary' || tiers !== 'legendary'
           || !items.some(i => i.slot === 'finish' && i.rarity === 'legendary')
-          || new Set(items.map(i => i.slot)).size !== 6 || items.length !== 6 || receipt.shards !== 0) {
+          || new Set(items.map(i => i.slot)).size !== 2 || items.length !== 2 || receipt.shards !== 0) {
           throw new Error('Unexpected first chest for seed ' + (seed + p));
         }
       } else {
@@ -115,7 +115,7 @@ log('## First openings, including the one-time guarantee\n');
 log('| Chest | Common | Rare | Epic | Legendary |');
 log('|---:|---:|---:|---:|---:|');
 saved.byOpening.forEach((tiers, i) => log(`| ${i+1} | ${tiers.map(n => pct(n, profiles)).join(' | ')} |`));
-log(`\nAll ${profiles} players got five clothes for distinct slots (one legendary, one epic, one rare, two common) and one legendary weapon skin in chest 1.`);
+log(`\nAll ${profiles} players got one legendary clothing item and one legendary weapon skin in chest 1.`);
 log('A separate check forced the lowest random roll every time. Only chest 1 was legendary, even when left unopened.');
 log(`For the first ${PROTECTED} openings, the game prioritizes new items within each rolled rarity and category. Exhausted groups can still repeat.`);
 log(`\n## Chest roll and bonus skin after chest ${intro}\n`);
@@ -123,7 +123,7 @@ log(`| Tier | Single roll | Best of ${ROLLS} | Observed | Clothes | Skin target 
 log('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
 for (const [i, tier] of TIERS.entries()) {
   const rule = RULES[tier], { chests, bonuses, clothing } = saved.counts[i];
-  const expected = chance[i] + (expectedClothes - 1) * EXTRA[tier] / 100;
+  const expected = chance[i];
   const cells = [tier, pct(rule.weight, 10000), pct(chance[i], 1), pct(chests, total), rule.clothes, rule.bonus + '%',
     pct(bonuses, chests), pct(expected, expectedClothes), pct(clothing, observedClothes)];
   log('| ' + cells.join(' | ') + ' |');

@@ -60,3 +60,7 @@ The December 13 release serves a single entry point from the `/var/www/blind-fig
 - For subsequent releases, compare the static checksums, verify sponsor balance and remaining allowance locally on the server, then test a room and a receipt from a clean browser. Retain a working nginx route until those checks pass. Never refill a sponsor automatically.
 
 The deployed bot match is a testnet demo. Public testnet services can delay encryption, funding and settlement. Keep the original tab open until the verdict appears. A receipt can verify a completed game, but cannot resume an unfinished one.
+
+### D5 private build
+
+[Game rules and scoring](game/PRIVATE-BUILD.md) describe the six rounds, private choices and public drafts. Run `npm --prefix game run test:final` for the scoring, equipment and combat checks. The December 13 source baseline reproduced the live HTML and room bundle (SHA-256 prefixes `63e5c2a02e92` and `5cc9fdc20500`) and passed all 56 checks. Keep the room and client rules together. The Sepolia deployment manifest still identifies the original D5 bytecode. The later Solidity optimization is for local testing until a separate deployment is approved.

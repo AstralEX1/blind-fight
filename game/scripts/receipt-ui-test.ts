@@ -32,7 +32,7 @@ try {
       const ids = dealTable('vulnerability').slice(0, 3).map((c: { id: string }) => c.id);
       Object.assign(window, { view, FlowModel, dealTable });
       // Do not start the resolve beat: a PvP peer can still be choosing.
-      void view.choose({ cat: 'vulnerability', ids, round: 1, secs: 40, worldName: 'Grasslands', onboard: [] });
+      void view.choose({ cat: 'vulnerability', ids, key: 1, round: 2, secs: 40, worldName: 'Grasslands', onboard: [] });
       await document.fonts.ready;
     });
     const choose = async (index: number) => {
@@ -72,11 +72,14 @@ try {
       if (width < 1000) await button.tap(); else await button.click();
     };
     await lockChoice();
-    const lock = page.locator('.lock-stamp .cv-seal .cv-ui');
+    assert.equal(await page.locator('.lock-stamp.is-sealed').count(), 0, 'the selected face remains visible while waiting');
+    await page.evaluate(() => { void (window as any).view.beatSecretPick({ cat: 'vulnerability', slot: 1 }); });
+    const lock = page.locator('.lock-stamp.is-sealed .cv-seal .cv-ui');
     await lock.waitFor({ timeout: 1500 });
     assert.equal(await page.locator('.lock-stamp').count(), 1);
     assert.equal(await page.locator('.lock-stamp').getAttribute('data-hotkey'), '2');
-    assert.match(await page.locator('.lock-stamp .cv-back').innerText(), /practice/i);
+    assert.match(await page.locator('.bf-head .bf-tag').innerText(), /private · simulated/i);
+    assert.match(await page.locator('.lock-stamp .cv-back').innerText(), /locked\s+private card/i);
     assert.doesNotMatch(await page.locator('.lock-stamp .cv-back').innerText(), /confirmed|verified|encrypted/i);
     assert.equal(await lock.evaluate(el => getComputedStyle(el).animationName), width === 390 ? 'none' : 'bf-lock-stamp');
     await page.locator('.lock-stamp').evaluate(async el => {
@@ -112,7 +115,8 @@ try {
       const chain = new w.FlowModel('');
       w.view.attach(chain);
       const ids = w.dealTable('upgrade').slice(0, 4).map((c: { id: string }) => c.id);
-      void w.view.choose({ cat: 'upgrade', ids, round: 3, secs: 25, worldName: 'Grasslands', onboard: [] });
+      ids.push('upg_double_shot');
+      void w.view.choose({ cat: 'upgrade', ids, round: 4, secs: 25, worldName: 'Grasslands', onboard: [] });
     });
     if (width < 1000) {
       await choose(0);
@@ -129,8 +133,8 @@ try {
     await page.locator('.bf-cards').evaluate(async el => {
       await Promise.all(el.getAnimations({ subtree: true }).filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished));
     });
-    await checkFit(4);
-    assert.deepEqual(await page.locator('.bf-cards .cv-cat').allTextContents(), ['PASSIVE', 'PASSIVE', 'PASSIVE', 'ACTIVE']);
+    await checkFit(5);
+    assert.deepEqual(await page.locator('.bf-cards .cv-cat').allTextContents(), ['PASSIVE', 'PASSIVE', 'PASSIVE', 'ACTIVE', 'PASSIVE']);
     const conflicts = await page.locator('.bf-cards .cv-front').evaluateAll(faces => faces.flatMap(face => {
       const tag = face.querySelector('.cv-tag')?.getBoundingClientRect();
       const rules = face.querySelector('.cv-text')!.getBoundingClientRect();
@@ -149,9 +153,9 @@ try {
         const model = new w.FlowModel('');
         model.ledger.started = true;
         w.view.attach(model);
-        const ids = w.dealTable('vulnerability').slice(0, 3).map((c: { id: string }) => c.id);
+        const ids = w.dealTable('mission').slice(0, 4).map((c: { id: string }) => c.id);
         w.choice = null;
-        void w.view.choose({ cat: 'vulnerability', ids, round: 4, secs: 2, worldName: 'Grasslands', onboard: [] })
+        void w.view.choose({ cat: 'mission', ids, key: 5, round: 4, secs: 2, worldName: 'Grasslands', onboard: [] })
           .then((answer: unknown) => { w.choice = answer; });
         model.ledger.onSdk('tx.failed', { jobId: 'r3', kind: 'tx', label: 'report r3', error: 'test timeout' });
         w.pausedModel = model;
@@ -243,8 +247,8 @@ try {
       });
     });
     await page.locator('[data-c=total0]').filter({ hasText: /^\d+$/ }).waitFor({ timeout: 1500 });
-    assert.deepEqual(await page.locator('[data-row=total] td').allTextContents(), ['18', '8'],
-      'the fixture has 4–2 wins and one +2 hit');
+    assert.deepEqual(await page.locator('[data-row=total] td').allTextContents(), ['16', '6'],
+      '4–2 wins and a −2 penalty to the player whose weakness triggered');
     assert.equal(await page.locator('#bf-chain').isVisible(), false, 'late events must not reopen a receipt');
     assert.match(await page.locator('#bf-score-summary').innerText(), /fight lead holds/i);
     assert.doesNotMatch(await page.locator('[data-row=mission]').innerText(), /kill/i);

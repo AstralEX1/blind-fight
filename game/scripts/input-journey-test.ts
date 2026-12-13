@@ -68,8 +68,8 @@ async function inspectPause(page: Page, touch: boolean) {
   await paused.waitFor({timeout:5000});
   const before=await frame();
   assert.equal(before.phase,'fight');
-  assert.equal(await paused.locator('.bf-pocket').count(),9);
-  assert.equal(await paused.locator('.bf-starting[data-starter="pistol"]').count(),1);
+  assert.equal(await paused.locator('.bf-pocket').count(),8);
+  assert.equal(await paused.locator('.bf-starting').count(),0);
   assert.equal(await paused.locator('.bf-pocket.held').count(),1);
   assert.equal(await page.locator('#touch').isVisible(),false);
   assert.ok(await paused.evaluate(el=>el.clientHeight+1>=el.scrollHeight && el.clientWidth+1>=el.scrollWidth));
@@ -114,7 +114,14 @@ async function play(page: Page, touch: boolean) {
   await page.waitForFunction(() => !!(window as any).__arena);
   await page.evaluate(() => {
     const a = (window as any).__arena;
-    const seen = { jump: false, attack: false, block: false, pre: false, phase: '' };
+    const seen = { jump: false, attack: false, block: false, pre: false, phase: '', fullscreen: false };
+    if (document.fullscreenEnabled) {
+      const el = document.documentElement, request = el.requestFullscreen.bind(el);
+      el.requestFullscreen = options => {
+        seen.fullscreen = options?.navigationUI === 'hide' && navigator.userActivation.isActive;
+        return request(options);
+      };
+    }
     (window as any).__feedback = seen;
     a.events.on('postupdate', () => {
       seen.phase = a.phase;
@@ -130,18 +137,19 @@ async function play(page: Page, touch: boolean) {
   });
   const start = page.locator('#btn-play');
   if (touch) await start.tap(); else await start.click();
-  const starter = page.locator('.bf-kit[data-kit="pistol"]');
-  if (touch) { await starter.tap(); await page.locator('.bf-kit-lock').tap(); }
-  else { await starter.waitFor(); await page.keyboard.press('3'); await page.keyboard.press('Enter'); }
-  const draft = page.locator('.bf-draft:not(.dealing)');
-  const firstCard = draft.locator('.bf-cards .cv:enabled').first();
-  await firstCard.waitFor();
-  if (touch) {
-    await firstCard.tap();
-    await draft.locator('.bf-lock').tap();
-  } else {
-    await page.keyboard.press('1');
-    await page.keyboard.press('Enter');
+  const available = await page.evaluate(() => document.fullscreenEnabled);
+  assert.equal(await page.evaluate(() => (window as any).__feedback.fullscreen), touch && available, 'Mobile Play should request fullscreen on the user gesture');
+  for (const cat of ['mission']) {
+    const row = page.locator(`.bf-draft[data-category="${cat}"]:not(.locked)`);
+    const firstCard = row.locator('.bf-cards .cv:enabled').first();
+    await firstCard.waitFor();
+    if (touch) {
+      await firstCard.tap();
+      await row.locator('.bf-lock').tap();
+    } else {
+      await page.keyboard.press('1');
+      await page.keyboard.press('Enter');
+    }
   }
   await page.waitForFunction(() => (window as any).__arena.phase === 'fight', null, { timeout: 90_000 });
   await inspectHud(page, touch);
@@ -151,13 +159,13 @@ async function play(page: Page, touch: boolean) {
   if (touch) {
     await page.locator('#btn-jump').tap();
     await page.locator('#btn-block').tap();
-    const aim = (await page.locator('#stick-aim').boundingBox())!;
+    const aim = (await page.locator('#btn-aim').boundingBox())!;
     const move = (await page.locator('#stick-move').boundingBox())!;
     const session = await page.context().newCDPSession(page);
     const one = { id: 1, x: aim.x + aim.width * .88, y: aim.y + aim.height * .58 };
     const two = { id: 2, x: move.x + move.width * .2, y: move.y + move.height * .5 };
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [one, two] });
-    assert.equal(await page.locator('.stick[data-held]').count(), 2);
+    assert.equal(await page.locator('#touch [data-held]').count(), 2);
     await page.waitForFunction(() => (window as any).__feedback.attack, null, { timeout: 8_000 });
     await page.screenshot({ path: out + '/play-' + width + '.png', scale: 'css' });
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -174,8 +182,9 @@ async function play(page: Page, touch: boolean) {
   assert(canvas.y >= 0 && canvas.y + canvas.height <= height + 1);
   if (touch) {
     const left = (await page.locator('#stick-move').boundingBox())!;
-    const right = (await page.locator('#stick-aim').boundingBox())!;
-    assert(canvas.x >= left.x + left.width && canvas.x + canvas.width <= right.x);
+    const right = (await page.locator('#btn-aim').boundingBox())!;
+    assert.deepEqual(canvas,{x:0,y:0,width,height});
+    assert(left.x >= 0 && left.x + left.width < right.x && right.x + right.width <= width);
   }
   assert.deepEqual(errors, []);
   console.log('PASS live controls and arena bounds', { width, height, canvas });

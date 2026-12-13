@@ -9,14 +9,10 @@ export const SFX: Record<string, number> = {
   hit_body_heavy: 2,
   hit_wall: 3,
   ricochet: 3,
-  jump: 3,
-  double_jump: 3,
   land: 3,
-  death: 3,
   block: 3,
   empty_click: 2,
-  round_win: 3,
-  match_win_fanfare: 2,
+  coin_stake: 3,
   card_hover: 1,
   card_pick: 1,
   card_shuffle: 2,
@@ -24,7 +20,6 @@ export const SFX: Record<string, number> = {
   card_tick: 1,
   card_slide: 1,
   card_land: 1,
-  match_stamp: 1,
   ui_click: 3,
   shot_heavy: 3,
   shot_shotgun: 3,
@@ -34,13 +29,13 @@ export const SFX: Record<string, number> = {
   dash: 3,
   spring: 1,
 };
-const SINGLE = ['countdown_beep', 'countdown_go', 'reload_rack', 'reload_shell'];
+const SINGLE = ['ui_error', 'countdown_beep', 'countdown_go', 'reload_rack', 'reload_shell'];
 const CARD_WAV = new Set(['card_hover', 'card_pick', 'card_shuffle', 'card_deal']);
 // Measured peaks differ by about 15 dB between the papery WAVs and normalized transients.
 // Preserve relative call-site levels. Lock and landing read as separate beats without drowning out combat.
 const CARD_GAIN: Record<string,number> = {
   card_hover: 1.65, card_deal: 1.8, card_pick: 2, card_shuffle: .86,
-  card_tick: .26, card_slide: .34, card_land: .38, match_stamp: .26,
+  card_tick: .26, card_slide: .34, card_land: .38, coin_stake: .72, ui_error: .6,
 };
 const MUSIC = [
   { key: 'music_battle_loop_8bit', path: 'music/battle_loop_8bit.ogg' },

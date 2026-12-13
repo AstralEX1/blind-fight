@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
-const EXPECT_ORDER = ['WEAKNESS', 'MISSION', 'POWER', 'NEW WEAKNESS', 'CURSE', 'NEW MISSION', 'POWER', 'TWIST'];
+const EXPECT_ORDER = ['MISSION', 'WEAKNESS', 'TWIST', 'WEAKNESS II', 'MISSION II', 'POWER', 'CURSE', 'POWER'];
 const ONLY = (process.env.PVP_RUN ?? '').split(',').filter(Boolean);
 
 let failed = 0;
@@ -95,7 +95,7 @@ async function openSide(browser: Browser, name: 'A' | 'B'): Promise<Side> {
   let category = '';
   page.on('websocket', (ws) => {
     const parse = (p: string | Buffer) => { try { return JSON.parse(String(p)) as Record<string, unknown>; } catch { return null; } };
-    // R4 and R5 have a secret and a public draft each. Track the actual category and only keep test metadata.
+    // R4 through R6 have a secret and a public draft each. Track the actual category and only keep test metadata.
     ws.on('framereceived', (f) => {
       const m = parse(f.payload);
       if (!m) return;
@@ -218,7 +218,7 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
     const reveals = s.inFrames.filter(f => f.m.t === 'reveal');
     const sent = s.outFrames.filter(f => f.m.t === 'reveal');
     check(`${s.name} keeps all five D5 secret picks private until settlement with ${o.name}`,
-      received.length === 5 && locked.length === 5 && !received.some(f => f.m.hasPicks) && !locked.some(f => f.m.hasSlot) &&
+      received.length === 6 && locked.length === 6 && !received.some(f => f.m.hasPicks) && !locked.some(f => f.m.hasSlot) &&
       commits.every(f => f.m.hashOnly) && kinds === 'intrigue,mission,mission2,vulnerability,vulnerability2' &&
       sent.length === 1 && sent[0].t > doneAt && reveals.length === 1 && reveals[0].t > doneAt,
       `secret drafts ${received.length}, locks ${locked.length}, commitments ${commits.length}, reveals ${reveals.length}`);

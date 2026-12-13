@@ -9,6 +9,7 @@ import { drawWeapon, WEAPON_ART } from './weapons';
 
 /** Latest world and time seen by drawPickups; render/fx.ts reads it to draw the glow of each drop. */
 export const PICK: { w: World | null; t: number } = { w: null, t: 0 };
+export const HEALTH_COLOR = 0x54ff96;
 export const BOOST_COLOR = 0x55ffd0;
 
 /** The aura and the physical pickup must bob together, even inside a low room. */
@@ -57,6 +58,14 @@ export function drawPickups(g: Phaser.GameObjects.Graphics, w: World, time: numb
     const pulse = 0.5 + 0.5 * Math.sin(time * 5 + it.id);
     const x = it.x;
     const y = pickupY(it, time);
+    if (it.kind === 'health') {
+      g.lineStyle(2, HEALTH_COLOR, 0.4 + 0.4 * pulse);
+      g.strokeCircle(x, y, 20 + pulse * 3);
+      g.fillStyle(0x102e32, 1).fillRoundedRect(x - 16, y - 16, 32, 32, 8);
+      g.lineStyle(3, HEALTH_COLOR).strokeRoundedRect(x - 16, y - 16, 32, 32, 8);
+      g.fillStyle(0xf5fff8).fillRect(x - 4, y - 11, 8, 22).fillRect(x - 11, y - 4, 22, 8);
+      continue;
+    }
     if (it.kind === 'boost') {
       drawBolt(g, x, y, pulse);
       continue;

@@ -1,4 +1,4 @@
-// A pinned viewport must still reserve the HUD strip and both touch gutters.
+// On a landscape phone the arena fills the viewport. Desktop keeps its HUD space.
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { mkdir } from 'node:fs/promises';
@@ -24,6 +24,9 @@ try {
       await page.waitForFunction(() => {
         const canvas = document.querySelector('#game canvas')!.getBoundingClientRect();
         const stage = document.querySelector('#game')!.getBoundingClientRect();
+        if (document.body.classList.contains('touch') && matchMedia('(pointer: coarse) and (orientation: landscape)').matches) {
+          return canvas.left === 0 && canvas.top === 0 && canvas.right === innerWidth && canvas.bottom === innerHeight;
+        }
         return canvas.width > 0 && canvas.height > 0 && Math.abs(canvas.left + canvas.right - innerWidth) <= 3 &&
           canvas.top >= 0 && canvas.bottom <= innerHeight + 1 && canvas.left >= stage.left - 1 && canvas.right <= stage.right + 1 &&
           (innerHeight > 490 || innerWidth < innerHeight || (canvas.top >= 53 && canvas.bottom <= innerHeight - 9));

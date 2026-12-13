@@ -9,9 +9,9 @@ const port = process.argv[2] ?? '4173';
 assert.match(port, /^\d{1,5}$/);
 const origin = `http://127.0.0.1:${port}`;
 const dir = 'test-artifacts/practice';
-const order = ['VULNERABILITY','MISSION','UPGRADE','VULNERABILITY','CURSE','MISSION','UPGRADE','INTRIGUE'];
-const rounds = [1,2,3,4,4,5,5,6];
-const counts = [3,4,4,3,3,4,4,4];
+const order = ['MISSION','VULNERABILITY','INTRIGUE','VULNERABILITY','MISSION','UPGRADE','CURSE','UPGRADE'];
+const rounds = [1,2,2,3,4,4,5,6];
+const counts = [4,3,4,3,4,4,3,4];
 const extras = new Set(PRACTICE_CARDS.map(c => c.name));
 const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist'] : [] });
 try {
@@ -47,36 +47,28 @@ try {
       await press(p.locator('#open-collection'));
       await press(p.locator('#open-library'));
       await p.locator('#card-library[open]').waitFor();
-      const example=p.locator('.library-idea');
+      assert.equal(await p.locator('#card-library').getAttribute('data-category'),'mission');
+      assert.equal(await p.locator('.cat-starter').count(),0);
       await press(p.locator('.library-mini').last());
-      assert.match(await example.innerText(),/Tank Sniper/i);
-      await press(example.locator('.library-switch'));
-      assert.match(await example.innerText(),/Air Sniper/i);
-      await press(example.locator('[data-id="mis_trick_shot"]'));
-      assert.equal(await p.locator('.library-view').getAttribute('data-id'),'mis_trick_shot');
-      await press(p.locator('.library-tabs .cat-starter'));
-      assert.match(await example.innerText(),/Air Sniper/i);
-      await press(example.locator('.library-switch'));
-      await p.waitForTimeout(250);
       await shot('builds');
       await press(p.locator('.library-close'));
       await press(p.locator('#btn-play'));
       assert.deepEqual([...failed.entries()],[],'Local assets must load before the draft');
-      await press(p.locator(touch?'.bf-kit[data-kit=fists]':'.bf-kit[data-kit=sniper]'));
-      await p.waitForTimeout(240);
-      await shot('starter');
-      await press(p.locator('.bf-kit-lock'));
+      assert.equal(await p.locator('.bf-kit').count(),0);
       for (const [i, cat] of order.entries()) {
         const row = p.locator('.bf-draft[data-category="'+cat.toLowerCase()+'"]:not(.dealing)');
         await row.waitFor({timeout:120000});
+        // Wait for the asynchronous fullscreen entry to finish before simulating a rotation.
+        if (touch && i === 0) await p.evaluate(async()=>{if (document.fullscreenElement) await document.exitFullscreen();});
         if (touch) await p.setViewportSize(viewport);
         await p.waitForFunction(() => Number(document.querySelector('.bf-timer b')?.textContent) > 0);
+        assert.match(await row.locator('.bf-stage-tag b').innerText(),new RegExp('ROUND '+rounds[i]+' / 6'));
         const cards = row.locator('.bf-cards .cv');
         const names = await cards.locator('.cv-name').allTextContents();
         assert.equal(names.length, counts[i], `${cat}: ${names}`);
         const index = names.findIndex(n => extras.has(n));
         assert.equal(index >= 0, !['UPGRADE','CURSE'].includes(cat), `${cat}: ${names}`);
-        const family = rounds[i]===3?'Tank':(touch?'Rush':'Aim');
+        const family = rounds[i]===4?'Tank':'Rush';
         const card = cat==='UPGRADE' ? row.locator('.bf-cards .cv[data-family="'+family+'"]') : cards.nth(Math.max(0,index));
         await p.waitForTimeout(510);
         await press(card);
@@ -114,25 +106,14 @@ try {
           const clear = await p.evaluate(() => {
             const b = document.querySelector('#game canvas')!.getBoundingClientRect();
             const controls = [...document.querySelectorAll('#touch .stick, #touch .tbtn')].map(el => el.getBoundingClientRect());
-            return b.left >= 0 && b.right <= innerWidth+1 && b.top >= 53 && b.bottom <= innerHeight && controls.length === 4 &&
-              controls.every(c => c.width > 0 && (c.right <= b.left+1 || c.left >= b.right-1));
+            return b.left === 0 && b.right === innerWidth && b.top === 0 && b.bottom === innerHeight && controls.length === 4 &&
+              controls.every(c => c.width > 0 && c.left >= 0 && c.right <= innerWidth && c.bottom <= innerHeight);
           });
-          assert.ok(clear, `${label} round ${rounds[i]}: arena or touch gutters`);
+          assert.ok(clear, `${label} round ${rounds[i]}: arena does not fill the screen or a control is clipped`);
           await press(p.locator('#btn-jump'));
         } else await p.keyboard.press('Space', {delay:90});
         await shot(`round-${rounds[i]}`);
-        if (i === 0) {
-          // First scored fight on a clean device. Opening the reward must resume this match.
-          const chest = p.locator('#loot-panel[open]');
-          await chest.waitFor({ timeout: 120000 });
-          await shot('welcome');
-          await press(chest.locator('footer [data-do=open]'));
-          await chest.locator('.loot-card').first().waitFor();
-          assert.equal(await chest.locator('.loot-card').count(), 6);
-          await shot('reward');
-          await press(chest.locator('footer [data-do=close]'));
-          await chest.waitFor({ state: 'hidden' });
-        }
+        assert.equal(await p.locator('#loot-panel[open]').count(),0);
       }
       await p.locator('.bf-settle.done #bf-again').waitFor({timeout:120000});
       if (touch) await p.setViewportSize(viewport);
@@ -157,9 +138,7 @@ try {
       if (totals[0] !== totals[1]) assert.equal(verdict,totals[0]>totals[1] ? 'YOU WIN' : 'YOU LOSE');
       await shot('result');
       await press(p.locator('#bf-again'));
-      await press(p.locator('.bf-kit-roll'));
-      await press(p.locator('.bf-kit-lock'));
-      await p.locator('.bf-draft:not(.dealing) .cv-vulnerability').first().waitFor();
+      await p.locator('.bf-draft:not(.dealing) .cv-mission').first().waitFor();
       assert.equal(await p.locator('.bf-draft .bf-pocket.held').count(),0);
       assert.deepEqual(errors,[]);
       console.log('PASS',label,'six rounds, eight picks, local totals',totals,verdict,'and rematch; no errors, writes or sockets');

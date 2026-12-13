@@ -14,7 +14,7 @@ import { makeBattleWorld, battlePoints } from '../src/sim/fight-runner';
 import { step } from '../src/sim/world';
 import type { MapData } from '../src/sim/map';
 
-const featured = new Map(Object.entries({ Bookends:'puff', Footprints:'hopstar', 'Trapdoor Derby':'jelly', 'High Five':'mitt', Turnstile:'loop' }));
+const featured = new Map(Object.entries({ Bookends:'shotgun', Footprints:'chainsaw', 'Trapdoor Derby':'swordShield', 'High Five':'hammer', Turnstile:'uzi' }));
 const visits = new Map<string, number>();
 const stats = new Map(PRACTICE_CARDS.map(c => [c.id, {held:0, hit:0}]));
 const matches = 128;
@@ -31,7 +31,8 @@ for (let seed=1; seed<=matches; seed++) {
     while (m.phase === 'draft') {
       const shown = m.shown(), fresh = shown.filter(id=>stats.has(id));
       const hand = fresh.length ? fresh : shown;
-      const ids = picks[m.category] = [0,1].map(()=>hand[Math.floor(choose()*hand.length)]);
+      const ids = [0,1].map(()=>hand[Math.floor(choose()*hand.length)]);
+      if (round !== 3) picks[m.category] = ids;
       await m.draft([shown.indexOf(ids[0]),shown.indexOf(ids[1])]);
     }
     current = nextWorld(current, visited, rng(subSeed(seed,1,round-1)));
@@ -60,9 +61,9 @@ for (let seed=1; seed<=matches; seed++) {
       for (const k of w.kills) {
         if (k.selfOut) { selfOuts++; assert.equal(k.mask,0); continue; }
         credited++;
-        const goal = picks.mission?.[k.killer], weakness = picks.vulnerability[k.victim];
+        const goal = picks.mission?.[k.killer], weakness = picks.vulnerability?.[k.victim];
         const scored = !!(goal && (k.mask & patternMask(DISPLAY_CARDS[goal])));
-        const exposed = !!(k.mask & patternMask(DISPLAY_CARDS[weakness]));
+        const exposed = !!(weakness && (k.mask & patternMask(DISPLAY_CARDS[weakness])));
         if (scored) { mission[k.killer]++; activated.add(`mission:${k.killer}`); }
         if (exposed) { vuln[k.victim]++; activated.add(`vulnerability:${k.victim}`); }
         if (round===ROUNDS) { finalKOs[k.killer]++; both[k.killer] ||= scored && exposed; }
@@ -73,7 +74,7 @@ for (let seed=1; seed<=matches; seed++) {
       picks[kind]?.forEach((id,s)=>{ const st=stats.get(id)!; st.held++; if (activated.has(`${kind}:${s}`)) st.hit++; });
     }
   }
-  assert.equal(m.events.filter(e=>e.t==='draft').length,8);
+  assert.equal(m.events.filter(e=>e.t==='draft').length,9);
   assert.ok(!m.events.some(e=>e.t==='hint'), 'no private hint on a match with no viewers');
   const result = (await m.settle()).debug!;
   for (const s of [0,1]) {

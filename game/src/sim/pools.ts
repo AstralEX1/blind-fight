@@ -37,7 +37,7 @@ export interface Pools {
   vulnerability2: number[];
   mission2: number[];
   mission: { shown: number[] };
-  /** One entry per Upgrade draft round, in order (round 3, round 5): 4 cards each, 8 different cards in total. */
+  /** One entry per Upgrade draft round, in order (rounds 4 and 6). Four contract cards per hand, plus a client bonus in Match.shown(). */
   upgrade: number[][];
   curse: number[];
   intrigue: number[];

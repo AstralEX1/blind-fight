@@ -4,20 +4,12 @@
 import { COMBAT_DRAFT_TIMEOUT_S } from '../match-config';
 import { DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import type { Stats } from '../sim/constants';
-import type { BattleResult } from '../sim/match';
+import { PRIVATE_BUILD, pickRound, type BattleResult } from '../sim/match';
 import type { Seat, SecretLedger } from '../sim/ledger';
 import type { SecretKind } from '../sim/sim-chain-ledger';
 import { rememberResult } from '../chain/receipt-link';
 import { FlowModel } from './model';
 import { FlowView, type ViewHost } from './view';
-
-const ONBOARD_UPGRADE = ['New layer — Combat Build: Upgrades are public and change how you fight from the next second.', 'Second Upgrade: fix your Curse or double down.'];
-const ONBOARD: Partial<Record<CardCategory, string>> = {
-  vulnerability: 'New layer — Secret Build: a hidden weakness. Each matching KO is worth two points to your rival.',
-  mission: 'New layer — Mission: a secret goal that scores hidden points. The bot does not use your Mission when it fights.',
-  curse: 'New layer — Curse: a public debuff. Choose a drawback for your opponent.',
-  intrigue: 'Last secret — Intrigue: a hidden score twist that only counts at the end.',
-};
 
 /** PvP: the room's side of a draft. Secret picks never pass through here: only "locked". */
 export interface RemoteDraft {
@@ -34,7 +26,6 @@ export class Flow {
   model: FlowModel;
 
   private search: string;
-  private upgradeN = 0;
   private used = false;
   /** PvP: the room's side of the drafts (null in bot mode). */
   remote: RemoteDraft | null = null;
@@ -55,7 +46,6 @@ export class Flow {
 
     this.model = new FlowModel(this.search, seed, { ledger });
     this.used = true;
-    this.upgradeN = 0;
     this.remote = remote;
     this.view.attach(this.model);
     this.view.showHud(true);
@@ -81,7 +71,6 @@ export class Flow {
     }
     this.model.activate();
     this.used = true;
-    this.upgradeN = 0;
     this.view.attach(this.model);
     this.view.showHud(true);
   }
@@ -100,35 +89,34 @@ export class Flow {
     if (model.ledger.kind === 'simulated' && (model.match === null || model.match.round === 1)) await this.view.shuffle();
     let m = model.match;
     const round = m?.round ?? 1;
-    const category: CardCategory = m?.category ?? 'vulnerability';
     if (!m) {
       // DEALING: the setup is not done yet (only possible for draft 1).
-      await this.view.dealing(category, round, model.matchReady, worldName);
+      await this.view.dealing('mission', round, model.matchReady, worldName);
       if (model !== this.model) return;
       m = model.match;
       if (!m) throw new Error('match setup failed');
     }
-    if (model.offline && round === 1 && !m.starters) {
-      const kit = await this.view.pickKit();
+    const category = m.category;
+    const remote = this.remote;
+    const secret = category !== 'upgrade' && category !== 'curse';
+    // Only present this intermission's choices. The contract still accepts
+    // each private slot at its original deadline. Never send a planned ID.
+    if (secret) for (const [key, cat] of PRIVATE_BUILD) {
+      if (pickRound(key, model.offline) !== round || model.planned.has(key)) continue;
+      const hand = m.privateHand(key, cat);
+      const pick = await this.view.choose({ cat, round, key, ids:hand, secs:30, worldName });
       if (model !== this.model) return;
-      m.chooseStarter(kit);
-      model.combatChanged();
+      model.planned.set(key, hand[pick.slot]);
+      await this.view.beatSecretPick({ slot:pick.slot, cat });
+      if (model !== this.model) return;
     }
     const ids = m.shown();
-    const secret = category === 'vulnerability' || category === 'mission' || category === 'intrigue';
-    const onboard: string[] = [];
-    if (model.onboarding) {
-      if (model.offline && category === 'vulnerability') onboard.push('Each matching KO costs you 2 points.');
-      else if (category === 'upgrade') onboard.push(ONBOARD_UPGRADE[this.upgradeN] ?? '');
-      else if (ONBOARD[category]) onboard.push(ONBOARD[category] as string);
-    }
-    if (category === 'upgrade') this.upgradeN++;
-    const secs = round === 1 ? 40 : secret ? 30 : COMBAT_DRAFT_TIMEOUT_S;
-    const choice = await this.view.choose({ cat: category, round, ids, secs, worldName, onboard: onboard.filter(Boolean) });
+    const choice = secret ? { slot: ids.indexOf(model.planned.get(m.secretSlot)!) }
+      : await this.view.choose({ cat:category, round, ids, secs:COMBAT_DRAFT_TIMEOUT_S, worldName });
     if (model !== this.model) return;
-    const remote = this.remote;
+    if (choice.slot < 0) throw new Error('Missing card in the private build');
     const evStart = m.events.length;
-    if (secret) model.lockSecret(category as SecretKind, round, ids[choice.slot]);
+    if (secret && round !== 3) model.lockSecret(category as SecretKind, m.secretSlot, ids[choice.slot]);
     // D5 has an absolute lock deadline. Queue this player's encrypted choice immediately,
     // while the room waits for the other seat. The room only learns that a pick was made.
     const early = !!remote && secret && model.ledger.kind === 'chain';
@@ -143,7 +131,7 @@ export class Flow {
       if (model !== this.model) return;
       this.view.waitLine(null);
       this.view.setOpp('Rival locked ✓');
-      reveal = early ? submitted! : await m.draft([choice.slot, secret ? undefined : opp ?? null]);
+      reveal = early ? submitted ?? null : await m.draft([choice.slot, secret ? undefined : opp ?? null]);
     } else reveal = await m.draft([choice.slot, undefined]);
     if (model !== this.model) return;
     const evs = m.events.slice(evStart);
@@ -151,7 +139,7 @@ export class Flow {
       const bot = evs.find((e) => e.t === 'upgrade' && e.seat === 1);
       const botCard = category === 'curse' ? reveal?.curse?.[0] : bot?.t === 'upgrade' ? bot.card : null;
       await this.view.beatUpgrade({ slot: choice.slot, ids, botCard: botCard ?? null, debuff: category === 'curse' });
-    } else await this.view.beatSecretPick({ slot: choice.slot, cat: category });
+    }
     if (model !== this.model) return;
     model.combatChanged();
     if (m.phase === 'draft') return this.draft(worldName);

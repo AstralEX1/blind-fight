@@ -8,7 +8,7 @@ import type { BlindFight } from '../types';
 
 describe('D5 private rewards through the game ledger', function () {
   this.timeout(120_000);
-  it('uses the private deal on fight one and grants a bonus once on a positive encrypted hint', async function () {
+  it('defers the private deal until settlement and grants a bonus once on a positive encrypted hint', async function () {
     if (!fhevm.isMock || network.name !== 'hardhat') this.skip();
     const manifest = resolve(process.env.GAME_ROOT || '../game', 'package.json');
     const load = createRequire(manifest)('tsx/cjs/api').require;
@@ -31,7 +31,8 @@ describe('D5 private rewards through the game ledger', function () {
     ledger.on((e: {t: string; hints: {vulnHit: boolean}[]}) => {
       if (e.t === 'hint.ready') positives.push(e.hints.some(h => h.vulnHit));
     });
-    onSecretHit(ledger, (seal: unknown) => bonuses.push(store.grant(seal)));
+    const run = {};
+    onSecretHit(ledger, (seal: unknown) => bonuses.push(drops.privateHit(run, seal)));
     try {
       const ready = Match.create({ seed: 17, ledger, bots: [false, true] });
       expect(dealSeal(ledger)).to.equal(undefined);
@@ -39,31 +40,28 @@ describe('D5 private rewards through the game ledger', function () {
       const match = await ready;
       expect(dealSeal(ledger)?.source).to.equal('deal');
       const opening = dealSeal(ledger);
-      for (let r = 1; r <= 3; r++) {
+      for (let r = 1; r <= 6; r++) {
         while (match.phase === 'draft') await match.draft([0, undefined]);
         for (let i = 0; i < 2; i++) {
-          const n = match.nextBattleNumber;
           const points = [1, 0];
-          // Synthetic boundary masks exercise a miss then two positive rounds,
+          // Synthetic boundary masks exercise a miss then five positive rounds,
           // without knowing which private weakness was dealt to the opponent.
           const mask = r === 1 ? 0 : KILL_WIRE.facts;
           await match.recordBattle({ records: [{ tick: i + 1, killer: 0, victim: 1, selfOut: false, mask, cause: 'gun' }], points });
-          const chest = await drops.record(match, n, points, false, opening);
-          expect(chest.seal?.source).to.equal(n === 1 ? 'deal' : undefined);
-          if (n === 1) {
-            const receipt = await store.open([chest.id]);
-            expect(receipt.drops).to.have.length(6);
-            expect(receipt.drops.at(-1).item.key === sealedFinish(opening).key).to.equal(true);
-            expect(receipt.drops.at(-1).fhe).to.equal('deal');
-          }
+          expect(store.read().earned).to.equal(0);
         }
         await client.whenIdle();
         await Promise.all(bonuses);
         expect(bonuses).to.have.length(r === 1 ? 0 : 1);
       }
-      expect(positives).to.deep.equal([false, true, true]);
+      expect(positives).to.deep.equal([false, true, true, true, true, true]);
+      await drops.finish(run, match.wins[0], false, opening);
+      const first = await store.open([1]);
+      expect(first.drops).to.have.length(2);
+      expect(first.drops.at(-1).item.key === sealedFinish(opening).key).to.equal(true);
+      expect(first.drops.at(-1).fhe).to.equal('deal');
       const state = store.read();
-      expect(state.earned).to.equal(7);
+      expect(state.earned).to.equal(5);
       const bonus = state.pending.find((c: {seal?: {source: string}}) => c.seal?.source === 'hit');
       expect(bonus).to.exist;
       const receipt = await store.open([bonus.id]);

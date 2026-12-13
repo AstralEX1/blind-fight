@@ -43,8 +43,8 @@ try {
           for (const p of [p0, p1]) {
             p.x = p.id ? bx : ax;
             p.y = p.id ? by : ay;
-            // Check both a vertical pose and the broad toy silhouettes during a jump.
-            p.weapon = raised === 2 ? (p.id ? 'hopstar' : 'puff') : raised ? (p.id ? 'arcLance' : 'rocket') : 'pistol';
+            // Check both a vertical pose and the broad weapon silhouettes during a jump.
+            p.weapon = raised === 2 ? (p.id ? 'hammer' : 'chainsaw') : raised ? (p.id ? 'spear' : 'rocket') : 'pistol';
             const angle = raised === 2 ? .55 : 1.54;
             p.aim = (p.id ? -Math.PI : 0) + (raised ? (p.id ? angle : -angle) : 0);
             p.blockT = guard ? 0.2 : 0;
@@ -91,7 +91,7 @@ try {
               if (raised === 2) {
                 const edge = hand.y - 8 * Math.sin(.55) - (p.id ? 17 : 16);
                 const top = v.xfOn ? v.xfY + (edge - v.xfY) * v.xfSy : edge;
-                if (!v.tag.below && groups[p.id][3].b > top + s.g.y) throw Error('toy crosses the action row');
+                if (!v.tag.below && groups[p.id][3].b > top + s.g.y) throw Error('weapon crosses the action row');
                 continue;
               }
               if (Math.abs(hand.x - head.x) < v.dim.head) throw Error('raised prop covers the face');

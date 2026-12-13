@@ -19,26 +19,19 @@ const topTier = (pending: Chest[]) => [...TIERS].reverse().find(t => pending.som
 export class LootPanel {
   private dialog = document.createElement('dialog');
   private menu = document.createElement('button');
-  private toast = document.createElement('div');
   private result?: HTMLButtonElement;
-  private timer = 0;
+  private resultMatch?: object;
+  private resultIds = new Set<number>();
+  private resultOnly = false;
   private selected?: Tier;
   private inspecting?: Gear;
   private busy = false;
-  private firstFight = false;
-  private preferred?: number;
-  private pause = document.createElement('button');
   private set: Gear[] = [];
   private unsubscribe: () => void;
   private pendingIds: number[] = [];
   onClose?: () => void;
 
   constructor(private readonly hooks: BuilderHooks) {
-    this.pause.type = 'button';
-    this.pause.id = 'loot-paused';
-    this.pause.setAttribute('aria-haspopup', 'dialog');
-    this.pause.onclick = () => this.show();
-    document.querySelector('#resume-fight')?.before(this.pause);
     this.menu.id = 'btn-chests';
     this.menu.type = 'button';
     this.menu.setAttribute('aria-haspopup', 'dialog');
@@ -52,42 +45,16 @@ export class LootPanel {
     });
     this.dialog.addEventListener('close', () => this.onClose?.());
     this.dialog.addEventListener('cancel', e => { if (this.busy) e.preventDefault(); });
-    this.toast.className = 'loot-earned';
-    this.toast.setAttribute('role', 'status');
-    document.body.append(this.dialog, this.toast);
+    document.body.append(this.dialog);
     this.unsubscribe = wardrobe.subscribe(() => this.refresh());
     this.refresh();
   }
 
   dispose(): void {
     this.unsubscribe();
-    clearTimeout(this.timer);
     this.dialog.remove();
-    this.toast.remove();
     this.menu.remove();
-    this.pause.remove();
     this.result?.remove();
-  }
-
-  /** A compact receipt, after the score is booked, never an extra stop in the match flow. */
-  earned(chest: Chest): void {
-    if (this.result?.isConnected) return;
-    clearTimeout(this.timer);
-    this.toast.dataset.tier = chest.tier;
-    const prefix = chest.seal?.source === 'hit' ? 'FHE bonus · ' : '+1 ';
-    this.toast.innerHTML = `${chestArt(chest.tier)}<span>${prefix}${chest.tier} chest</span>`;
-    this.toast.classList.add('show');
-    this.timer = window.setTimeout(() => this.toast.classList.remove('show'), 1550);
-  }
-
-  /** Only solo play can wait for this one-time introduction. Escape or Later resumes immediately. */
-  welcome(chest: Chest): Promise<void> {
-    return new Promise(resolve => {
-      this.firstFight = true;
-      this.preferred = chest.id;
-      this.dialog.addEventListener('close', () => { this.firstFight = false; this.preferred = undefined; resolve(); }, { once: true });
-      this.show();
-    });
   }
 
   lockRematch(): void {
@@ -95,8 +62,15 @@ export class LootPanel {
     if (this.dialog.open) this.dialog.close();
   }
 
-  settlement(): void {
-    this.toast.classList.remove('show');
+  awarded(match: object, chests: Chest[]): void {
+    if (match !== this.resultMatch) return;
+    for (const chest of chests) this.resultIds.add(chest.id);
+    this.refresh();
+  }
+
+  settlement(match: object): void {
+    this.resultMatch = match;
+    this.resultIds.clear();
     const row = document.querySelector('.bf-settle .bf-sbtns');
     if (!row) return;
     const button = this.result = document.createElement('button');
@@ -104,7 +78,7 @@ export class LootPanel {
     button.type = 'button';
     button.className = 'btn';
     button.setAttribute('aria-haspopup', 'dialog');
-    button.onclick = () => this.show();
+    button.onclick = () => this.show(true);
     row.prepend(button);
     this.refresh();
   }
@@ -112,8 +86,6 @@ export class LootPanel {
   private refresh(): void {
     const { pending } = wardrobe.read();
     const n = pending.length;
-    this.pause.hidden = !n;
-    this.pause.textContent = `OPEN CHESTS · ${n}`;
     const badge = n ? `<b>${n}</b>` : '';
     const icon = chestArt(topTier(pending) ?? 'rare');
     const collection = document.getElementById('open-collection');
@@ -125,8 +97,11 @@ export class LootPanel {
     }
     this.menu.innerHTML = `<span>${icon}${badge}</span>CHESTS`;
     this.menu.setAttribute('aria-label', `Chests, ${n} ready`);
-    this.menu.dataset.bfTip = n ? `Open ${count(n, 'chest')} for cosmetic gear.` : 'Earn one chest per scored fight, win or lose.';
+    this.menu.dataset.bfTip = n ? `Open ${count(n, 'chest')} for cosmetic gear.` : 'Finish a match to earn up to 5 chests.';
     if (this.result) {
+      const current = pending.filter(c => this.resultIds.has(c.id));
+      const n = current.length;
+      const icon = chestArt(topTier(current) ?? 'rare');
       this.result.hidden = !n;
       this.result.setAttribute('aria-label', `Open ${count(n, 'chest')}`);
       this.result.dataset.bfTip = `Open ${count(n, 'chest')}`;
@@ -134,14 +109,22 @@ export class LootPanel {
     }
   }
 
-  show(): void {
+  private inventory(): Inventory {
+    const state = wardrobe.read();
+    if (this.resultOnly) state.pending = state.pending.filter(c => this.resultIds.has(c.id));
+    return state;
+  }
+
+  show(resultOnly = false): void {
+    this.resultOnly = resultOnly;
     this.hooks.sound('ui_click');
-    const { pending } = wardrobe.read();
-    this.selected = (pending.find(c => c.id === this.preferred) ?? pending.find(c => c.seal))?.tier;
+    const { pending } = this.inventory();
+    this.selected = pending.find(c => c.seal)?.tier;
     this.home();
   }
 
   inspect(item: Gear): void {
+    this.resultOnly = false;
     this.hooks.sound('card_tick');
     this.inspecting = item;
     const state = wardrobe.read();
@@ -182,15 +165,14 @@ export class LootPanel {
   }
 
   private home(): void {
-    const state = wardrobe.read();
+    const state = this.inventory();
     const { pending } = state;
     if (!pending.length) { this.odds(state); return; }
     const tier = this.selected && pending.some(c => c.tier === this.selected) ? this.selected : topTier(pending)!;
     this.selected = tier;
     const rule = RULES[tier];
     const candidates = pending.filter(c => c.tier === tier);
-    const pick = candidates.find(c => c.id === this.preferred) ??
-      candidates.find(c => c.seal) ?? candidates[0];
+    const pick = candidates.find(c => c.seal) ?? candidates[0];
     this.pendingIds = [pick.id, ...pending.filter(c => c.id !== pick.id).map(c => c.id)];
     const buttons = TIERS.map(t => {
       const n = pending.filter(c => c.tier === t).length;
@@ -200,9 +182,9 @@ export class LootPanel {
     const welcome = pick.id === GUARANTEE || pick.seal?.source === 'deal';
     const privateHit = pick.seal?.source === 'hit';
     const label = privateHit ? 'FHE · Secret hit bonus' : pick.seal ? 'FHE · Private draw'
-      : welcome ? 'First fight bonus' : '';
-    const offer = welcome ? '5 pieces · Legendary weapon skin'
-      : `${rule.clothes} pieces · ${privateHit ? 'Guaranteed' : rule.bonus + '%'} weapon skin`;
+      : welcome ? 'First match bonus' : '';
+    const offer = welcome ? '1 item · Legendary weapon skin'
+      : `${rule.clothes} item · ${privateHit ? 'Guaranteed' : rule.bonus + '%'} weapon skin`;
     this.paint(state, `Chests · ${pending.length}`, `
       <div class="loot-stage" data-tier="${tier}">
         <div class="loot-hero">${chestArt(tier)}</div>
@@ -213,7 +195,7 @@ export class LootPanel {
           ${pick.seal ? `<p class="loot-private">${privateHit ? 'Private Zama hint confirmed a hit.' : 'Skin drawn from your private Zama deal.'} Clothing rolls locally.</p>` : ''}
           <div class="loot-picker" role="group" aria-label="Choose chest rarity">${buttons}</div>
         </div>
-      </div>`, (this.firstFight ? action('close', 'LATER', 'link later') : action('odds', 'DROP RATES', 'link')) + (pending.length > 1 ? action('all', 'OPEN ALL · ' + pending.length) : '') + action('open', 'OPEN CHEST', 'primary'), 'ready');
+      </div>`, action('odds', 'DROP RATES', 'link') + (pending.length > 1 ? action('all', 'OPEN ALL · ' + pending.length) : '') + action('open', 'OPEN CHEST', 'primary'), 'ready');
   }
 
   private odds(state: Inventory): void {
@@ -221,12 +203,12 @@ export class LootPanel {
     const rows = TIERS.map(t => {
       const r = RULES[t];
       return `<article data-tier="${t}">${chestArt(t)}<strong>${t}</strong><b>${rate(t)}</b>
-        <span>${r.clothes} pieces</span><span>${r.bonus}% weapon skin</span>
+        <span>${r.clothes} item</span><span>${r.bonus}% weapon skin</span>
         <small>${SHARD} <span class="loot-gain">+${r.refund}</span> per ${t} duplicate</small></article>`;
     }).join('');
     this.paint(state, n ? 'Drop rates' : 'Chests', `
       <section class="loot-odds">
-        ${n ? '' : '<h3>One chest per scored fight</h3>'}
+        ${n ? '' : '<h3>Up to 5 chests after a match</h3>'}
         <p>${state.earned ? 'Standard drops · Best of two rolls' : 'Your first chest is legendary. Standard odds follow.'}</p>
         <div class="loot-rates">${rows}</div>
         <button type="button" class="loot-guide" data-docs="league" data-docs-anchor="chests" aria-haspopup="dialog">Chest guide in Docs</button>
@@ -238,7 +220,7 @@ export class LootPanel {
     if (!result.first) { this.home(); return; }
     const tier = result.first.tier;
     this.hooks.sound('card_pick');
-    const state = wardrobe.read();
+    const state = this.inventory();
     const { pending } = state;
     const fresh = result.drops.filter(d => !d.shards);
     const repeats = result.drops.length - fresh.length;
@@ -259,7 +241,7 @@ export class LootPanel {
         <div class="loot-opened">${chestArt(tier, true)}<h3 role="status">${summary}</h3></div>
         ${cards ? `<div class="loot-cards ${shown.length > 5 ? 'many' : ''}">${cards}</div>` :
           '<p>Spend shards in Customize.</p>'}
-      </div>`, (this.set.length ? action('set', 'EQUIP ALL', 'equip-set') : '') + action('close', this.firstFight ? 'CONTINUE' : 'DONE', pending.length ? '' : 'primary') +
+      </div>`, (this.set.length ? action('set', 'EQUIP ALL', 'equip-set') : '') + action('close', 'DONE', pending.length ? '' : 'primary') +
       (pending.length ? action('next', 'NEXT CHEST · ' + pending.length, 'primary') : ''), 'rewards');
     this.dialog.querySelectorAll<HTMLCanvasElement>('.loot-card canvas').forEach((cv, i) => {
       const item = shown[i].item;
@@ -282,7 +264,7 @@ export class LootPanel {
     const op = el.dataset.do;
     if (op === 'close') { this.dialog.close(); return; }
     if (op === 'home' || op === 'next') { this.home(); return; }
-    if (op === 'odds') { this.odds(wardrobe.read()); return; }
+    if (op === 'odds') { this.odds(this.inventory()); return; }
     if (op === 'select') {
       this.selected = el.dataset.tier as Tier;
       this.hooks.sound('card_tick');

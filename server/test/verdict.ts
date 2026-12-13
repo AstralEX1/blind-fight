@@ -73,9 +73,9 @@ async function play(options: { rounds?: number; omit?: SecretPickKind; badSlot?:
   return { room, conns, events, starts, verdicts, reveal, ref, openings };
 }
 
-// Rounds 4/5 have a private choice immediately followed by a public choice under the same round number.
+// Rounds 4–6 have a private submission immediately followed by a public choice under the same round number.
 // Disconnect on each side of the private acknowledgement, including the return commitment frame.
-for (const round of [4, 5]) for (const lost of ['lock', 'ack', 'commit']) {
+for (const round of [4, 5, 6]) for (const lost of ['lock', 'ack', 'commit']) {
   const { room } = await play({ rounds: round - 1 });
   const kind = secretKey(round)!;
   const replies: string[] = [];
@@ -91,7 +91,7 @@ for (const round of [4, 5]) for (const lost of ['lock', 'ack', 'commit']) {
       assert.equal(r, round);
       replies.push(picks ? 'public' : 'secret');
       if (!picks) session.commit(kind, commitOf(room.matchKey(), kind, 0, 'test-seat-0'));
-      else assert.deepEqual(picks, [round === 4 ? 2 : null, 1]);
+      else assert.deepEqual(picks, [round === 5 ? 2 : null, 1]);
     },
   });
   const conn: Conn = { close() {}, send(msg) {
@@ -114,7 +114,7 @@ for (const round of [4, 5]) for (const lost of ['lock', 'ack', 'commit']) {
   assert.deepEqual(replies, ['secret'], 'missed or duplicated private acknowledgement after losing ' + lost);
   assert.equal(attempts, lost === 'commit' ? 2 : 1);
   assert.deepEqual(room.draft.locks, [false, false]);
-  session.lock(round, round === 4 ? 2 : null);
+  session.lock(round, round === 5 ? 2 : null);
   room.onMessage(1, { t: 'lock', round, slot: 1 });
   reconnect();
   assert.deepEqual(replies, ['secret', 'public']);

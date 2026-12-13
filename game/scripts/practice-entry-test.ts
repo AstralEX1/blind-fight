@@ -14,13 +14,13 @@ for (let seed = 0; seed < 24; seed++) {
   try {
     const [a, b] = await Promise.all([bot.matchReady, room.matchReady]);
     assert.deepEqual((await standard.matchReady).pools, dealPools(seed), 'default simulator must still replay D5');
-    assert.equal(a.shown().length, DRAFT.vulnerability.shown);
+    assert.equal(a.shown().length, DRAFT.mission.shown);
     assert.deepEqual(b.pools, dealPools(seed), 'practice extensions must stay out of PvP');
     assert.ok(b.shown().every(id => canonical.has(id)));
     assert.deepEqual(a.pools.upgrade, b.pools.upgrade);
     assert.deepEqual(a.pools.curse, b.pools.curse);
-    for (const id of a.shown()) if (!canonical.has(id)) seen.add(id);
+    for (const id of a.shown()) if (!dealTable('mission').some(c => c.id === id)) seen.add(id);
   } finally { bot.dispose(); room.dispose(); standard.dispose(); }
 }
-assert.ok(seen.size >= 4, `Play vs Bot offered only ${seen.size} new weaknesses`);
-console.log('PASS practice bot offers new weaknesses; PvP and public drafts keep the D5 deal');
+assert.ok(seen.size >= 4, `Play vs Bot offered only ${seen.size} new missions`);
+console.log('PASS practice bot offers new missions; PvP and public drafts keep the D5 deal');

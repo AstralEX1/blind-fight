@@ -53,6 +53,9 @@ export function dealTable(cat: CardCategory): CardRow[] {
   return rows;
 }
 
+// Public combat-only slot, outside the fixed set of 16 contract IDs.
+export const BONUS_POWERS = ['upg_double_shot', 'upg_grow', 'upg_drill'] as const;
+
 export const CARD_BY_ID: Record<string, CardRow> = Object.fromEntries(ALL_CARDS.map((c) => [c.id, c]));
 
 /** The mask a pattern ("A | B") matches: the OR of its fact bits. */

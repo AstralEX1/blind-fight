@@ -11,26 +11,26 @@ import { installFastFill } from './render/fastfill';
 
 installFastFill();
 
-// Phone browsers resize the layout when the address bar shows or hides. That rescales the FIT canvas
-// and looks like a zoom. Keep the stage size, and update it only when the width changes (rotation).
+// Follow the visible viewport when mobile browser chrome expands or collapses.
 {
   const root = document.documentElement;
   const stage = document.getElementById('game');
-  let w = 0;
+  let w = 0, h = 0;
   const pin = (force: boolean) => {
     const vv = window.visualViewport;
     const nw = Math.round(vv?.width ?? window.innerWidth);
     const nh = Math.round(vv?.height ?? window.innerHeight);
-    if (!force && w === nw && navigator.maxTouchPoints > 0) return;
+    if (!force && w === nw && h === nh) return;
+    h = nh;
     w = nw;
     const px = `${nh}px`;
     root.style.height = px;
     document.body.style.height = px;
-    // Keep the pin, but let CSS subtract the HUD and touch gutters before Phaser measures FIT.
     stage?.style.setProperty('--stage-height', px);
   };
   pin(true);
   window.addEventListener('resize', () => pin(false));
+  window.visualViewport?.addEventListener('resize', () => pin(false));
   window.addEventListener('orientationchange', () => requestAnimationFrame(() => pin(true)));
 }
 

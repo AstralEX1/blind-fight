@@ -2,29 +2,32 @@
 // Pure logic, no Phaser. All secret state lives behind SecretLedger; this module never reads a secret card of a seat it
 // does not view, and a match with no viewed seats (bot vs bot) never reads one at all.
 import type { Stats } from './constants';
-import { DRAFT, SCORING, type CardRow } from './carddata';
+import { BONUS_POWERS, SCORING } from './carddata';
 import { OFFLINE_VERSION, tableFor } from './practice-cards';
 import type { DraftReveal, FightHint, LedgerKind, Seat, SecretLedger, SeatSecrets, SettleOutcome } from './ledger';
 import { packRecord, type KillRecord } from './killfacts';
-import { dealPools, seededRng, type Pools } from './pools';
+import { dealPools, seededRng, shuffled, type Pools } from './pools';
 import { buildStats } from './upgrades';
-import { CARD_BY_ID } from './carddata';
 import { STARTERS, botStarter, offerPowers, practiceStats } from './builds';
 import type { StarterId } from './starters';
 
 export type DraftCategory = 'vulnerability' | 'mission' | 'upgrade' | 'curse' | 'intrigue';
 
-/** The fixed schedule, read from cards-data.json `draft`. */
-export const SCHEDULE: DraftCategory[] = (() => {
-  const s: DraftCategory[] = [];
-  const put = (round: number, c: DraftCategory) => { s[round - 1] = c; };
-  put(DRAFT.vulnerability.round, 'vulnerability');
-  put(DRAFT.mission.round, 'mission');
-  for (const r of DRAFT.upgrade.rounds) put(r, 'upgrade');
-  put(DRAFT.curse.round, 'curse');
-  put(DRAFT.intrigue.round, 'intrigue');
-  return s;
-})();
+// Keys are D5 deal slots, not UI round numbers. The two practice openers
+// can be reversed because they do not have on-chain submission deadlines.
+export const PRIVATE_BUILD = [
+  [2,'mission','Mission'], [1,'vulnerability','Weakness'], [6,'intrigue','Twist'],
+  [4,'vulnerability','Weakness II'], [5,'mission','Mission II'],
+] as const;
+export function pickRound(slot: number, practice: boolean): number {
+  if (slot === 2) return 1;
+  if (slot === 1) return practice ? 2 : 1;
+  return slot === 6 ? 2 : slot - 1;
+}
+
+// Round 3 synchronizes a private plan only. D5 opens the second weakness at
+// round 4. Rounds 4–6 each submit a prior plan, then draw a public hand.
+export const SCHEDULE: DraftCategory[] = ['vulnerability','mission','vulnerability','upgrade','curse','upgrade'];
 export const ROUNDS = SCORING.rounds;
 /** A round ends when a seat has won this many battles (first to 2 kills). */
 export const BATTLES_TO_WIN_ROUND = 2;
@@ -120,28 +123,42 @@ export class Match {
   }
 
   private firstPickDone = false;
-  get doubleDraft(): boolean { return this.round === 4 || this.round === 5; }
+  get doubleDraft(): boolean { return this.round >= 4 && this.round <= 6; }
+  get secretSlot(): number {
+    if (this.round === 3) return 4;
+    if (this.round <= 2 && this.pools.version === OFFLINE_VERSION) return 3 - this.round;
+    return this.round;
+  }
   get category(): DraftCategory {
-    if (!this.firstPickDone && this.doubleDraft) return this.round === 4 ? 'vulnerability' : 'mission';
-    return SCHEDULE[this.round - 1];
+    if (this.firstPickDone || this.round > ROUNDS) return SCHEDULE[this.round - 1];
+    return PRIVATE_BUILD.find(([slot]) => slot === this.secretSlot)![1];
+  }
+
+  privateHand(round: number, kind: LedgerKind): string[] {
+    const rows = tableFor(this.pools, kind);
+    const hand = kind === 'vulnerability' ? (round === 4 ? this.pools.vulnerability2 : this.pools.vulnerability)
+      : kind === 'mission' ? (round === 5 ? this.pools.mission2 : this.pools.mission.shown) : this.pools.intrigue;
+    return hand.map(i => rows[i].id);
   }
 
   /** Public ids of the cards shown in the current draft. */
   shown(): string[] {
-    return this.shownRows().map((c) => c.id);
-  }
-  private shownRows(): CardRow[] {
     const cat = this.category;
-    if (cat === 'upgrade' && this.kits) {
-      const previous = this.round === 5 ? (this.upgrades[0][0] ?? null) : undefined;
-      return offerPowers(this.seed,this.kits[0],previous).map(id=>CARD_BY_ID[id]);
+    if (cat === 'upgrade' && this.pools.version === OFFLINE_VERSION) {
+      const previous = this.round === 6 ? (this.upgrades[0][0] ?? null) : undefined;
+      return offerPowers(this.seed,this.kits?.[0] ?? 'fists',previous);
     }
+    if (cat !== 'upgrade' && cat !== 'curse') return this.privateHand(this.secretSlot, cat);
     const t = tableFor(this.pools, cat);
-    const idx = cat === 'vulnerability' && this.round === 4 ? this.pools.vulnerability2
-      : cat === 'mission' ? (this.round === 5 ? this.pools.mission2 : this.pools.mission.shown)
-      : cat === 'upgrade' ? this.pools.upgrade[DRAFT.upgrade.rounds.indexOf(this.round)]
-      : this.pools[cat];
-    return idx.map((i) => t[i]);
+    const idx = cat === 'upgrade' ? this.pools.upgrade[this.round === 4 ? 0 : 1] : this.pools.curse;
+    const ids = idx.map((i) => t[i].id);
+    if (cat === 'upgrade') {
+      // Retain every original D5 slot. The extra off-chain option uses only
+      // the shared public seed and never repeats across the two hands.
+      const order = shuffled(BONUS_POWERS.length, seededRng(this.pools.seed, 91));
+      ids.push(BONUS_POWERS[order[this.round === 4 ? 0 : 1]]);
+    }
+    return ids;
   }
   private openDraft(): void {
     this.phase = 'draft';
@@ -156,6 +173,12 @@ export class Match {
     if (this.phase !== 'draft') throw new Error('not in a draft');
     const cat = this.category;
     const round = this.round;
+    // No ledger transaction in round 3. Each client keeps the plan until
+    // the real slot opens. The room sees only a readiness signal.
+    if (round === 3) {
+      this.phase = 'fight';
+      return null;
+    }
     let reveal: DraftReveal | null = null;
     if (cat === 'upgrade' || cat === 'curse') {
       const shown = this.shown();
@@ -186,10 +209,10 @@ export class Match {
         else {
           const p = picks[s];
           if (p === undefined || p === null) throw new Error(`seat ${s} has no pick`);
-          await this.ledger.lock(s, kind, p, round);
+          await this.ledger.lock(s, kind, p, this.secretSlot);
         }
       }
-      reveal = await this.ledger.resolve(kind, round);
+      reveal = await this.ledger.resolve(kind, this.secretSlot);
       if (this.doubleDraft && !this.firstPickDone) {
         this.firstPickDone = true;
         this.openDraft();
@@ -205,7 +228,7 @@ export class Match {
     const ids = [...this.upgrades[seat]];
     const c = this.curse[seat];
     if (c) ids.push(c);
-    return this.kits ? practiceStats(this.kits[seat],ids) : buildStats(ids);
+    return this.pools.version === OFFLINE_VERSION ? practiceStats(this.kits?.[seat],ids) : buildStats(ids);
   }
 
   /** Owner-only read of a seat's secret cards. Throws for a seat this client does not view. */

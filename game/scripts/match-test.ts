@@ -110,7 +110,7 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
 
 (async () => {
   // ---- schedule and pools --------------------------------------------------------------------------------
-  check('schedule: Vulnerability, Mission, Upgrade, Curse, Upgrade, Intrigue', SCHEDULE.join(',') === 'vulnerability,mission,upgrade,curse,upgrade,intrigue', SCHEDULE.join(','));
+  check('schedule: private plan through round 3, then power, curse and power', SCHEDULE.join(',') === 'vulnerability,mission,vulnerability,upgrade,curse,upgrade', SCHEDULE.join(','));
   {
     const p = dealPools(5);
     const same = JSON.stringify(dealPools(5)) === JSON.stringify(p);
@@ -127,7 +127,7 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     const { m, ledger, local } = results[i];
     const seed = SEEDS[i];
     const cats = m.events.filter((e) => e.t === 'draft').map((e) => (e as { category: string }).category);
-    check(`seed ${seed}: runs to settlement over ${ROUNDS} rounds in schedule order`, m.phase === 'done' && m.roundWinners.length === ROUNDS && cats.join() === 'vulnerability,mission,upgrade,vulnerability,curse,mission,upgrade,intrigue' && m.outcome !== null,
+    check(`seed ${seed}: runs to settlement over ${ROUNDS} rounds in schedule order`, m.phase === 'done' && m.roundWinners.length === ROUNDS && cats.join() === 'vulnerability,mission,vulnerability,vulnerability,upgrade,mission,curse,intrigue,upgrade' && m.outcome !== null,
       `rounds ${m.wins[0]}-${m.wins[1]}, kills ${m.killLog.length}, winner seat ${m.outcome?.winner}`);
     const per = new Map<number, number>();
     for (const k of m.killLog) per.set(k.round, (per.get(k.round) ?? 0) + 1);
@@ -216,24 +216,25 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     check('Mission: both seats keep the same choice', (await m.mySecrets(0)).mission === goal && (await m.mySecrets(1)).mission === goal);
     await m.recordBattle({ records: [], points: [0, 1] });
     await m.recordBattle({ records: [], points: [0, 1] });
-    const power = m.shown()[2];
-    await m.draft([2, 2]);
-    check('Upgrade: both seats keep the same choice', m.upgrades.every(u => u[0] === power));
+    await m.draft([2, 2]); // Keep weakness II private until its lock opens.
+    check('No powers through round three', m.upgrades.every(u => !u.length));
     await m.recordBattle({ records: [], points: [1, 0] });
     await m.recordBattle({ records: [], points: [1, 1] }); // double kill target: first scorer takes the round
     check('double battle point on both seats: the first scorer of the round wins it', m.roundWinners[2] === 0 && m.round === 4);
     await m.draft([0, 0]);
+    const power = m.shown()[2];
+    await m.draft([2,2]);
+    check('Upgrade: both seats keep the same choice',m.upgrades.every(u=>u[0]===power));
+    for (let i=0;i<2;i++) await m.recordBattle({records:[],points:[1,0]});
+    await m.draft([0,1]); // Mission II
     const debuffs = m.shown();
     await m.draft([0, 1]);
     check('Debuff targets the opponent, not the picker', m.curse[0] === debuffs[1] && m.curse[1] === debuffs[0] && JSON.stringify(m.statsOf(0)) === JSON.stringify(buildStats([power, debuffs[1]])));
-    await m.recordBattle({ records: [], points: [1, 0] });
-    await m.recordBattle({ records: [], points: [1, 0] });
-    await m.draft([0, 1]); // Mission II
-    await m.draft([0, 1]); // Upgrade II
-    check('Upgrade: different picks give each seat its card', m.upgrades[0].length === 2 && m.upgrades[1].length === 2 && m.upgrades[0][1] !== m.upgrades[1][1]);
     await m.recordBattle({ records: [], points: [0, 1] });
     await m.recordBattle({ records: [], points: [0, 1] });
     await m.draft([0, 1]); // Intrigue
+    await m.draft([0, 1]); // Upgrade II
+    check('Upgrade: different picks give each seat its card', m.upgrades[0].length === 2 && m.upgrades[1].length === 2 && m.upgrades[0][1] !== m.upgrades[1][1]);
     const s6 = [await m.mySecrets(0), await m.mySecrets(1)];
     check('Intrigue: different picks give each seat its card', !!s6[0].intrigue && !!s6[1].intrigue && s6[0].intrigue !== s6[1].intrigue);
     await m.recordBattle({ records: [], points: [1, 0] });

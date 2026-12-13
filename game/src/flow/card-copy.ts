@@ -24,13 +24,7 @@ export function cardLabel(c: {id: string; name: string}): string {
 
 export function cardCopy(c: {id: string; text: string}, offline: boolean): string {
   const rule = byId[c.id]?.rule ?? c.text;
-  if (offline) {
-    if (c.id === 'int_insurance') return 'Cancel your first weakness penalty this match.';
-    if (c.id === 'int_bounty') return 'Their weakness costs an extra point per KO.';
-  } else if (c.id.startsWith('vul_')) {
-    // Outside practice the score is still credited to the attacker.
-    return 'They score if ' + rule[0].toLowerCase() + rule.slice(1);
-  }
+  if (c.id === 'int_bounty' && offline) return 'Their weakness costs an extra point per KO.';
   return rule;
 }
 
@@ -92,7 +86,7 @@ export function practiceFace(id: string, kit?: StarterId): Face | undefined {
   if (kit==='sword' && id==='upg_big_mag')
     return {badge:'+'+(stat.ammo-GUN.ammo)+' swings',rule:'Longer combos. Gain '+(stat.maxHp-MOVE.hp)+' max HP.'};
   if (close) {
-    if (id==='upg_buckshot') return {badge:'+'+pct(stat.damageMul*stat.meleeDmgMul)+' melee',rule:'Guns add '+stat.extraShots+' shots at '+Math.round(stat.damageMul*100)+'% damage per shot.'};
+    if (id==='upg_buckshot' || id==='upg_double_shot') return {badge:'+'+pct(stat.damageMul*stat.meleeDmgMul)+' melee',rule:'Fire '+(stat.extraShots+1)+' shots at '+Math.round(stat.damageMul*100)+'% damage per shot.'};
     if (id==='upg_ricochet') return {badge:'+'+pct(stat.speedMul)+' speed',rule:'Shots bounce off walls twice.'};
     if (id==='upg_freeze') return {badge:'+'+(stat.maxHp-MOVE.hp)+' max HP',rule:'Bullet hits slow rivals by '+pct(stat.slowMul)+' for '+stat.slowTime+'s.'};
     if (id==='upg_burn') return {badge:'+'+pct(stat.meleeDmgMul)+' melee',rule:'Shots burn for '+stat.burnDps+' DMG/s for '+stat.burnTime+'s.'};
@@ -116,9 +110,48 @@ export function revealRule(c: {id: string; text: string}, offline: boolean): str
   const rule = cardCopy(c, offline);
   if (c.id === 'int_all_in') return `×2 mission points · ${rule}`;
   if (c.id.startsWith('vul_')) {
-    const amount = offline ? `−${SCORING.vulnHit} pts` : `+${SCORING.vulnHit} rival pts`;
+    const amount = `−${SCORING.vulnHit} pts`;
     return `${amount} · ${cardCopy(c, true)}`;
   }
   const points = c.id.startsWith('mis_') ? SCORING.missionKill : intrigueRewards[c.id];
   return points ? `+${points} pts · ${rule}` : rule;
 }
+
+// Only the owner sees the prompt. Each cue gives a concrete move for this specific card.
+const tactics: Record<string,string> = {
+  mis_skeet: 'Catch them at the top of a jump.',
+  mis_dive_bomb: 'Jump first, then finish on the way down.',
+  mis_brawler: 'Close the gap and hold attack.',
+  mis_ring_out: 'Pressure the edge with melee or blasts.',
+  mis_trick_shot: 'Fire from a high platform or jump.',
+  mis_riposte: 'Block, then counter within 3 seconds.',
+  mis_flawless: 'Keep your distance and protect your HP.',
+  mis_daredevil: 'Jump into a strike near the edge.',
+  mis_bouncer: 'Look for long lanes or bank shots.',
+  mis_extremes: 'Get right in or stay three tiles away.',
+  mis_reversal: 'Block before you push them back.',
+  mis_clean_cut: 'Guard your HP and look for ricochets.',
+  vul_clipped_wings: 'Stay grounded when low on HP.',
+  vul_glass_jaw: 'Back away before they close in.',
+  vul_vertigo: 'Hold the centre and keep jumps low.',
+  vul_brittle: 'Keep space and avoid exposed edges.',
+  vul_blindside: 'Stay at midrange, away from hazards.',
+  vul_outclassed: 'Chip away at their HP early.',
+  vul_parried: 'Back off for 3 seconds after their block.',
+  vul_dive_bombed: 'Block when they jump towards you.',
+  vul_wrong_foot: 'Keep space and avoid bouncing shots.',
+  vul_crossfire: 'Fight from just outside melee range.',
+  vul_ledge: 'Chip their HP and stay near the centre.',
+  vul_counter: 'Block aerial attacks and ricochets.',
+  int_comeback: 'Keep it close and chase mission KOs.',
+  int_insurance: 'Take one risk, then protect your weakness.',
+  int_all_in: 'Save a mission finish for round 6.',
+  int_sabotage: 'Deny round wins while their mission is capped.',
+  int_final_blow: 'Save your best attack for the last KO.',
+  int_bounty: 'Repeat the KOs that trigger a private hit.',
+  int_clean_sheet: 'Play safe after the first weakness hit.',
+  int_jackpot: 'Play for rounds. The coin flip is a bonus.',
+  int_double_match: 'Match your last mission to a rival clue.',
+  int_shutout: 'Protect your lead throughout round 6.',
+};
+export function playstyle(id: string): string { return tactics[id] ?? ''; }

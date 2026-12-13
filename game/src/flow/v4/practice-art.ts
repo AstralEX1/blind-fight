@@ -1,5 +1,6 @@
 // Original practice pictograms. The card skin supplies the ink colour and size.
 const paths: Record<string, string> = {
+  upg_double_shot: 'M6 42 32 16q11-10 23-9-1 13-10 22L19 55zM3 46l12 12-4 4L0 51zM27 51l22-22q6-5 12-4 0 8-6 15L37 58zM23 55l9 7h-9l-4-4z',
   mis_bouncer: 'M6 51h23v8H6zM7 41l7-17 7 6 8-15 12 5 7-14 10 16-7 15-10-7-7 14-13-6-5 7zM40 54l8-14 12 6-5 13z',
   mis_extremes: 'M31 5h2v54h-2zM3 32l17-17v11h7v12h-7v11zM61 32L44 15v11h-7v12h7v11zM4 8h13v5H9v8H4zM60 56H47v-5h8v-8h5z',
   mis_reversal: 'M31 6l24 8v10l-8 3v-7l-16-5-16 5v14q2 11 16 18l9-7h11Q46 54 31 61 7 50 7 33V14zM19 30l16-12v8q27-3 24 20-6-15-24-11v8z',

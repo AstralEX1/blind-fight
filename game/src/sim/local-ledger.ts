@@ -83,7 +83,7 @@ export class LocalLedger implements SecretLedger {
       if (selfOut) return;
       const victim = other(killer);
       const vulnHit = (vul(victim) & mask) !== 0;
-      const missionPlus = round >= 2 && (mis(killer) & mask) !== 0;
+      const missionPlus = (this.deck === 'practice' || round >= 2) && (mis(killer) & mask) !== 0;
       h[killer].push({ kill: i, role: 'killer', vulnHit, missionPlus });
       h[victim].push({ kill: i, role: 'victim', vulnWasHit: vulnHit });
     });
@@ -171,6 +171,10 @@ export class LocalLedger implements SecretLedger {
     else winner = input.lastRoundWinner;
     const debug: SettleLines = { total, roundPts, vuln, mission, bonus, hitsOn, missionKills };
     if (counted) debug.counted = counted;
+    else {
+      const paid = (seat: Seat) => Math.max(0, hitsOn[seat] - Number(this.holds(seat, 'int_insurance')));
+      debug.paidHitsOn = [paid(0), paid(1)];
+    }
     return { winner, debug };
   }
 

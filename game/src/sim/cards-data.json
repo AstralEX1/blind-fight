@@ -631,7 +631,7 @@
    "tag": "passive",
    "dealIndex": 9,
    "inDealTable": true,
-   "name": "Buckshot",
+   "name": "Triple Shot",
    "text": "Each shot fires 3 bullets in a fan.",
    "params": {
     "shots": "+2",
@@ -856,6 +856,22 @@
    "feedsFacts": "-",
    "fun": "Plain and readable.",
    "reference": "ROUNDS Quick Reload"
+  },
+  {
+   "id": "upg_double_shot",
+   "category": "upgrade",
+   "visibility": "public",
+   "tag": "passive",
+   "dealIndex": null,
+   "inDealTable": false,
+   "name": "Double Shot",
+   "text": "Fire two shots at 70% damage each.",
+   "params": {
+    "shots": "+1",
+    "spreadDeg": 5,
+    "damageMul": 0.7,
+    "meleeDmgMul": 1.4285714285714286
+   }
   },
   {
    "id": "upg_drill",

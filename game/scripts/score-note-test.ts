@@ -44,5 +44,5 @@ test('offline penalties are a cost, and the exact counted events resolve ambiguo
   assert.equal(missionNote(2,4,1),'1 of 2 KOs');
   assert.equal(weakSpotNote(1,0,0),'0 of 1 hit');
   assert.equal(weakSpotNote(6,-6,2),'2 of 6 hits');
-  assert.equal(weakSpotNote(3,-6,3),'3 hits');
+  assert.equal(weakSpotNote(3,-6,3),'3 hits × 2');
 });

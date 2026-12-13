@@ -57,6 +57,8 @@ export interface SettleLines {
   mission: [number, number];
   bonus: [number, number];
   hitsOn: [number, number];
+  /** Local standard rows include uncharged hits above. D5 already reports paid hits. */
+  paidHitsOn?: [number, number];
   missionKills: [number, number];
   /** Only for the local practice recap, after insurance and mission limits. */
   counted?: { missions: [number, number]; losses: [number, number] };

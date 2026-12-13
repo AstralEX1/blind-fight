@@ -37,7 +37,7 @@ try {
     assert.equal(await page.locator('#bf-paper-tip').count(),0);
     await open();
     await guide.waitFor();
-    assert.match(await guide.locator('#guide-weakness').innerText(),practice?/costs you 2/:/rival.*2/);
+    assert.match(await guide.locator('#guide-weakness').innerText(),/costs you 2/);
     await shot('guide');
     const ids = pagesFor(practice).flatMap(p => p[4].map(item => item.id));
     await goto('cards');

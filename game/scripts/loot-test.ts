@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BattleDrops } from '../src/loot/battles';
 import { CATALOG, GEAR, POOL, STARTERS, TIERS, equip, shuffleOutfit, starterLook, wearable } from '../src/loot/catalog';
-import { EXTRA, PROTECTED, RULES, earn, emptyInventory, openChests, rollTier, tierChance, unlock } from '../src/loot/rewards';
+import { PROTECTED, RULES, earn, emptyInventory, openChests, rollTier, tierChance, unlock } from '../src/loot/rewards';
 import { LootStore, decode } from '../src/loot/store';
 import { ITEMS, SLOTS, validLook } from '../src/render/alien/cosmetics';
 import { seededRng } from '../src/sim/pools';
@@ -47,26 +47,24 @@ test('saved pre-progression outfit, randomizer and seasonal overlay respect loca
   assert.equal(validLook({ ...chosen, finish: 'bogus' })!.finish, 'none');
 });
 
-test('one scored battle awards once, for either side or double KO, across a rematch', async () => {
+test('only completed matches pay once, with a reserved slot for a late private hit', async () => {
   const store = new LootStore(low);
   const drops = new BattleDrops(store);
   const match = {};
-  assert.equal(await drops.record(match, 1, [0, 0], false), null);
-  assert.equal(await drops.record(match, 2, [0, 1], true), null);
-  const grants = await Promise.all([drops.record(match, 3, [0, 1], false), drops.record(match, 3, [0, 1], false)]);
-  assert.equal(grants.filter(Boolean).length, 1);
-  assert.equal(await drops.record(match, 2, [1, 0], false), null);
-  assert.equal((await drops.record(match, 4, [1, 1], false))!.id, 2);
-  assert.equal((await drops.record({}, 1, [1, 0], false))!.id, 3);
-  assert.equal(store.read().pending.length, 3);
+  await drops.finish(match, 5, false, {source:'deal',finish:'solstice'});
+  assert.equal(store.read().earned,4);
+  await drops.finish(match, 5, false);
+  await drops.privateHit(match, {source:'hit',finish:'taxi'});
+  await drops.privateHit(match, {source:'hit',finish:'taxi'});
+  assert.equal(store.read().earned,5);
+  await drops.finish({}, 0, false);
+  assert.equal(store.read().earned,6);
 });
 
-test('exact reference weights, extra slots and best-of-two thresholds', () => {
-  const totals = [0, 0, 0, 0], extras = [0, 0, 0, 0];
+test('exact reference weights and best-of-two thresholds', () => {
+  const totals = [0, 0, 0, 0];
   for (let i = 0; i < 10000; i++) totals[TIERS.indexOf(rollTier(() => (i + 0.5) / 10000))]++;
-  for (let i = 0; i < 100; i++) extras[TIERS.indexOf(rollTier(() => (i + 0.5) / 100, true))]++;
   assert.deepEqual(totals, [3144, 4571, 1853, 432]);
-  assert.deepEqual(extras, Object.values(EXTRA));
   assert.deepEqual(TIERS.map(t => +(tierChance(t) * 100).toFixed(2)), [9.88, 49.64, 32.03, 8.45]);
   const state = emptyInventory();
   earn(state, low);
@@ -74,7 +72,7 @@ test('exact reference weights, extra slots and best-of-two thresholds', () => {
   assert.equal(earn(state, high).tier, 'legendary');
 });
 
-test('first battle is a guaranteed wearable set, even if opened later, never offered twice', () => {
+test('first match awards a guaranteed wearable set, even if opened later, never offered twice', () => {
   for (let i = 0; i < 1000; i++) {
     const rng = seededRng(i, 99);
     const state = emptyInventory();
@@ -84,8 +82,8 @@ test('first battle is a guaranteed wearable set, even if opened later, never off
     const first = openChests(state, [a.id, a.id], rng);
     assert.equal(first.count, 1);
     assert.equal(first.shards, 0);
-    assert.equal(new Set(first.drops.map(d => d.item.slot)).size, 6);
-    assert.deepEqual(first.drops.map(d => d.item.rarity), ['legendary', 'epic', 'rare', 'common', 'common', 'legendary']);
+    assert.equal(new Set(first.drops.map(d => d.item.slot)).size, 2);
+    assert.deepEqual(first.drops.map(d => d.item.rarity), ['legendary', 'legendary']);
     assert.equal(first.drops.at(-1)?.item.slot, 'finish');
     assert.equal(openChests(state, [a.id], rng).count, 0);
     assert.equal(state.pending.length, 1);
@@ -116,7 +114,7 @@ test('protection targets missing items in the rolled group then converts repeats
   state.owned = CATALOG.map(i => i.key);
   const before = state.shards;
   const last = openChests(state, state.pending.map(c => c.id), low);
-  assert.equal(last.shards, (PROTECTED - 6) * 3 * RULES.common.refund);
+  assert.equal(last.shards, (PROTECTED - 6) * 2 * RULES.common.refund);
   assert.equal(state.shards, before + last.shards);
   assert.equal(state.pending.length, 0);
   assert.equal(openChests(state, [2, 4, 6], low).shards, 0);
@@ -159,7 +157,7 @@ test('opening out of order keeps a wearable debut and describes the chest actual
     const delayed = openChests(inv, [2], rng);
     assert.equal(delayed.first?.tier, 'epic');
     const debut = openChests(inv, [1], rng);
-    assert.equal(new Set(debut.drops.map(d => d.item.slot)).size, 6);
+    assert.equal(new Set(debut.drops.map(d => d.item.slot)).size, 2);
     const stale = openChests(inv, [1, 2, 3], rng);
     assert.equal(stale.first?.id, 3);
     assert.equal(stale.first?.tier, 'common');

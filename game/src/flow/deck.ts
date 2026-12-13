@@ -1,3 +1,4 @@
+import { PRIVATE_BUILD, pickRound } from '../sim/match';
 import type { CardCategory } from '../sim/carddata';
 import { DISPLAY_CARDS } from '../sim/practice-cards';
 import { cardRule } from '../match-config';
@@ -11,15 +12,13 @@ import { categoryLabel } from './card-copy';
 // One route, eight decisions. Only a resolved, local card or a public pick may name a history slot.
 // A curse in the history is the one we sent, whereas the combat HUD shows the one we received.
 const steps = [
-  [1, 'vulnerability', 'Weakness'], [2, 'mission', 'Mission'], [3, 'upgrade', 'Power'],
-  [4, 'vulnerability', 'Weakness II'], [4, 'curse', 'Debuff'],
-  [5, 'mission', 'Mission II'], [5, 'upgrade', 'Power II'], [6, 'intrigue', 'Twist'],
+  ...PRIVATE_BUILD, [4, 'upgrade', 'Power'], [5, 'curse', 'Debuff'], [6, 'upgrade', 'Power II'],
 ] as const;
 const heldId = (m: FlowModel, i: number) => {
   const [round, kind] = steps[i];
   if (kind === 'curse') return m.match?.curse[1];
-  if (kind === 'upgrade') return m.match?.upgrades[0][round === 3 ? 0 : 1];
-  return m.picks.get(round);
+  if (kind === 'upgrade') return m.match?.upgrades[0][round === 4 ? 0 : 1];
+  return m.picks.get(round) ?? m.planned?.get(round);
 };
 const reduced = () => document.documentElement.classList.contains('bf-calm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
@@ -44,7 +43,7 @@ export class BuildRail {
 
   constructor(private nav: HTMLElement, private model: FlowModel, round: number, kind: CardCategory | 'fight',
     private sound: (key: string) => void, final = false) {
-    this.current = final ? steps.length : kind === 'fight' ? steps.filter(([r]) => r <= round).length
+    this.current = final ? steps.length : kind === 'fight' ? steps.filter(([r,c]) => (isSecretCategory(c) ? pickRound(r,model.offline) : r) <= round).length
       : steps.findIndex(([r,c]) => r === round && c === kind);
     const starter = model.match?.starters?.[0];
     this.offset = Number(!!starter);
@@ -66,13 +65,14 @@ export class BuildRail {
     }
     const next = kind === 'fight' ? -1 : this.current;
     this.slots = steps.map(([r, cat, name], i) => {
+      const pickedAt = isSecretCategory(cat) ? pickRound(r, model.offline) : r;
       const label = cat === 'curse' ? categoryLabel(cat, model.offline) : name;
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `bf-pocket cat-${cat} ${i < this.current ? 'held' : i === next ? 'current' : 'later'}`;
       b.dataset.pick = String(i);
       b.disabled = true;
-      b.setAttribute('aria-label', `Pick ${i+1+this.offset}, round ${r}, ${label}`);
+      b.setAttribute('aria-label', `Pick ${i+1+this.offset}, round ${pickedAt}, ${label}`);
       b.innerHTML = `<span class="bf-pocket-art">${i === next ? '+' : i + 1 + this.offset}</span><span class="bf-pocket-name">${label}</span>`;
       if (i === next) b.setAttribute('aria-current','step');
       b.addEventListener('click', () => this.inspect(i));
@@ -98,7 +98,7 @@ export class BuildRail {
       const id = heldId(this.model,i);
       const c = id ? DISPLAY_CARDS[id] : undefined;
       const [round, cat, label] = steps[i];
-      const expired = (i === 0 && this.current + Number(this.landed) > 3) || (i === 1 && this.current + Number(this.landed) > 5);
+      const expired = (round === 1 && this.model.picks.has(4)) || (round === 2 && this.model.picks.has(5));
       b.classList.toggle('retired',expired);
       if (c && this.model.offline && POWER[c.id]) b.dataset.family = POWER[c.id].family;
       b.classList.toggle('sealed',!c);
@@ -107,7 +107,7 @@ export class BuildRail {
       const status = expired ? 'Replaced' : cat === 'curse' ? 'Sent to rival' : label;
       if (b.disabled) b.removeAttribute('aria-expanded');
       else b.setAttribute('aria-expanded',String(b === this.anchor));
-      b.setAttribute('aria-label', `Round ${round}. ${status}. ${name}`);
+      b.setAttribute('aria-label', `Round ${isSecretCategory(cat) ? pickRound(round,this.model.offline) : round}. ${status}. ${name}`);
       b.querySelector('.bf-pocket-art')!.innerHTML = c ? cardIcon(c.id) : lockIcon();
       b.querySelector('.bf-pocket-name')!.textContent = name;
     });
@@ -131,7 +131,7 @@ export class BuildRail {
     const role = this.model.offline ? POWER[c.id]?.family : null;
     const tag = b.classList.contains('retired') ? 'Replaced' : c.category === 'curse' ? 'Sent to rival'
       : isSecretCategory(c.category) ? 'Only you' : role ?? 'Public';
-    this.showDetail(b,c.category,cardIcon(c.id),`R${steps[i][0]} · ${tag}`,cardName(c),
+    this.showDetail(b,c.category,cardIcon(c.id),`R${isSecretCategory(c.category) ? pickRound(steps[i][0],this.model.offline) : steps[i][0]} · ${tag}`,cardName(c),
       cardRule(cardText(c,this.model.offline,false,this.model.match?.starters?.[c.category==='curse'?1:0]),this.model.ledger.kind),c.id);
   }
 
@@ -165,7 +165,7 @@ export class BuildRail {
     this.close();
     const slot = this.slots[this.current];
     const calm = reduced();
-    const lead = secret ? 260 : 380;
+    const lead = secret ? 340 : 1450;
     await wait(lead);
     if (!el.isConnected || !slot?.isConnected) return;
     if (!calm) {

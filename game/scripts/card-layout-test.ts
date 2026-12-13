@@ -28,7 +28,8 @@ try {
     await flow.model.matchReady;
     document.fonts.load('400 19px "Titan One"');
     document.fonts.load('850 16px Nunito');
-    const rounds={vulnerability:1,mission:2,upgrade:3,curse:4,intrigue:6};
+    const rounds={vulnerability:2,mission:1,upgrade:4,curse:5,intrigue:2};
+    const keys={vulnerability:1,mission:2,intrigue:6};
     window.checkAll=async()=>{
       const errors=[], stickers={};
       let count=0;
@@ -38,7 +39,7 @@ try {
         const n=DRAFT[cat].shown;
         for(let j=0;j<rows.length;j+=n) {
           const ids=Array.from({length:n},(_,i)=>rows[(j+i)%rows.length].id);
-          flow.view.choose({cat,round,ids,secs:60,worldName:'Grasslands',onboard:[]});
+          flow.view.choose({cat,round,key:keys[cat],ids,secs:60,worldName:'Grasslands',onboard:[]});
           const foot=document.querySelector('.bf-foot').getBoundingClientRect();
           document.querySelectorAll('.bf-cards .cv').forEach((el,i)=>{
             if(j+i>=rows.length)return;

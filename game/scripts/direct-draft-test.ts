@@ -14,6 +14,7 @@ for (let slot = 0; slot < 4; slot++) {
     for (const seat of [0, 1] as const) {
       if (kind === 'upgrade') assert.ok(m.upgrades[seat].includes(id));
       else if (kind === 'curse') assert.equal(m.curse[seat], id);
+      else if(m.round===3) assert.equal(revealed,null,'Round 3 never locks a future card on chain');
       else {
         assert.equal((await m.mySecrets(seat))[kind], id, `round ${m.round}, ${kind}, seat ${seat}`);
         assert.deepEqual(revealed, { kind });

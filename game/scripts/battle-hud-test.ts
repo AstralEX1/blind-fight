@@ -19,12 +19,14 @@ async function checkBounds(page: Page) {
   const errors = await page.evaluate(() => {
     const issues: string[] = [];
     const boxes = ['#score-0', '#score-1', '.bf-hud-me', '.bf-hud-bot', '#world-chip', '.bf-chip'];
-    const top = document.querySelector('#game canvas')!.getBoundingClientRect().top;
+    const canvas = document.querySelector('#game canvas')!.getBoundingClientRect();
+    if (matchMedia('(pointer:coarse) and (orientation:landscape)').matches &&
+        (canvas.top || canvas.left || Math.abs(canvas.width-innerWidth)>1 || Math.abs(canvas.height-innerHeight)>1))
+      issues.push('Visible gap around the arena');
     const live = boxes.map(selector => ({selector, r:document.querySelector(selector)!.getBoundingClientRect()}));
     for (const [i, { selector, r }] of live.entries()) {
       if (r.left < -1 || r.right > innerWidth + 1 || r.top < 0 || r.width < 1 || r.height < 1)
         issues.push(selector+' clipped or missing');
-      if (innerHeight <= 490 && r.bottom > top + 1) issues.push(selector+' covers the arena');
       for (const b of live.slice(i+1)) if (r.left < b.r.right - 1 && r.right > b.r.left + 1 && r.top < b.r.bottom - 1 && r.bottom > b.r.top + 1)
         issues.push(selector+' overlaps '+b.selector);
     }
@@ -68,12 +70,13 @@ async function exercise(touch: boolean) {
   await page.route('**/*', r => r.request().url().startsWith(address) ? r.continue() : r.abort());
   await page.goto(address+'?practice=1&lat=0&nolf&light=0&seed=913&onboard=0&skins=blaze,bolt');
   await page.locator('#btn-play').click();
-  const kit = page.locator('.bf-kit[data-kit=pistol]');
-  const pick = page.locator('.bf-draft .bf-cards .cv:enabled').first();
-  await kit.click();
-  await page.locator('.bf-kit-lock').click();
-  await pick.click();
-  await page.locator('.bf-lock.ready').click();
+  for (const category of ['mission']) {
+    const row = page.locator(`.bf-draft[data-category="${category}"]:not(.locked)`);
+    await row.locator('.bf-cards .cv:enabled').first().waitFor();
+    if (touch) await page.evaluate(async()=>{ if(document.fullscreenElement) await document.exitFullscreen(); });
+    await row.locator('.bf-cards .cv:enabled').first().click();
+    await row.locator('.bf-lock.ready').click();
+  }
   await page.waitForFunction(() => {
     const a = (window as any).__arena;
     return a.phase === 'fight' && a.phaseT > 0.9 && document.querySelector<HTMLElement>('#world-banner')!.hidden;
@@ -92,35 +95,29 @@ async function exercise(touch: boolean) {
   });
   await page.screenshot({path:out+'/opening-'+width+'.png'});
   assert.ok(await page.locator('#pause-fight').isVisible(), 'Updating the world must preserve the practice pause control');
-  const starter = page.locator('.bf-hud-me .bf-loadout');
-  assert.equal(await starter.count(), 1, 'Missing equipped starter in the local hand');
-  assert.match(await starter.getAttribute('aria-label') ?? '', /pistol/i);
-  assert.equal(await page.locator('.bf-hud-bot .bf-loadout').count(),1);
+  assert.equal(await page.locator('.bf-loadout').count(),0,'Both fighters spawn unarmed');
   const sealed = page.locator('.bf-hud-bot .bf-slots');
   const backs = await sealed.innerHTML();
   assert.equal(await sealed.locator('[data-card],button').count(), 0);
   await checkBounds(page);
-  // A loan must leave the boosted starter inspectable, and ending the loan must clear the time bar.
+  // Fill all six active slots while a pickup is equipped.
   await page.evaluate(() => {
     const a = (window as any).__arena;
     const m = a.flow.model;
     m.match.upgrades = [['upg_leech','upg_blink'],['upg_huge','upg_ricochet']];
     m.match.curse = ['cur_glass_bones','cur_lead_boots'];
+    m.slots.vulnerability = {state:'known',card:'vul_glass_jaw'};
     m.slots.mission = {state:'known',card:'mis_brawler'};
     m.slots.intrigue = {state:'known',card:'int_final_blow'};
     m.combatChanged();
     a.ui.setScore([3,2],[1,0],{battlesPerRound:2,roundsToWin:6});
     a.ui.setWorld(6,'TWILIGHT JUNGLE','#9dcada');
-    Object.assign(a.world.players[0],{boosted:true,usingStarter:false,weapon:'loop',loanT:2.5,ammo:3});
+    Object.assign(a.world.players[0],{weapon:'swordShield',ammo:3});
     a.render();
   });
   assert.equal(await sealed.innerHTML(), backs, 'Rival secret silhouettes must not depend on round or cards');
   assert.equal(await page.locator('.bf-hud-me button[data-card]').count(), 6);
   assert.equal(await page.locator('.bf-hud-bot button[data-card]').count(), 3);
-  assert.match(await starter.getAttribute('aria-label') ?? '', /boosted/i);
-  assert.match(await starter.getAttribute('aria-label') ?? '', /loop disc/i);
-  assert.ok(await starter.locator('.bf-charge').isVisible());
-  assert.ok(await starter.locator('.bf-loan').isVisible());
   assert.equal(await page.locator('#score-0 .won').count(), 3);
   assert.equal(await page.locator('#score-0 .half').count(), 1);
   assert.equal(await page.locator('#score-1 .won').count(), 2);
@@ -147,7 +144,7 @@ async function exercise(touch: boolean) {
     await page.evaluate(()=>(window as any).__arena.ui.closingSeconds(22));
     assert.match((await page.locator('#world-name').textContent())!,/TWILIGHT JUNGLE/);
     console.log('Full build, world name, last 10 seconds and corners', w, h);
-    for (const btn of [starter, page.locator('.bf-hud-me [data-card]').last(), page.locator('.bf-hud-bot [data-card]').last()]) {
+    for (const btn of [page.locator('.bf-hud-me [data-card]').last(), page.locator('.bf-hud-bot [data-card]').last()]) {
       if (touch) await btn.tap(); else await btn.click();
       const pop = page.locator('.bf-hud .bf-pop');
       await pop.waitFor({timeout:10000});
@@ -158,28 +155,10 @@ async function exercise(touch: boolean) {
       }), 'Inspector text must absorb input');
       const b = (await pop.boundingBox())!;
       assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h+1);
-      if (btn === starter) {
-        assert.match(await pop.innerText(), /loop disc/i);
-        await page.screenshot({path:out+'/loan-'+w+'.png'});
-      }
       await page.keyboard.press('Escape');
       assert.equal(await pop.count(),0);
     }
   }
-  await page.evaluate(() => {
-    const a = (window as any).__arena;
-    Object.assign(a.world.players[0],{usingStarter:true,weapon:'pistol',loanT:0});
-    a.render();
-  });
-  assert.doesNotMatch(await starter.getAttribute('aria-label') ?? '', /loop disc/i);
-  assert.ok(await starter.locator('.bf-loan').isHidden());
-  assert.ok(await starter.locator('.bf-charge').isVisible());
-  await page.evaluate(() => {
-    const a = (window as any).__arena;
-    a.world.players[0].boosted = false;
-    a.render();
-  });
-  assert.ok(await starter.locator('.bf-charge').isHidden());
   assert.deepEqual(errors,[]);
   await page.close();
   console.log('PASS fight HUD', touch ? 'touch' : 'desktop', sizes.length, 'sizes');

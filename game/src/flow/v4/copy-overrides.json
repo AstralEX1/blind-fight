@@ -100,7 +100,7 @@
   "rule": "Shots fly straight and 80% faster. Deal 10% less damage."
  },
  "upg_buckshot": {
-  "name": "Buckshot",
+  "name": "Triple Shot",
   "rule": "Fire 2 extra shots in a fan. Deal 35% less damage."
  },
  "upg_boom": {
@@ -157,7 +157,7 @@
  },
  "upg_grow": {
   "name": "Grow",
-  "rule": "Shots grow in flight, up to 2.5× their size."
+  "rule": "Shots grow up to 2.5× in flight."
  },
  "cur_glass_bones": {
   "name": "Glass Bones",
@@ -197,7 +197,7 @@
  },
  "int_insurance": {
   "name": "Insurance",
-  "rule": "They score nothing on your first weakness hit."
+  "rule": "Cancel your first weakness penalty this match."
  },
  "int_all_in": {
   "name": "All In",

@@ -1,11 +1,10 @@
 import Phaser from 'phaser';
 import { MapData, solidAt } from '../sim/map';
-import { COLS, GUN, ITEM, ROWS, TILE, WORLD_H, WORLD_W } from '../sim/constants';
+import { COLS, GUN, ITEM, ROWS, TILE, WORLD_H, WORLD_W, WEAPONS } from '../sim/constants';
 import { reduceShakeEnabled } from './camera';
 import type { Bullet, Player, SimEvent } from '../sim/world';
 import { ATLAS, F, FrameName, ORIGIN, ensureAtlas } from './fx/atlas';
-import { BOOST_COLOR, PICK, pickupY } from './pickups';
-import { ToyFeedback } from './toy-feedback';
+import { BOOST_COLOR, HEALTH_COLOR, PICK, pickupY } from './pickups';
 import { WEAPON_ART } from './weapons';
 import type { WeaponId } from '../sim/constants';
 
@@ -102,7 +101,6 @@ const EMBER = 0xd39d05;
 const SHIELD_R = 46; // bubble radius (ROUNDS 1.3x blob)
 
 export class Fx {
-  readonly toys = new ToyFeedback(this);
 
   // ---- particle pool (struct of arrays) ----
   count = 0;
@@ -299,7 +297,7 @@ export class Fx {
 
   /** Gun shot: glued flash + bloom, a lumpy blob that detaches and flies with the bullet (SF), sparks, smoke, shell. */
   shot(p: 0 | 1, mx: number, my: number, a: number, recoil: number, weapon: WeaponId = 'pistol'): void {
-    if (weapon === 'grenade' || weapon === 'sword' || weapon === 'arcLance') return;
+    if (weapon === 'grenade' || !WEAPONS[weapon].projectile) return;
     const heavy = weapon === 'shotgun';
     const auto = weapon === 'uzi' || weapon === 'minigun';
     const col = vivid(this.pc(p));
@@ -649,7 +647,7 @@ export class Fx {
   }
 
   /** Two lifting arcs mark the fighter who collected a charge without adding a text label. */
-  boost({ p, x, y }: Extract<SimEvent, { t: 'boost' }>): void {
+  boost({ p, x, y }: Extract<SimEvent, { t: 'boost' | 'heal' }>): void {
     const body = this.bodyOf?.(p);
     this.bloom(x, y, BOOST_COLOR, 42, 0.18, 0.65);
     this.light(x, y, 110, BOOST_COLOR, 0.65, 0.26);
@@ -1028,7 +1026,6 @@ export class Fx {
     this.heals.fill(null);
     this.shownHp.fill(Infinity);
     this.tracer.clear();
-    this.toys.clear();
     this.decalRT?.clear();
     this.decalRT?.setVisible(false);
     this.decalCount = 0;
@@ -1237,12 +1234,6 @@ export class Fx {
         continue;
       }
       if (b.kind !== 'bullet' && b.kind !== 'pellet') {
-        if (b.kind === 'loop') this.toys.disc(b);
-        else if (b.kind === 'hopstar' && b.age > 0.06 && this.emitDue(5, b.id)) {
-          // Leave the mark at an observed point on the curve, including after a bounce.
-          this.add({ kind: 'star', x: b.x, y: b.y, rot: b.age * 6, size: b.bounced ? 10 : 8,
-            life: 0.18, color: WEAPON_ART.hopstar.color });
-        }
         continue; // special items have their own silhouette
       }
       let tr = this.tracer.get(b.id);
@@ -1420,7 +1411,7 @@ export class Fx {
       const it = w.guns[j];
       const pulse = 0.5 + 0.5 * Math.sin(time * 5 + it.id);
       const x = it.x, y = pickupY(it, time);
-      const gold = it.kind === 'boost' ? BOOST_COLOR : WEAPON_ART[it.kind].color;
+      const gold = it.kind === 'boost' ? BOOST_COLOR : it.kind === 'health' ? HEALTH_COLOR : WEAPON_ART[it.kind].color;
       this.put(L_A, F.glow2, x, y, 0, (ITEM.halfW + 30 + pulse * 6) / 32, (ITEM.halfW + 30 + pulse * 6) / 32, gold, 0.42 + 0.25 * pulse);
       if (!it.landed) {
         // Falling: a bright comet trail above, so the drop is seen from afar.

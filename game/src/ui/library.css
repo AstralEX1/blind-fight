@@ -143,6 +143,16 @@
   #card-library .library-front .cv-top { font-size:10px; height:11px; }
   .library-position { display:none; }
 }
+/* A 25-card hand needs seven rows. Reserve room for art even on short tablets. */
+@media (min-width:541px) and (orientation:landscape) {
+  #card-library .cat-upgrade .library-mini { container-type:size; }
+  @container (max-height:44px) {
+    #card-library .cat-upgrade .library-mini span {
+      position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+    }
+    #card-library .cat-upgrade .library-mini .cv-art { max-height:95%; }
+  }
+}
 @media (max-height:475px) and (orientation:landscape) {
   #card-library .library-grid:not(.cat-starter) .library-mini span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   #card-library .library-mini .cv-art { max-height:92%; max-width:92%; }

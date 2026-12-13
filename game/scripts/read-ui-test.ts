@@ -29,26 +29,27 @@ try {
     await model.matchReady;
     const view = new FlowView({ autoplay:false, sound(){} });
     view.attach(model);
-    const ids = ['mis_skeet','mis_brawler','mis_ring_out','mis_trick_shot'];
+    const ids = ['upg_blink','upg_leech','upg_huge','upg_ricochet'];
+    model.picks.set(2,'mis_skeet');
     // No rival-picked index is supplied, only offers and public KO facts.
     Object.assign(model.match.pools, { vulnerability:[0,1,2], vulnerability2:[3,4,5] });
     const draft = (r: number) => {
       model.match.round = r;
-      void view.choose({ cat:'mission', ids, round:r, secs:40, worldName:'Grasslands', onboard:[] });
+      void view.choose({ cat:'upgrade', ids, round:r, secs:40, worldName:'Grasslands' });
     };
     const report = (names: string[], hints: unknown[]) => {
       const mask = names.reduce((m, key) => m | (1 << FACT_BIT[key]), 0);
-      model.hints.set(1, { round:1, kills:1, bits:[], since:0, state:'pending',
+      model.hints.set(2, { round:2, kills:1, bits:[], since:0, state:'pending',
         recs:[{killer:1,victim:0,selfOut:false,mask}, {killer:0,victim:1,selfOut:false,mask}] });
-      model.onChain({t:'hint.ready', round:1, hints});
+      model.onChain({t:'hint.ready', round:2, hints});
     };
     const hit = (names = ['CLOSE']) => report(names, [{kill:1,role:'killer',vulnHit:true}]);
     Object.assign(window,{ model, view, report, hit, draft, ChainLedger, FlowModel });
-    draft(2);
+    draft(3);
     await document.fonts.ready;
   });
   const ticker = page.locator('.bf-ticker');
-  const linked = page.locator('.cv[data-link]');
+  const linked = page.locator('.bf-read-trigger b');
   assert.equal(await linked.count(), 0);
   await page.evaluate(() => (window as any).hit(['VICTIM_AIR']));
   assert.match(await ticker.innerText(), /2 possible/i);
@@ -60,10 +61,10 @@ try {
     assert.match(await ticker.innerText(), /No reading/i);
     assert.equal(await linked.count(), 0);
   }
-  await page.evaluate(() => (window as any).hit());
+  await page.evaluate(() => { const w=window as any; w.model.picks.set(2,'mis_brawler'); w.hit(); });
   assert.match(await ticker.innerText(), /Glass Jaw/i);
   assert.match(await linked.innerText(), /LINK/);
-  assert.equal(await linked.getAttribute('data-link'),'Up close');
+  assert.match(await ticker.innerText(), /Up close/i);
   assert.equal(await page.locator('.is-picked').count(), 0);
   for (const [width,height] of [[1320,800],[390,844],[844,390],[320,640]]) {
     await page.setViewportSize({width,height});
@@ -78,19 +79,17 @@ try {
     assert.match(await ticker.innerText(), /Glass Jaw/i);
     const layout = await page.evaluate(() => {
       const rect = (q: string) => document.querySelector(q)!.getBoundingClientRect();
-      const a = rect('.bf-ticker'), mark = rect('.bf-linked'), lock = rect('.cv[data-link] .cv-lock');
-      return a.x >= 0 && a.right <= innerWidth+1 && a.top >= 0 && a.bottom <= innerHeight+1 && mark.right <= lock.left;
+      const a = rect('.bf-ticker'), mark = rect('.bf-read-trigger');
+      return a.x >= 0 && a.right <= innerWidth+1 && a.top >= 0 && a.bottom <= innerHeight+1 && mark.right <= a.right + 1;
     });
     assert.ok(layout, 'read layout '+width);
     await page.screenshot({ path:'test-artifacts/read/clues-'+width+'.png', animations:'disabled' });
     await page.keyboard.press('Escape');
   }
   await ticker.click();
-  await page.getByRole('button',{name:/Pick Brawler/}).click();
-  assert.equal(await page.locator('.bf-ticker.open').count(),0);
-  assert.equal(await page.locator('.cv.is-picked[data-link]').count(),1);
-  assert.equal(await page.locator('.bf-lock').isEnabled(),true);
-  assert.match(await page.locator('.bf-status').innerText(), /Up close fits both/i);
+  assert.match(await ticker.innerText(), /Up close fits both Brawler/i);
+  assert.equal(await page.locator('.bf-cards .is-picked').count(),0);
+  await page.keyboard.press('Escape');
   await page.evaluate(() => {
     const w = window as any;
     w.draft(5);
@@ -101,7 +100,7 @@ try {
   await page.evaluate(() => {
     const w = window as any;
     w.model.pvp = true;
-    w.draft(2);
+    w.draft(3);
     w.hit();
   });
   assert.equal(await linked.count(),0, 'classic rooms never provide this read');
@@ -113,9 +112,11 @@ try {
     w.view.attach(model);
     w.view.settlement({ wins:[4,2], again(){} });
     model.onChain({t:'settled', winner:0, draw:false});
-    model.onChain({t:'breakdown.private', mine:{total:24,vulnPts:2,missionPts:4,bonus:2,paidHitsOn:0}});
+    model.onChain({t:'breakdown.private', mine:{total:24,vulnPts:2,missionPts:4,bonus:2,paidHitsOn:1}});
+    model.onChain({t:'card.ready',kind:'intrigue',round:6,card:'int_final_blow'});
   });
-  assert.equal(await page.locator('[data-c=total0]').textContent(),'24');
+  await page.waitForFunction(() => document.querySelector('[data-c=total0]')?.textContent === '20');
+  assert.equal(await page.locator('[data-c=vuln0]').textContent(),'−2');
   assert.equal(await page.locator('[data-c=total1]').textContent(),'Sealed');
   assert.equal(await page.locator('#bf-again').isVisible(),false);
   assert.equal(await page.locator('#league-home').isVisible(),true);

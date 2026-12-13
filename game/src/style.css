@@ -192,30 +192,31 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 #touch { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
 .stick { position: absolute; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.15); pointer-events: auto; touch-action: none; }
 #stick-move { left: 28px; }
-#stick-aim { right: 28px; }
+#btn-aim { right: 28px; bottom: 36px; }
 .knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.25); }
 .tbtn { position: absolute; pointer-events: auto; width: 68px; height: 68px; border-radius: 50%; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.2); font-size: 11px; font-weight: 700; touch-action: none; }
 #btn-jump { right: 176px; bottom: 36px; }
 #btn-block { right: 176px; bottom: 116px; }
-/* Landscape phones and tablets keep every touch control in a gutter, clear of the fighters.
-   --tg = gutter width (at least 116 px plus the notch inset), --ts = stick size, --tb = button size. */
+/* Keep controls in the safe area, with the arena running underneath them. */
 @media (orientation: landscape) and (pointer: coarse) {
-  /* Phaser measures its parent before LocalInput adds the touch class. */
   body {
-    --sa: max(env(safe-area-inset-left), env(safe-area-inset-right));
-    --tg: max(calc(116px + var(--sa)), calc((100vw - (100vh - 64px) * 16 / 9) / 2));
-    --ts: min(118px, calc(var(--tg) - var(--sa) - 14px));
-    --tb: min(58px, calc(var(--ts) * .52));
+    --sa: max(env(safe-area-inset-left), env(safe-area-inset-right), 12px);
+    --ts: clamp(86px, 25vh, 120px);
+    --tb: clamp(48px, 13.5vh, 66px);
+    --base: max(14px, env(safe-area-inset-bottom));
   }
-  body #game { left: var(--tg); right: var(--tg); }
-  body.touch .stick { width: var(--ts); height: var(--ts); bottom: max(12px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.14); }
-  body.touch #stick-move { left: calc(var(--sa) + (var(--tg) - var(--sa) - var(--ts)) / 2); }
-  body.touch #stick-aim { right: calc(var(--sa) + (var(--tg) - var(--sa) - var(--ts)) / 2); }
-  body.touch .knob { width: calc(var(--ts) * .42); height: calc(var(--ts) * .42); margin: calc(var(--ts) * -.21) 0 0 calc(var(--ts) * -.21); }
-  body.touch .tbtn { width: var(--tb); height: var(--tb); font-size: 10px; background: rgba(255,255,255,.08); }
-  body.touch :is(#btn-jump, #btn-block) { right: calc(var(--sa) + (var(--tg) - var(--sa) - var(--tb)) / 2); }
-  body.touch #btn-jump { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ts) + 10px); }
-  body.touch #btn-block { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ts) + 18px + var(--tb)); }
+  body.touch:not(.building) #game { inset: 0; height: var(--stage-height,100%); overflow: hidden; }
+  body.touch:not(.building) #game canvas {
+    width: 100% !important; height: 100% !important; margin: 0 !important;
+    object-fit: cover;
+  }
+  body.touch .stick { width:var(--ts); height:var(--ts); bottom:var(--base); }
+  body.touch #stick-move { left:var(--sa); }
+  body.touch .knob { width:calc(var(--ts)*.42); height:calc(var(--ts)*.42); margin:calc(var(--ts)*-.21) 0 0 calc(var(--ts)*-.21); }
+  body.touch .tbtn { width:var(--tb); height:var(--tb); }
+  body.touch #btn-aim { right:var(--sa); bottom:var(--base); width:calc(var(--tb)*1.38); height:calc(var(--tb)*1.38); }
+  body.touch #btn-jump { right:calc(var(--sa) + var(--tb)*1.5); bottom:var(--base); }
+  body.touch #btn-block { right:var(--sa); bottom:calc(var(--base) + var(--tb)*1.5); }
 }
 #rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: #1c1e28; }
 #rotate strong { font: 32px/1 'Lilita One', sans-serif; }

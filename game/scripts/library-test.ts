@@ -3,9 +3,8 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'vite';
-import { ALL_CARDS, SCORING } from '../src/sim/carddata';
-import { STARTERS, FOCUS, POWER, DEBUFF } from '../src/sim/builds';
-import { STARTER_PROFILES } from '../src/sim/starters';
+import { BONUS_POWERS, ALL_CARDS, SCORING } from '../src/sim/carddata';
+import { POWER, DEBUFF } from '../src/sim/builds';
 import { PRACTICE_CARDS } from '../src/sim/practice-cards';
 
 const out = 'test-artifacts/library';
@@ -38,9 +37,9 @@ try {
   await page.goto(origin+'library.html');
   await page.waitForSelector('#open-library svg',{state:'attached'});
   await page.evaluate(()=>document.fonts.ready);
-  const base=ALL_CARDS.filter(c=>c.dealIndex!==null).length;
+  const base=ALL_CARDS.filter(c=>c.dealIndex!==null).length + BONUS_POWERS.length;
   const expected = [
-    ...STARTERS, ...Object.keys(POWER), ...Object.keys(DEBUFF),
+    ...Object.keys(POWER), ...Object.keys(DEBUFF),
     ...ALL_CARDS.filter(c=>c.dealIndex!==null && c.visibility==='secret').map(c=>c.id),
     ...PRACTICE_CARDS.map(c=>c.id),
   ].sort();
@@ -59,12 +58,12 @@ try {
     await modal.waitFor();
     assert.equal(await modal.locator('.library-count').textContent(),total+' cards');
     if(width===1366){
-      assert.equal(await modal.getAttribute('data-category'),'starter');
-      assert.equal(await modal.locator('.library-idea [data-id]').count(),3);
-      await capture('starters');
+      assert.equal(await modal.getAttribute('data-category'),'mission');
+      assert.equal(await modal.locator('.cat-starter').count(),0);
+      await capture('mission');
       await modal.locator('.library-mini').first().focus();
       await page.keyboard.press('ArrowDown');
-      assert.equal(await modal.locator('.library-view').getAttribute('data-id'),STARTERS[2]);
+      assert.equal(await modal.locator('.library-mini').nth(4).getAttribute('aria-pressed'),'true');
       await modal.locator('.cat-vulnerability').click();
       assert.match(await modal.locator('.library-note').innerText(),/costs you/i);
       await capture('weakness');
@@ -85,18 +84,6 @@ try {
           if(faces[id]) issues.add('duplicate '+id);
           faces[id]={ family:face.dataset.family, badge:face.querySelector('.cv-num')!.textContent!,
             type:face.querySelector('.cv-cat')!.textContent!, description:face.getAttribute('aria-label')! };
-          if (dialog.getAttribute('data-category')==='starter') {
-            const cycle=dialog.querySelector<HTMLButtonElement>('.library-idea button')!;
-            for(let r=0;r<2;r++) {
-              for (const entry of dialog.querySelectorAll<HTMLElement>('.library-idea button')) {
-                if(!within(entry.getBoundingClientRect())||entry.offsetHeight<24)issues.add('idea bounds '+id);
-                for(const el of [entry,...entry.querySelectorAll('span,small')]) {
-                  if (el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)issues.add('idea overflow '+id+' '+el.tagName+' '+[el.clientWidth,el.scrollWidth,el.clientHeight,el.scrollHeight].join('/'));
-                }
-              }
-              cycle.click();
-            }
-          }
           const name=dialog.querySelector('.library-front .cv-name')!;
           if(name.textContent!==b.innerText)issues.add('mismatched name '+name.textContent);
           const label=name.textContent;
@@ -119,8 +106,7 @@ try {
     for(const [id, face] of Object.entries(layout.faces)){
       if(id.startsWith('vul_')) assert.equal(face.badge, '−'+SCORING.vulnHit);
       if(id.startsWith('mis_')) assert.equal(face.badge, '+'+SCORING.missionKill);
-      const starter=STARTERS.find(s=>s===id);
-      const family=starter ? FOCUS[starter] : POWER[id]?.family;
+      const family=POWER[id]?.family;
       if(family){
         assert.equal(face.family, family);
         assert.equal(face.type, family);
@@ -128,28 +114,8 @@ try {
       }
       const effect=POWER[id] ?? DEBUFF[id];
       if(effect)assert.equal(face.badge,effect.badge);
-      if(starter)assert.equal(face.badge,STARTER_PROFILES[starter].map(p=>p.damage).join(' → '));
     }
     if(layout.issues.length)errors.push(width+' '+JSON.stringify(layout.issues.slice(0,6)));
-    await modal.locator('.library-tabs .cat-starter').click();
-    await modal.locator('.library-mini').last().click();
-    const idea=modal.locator('.library-idea');
-    const cycle=idea.locator('button').first();
-    const name=await cycle.innerText();
-    await cycle.click();
-    assert.notEqual(await cycle.innerText(),name);
-    await cycle.click();
-    assert.equal(await cycle.innerText(),name);
-    if([1366,390,320,568,824].includes(width))await capture('sniper-'+width);
-    for (let j=0;j<3;j++) {
-      const pick=idea.locator('[data-id]').nth(j);
-      const expectedId=await pick.getAttribute('data-id');
-      await pick.click();
-      assert.equal(await modal.locator('.library-view').getAttribute('data-id'),expectedId);
-      assert.equal(await idea.isVisible(),false);
-      await modal.locator('.library-tabs .cat-starter').click();
-      assert.equal(await modal.locator('.library-view').getAttribute('data-id'),'sniper');
-    }
     await modal.locator('.library-tabs .cat-upgrade').click();
     await modal.locator('.library-mini').nth(1).click();
     await capture('album-'+width);
@@ -172,9 +138,10 @@ try {
   assert.equal(await modal.locator('.library-count').textContent(),base+' cards');
   assert.equal(await modal.locator('.cat-starter').count(),0);
   assert.equal(await modal.locator('.library-idea:visible').count(),0);
-  assert.equal(await modal.locator('.cv-num').textContent(),'+'+SCORING.vulnHit);
-  assert.match(await modal.locator('.cv-award').innerText(),/rival pts/i);
-  assert.doesNotMatch(await modal.locator('.library-note').innerText(),/costs you/i);
+  assert.equal(await modal.getAttribute('data-category'),'mission');
+  await modal.locator('.cat-vulnerability').click();
+  assert.equal(await modal.locator('.cv-num').textContent(),'−'+SCORING.vulnHit);
+  assert.match(await modal.locator('.library-note').innerText(),/costs you/i);
   const classic = await modal.evaluate(dialog=>{
     const ids:string[]=[];
     for(const tab of dialog.querySelectorAll<HTMLButtonElement>('.library-tabs button')) {
@@ -186,7 +153,7 @@ try {
     }
     return ids.sort();
   });
-  assert.deepEqual(classic,ALL_CARDS.filter(c=>c.dealIndex!==null).map(c=>c.id).sort());
+  assert.deepEqual(classic,[...ALL_CARDS.filter(c=>c.dealIndex!==null).map(c=>c.id),...BONUS_POWERS].sort());
   await modal.locator('.library-close').click();
   assert.deepEqual(errors,[]);
   console.log('PASS local and standard catalogue, active cards only, keyboard, swipe and dismissal');

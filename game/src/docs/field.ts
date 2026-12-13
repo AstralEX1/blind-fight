@@ -1,10 +1,8 @@
-import { starterName } from '../flow/starter-art';
-import { practiceStats, STARTERS } from '../sim/builds';
+import { practiceStats } from '../sim/builds';
 import { baseStats, BLOCK, COLS, EDGE, GUN, ITEM, MECH, MOVE, PROP, PUNCH, ROWS, TILE, WEAPONS, type WeaponId } from '../sim/constants';
 import { FIELD, fieldsOf, wellAt, WIND } from '../sim/fields';
 import { K, type MapData, type MapRules } from '../sim/map';
-import { LOAN_SECONDS, STARTER_PROFILES } from '../sim/starters';
-import { firstDrop } from '../sim/toys';
+import { firstDrop } from '../sim/weapons';
 import { makeWorld } from '../sim/world';
 import { WORLDS } from '../sim/worlds';
 
@@ -77,7 +75,7 @@ const worldHints: Record<string, [string, (rules: MapRules) => string]> = {
   skyfall: ['Falling floors · Ring-outs', () => `Shaking tiles fall after ${PROP.crumbleShake}s. They can return after ${PROP.crumbleBack}s if the space is clear.`],
   castle: ['Swings · Saws', () => `Watch a full swing before crossing. Dodge saws (${loss(PROP.sawDamage)}) and swinging balls (${loss(PROP.ballDamage)}).`],
   switch: ['Phase blocks · Gates', rules => `Red starts solid. Red and green swap every ${rules.phasePeriod}s. Both fighters and shots can travel through gates.`],
-  volcano: ['Lava · Spikes', rules => `Lava starts rising after ${rules.lava?.delay}s. Block to bounce off lava (${loss(EDGE.damage)}) or spikes (${loss(MECH.spikeDamage)}) without losing health.`],
+  volcano: ['Lava · Spikes', rules => `Lava starts rising after ${rules.lava?.delay}s. Block to bounce off lava (−${EDGE.damageFraction * 100}% max HP) or spikes (${loss(MECH.spikeDamage)}) without losing health.`],
   orbit: ['Low gravity · Black holes', rules => `Gravity runs at ${rules.gravity * 100}%. Black holes bend shots and pull you in. Block before hitting the core (${loss(FIELD.wellDamage)}).`],
 };
 
@@ -146,7 +144,7 @@ export function arenaDocs(): string {
   const count = worlds.reduce((n, world) => n + world.maps.length, 0);
   return `<section><h3>${worlds.length} worlds · ${count} maps</h3>
     <p>Start in ${nameOf(worlds[0].name)}. Each round opens on the first map of a new world. You switch sides and maps between fights. White dots mark the spawns.</p>
-    <p>Most arena edges bounce you back (${loss(EDGE.damage)}). <strong class="bf-power">Block</strong> to bounce safely. On <strong class="bf-cost">Ring-out</strong> maps, leaving the screen costs a life even if you block.</p></section>
+    <p>Most arena edges bounce you back (−${EDGE.damageFraction * 100}% max HP). <strong class="bf-power">Block</strong> to bounce safely. On <strong class="bf-cost">Ring-out</strong> maps, leaving the screen costs a life even if you block.</p></section>
     ${worlds.map(world => {
       const hint = worldHints[world.id];
       const tag = hint ? ` <small>${escapeText(hint[0])}</small>` : '';
@@ -165,26 +163,20 @@ const gearNotes: Record<WeaponId, string> = {
   rocket: 'Bursts on impact. Blocking stops the damage but leaves the push.',
   grenade: 'Bounces until its timer runs out.',
   sword: 'A swing can reflect incoming shots.',
-  arcLance: 'Your fighter dashes forward with each swing.',
-  mitt: 'A hit pushes both fighters apart.',
-  jelly: `Places a spring for up to ${WEAPONS.jelly.life}s. The first fighter to land on it gets the jump.`,
-  loop: 'The disc turns back. Catching it gives you a little lift.',
-  puff: 'A bubble lifts a rival without dealing direct damage.',
-  hopstar: 'Each attack lifts you and sends out a bouncing star.',
+  spear: 'Dash forward with each long thrust.',
+  chainsaw: 'Hold attack for rapid cuts with very little push.',
+  swordShield: 'Face incoming bullets to reduce their damage by 45%.',
+  hammer: 'A slow swing launches your rival into the air.',
 };
 
-// Match the kit rules shown by the practice draft, including how multipliers stack.
+// Match the rules shown by the practice draft, including how multipliers stack.
 function practiceSpeed(...cards: string[]): string {
-  const speed = practiceStats('fists', cards).speedMul;
+  const speed = practiceStats(undefined, cards).speedMul;
   const delta = Math.round((speed - 1) * 10000) / 100;
   return `<strong class="${delta < 0 ? 'bf-cost' : 'bf-gain'}">${delta < 0 ? '−' : '+'}${Math.abs(delta)}%</strong>`;
 }
 
 export function combatDocs(): string {
-  const starters = STARTERS.map(id => {
-    const [base, boost] = STARTER_PROFILES[id];
-    return `<dt>${escapeText(starterName(id))}</dt><dd>${base.damage} → <strong class="bf-gain">${boost.damage}</strong> damage</dd>`;
-  });
   const gear = (Object.keys(WEAPONS) as WeaponId[]).map(id =>
     `<dt>${nameOf(WEAPONS[id].name)}</dt><dd>${escapeText(gearNotes[id])}</dd>`);
   return `<section><h3>Movement</h3>
@@ -202,11 +194,8 @@ export function combatDocs(): string {
     </dl></details></section>
     <section><h3>Standard fights</h3>
     <p>Start with fists for ${PUNCH.damage} base damage. Touch a drop to collect it. Drops start after ${ITEM.firstDelay}s and can appear every ${ITEM.interval}s. Up to ${ITEM.cap} can be on the map at once.</p>
-    <p>The pistol refills automatically. Pick up another item to replace it. When that runs out, you return to fists. Tap for each attack, or hold for fists and automatic gear.</p>
-    <details><summary>All ${gear.length} pickups</summary><dl>${gear.join('')}</dl></details></section>
-    <section><h3>Solo practice</h3>
-    <p>You start each fight with the same kit. A <strong class="bf-power">mint bolt</strong> boosts it until that fight ends. Hold attack to repeat with any kit.</p>
-    <details><summary>Base damage → boosted damage</summary><dl>${starters.join('')}</dl></details>
-    <p>Other gear replaces your starter for up to <strong>${LOAN_SECONDS}s</strong>. Your starter returns when the timer or charges run out. A bolt always boosts the starter, even while you hold another item.</p></section>
-    <section><h3>Pointer assist</h3><p>Against bots, trackpad aim assist gently corrects near misses. Touch controls and online duels use your own aim.</p></section>`;
+    <p>Hold attack to keep firing or swinging. Melee attacks aim at nearby rivals automatically.</p>
+    <p>After the first drop, a green cross can take a drop slot. It heals up to <strong class="bf-gain">${ITEM.healFraction * 100}% of max HP</strong> and keeps your current gear.</p>
+    <details><summary>All ${gear.length} weapons</summary><dl>${gear.join('')}</dl></details></section>
+    <section><h3>Aim</h3><p>On touchscreens, hold Aim to target your rival. For mouse and trackpad, the optional assist helps with some ranged shots against bots.</p></section>`;
 }

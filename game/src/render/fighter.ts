@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
-import { BLOCK, DT, MOVE, magazine, type WeaponId } from '../sim/constants';
+import { BLOCK, DT, MOVE, WEAPONS, magazine, type WeaponId } from '../sim/constants';
 import { attackCooldown, reloadDuration } from '../sim/starters';
-import { drawEquipped, drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
+import { drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
 import { MapData, solidAt } from '../sim/map';
-import type { Bullet, Player } from '../sim/world';
+import type { Player } from '../sim/world';
 import { Skin, skinById } from './alien/skins';
 import { CosmeticFx, Look } from './alien/cosmetics';
 import { artFx, drawHatPiece } from './alien/cosmetics-art';
@@ -18,9 +18,8 @@ import { reduceShakeEnabled } from './camera';
 // After die() the springs switch off and the same points fall as a ragdoll (no pop).
 // Every look uses the same stickman rig. A Skin is retained as visual metadata and team colour only.
 
-// Half heights of the broad toy silhouettes, including fins and the star's upper point.
-// Nameplates use the resting shape, so the text stays steady when the held prop kicks.
-const TOY_CLEARANCE: Partial<Record<WeaponId, number>> = { puff: 16, hopstar: 17, loop: 15, jelly: 12, mitt: 14 };
+const ITEM_CLEARANCE: Partial<Record<WeaponId, number>> = { chainsaw: 18, hammer: 21, swordShield: 21 };
+const swings = (id: WeaponId) => id === 'sword' || id === 'swordShield' || id === 'hammer';
 
 // ---- tuning constants -------------------------------------------------------------------------
 export const TUNE = {
@@ -346,7 +345,7 @@ export class FighterView {
   }
 
   private twoHanded(kind: WeaponId): boolean {
-    return this.twoHand || kind === 'minigun' || kind === 'shotgun' || kind === 'sniper' || kind === 'rocket';
+    return this.twoHand || kind === 'chainsaw' || kind === 'hammer' || kind === 'minigun' || kind === 'shotgun' || kind === 'sniper' || kind === 'rocket';
   }
 
   /** Visual muzzle position (front end of the gun block), for muzzle flash alignment. */
@@ -434,10 +433,12 @@ export class FighterView {
 
   private pose(p: Player, map: MapData, dt: number, quiet: boolean): void {
     // Facing with hysteresis so the body does not flicker when aiming straight up or down.
-    const c = Math.cos(p.aim);
+    // Follow the assisted strike through contact, even when the cursor points away.
+    const aim = this.punchAge < .18 && (!p.weapon || !WEAPONS[p.weapon].projectile) ? this.punchDir : p.aim;
+    const c = Math.cos(aim);
     if (c > 0.12) this.face = 1;
     else if (c < -0.12) this.face = -1;
-    this.gunDir = p.aim;
+    this.gunDir = aim;
 
     const m = this.motion;
     const onWall = !p.grounded && p.wallDir !== 0 && p.vy > -260;
@@ -545,7 +546,7 @@ export class FighterView {
       return;
     }
     const heavy = this.twoHanded(p.weapon);
-    const swing = p.weapon === 'sword' ? this.swordAngle() : 0;
+    const swing = swings(p.weapon) ? this.swordAngle() : 0;
     // Bring a raised prop around the face on the shoulder arc. Keep both hands on the same
     // prop axis. The displayed angle, simulation and hitboxes stay unchanged.
     const reach = (heavy ? 14 : ARM * 0.9) - this.kick.x;
@@ -673,11 +674,11 @@ export class FighterView {
       const reach = this.twoHanded(p.weapon) ? 14 : armOf(this.dim) * 0.9;
       const up = Math.max(0, -Math.sin(this.gunDir));
       const lift = up * (reach + WEAPON_ART[p.weapon].tip);
-      const radius = TOY_CLEARANCE[p.weapon] ?? 0;
+      const radius = ITEM_CLEARANCE[p.weapon] ?? 0;
       const profile = radius * Math.abs(Math.cos(this.gunDir));
       highest = Math.min(highest, p.y - p.hh + 6 - lift - profile);
       // In midair the body stretches away from its simulation anchor. Leave the label
-      // above the broad end of the toy, even when the hands lag behind a change of aim.
+      // above the broad end of the weapon, even when the hands lag behind a change of aim.
       if (radius) {
         const hand = this.rig.pts[PT.HAND_A].y;
         const edge = hand - up * WEAPON_ART[p.weapon].center - radius;
@@ -694,7 +695,7 @@ export class FighterView {
   /** Lay out both labels in the same camera space, using the displayed (including predicted) poses.
    * The centre of a tag follows its player except where the two tags would cover each other or clip. */
   static drawPair(g: Phaser.GameObjects.Graphics, views: [FighterView, FighterView],
-    p0: Player, p1: Player, time: number, leader: number, me: 0 | 1, shots: readonly Bullet[] = []): void {
+    p0: Player, p1: Player, time: number, leader: number, me: 0 | 1): void {
     const a = views[0].tag, b = views[1].tag;
     const cam = g.scene.cameras.main;
     const scale = views[0].hudScale(g);
@@ -723,8 +724,8 @@ export class FighterView {
         b.x = mid + (a.left ? gap / 2 : -gap / 2);
       }
     }
-    drawEquipped(g, views[0], p0, time, leader === 0, shots);
-    drawEquipped(g, views[1], p1, time, leader === 1, shots);
+    views[0].draw(g, p0, time, leader === 0);
+    views[1].draw(g, p1, time, leader === 1);
     a.paired = b.paired = false;
   }
 
@@ -809,8 +810,8 @@ export class FighterView {
     } else {
       const limp = this.dead || (this.pumpT > 0 && p.lockT > 0);
       const ang = limp ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x)
-        : this.gunAng() + (p.weapon === 'sword' ? this.swordAngle() : 0);
-      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish);
+        : this.gunAng() + (swings(p.weapon) ? this.swordAngle() : 0);
+      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish, this.punchAge < .16 ? this.punchAge : 0);
       if (p.weapon === 'sniper' && p.alive && this.map) {
         const tip = WEAPON_ART.sniper.tip;
         drawSight(g, this.map, h.x + Math.cos(ang) * tip, h.y + Math.sin(ang) * tip, p.aim);

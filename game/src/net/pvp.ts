@@ -105,6 +105,7 @@ export class MirrorLedger implements SecretLedger {
         total: flipPair(d.total, this.me), roundPts: flipPair(d.roundPts, this.me), vuln: flipPair(d.vuln, this.me),
         mission: flipPair(d.mission, this.me), bonus: flipPair(d.bonus, this.me), hitsOn: flipPair(d.hitsOn, this.me),
         missionKills: flipPair(d.missionKills, this.me),
+        paidHitsOn: d.paidHitsOn && flipPair(d.paidHitsOn, this.me),
       },
     };
   }

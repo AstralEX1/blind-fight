@@ -14,7 +14,7 @@ const base = port ? 'http://127.0.0.1:'+port+'/' : app!.resolvedUrls!.local[0];
 const browser=await chromium.launch({args:['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist','--disable-background-timer-throttling']});
 const page=await browser.newPage({viewport:{width:1440,height:900}});
 const errors:string[]=[];
-const expected=['vulnerability','mission','upgrade','vulnerability','curse','mission','upgrade','intrigue'];
+const expected=['mission','vulnerability','intrigue','vulnerability','mission','upgrade','curse','upgrade'];
 const shot=(file:string)=>page.screenshot({path:out+'/'+file+'.png',timeout:30000});
 try {
   page.on('pageerror', e=>errors.push(e.message.slice(0,120)));
@@ -36,7 +36,7 @@ try {
       const screen=document.querySelector('.bf-screen');
       if (screen!==lastPage) {
         lastPage=screen;
-        if(screen?.classList.contains('bf-kits')) w.trace.push({hands:[], fights:[], mismatches:0});
+        if(screen?.classList.contains('bf-shuffle')) w.trace.push({hands:[], fights:[], mismatches:0});
         const run=w.trace.at(-1);
         const cat=screen?.getAttribute('data-category');
         if (run&&cat) {
@@ -94,17 +94,17 @@ try {
     await writeFile(out+'/trace-'+i+'.json',JSON.stringify(run,null,2));
     assert.deepEqual(run.hands.map((h:any)=>h.cat),expected);
     for(const h of run.hands){
-      assert.ok(h.kit && h.kit===run.hands[0].kit);
+      assert.equal(h.kit,undefined);
       assert.ok(h.totals.length && h.totals.every(Boolean));
       if(h.cat==='vulnerability')assert.ok(h.totals.every((n:string)=>n.startsWith('−')));
       if(h.cat==='mission')assert.ok(h.totals.every((n:string)=>n.startsWith('+')));
       if(h.cat==='upgrade')assert.ok(h.families.includes('Tank')&&new Set(h.families).size===4);
     }
-    assert.equal(new Set([...run.hands[2].titles,...run.hands[6].titles]).size,8);
+    assert.equal(new Set([...run.hands[5].titles,...run.hands[7].titles]).size,8);
     assert.deepEqual(Array.from(new Set(run.fights.map((f:any)=>f.round))),[1,2,3,4,5,6]);
     assert.equal(run.mismatches,0);
     assert.ok(run.fights.every((f:any)=>f.kit===run.hands[0].kit));
-    assert.equal(await page.locator('.bf-settle .bf-pocket').count(),9);
+    assert.equal(await page.locator('.bf-settle .bf-pocket').count(),8);
     assert.equal(await page.locator('#bf-receipt:visible').count(),0);
     const verdict=await page.locator('.bf-verdict b').first().textContent();
     assert.ok(verdict);

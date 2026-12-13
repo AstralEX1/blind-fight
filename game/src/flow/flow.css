@@ -181,7 +181,7 @@
   .bf-cards .cv:is(.is-picked, :hover) { transform: translateY(-2px); }
 }
 @media (max-height: 490px) and (orientation: landscape) {
-  body #game { top: 54px; height: calc(var(--stage-height, 100%) - 64px); }
+  body:not(.touch) #game { top: 54px; height: calc(var(--stage-height, 100%) - 64px); }
   .bf-draft .bf-body { grid-template-columns: minmax(146px, 210px) minmax(0, 1fr); }
   .bf-draft .bf-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .bf-draft .bf-cards .cv { --cw: 100%; }

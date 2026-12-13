@@ -44,9 +44,9 @@ export const BLOCK = {
   extend: 0.5, // sources: a reflected shot extends the block by ~0.5 s
 };
 
-/** Screen edges: heavy damage + push back; an active block turns it into a launch. */
+/** Screen edges: max-HP damage + push back; an active block turns it into a launch. */
 export const EDGE = {
-  damage: 50, // not in sources: chosen ("heavy damage"; two edge hits kill)
+  damageFraction: 0.10,
   cooldown: 0.5, // not in sources: chosen (no repeat damage while pushed back in)
   blockWindow: 0.15, // not in sources: chosen (block ended this recently still counts)
   lock: 0.3, // not in sources: chosen (air control off after a bounce)
@@ -140,15 +140,14 @@ export const PUNCH = {
   stun: 0.12, // chosen: s of ignored move input for the victim
 };
 
-export type ToyFlight = 'jelly' | 'loop' | 'puff' | 'hopstar';
-export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword' | 'arcLance' | 'mitt' | ToyFlight;
-export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown' | ToyFlight;
+export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword' | 'spear' | 'chainsaw' | 'swordShield' | 'hammer';
+export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown';
 
 interface Weapon {
   name: string; ammo: number; cooldown: number; weight: number;
   projectile: ProjectileKind | null; speed: number; gravity: number; life: number;
   damage: number; knock: number; recoil: number; muzzle: number;
-  auto?: boolean; spin?: number; slow?: number; pellets?: number; spread?: number;
+  rapid?: boolean; spin?: number; slow?: number; pellets?: number; spread?: number;
   blast?: number; bounce?: number; inherit?: number; reach?: number;
   dash?: number; meleeRadius?: number; recoveryPull?: number;
   range: readonly [number, number];
@@ -159,30 +158,26 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   pistol: { name: 'PISTOL', ammo: GUN.ammo, cooldown: GUN.cooldown, weight: 3, projectile: 'bullet', speed: GUN.bulletSpeed, gravity: GUN.bulletGravity, life: GUN.life, damage: GUN.damage, knock: GUN.knock, recoil: GUN.recoilAir, muzzle: GUN.muzzle, range: [200, 420] },
   shotgun: { name: 'SHOTGUN', ammo: 4, cooldown: 0.75, weight: 3, projectile: 'pellet', speed: 1000, gravity: 520, life: 0.32, damage: 11, knock: 160, recoil: 850, muzzle: 44, pellets: 6, spread: 0.22, range: [50, 175] },
   sniper: { name: 'SNIPER', ammo: 4, cooldown: 1, weight: 2, projectile: 'bullet', speed: 3200, gravity: 0, life: GUN.life, damage: 70, knock: 560, recoil: 600, muzzle: 64, range: [290, 600] },
-  uzi: { name: 'UZI', ammo: 24, cooldown: 0.08, weight: 2, projectile: 'bullet', speed: 1250, gravity: 520, life: GUN.life, damage: 8, knock: 115, recoil: 25, muzzle: 34, auto: true, spread: 0.08, range: [120, 310] },
-  minigun: { name: 'MINIGUN', ammo: 60, cooldown: 0.045, weight: 1, projectile: 'bullet', speed: 1300, gravity: 520, life: GUN.life, damage: 6, knock: 90, recoil: 55, muzzle: 55, auto: true, spread: 0.12, spin: 0.4, slow: 0.6, range: [130, 360] },
-  rocket: { name: 'ROCKET', ammo: 2, cooldown: 0.9, weight: 1.5, projectile: 'rocket', speed: 650, gravity: 120, life: GUN.life, damage: PROP.blastMax, knock: PROP.blastKnock, recoil: 450, muzzle: 50, blast: 110, range: [140, 440] },
+  uzi: { name: 'UZI', ammo: 24, cooldown: 0.08, weight: 2, projectile: 'bullet', speed: 1250, gravity: 520, life: GUN.life, damage: 8, knock: 115, recoil: 25, muzzle: 34, rapid: true, spread: 0.08, range: [120, 310] },
+  minigun: { name: 'MINIGUN', ammo: 60, cooldown: 0.045, weight: 1, projectile: 'bullet', speed: 1300, gravity: 520, life: GUN.life, damage: 6, knock: 90, recoil: 55, muzzle: 55, rapid: true, spread: 0.12, spin: 0.4, slow: 0.6, range: [130, 360] },
+  rocket: { name: 'BAZOOKA', ammo: 2, cooldown: 0.9, weight: 1.5, projectile: 'rocket', speed: 650, gravity: 120, life: GUN.life, damage: PROP.blastMax, knock: PROP.blastKnock, recoil: 450, muzzle: 50, blast: 110, range: [140, 440] },
   grenade: { name: 'GRENADE', ammo: 3, cooldown: 0.6, weight: 2, projectile: 'grenade', speed: 720, gravity: MOVE.gravity, life: 1.6, damage: PROP.blastMax, knock: PROP.blastKnock, recoil: 0, muzzle: 26, blast: 120, bounce: 0.45, inherit: 0.25, range: [135, 270] },
   sword: { name: 'SWORD', ammo: 14, cooldown: 0.32, weight: 2, projectile: null, speed: 0, gravity: 0, life: 0, damage: 34, knock: 900, recoil: 0, muzzle: 62, reach: 62, range: [0, 55] },
-  arcLance: { name: 'ARC LANCE', ammo: 8, cooldown: 0.56, weight: 2.5, projectile: null, speed: 0, gravity: 0, life: 0, damage: 32, knock: 820, recoil: 0, muzzle: 72, reach: 98, dash: 740, meleeRadius: 11, recoveryPull: 35, range: [35, 140] },
-  mitt:    { name: 'POP MITT', ammo: 5, cooldown: 0.48, weight: 1, projectile: null, speed: 0, gravity: 0, life: 0, damage: 24, knock: 850, recoil: 0, muzzle: 54, reach: 54, meleeRadius: 24, dash: 95, recoveryPull: -540, range: [24, 65] },
-  // One tile in one tick for bot lead. Once placed the spot is stationary.
-  jelly:   { name: 'JELLY STAMP', ammo: 1, cooldown: 0.4, weight: 0.6, projectile: 'jelly', speed: TILE / DT, gravity: 0, life: 4, damage: 0, knock: 0, recoil: 0, muzzle: 0, range: [0, 80] },
-  loop:    { name: 'LOOP DISC', ammo: 4, cooldown: 0.85, weight: 0.9, projectile: 'loop', speed: 620, gravity: 0, life: 1.25, damage: 27, knock: 370, recoil: 70, muzzle: 36, range: [90, 260] },
-  puff:    { name: 'CLOUD PUFF', ammo: 3, cooldown: 0.75, weight: 0.7, projectile: 'puff', speed: 300, gravity: 0, life: 1.8, damage: 0, knock: 290, recoil: 235, muzzle: 38, range: [80, 230] },
-  hopstar: { name: 'HOPSTAR', ammo: 5, cooldown: 0.57, weight: 0.9, projectile: 'hopstar', speed: 570, gravity: 1560, life: 1.8, damage: 22, knock: 390, recoil: 75, muzzle: 35, range: [75, 280] },
+  spear: { name: 'SPEAR', ammo: 8, cooldown: 0.56, weight: 2.5, projectile: null, speed: 0, gravity: 0, life: 0, damage: 32, knock: 820, recoil: 0, muzzle: 72, reach: 98, dash: 740, meleeRadius: 11, recoveryPull: 35, range: [35, 140] },
+  chainsaw: { name: 'CHAINSAW', ammo: 22, cooldown: 0.13, weight: 1.7, projectile: null, speed: 0, gravity: 0, life: 0, damage: 11, knock: 115, recoil: 0, muzzle: 64, reach: 64, meleeRadius: 15, dash: 55, recoveryPull: 15, range: [0, 58] },
+  swordShield: { name: 'SWORD + SHIELD', ammo: 12, cooldown: 0.42, weight: 1.65, projectile: null, speed: 0, gravity: 0, life: 0, damage: 27, knock: 595, recoil: 0, muzzle: 59, reach: 59, dash: 145, range: [0, 52] },
+  hammer: { name: 'HAMMER', ammo: 7, cooldown: 0.72, weight: 1.4, projectile: null, speed: 0, gravity: 0, life: 0, damage: 43, knock: 1250, recoil: 0, muzzle: 66, reach: 66, meleeRadius: 24, dash: 145, range: [0, 60] },
 };
 
 // Only a fighter with an explicit offline kit gets the larger magazines. Adding the
 // card's flat amount here keeps "+2" true even on the largest temporary items.
 const PRACTICE_AMMO: Record<WeaponId, number> = {
   pistol: 6, shotgun: 6, sniper: 5, uzi: 32, minigun: 80, rocket: 3, grenade: 4,
-  sword: 18, arcLance: 10, mitt: 6, jelly: 1, loop: 5, puff: 4, hopstar: 6,
+  sword: 18, spear: 10, chainsaw: 28, swordShield: 16, hammer: 9,
 };
 
 export function magazine(kind: WeaponId, stats: Stats): number {
   if (stats.starter) {
-    if (kind === 'jelly') return 1;
     const extended = PRACTICE_AMMO[kind] + stats.ammo - GUN.ammo;
     return Math.max(stats.ammoMin, Math.ceil(extended * stats.ammoMul));
   }
@@ -194,6 +189,8 @@ export function magazine(kind: WeaponId, stats: Stats): number {
 /** Gun items that fall into the arena. */
 export const ITEM = {
   firstDelay: 1.5, // chosen: s after round start (task: 1-2 s)
+  healthChance: 0.16,
+  healFraction: 0.20,
   interval: 4.5, // chosen: more frequent mid-fight drops
   cap: 3, // chosen: most pickups lying on the floor at once
   gravity: 1800, // chosen: lighter than a fighter, so it floats down readable
@@ -222,7 +219,7 @@ export interface Stats {
   bulletSpeedMul: number;
   knockMul: number;
   airJumps: number;
-  /** Bullets added to every shot (Buckshot +2) and the total fan angle in degrees they spread over. */
+  /** Bullets added to every shot (Triple Shot +2) and the total fan angle in degrees they spread over. */
   extraShots: number;
   spreadDeg: number;
   /** Bullet radius multiplier (hit size) and gravity multiplier (0 = straight). */

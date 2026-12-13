@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { baseStats, BLOCK, COLS, DT, GUN, magazine, PROP, TILE } from '../src/sim/constants';
+import { baseStats, BLOCK, COLS, DT, GUN, magazine, PROP, TILE, WEAPONS } from '../src/sim/constants';
 import { parseMap, withRules } from '../src/sim/map';
 import { blastAt } from '../src/sim/props';
 import { grenadeAim, safeRecoil } from '../src/sim/bot-weapons';
@@ -41,11 +41,11 @@ console.log('PASS  projectile and sword damage/knockback, projectile cards');
 for (const i of [0, 3, 4]) {
   const w = equip(i);
   const fires = Array.from({ length: 45 }, (_, f) => Number(tick(w, true).some(e => e.t === 'shot')) ? f + 1 : 0).filter(Boolean);
-  if (i === 0) assert.deepEqual(fires, [1]);
+  if (i === 0) assert.deepEqual(fires, [1, 19, 37]);
   if (i === 3) assert.ok(fires.length >= 8);
   if (i === 4) { assert.equal(fires[0], Math.round(0.4 / DT)); assert.ok(fires.length >= 7); }
 }
-console.log('PASS  tap pistol, held Uzi and held minigun spin-up');
+console.log('PASS  held pistol, held Uzi and held minigun spin-up');
 for (const i of [5, 6]) {
   const w = equip(i);
   const y = w.players[0].y;
@@ -72,14 +72,14 @@ assert.equal(reload.players[0].ammo, 3);
 console.log('PASS  special weapon toss and pistol reload');
 const drop = lab();
 while (!drop.guns.length && drop.time < 4) tick(drop);
-assert.equal(drop.guns[0]?.kind, 'pistol');
+assert.ok(drop.guns[0]?.kind in WEAPONS);
 function replay() {
   const w = equip(4);
   for (let f = 0; f < 1200; f++) tick(w, f % 100 < 70, f / 30);
   return JSON.stringify(w);
 }
 assert.equal(replay(), replay());
-console.log('PASS  first pistol drop and deterministic replay');
+console.log('PASS  first random drop and deterministic replay');
 const pump = equip(1);
 tick(pump);
 assert.ok(pump.players[0].grounded);
@@ -167,7 +167,7 @@ const expires = lab();
 const staleEvents: ReturnType<typeof tick> = [];
 for (let f = 0; f < 21 / DT; f++) staleEvents.push(...tick(expires));
 const stale = staleEvents.find(e => e.t === 'gunExpire');
-assert.equal(stale?.weapon, 'pistol');
+assert.equal(stale?.weapon, drop.guns[0].kind);
 assert.ok(staleEvents.filter(e => e.t === 'gunSpawn').length >= 3 && !expires.guns.some(g => g.id === 1));
 const buffer = equip(0);
 const swap = buffer.players[0];
@@ -176,9 +176,9 @@ buffer.guns.push({ id: 99, kind: 'shotgun', x: swap.x, y: swap.y, vy: 0, landed:
 assert.ok(tick(buffer, true).some(e => e.t === 'pickup' && e.weapon === 'shotgun'));
 assert.equal(swap.ammo, 4);
 const heldEvents = Array.from({ length: 65 }, () => tick(buffer, true, -0.3)).flat();
-assert.equal(heldEvents.filter(e => e.t === 'shot' && e.weapon === 'shotgun').length, 1);
-assert.equal(swap.ammo, 3);
-console.log('PASS  review P1: stale drops expire and held tap fires once after a pistol swap');
+assert.equal(heldEvents.filter(e => e.t === 'shot' && e.weapon === 'shotgun').length, 2);
+assert.equal(swap.ammo, 2);
+console.log('PASS  review P1: stale drops expire and holding fire repeats after a pistol swap');
 
 const seedShot = equip(3);
 const rng = seedShot.rngState;

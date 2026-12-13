@@ -23,6 +23,7 @@ export function rng(seed: number): () => number {
 export { jumpRows };
 
 export interface BotSkill {
+  calm?: boolean;
   reaction: number; // s before the first shot after line of sight
   aimError: number; // rad, max error, redrawn every ~0.4 s
   dodge: number; // chance per incoming bullet to jump
@@ -35,9 +36,9 @@ export type Difficulty = 'easy' | 'normal' | 'hard';
 
 // All three are bot tuning, not ROUNDS rules. Easy is the default: a first-time human must be able to win.
 export const BOT_PRESETS: Record<Difficulty, BotSkill> = {
-  easy: { reaction: 0.9, aimError: 0.3, dodge: 0.08, lead: 0.15, block: 0.1, fire: 0.3 },
-  normal: { reaction: 0.5, aimError: 0.14, dodge: 0.3, lead: 0.5, block: 0.35, fire: 0.5 },
-  hard: { reaction: 0.3, aimError: 0.07, dodge: 0.5, lead: 0.8, block: 0.7, fire: 0.6 },
+  easy: { calm: true, reaction: 1, aimError: 0.3, dodge: 0.04, lead: 0.15, block: 0.08, fire: 0.28 },
+  normal: { reaction: 0.55, aimError: 0.14, dodge: 0.27, lead: 0.5, block: 0.31, fire: 0.47 },
+  hard: { reaction: 0.33, aimError: 0.07, dodge: 0.46, lead: 0.8, block: 0.65, fire: 0.57 },
 };
 export const BOT_NORMAL = BOT_PRESETS.normal;
 
@@ -90,7 +91,7 @@ export class Bot {
     const [near, far] = weapon?.range ?? [0, 45]; // not in sources: chosen
     if (Math.abs(dx) > far) mx = Math.sign(dx);
     else if (Math.abs(dx) < near) mx = -Math.sign(dx) || this.strafe;
-    else mx = weapon?.projectile === null ? 0 : this.strafe * 0.8;
+    else mx = this.skill.calm || weapon?.projectile === null ? 0 : this.strafe * 0.8;
     if (me.reloadT > 0) mx = -Math.sign(dx) || mx; // back off while reloading
     // Stay away from the screen edges (they hurt).
     if (me.x < 90 && mx < 0) mx = 1;
@@ -187,7 +188,7 @@ export class Bot {
       }
     }
     const goalRise = goGun && gun ? feet - (gun.y + 6) : -dy; // px the thing we walk to is above us
-    if (goalRise > 90 && this.r() < 0.04) wantJump = true;
+    if (goalRise > 90 && (this.skill.calm ? me.grounded && this.r() < 0.012 : this.r() < 0.04)) wantJump = true;
     const groundAhead = solidAt(w.map, ahead, feet + 30) || kindAt(w.map, Math.floor(ahead / TILE), Math.floor((feet + 30) / TILE)) === K.SOFT;
     if (!nav && !groundAhead && me.grounded && this.r() < 0.5) wantJump = true; // ledge
     // Wall climb: the foe is above and we touch a wall: hold toward it and tap in rhythm.
@@ -241,9 +242,9 @@ export class Bot {
       mx = this.unstickDir;
       if (me.x < 90 && mx < 0) mx = 1;
       if (me.x > WORLD_W - 90 && mx > 0) mx = -1;
-      if (this.r() < 0.06) wantJump = true;
+      if (this.r() < (this.skill.calm ? 0.012 : 0.06)) wantJump = true;
     }
-    if (this.r() < 0.008) wantJump = true;
+    if (!this.skill.calm && this.r() < 0.008) wantJump = true;
     mx = fieldSteer(w, me, mx); // research/17: black holes, wind gusts
     if (wantJump && me.jumpsLeft > 0 && this.jumpHold <= 0) this.jumpHold = climbing ? 0.08 : 0.12 + this.r() * 0.2;
     this.jumpHold -= dt;
@@ -251,7 +252,7 @@ export class Bot {
     out.jumpPressed = jumpHeld && !this.prevJump;
     out.jumpHeld = jumpHeld;
     this.prevJump = jumpHeld;
-    out.mx = mx;
+    out.mx = this.skill.calm && !nav && !climbing && !danger && me.grounded ? mx * 0.78 : mx;
 
     // Aim with lead and a slowly drifting error.
     this.errT -= dt;
@@ -275,11 +276,13 @@ export class Bot {
     const los = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
     this.seenT = los ? this.seenT + dt : 0;
     if (!safeRecoil(w, me, out.aim)) {
-      if (!goGun && los) out.mx = Math.sign(Math.cos(out.aim)) || Math.sign(WORLD_W / 2 - me.x);
+      // Keep the movement decision while the rival is too close. Reversing
+      // here makes the bot oscillate forever on a short platform.
+      if (!goGun && los && dist >= min) out.mx = Math.sign(Math.cos(out.aim)) || Math.sign(WORLD_W / 2 - me.x);
       return out;
     }
     out.fire = los && (me.weapon !== 'grenade' || lob !== null) && this.seenT > this.skill.reaction && dist >= min && dist < max && me.reloadT <= dt
-      && (weapon.auto ? me.prevFire || this.r() < this.skill.fire : !me.prevFire && me.cooldown <= dt && this.r() < this.skill.fire);
+      && (weapon.rapid ? me.prevFire || this.r() < this.skill.fire : !me.prevFire && me.cooldown <= dt && this.r() < this.skill.fire);
     return out;
   }
 }

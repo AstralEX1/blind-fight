@@ -150,15 +150,15 @@ async function main() {
     for (const p of players) p.s.drainReplay();
     await sleep(600); // the last round's signatures are in flight
     const secs = (performance.now() - t0) / 1000;
-    const order = '1:vulnerability,2:mission,3:upgrade,4:vulnerability,4:curse,5:mission,5:upgrade,6:intrigue';
+    const order = '1:vulnerability,2:mission,3:vulnerability,4:vulnerability,4:upgrade,5:mission,5:curse,6:intrigue,6:upgrade';
     ok('a full 6-round match through the lobby ends without a winner from the room', !!a.done && !!b2.done && !a.frames.some((f) => /"t":"(done|round)".*"matchWinner"/.test(f)), `${secs.toFixed(1)} s, wins ${JSON.stringify(a.done)}`);
-    ok('eight drafts in order, including the reconnect suffix', a.drafts.join() === order && b2.drafts.length >= 7 && b2.drafts.join() === order.split(',').slice(-b2.drafts.length).join(), `A ${a.drafts.join()} | B ${b2.drafts.join()}`);
+    ok('nine room steps in order, including the reconnect suffix', a.drafts.join() === order && b2.drafts.length >= 8 && b2.drafts.join() === order.split(',').slice(-b2.drafts.length).join(), `A ${a.drafts.join()} | B ${b2.drafts.join()}`);
     ok('six round reports, each with at most 4 kill words', a.rounds.length === 6 && a.s.mine.length === 6 && a.s.mine.every((r) => r.kills.length <= 4), `rounds ${a.rounds.join()}, signed here ${a.s.mine.length}`);
     const bad = players.reduce((n, p) => n + p.s.verifiedBad, 0);
     ok('every battle report replays identically on both clients', bad === 0, `ok ${players.map((p) => p.s.verifiedOk).join('/')} bad ${bad} ${JSON.stringify(players.map((p) => p.s.badInfo.map((x) => x.n + ':' + x.why)))}`);
     ok('round reports are signed by both seats', a.signed.filter((x) => x.sigs[0] && x.sigs[1]).length >= 6, `${a.signed.filter((x) => x.sigs[0] && x.sigs[1]).length} fully signed`);
-    const leak = players.some((p) => p.frames.some((f) => f.startsWith('{"t":"drafted"') && /"round":(1|2|6),/.test(f) && !f.includes('"picks":null')));
-    ok('secret drafts reach the other client as "locked" only (no slot)', !leak);
+    const locked = players.map(p => p.frames.filter(f => f.startsWith('{"t":"drafted"')).map(f => JSON.parse(f)).filter(m => m.picks === null).map(m => m.round));
+    ok('every private step reaches the rival as locked only', locked[0].join() === '1,2,3,4,5,6' && locked[1].join() === '2,3,4,5,6');
     const rtts = players.flatMap((p) => p.s.rttSamples);
     ok('ping/pong works', rtts.length > 3, `local RTT p50 ${rtts.sort((x, y) => x - y)[rtts.length >> 1]?.toFixed(2)} ms`);
     // Bind the on-chain id (as after A1's createPvP receipt): both clients re-sign every verified report with it.

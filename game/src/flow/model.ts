@@ -1,6 +1,7 @@
 // FlowModel: the match, the simulated chain and everything the between-fight screens show about them. No DOM.
 // The model never waits on the ledger: chain results arrive as events (FLOW.md section 7) and change state here; the
 // view subscribes. A chain-backed ledger with the same on() / jobs() replaces SimulatedChainLedger without touching this.
+import { cardCues, netScore, ownerScore } from './score-note';
 import { cardRule } from '../match-config';
 import { cardLabel, revealRule } from './card-copy';
 import { SCORING, patternMask } from '../sim/carddata';
@@ -66,6 +67,7 @@ export class FlowModel {
   private off: () => void;
   settleLines: import('../sim/ledger').ResultLines | null = null;
   personalScore: import('../chain/sdk/events').BreakdownRows | null = null;
+  private rawScore: import('../chain/sdk/events').BreakdownRows | null = null;
   breakdownUnavailable = false;
   private pausedAt: number | null = null;
   private pausedSeconds = 0;
@@ -83,6 +85,8 @@ export class FlowModel {
   /** Chain mode: the match on Sepolia (result screen). */
   settlementHash?: string;
   chainMatch: { id: string; contract: string; burner: string } | null = null;
+  // Local planning is distinct from confirmed cards. Never publish future choices to a room.
+  readonly planned = new Map<number, string>();
   readonly picks = new Map<number, string>();
   private activeDraft = new Map<SecretKind, number>();
   verified = false;
@@ -159,9 +163,20 @@ export class FlowModel {
 
   // ---------- fight side ----------
 
+  /** Show a local estimate only for the owner. A confirmed D5 card overrides any late replacement. */
+  feedback(round: number, records: KillRecord[]) {
+    const cards = new Map([...this.planned, ...this.picks]);
+    const room = this.ledger.kind === 'chain' ? KILL_WIRE.maxKills - this.recs.length : records.length;
+    return cardCues(cards, this.allRecs, round, records.slice(0, Math.max(0,room)), this.offline);
+  }
+
   async recordBattle(b: BattleResult, round: number): Promise<Seat | null> {
     const m = this.match as Match;
-    for (const r of b.records) { this.recs.push(r); this.allRecs.push({ round, r }); }
+    for (const r of b.records) {
+      if (this.ledger.kind === 'chain' && this.recs.length >= KILL_WIRE.maxKills) break;
+      this.recs.push(r);
+      this.allRecs.push({ round, r });
+    }
     const done = await m.recordBattle(b);
     if (done !== null) {
       // Capture this fight's records even if submission happens after the next draft.
@@ -179,7 +194,8 @@ export class FlowModel {
 
   readFor(round: number) {
     if (!this.match || (this.pvp && this.ledger.kind !== 'chain')) return null;
-    return deduceRead(weaknessOffers(this.match.pools, round), this.hints.values(), round);
+    const history = [...this.hints.values()].filter(row => !this.offline || row.round > 1);
+    return deduceRead(weaknessOffers(this.match.pools, round), history, round);
   }
 
   private newRow(round: number, recs: KillRecord[]): HintRow {
@@ -192,15 +208,16 @@ export class FlowModel {
     const row = this.hints.get(round);
     const myV = this.picks.get(round < 4 ? 1 : 4);
     const myM = this.picks.get(round < 5 ? 2 : 5);
-    const vm = myV ? patternMask(CARD_BY_ID[myV]) : 0;
     const mm = myM ? patternMask(CARD_BY_ID[myM]) : 0;
     const recs = row?.recs ?? [];
-    const vuln = myV ? recs.filter((r) => !r.selfOut && r.killer === 1 && r.victim === 0 && (r.mask & vm) !== 0).length : null;
+    const cards = new Map([...this.planned, ...this.picks]);
+    const vuln = myV ? cardCues(cards, this.allRecs.filter(entry => entry.round < round), round, recs, this.offline)
+      .filter(cue => cue.points < 0).length : null;
     const mine = (rec: KillRecord) => !rec.selfOut && rec.killer === 0 && rec.victim === 1 && (rec.mask & mm) !== 0;
-    const mission = myM && round >= 2 ? recs.filter(mine).length : null;
+    const mission = myM && (round >= 2 || this.offline) ? recs.filter(mine).length : null;
     const complete = this.picks.has(2) && (round < 5 || this.picks.has(5));
     const total = !complete ? null : Math.min(SCORING.missionCap, this.allRecs.filter(({ round: r, r: rec }) => {
-      if (r < 2 || r > round || rec.selfOut || rec.killer !== 0 || rec.victim !== 1) return false;
+      if ((!this.offline && r < 2) || r > round || rec.selfOut || rec.killer !== 0 || rec.victim !== 1) return false;
       const id = this.picks.get(r < 5 ? 2 : 5)!;
       return (rec.mask & patternMask(CARD_BY_ID[id])) !== 0;
     }).length);
@@ -255,8 +272,12 @@ export class FlowModel {
         if (row) { row.state = 'unavailable'; this.emit({ t: 'hint', round: e.round, late: !this.visibleHints.has(e.round) }); }
         break;
       }
-      case 'breakdown.ready': this.settleLines = e.lines; this.breakdownUnavailable = !e.lines; break;
-      case 'breakdown.private': this.personalScore = e.mine; this.breakdownUnavailable = false; break;
+      case 'breakdown.ready': this.settleLines = e.lines && !this.offline ? netScore(e.lines) : e.lines; this.breakdownUnavailable = !e.lines; break;
+      case 'breakdown.private':
+        this.rawScore = e.mine;
+        this.personalScore = ownerScore(e.mine, this.picks.get(6));
+        this.breakdownUnavailable = !this.personalScore;
+        break;
       case 'breakdown.unavailable': this.breakdownUnavailable = !this.settleLines && !this.personalScore; break;
       case 'settled': this.settlementHash = e.hash; this.outcome = e.winner; this.draw = !!e.draw; this.verified = !simulated; break;
       default: break;
@@ -266,13 +287,18 @@ export class FlowModel {
 
   private onCard(e: Extract<ChainEvent, { t: 'card.ready' }>): void {
     this.picks.set(e.round, e.card);
+    // The owner's score may arrive before the last card decryption.
+    if (e.round === 6 && this.rawScore) {
+      this.personalScore = ownerScore(this.rawScore, e.card);
+      this.breakdownUnavailable = !this.personalScore;
+    }
     const expected = this.requested.get(e.round);
     if (expected && expected !== e.card) this.reassigned.add(e.round);
     if (this.activeDraft.get(e.kind) !== e.round) return;
     this.slots[e.kind] = { state: 'known', card: e.card, note: '', since: nowS() };
     this.emit({ t: 'slot', kind: e.kind });
     const c = CARD_BY_ID[e.card];
-    this.banner('private', true, this.reassigned.has(e.round) ? 'PICK REPLACED' : this.ledger.kind === 'chain' ? 'PRIVATE · DECRYPTED' : 'PRIVATE · PRACTICE',
+    this.banner('private', true, this.reassigned.has(e.round) ? 'PICK REPLACED' : this.ledger.kind === 'chain' ? 'FHE · DECRYPTED' : this.pvp ? 'PRIVATE · ROOM' : 'PRIVATE · PRACTICE',
       `${cardLabel(c)} · ${cardRule(revealRule(c, this.offline), this.ledger.kind)}`);
   }
 

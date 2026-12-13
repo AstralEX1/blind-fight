@@ -302,7 +302,7 @@ export class NetSession {
       }
       case 'locked': this.hooks.locked?.(m.round, m.seats); break;
       case 'drafted': {
-        // Rounds 4/5 have two independent acknowledgements. Never let a duplicated private reply
+        // Rounds 4–6 have two independent acknowledgements. Never let a duplicated private reply
         // resolve the UI's pending public choice, even if the return commitment was lost.
         const id = m.round + (m.picks === null ? ':secret' : ':public');
         if (this.drafted.has(id)) {

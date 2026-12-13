@@ -18,7 +18,7 @@ assert.equal(practiceBotSeed(91,1,1),practiceBotSeed(91,1,1));
 assert.notEqual(practiceBotSeed(91,1,1),practiceBotSeed(92,1,1),'A new match needs a new opening.');
 assert.notEqual(practiceBotSeed(91,1,1),practiceBotSeed(91,2,1));
 assert.notEqual(practiceBotSeed(91,1,1),practiceBotSeed(91,1,0));
-// Confirm actual round 3 and 5 hands can produce each illustrated build,
+// Confirm actual round 4 and 6 hands can produce each illustrated build,
 // including the final mission. Never force a card into an otherwise invalid deal.
 for (const kit of STARTERS) {
   assert.equal(BUILD_IDEAS[kit].length,2);
@@ -30,16 +30,16 @@ for (const kit of STARTERS) {
       if (!offerPowers(seed,kit).includes(first) || !offerPowers(seed,kit,first).includes(last)) continue;
       const m=await create(seed);
       m.chooseStarter(kit);
-      for(let round=1;round<=5;round++) {
+      for(let round=1;round<=6;round++) {
         while(m.phase==='draft') {
-          const target=m.category==='upgrade' ? (round===3 ? first : last)
+          const target=m.category==='upgrade' ? (round===4 ? first : last)
             : round===5 && m.category==='mission' ? idea.mission : null;
           const slot=target ? m.shown().indexOf(target) : 0;
           if (slot<0) break;
           await m.draft([slot,undefined]);
         }
         if (m.phase==='draft') break;
-        if (round===5) {
+        if (round===6) {
           assert.deepEqual(m.upgrades[0],idea.powers);
           found=true;
           break;
@@ -63,7 +63,7 @@ assert.deepEqual(probe.pools, before);
 assert.throws(() => probe.chooseStarter('fists'));
 assert.deepEqual(probe.starters, ['sniper',botStarter(4)]);
 assert.equal(probe.statsOf(0).starter,'sniper');
-assert.equal(probe.category,'vulnerability');
+assert.equal(probe.category,'mission');
 const order: string[] = [];
 let seen: string[]=[];
 for (let i=0;i<6;i++) {
@@ -85,9 +85,9 @@ for (let i=0;i<6;i++) {
   for(let b=0;b<2;b++) await probe.recordBattle({records:[],points:[1,0]});
 }
 assert.equal(probe.statsOf(0).starter,'sniper');
-assert.equal(probe.events.filter(e=>e.t==='draft').length,8);
+assert.equal(probe.events.filter(e=>e.t==='draft').length,9);
 assert.equal(probe.events.filter(e=>e.t==='draft'&&e.category==='upgrade').length,2);
-assert.equal(order.join(','),'vulnerability,mission,upgrade,vulnerability,curse,mission,upgrade,intrigue');
+assert.equal(order.join(','),'mission,vulnerability,vulnerability,vulnerability,upgrade,mission,curse,intrigue,upgrade');
 assert.equal((await probe.settle()).winner,0);
 console.log('PASS practice-only starter, full match, tank/sniper hybrid and D5 isolation');
 

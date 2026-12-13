@@ -17,7 +17,8 @@ describe('Game → SDK → BlindFight v5 (FHEVM mock only)', function () {
     if (!fhevm.isMock || network.name !== 'hardhat') this.skip();
     if (!existsSync(manifest) && !process.env.GAME_ROOT) this.skip();
     const load = createRequire(manifest)('tsx/cjs/api').require;
-    const { Match } = load('./src/sim/match.ts', manifest);
+    const { Match, PRIVATE_BUILD, pickRound } = load('./src/sim/match.ts', manifest);
+    const { netScore, ownerScore } = load('./src/flow/score-note.ts', manifest);
     const { ChainLedger } = load('./src/chain/chain-ledger.ts', manifest);
     const { BlindFightClient } = load('./src/chain/sdk/sdk.ts', manifest);
     const [signer] = await ethers.getSigners();
@@ -39,14 +40,15 @@ describe('Game → SDK → BlindFight v5 (FHEVM mock only)', function () {
     const errors: string[] = [], picks: { round: number; card: string }[] = [];
     const txEvents: string[] = [];
     let verified = false, lines: number[] | undefined;
+    let raw: { total: number[]; hitsOn: number[]; vuln: number[]; bonus: number[]; mission: number[]; roundPts: number[] } | undefined;
     let stop!: (e: Error) => void;
     const failed = new Promise<never>((_, reject) => { stop = reject; });
-    ledger.on((e: { t: string; round: number; card: string; error: string; lines?: { total: number[] } }) => {
+    ledger.on((e: { t: string; round: number; card: string; error: string; lines?: typeof raw }) => {
       if (e.t === 'chain.fail') stop(new Error(e.error));
       if (e.t.endsWith('.retry') || e.t === 'hint.unavailable') errors.push(e.t);
       if (e.t === 'card.ready') picks.push({ round: e.round, card: e.card });
       if (e.t === 'settled') verified = true;
-      if (e.t === 'breakdown.ready') lines = e.lines?.total;
+      if (e.t === 'breakdown.ready') { raw = e.lines; lines = e.lines?.total; }
       if (e.t === 'pick.sent' || e.t === 'pick.mined') txEvents.push(`${e.t}:${e.round}`);
     });
     const play = async () => {
@@ -56,20 +58,28 @@ describe('Game → SDK → BlindFight v5 (FHEVM mock only)', function () {
       const match = await pending;
       const wanted: typeof picks = [];
       const order: string[] = [];
+      const plan = new Map<number, string>();
       for (let r = 1; r <= 6; ++r) {
+        for (const [key, kind] of PRIVATE_BUILD) {
+          if (pickRound(key, false) !== r) continue;
+          const ids = match.privateHand(key, kind);
+          plan.set(key, ids[(key + 1) % ids.length]);
+        }
         while (match.phase === 'draft') {
           const category = match.category, ids = match.shown();
-          const slot = (r + 1) % ids.length;
+          const slot = category === 'upgrade' || category === 'curse' ? (r + 1) % ids.length : ids.indexOf(plan.get(match.secretSlot));
+          expect(slot).to.be.at.least(0);
           order.push(category);
-          if (category !== 'upgrade' && category !== 'curse') wanted.push({ round: r, card: ids[slot] });
+          if (r !== 3 && category !== 'upgrade' && category !== 'curse') wanted.push({ round: r, card: ids[slot] });
           await match.draft([slot, undefined]);
         }
         expect(match.round).to.equal(r);
         expect(match.phase).to.equal('fight');
         const killer = r % 2;
-        for (let i = 0; i < 2; ++i) await match.recordBattle({ records: [{ tick: i + 1, killer, victim: 1 - killer, selfOut: false, mask: 1 << r, cause: 'shot' }], points: [1 - killer, killer] });
+        for (let i = 0; i < 2; ++i) await match.recordBattle({ records: [{ tick: i + 1, killer, victim: 1 - killer, selfOut: false, mask: 0x03ff, cause: 'shot' }], points: [1 - killer, killer] });
       }
-      expect(order.join()).to.equal('vulnerability,mission,upgrade,vulnerability,curse,mission,upgrade,intrigue');
+      expect([...plan.keys()]).to.deep.equal([2, 1, 6, 4, 5]);
+      expect(order.join()).to.equal('vulnerability,mission,vulnerability,vulnerability,upgrade,mission,curse,intrigue,upgrade');
       const result = await match.settle();
       expect(verified).to.equal(true);
       await client.whenIdle();
@@ -78,6 +88,17 @@ describe('Game → SDK → BlindFight v5 (FHEVM mock only)', function () {
       expect(Number(v.reportsDone)).to.equal(6);
       if (Number(v.outcome) !== 0) expect(result.winner).to.equal(Number(v.outcome) - 1);
       expect(lines).to.have.length(2);
+      expect(raw).to.exist;
+      const score = netScore(raw);
+      expect(score.total[0] - score.total[1]).to.equal(raw!.total[0] - raw!.total[1]);
+      for (const p of [0, 1]) {
+        expect(score.vuln[p]).to.be.lessThan(0);
+        expect(score.total[p]).to.equal(score.roundPts[p] + score.vuln[p] + score.mission[p] + score.bonus[p]);
+      }
+      const mine = ownerScore({ total:raw!.total[0], paidHitsOn:raw!.hitsOn[0], vulnPts:raw!.vuln[0],
+        missionPts:raw!.mission[0], bonus:raw!.bonus[0] }, plan.get(6));
+      expect(mine.total).to.equal(score.total[0]);
+      expect(mine.vulnPts).to.equal(score.vuln[0]);
       expect(picks.sort((a, b) => a.round - b.round)).to.deep.equal(wanted);
       expect(txEvents).to.deep.equal([1, 2, 4, 5, 6].flatMap(r => [`pick.sent:${r}`, `pick.mined:${r}`]));
       expect(errors).to.deep.equal([]);

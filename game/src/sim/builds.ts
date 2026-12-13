@@ -15,6 +15,7 @@ interface Effect {
   add?: Change;
   mul?: Change;
   refill?: true;
+  drill?: true;
 }
 interface Power extends Effect {family: Family}
 
@@ -35,6 +36,9 @@ export const POWER: Readonly<Record<string, Power>> = {
   upg_overcharge: {family:'Tempo', badge:'1.5s decoy', rule:'Block to refill ammo and leave a one-hit decoy.', refill:true,add:{decoyTime:1.5}},
   upg_big_mag: {family:'Tempo', badge:'+2 ammo', rule:'Carry extra rounds and gain 5 max HP.', add:{ammo:2,maxHp:5}},
   upg_quick_reload: {family:'Tempo', badge:'−35% reload', rule:'Reload sooner. Block cooldown drops by 20%.',mul:{reloadMul:.65,blockCdMul:.8}},
+  upg_double_shot: {family:'Aim', badge:'+1 shot', rule:'Fire a tight pair at 70% damage each. Melee +8%.',add:{extraShots:1,spreadDeg:5},mul:{damageMul:.7,meleeDmgMul:1.08/.7}},
+  upg_grow: {family:'Impact', badge:'×2 growth', rule:'Bullets grow in size and damage. Gain 6 max HP.',add:{growRate:1,growCap:1,maxHp:6}},
+  upg_drill: {family:'Tempo', badge:'Wall piercing', rule:'Bullets pass through walls. Move 6% faster.',drill:true,mul:{speedMul:1.06}},
   upg_buckshot: {family:'Tempo', badge:'+2 shots', rule:'Fire a fan at 55% damage per shot. Melee +12%.', add:{extraShots:2,spreadDeg:28},mul:{damageMul:.55,meleeDmgMul:1.12/.55}},
 
   upg_ricochet: {family:'Aim', badge:'+2 bounces', rule:'Shots bounce off walls. Move 8% faster.',add:{bounces:2},mul:{speedMul:1.08}},
@@ -61,15 +65,16 @@ export const DEBUFF: Readonly<Record<string, Effect>> = {
   cur_featherweight: {badge:'+45% push', rule:'Your hits launch your rival farther.',mul:{knockTakenMul:1.45}},
 };
 
-export function practiceStats(kit: StarterId, ids: readonly string[]): Stats {
+export function practiceStats(kit: StarterId | undefined, ids: readonly string[]): Stats {
   const stats = baseStats();
-  stats.starter = kit;
+  if (kit) stats.starter = kit;
   stats.meleeReachMul = 1;
   for (const id of ids) {
     const e = POWER[id] ?? DEBUFF[id];
     if (!e) throw new Error('Unsupported practice combat card: ' + id);
     for (const key of Object.keys(e.mul ?? {}) as (keyof Change)[]) stats[key] = (stats[key] ?? 1) * e.mul![key]!;
     for (const key of Object.keys(e.add ?? {}) as (keyof Change)[]) stats[key] = (stats[key] ?? 0) + e.add![key]!;
+    if (e.drill) stats.drill = true;
     if (e.refill) stats.onBlockRefill = true;
   }
   stats.maxHp = Math.round(stats.maxHp);

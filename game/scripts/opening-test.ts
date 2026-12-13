@@ -47,8 +47,8 @@ try {
     });
     await page.locator('#btn-play').click();
     await page.locator('body[data-saw-controls]').waitFor();
-    await page.locator('.bf-kit[data-kit="pistol"]').click();
-    await page.locator('.bf-kit-lock').click();
+    await page.locator('.bf-draft[data-category="mission"]').waitFor();
+    assert.equal(await page.locator('.bf-kit').count(),0);
     const row = page.locator('.bf-draft:not(.dealing)');
     await row.waitFor();
     await page.locator('body[data-first-timer]').waitFor({ timeout: 10000 });
@@ -62,7 +62,7 @@ try {
     assert.equal(await row.locator('.lock-stamp').count(), 0, 'selection is reversible until LOCK IN');
     assert.match(await page.locator('.bf-chip').innerText(), /practice/i);
     const bounds = await row.locator('.bf-cards .cv, .bf-lock').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().toJSON()));
-    assert.equal(bounds.length, 4);
+    assert.equal(bounds.length, 5);
     for (const b of bounds) assert.ok(b.width > 0 && b.height > 0 && b.y >= 0 && b.x >= 0 && b.right <= width+1 && b.bottom <= height+1, `${width}: ${JSON.stringify(b)}`);
     // Checking the viewport alone misses text clipped by the draft's scroll container.
     const clipped = await row.locator('.bf-cards .cv-text, .bf-cards .cv-name').evaluateAll(nodes => nodes.flatMap(el => {
@@ -76,7 +76,7 @@ try {
     await row.locator('.bf-lock').click();
     await page.locator('body[data-saw-count]').waitFor();
     const stamp = await page.locator('body').getAttribute('data-stamped');
-    assert.match(stamp ?? '', /practice/i, 'LOCK IN stamps the chosen private card');
+    assert.match(stamp ?? '', /private/i, 'LOCK IN stamps the chosen private card');
     assert.doesNotMatch(stamp ?? '', /sepolia|confirmed|encrypted|verified/i);
     assert.equal(await page.locator('body').getAttribute('data-extra-banner'), null,
       'a fast private read must not cover the scoring rule or repeat the pick above the seal');

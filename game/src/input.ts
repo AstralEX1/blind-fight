@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import type { PlayerInput } from './sim/world';
+import type { Player, PlayerInput } from './sim/world';
 import { inputPointerSource, pointerAimAngle, shouldSuppressTouchPointer } from './sim/aim-assist';
 
 const JUMP = new Set(['KeyW', 'Space', 'ArrowUp']);
@@ -24,8 +24,7 @@ export class LocalInput {
   private dragId: number | null = null;
   private worldPoint?: Phaser.Math.Vector2;
   private mouseShot: { x: number; y: number } | null = null;
-  private touchShot: number | null = null;
-  private touch = { mx: 0, my: 0, ax: 0, ay: 0, aiming: false, jump: false, block: false };
+  private touch = { mx: 0, my: 0, aim: false, jump: false, block: false };
   private readonly cancelPads: (() => void)[] = [];
   readonly isTouch = window.matchMedia('(pointer: coarse)').matches;
   private mouseAim = !this.isTouch;
@@ -129,10 +128,9 @@ export class LocalInput {
   consume(): void {
     if (this.taps.size) this.taps.clear();
     this.mouseShot = null;
-    this.touchShot = null;
   }
 
-  get isTouchAimActive(): boolean { return this.touch.aiming || this.touchShot !== null; }
+  get isTouchAimActive(): boolean { return this.touch.aim || this.taps.has('aim'); }
   private get acceptingInput(): boolean { return this.mode !== 'off' && !document.hidden; }
 
   private jumpHeld(): boolean {
@@ -150,15 +148,14 @@ export class LocalInput {
 
   private down(key: string): boolean { return this.keys.has(key) || this.taps.has(key); }
 
-  read(px: number, py: number, facing: number): PlayerInput {
+  read(px: number, py: number, facing: number, player?: Player, touchAim?: () => number): PlayerInput {
     const t = this.touch;
     // A released thumb keeps its last facing. A phantom mouse at (0, 0) must not pull it up-left.
     let aim = facing;
     let fire = false;
     if (this.isTouchAimActive) {
-      const reach = Math.hypot(t.ax, t.ay);
-      aim = this.touchShot ?? (reach > 0.15 ? Math.atan2(t.ay, t.ax) : facing);
-      fire = this.touchShot !== null || reach > 0.55;
+      aim = touchAim?.() ?? facing;
+      fire = true;
     } else if (this.mouseAim || this.mouseShot || (this.mouseButtons & 1)) {
       const { activePointer, mousePointer } = this.scene.input;
       const source = inputPointerSource(this.isTouch, false, mousePointer !== null);
@@ -179,7 +176,11 @@ export class LocalInput {
       mx = right || left ? Number(right) - Number(left)
         : Number(this.taps.has('KeyD') || this.taps.has('ArrowRight')) - Number(this.taps.has('KeyA') || this.taps.has('ArrowLeft'));
     }
-    const jumpPressed = this.jumpPending();
+    // A held stick retriggers on landing, at the apex or when the wall restores a jump.
+    // Emit ordinary press edges so prediction, replays and rooms use the same jump rules.
+    const repeat = t.my < -0.6 && player && (player.grounded || (player.wallDir !== 0
+      ? player.wallRestoreT <= 0 : player.jumpsLeft > 0 && player.vy >= 0));
+    const jumpPressed = this.jumpPending() || !!repeat;
     const jumpHeld = jumpPressed || this.jumpHeld();
     const crouch = this.down('KeyS') || this.down('ArrowDown') || t.my > 0.6 || this.taps.has('drop');
     const block = this.down('ShiftLeft') || this.down('ShiftRight') || this.down('KeyF') || this.down('KeyE')
@@ -191,6 +192,14 @@ export class LocalInput {
     const root = document.getElementById('touch')!;
     const opts = { signal: this.events.signal };
     document.body.classList.add('touch');
+    // Fullscreen needs a direct gesture. Embedded browsers can decline it,
+    // in which case the arena still covers the visible viewport.
+    document.addEventListener('click', e => {
+      if (!e.isTrusted || !document.fullscreenEnabled || document.fullscreenElement) return;
+      if (e.target instanceof Element && e.target.closest('#btn-play, #btn-ranked, #btn-lobby-ready')) {
+        void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      }
+    }, { ...opts, capture: true });
     // Each pad has its own owner. Lifting another finger or sliding past the edge does not release it.
     const pad = (sel: string, press: (e: PointerEvent) => void, release: (cancel: boolean) => void, move?: (e: PointerEvent) => void) => {
       const el = root.querySelector<HTMLElement>(sel)!;
@@ -219,42 +228,28 @@ export class LocalInput {
       el.addEventListener('lostpointercapture', cancel, opts);
     };
     const t = this.touch;
-    const stick = (sel: string, aiming: boolean) => {
-      const el = root.querySelector<HTMLElement>(sel)!;
-      const knob = el.querySelector<HTMLElement>('.knob')!;
-      const move = (e: PointerEvent) => {
-        const r = el.getBoundingClientRect();
-        let x = 2 * (e.clientX - r.left) / r.width - 1;
-        let y = 2 * (e.clientY - r.top) / r.height - 1;
-        const l = Math.hypot(x, y);
-        if (l > 1) { x /= l; y /= l; }
-        const travel = r.width * 0.26;
-        knob.style.transform = `translate(${x * travel}px, ${y * travel}px)`;
-        if (aiming) {
-          this.mouseAim = false;
-          if (l > 0.55 && Math.hypot(t.ax, t.ay) <= 0.55) this.touchShot = Math.atan2(y, x);
-          t.ax = x; t.ay = y; t.aiming = true;
-        } else {
-          if (y < -0.6 && t.my >= -0.6) this.queueJump('stickJump');
-          if (y > 0.6 && t.my <= 0.6) this.taps.add('drop');
-          t.mx = x; t.my = y;
-        }
-      };
-      pad(sel, move, (cancel) => {
-        knob.style.transform = '';
-        if (aiming) {
-          t.ax = t.ay = 0; t.aiming = false;
-          if (cancel) this.touchShot = null;
-        } else {
-          t.mx = t.my = 0;
-          if (cancel) { this.taps.delete('stickJump'); this.taps.delete('drop'); }
-        }
-      }, move);
+    const el = root.querySelector<HTMLElement>('#stick-move')!;
+    const knob = el.querySelector<HTMLElement>('.knob')!;
+    const move = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      let x = 2 * (e.clientX - r.left) / r.width - 1;
+      let y = 2 * (e.clientY - r.top) / r.height - 1;
+      const length = Math.hypot(x, y);
+      if (length > 1) { x /= length; y /= length; }
+      const travel = r.width * 0.26;
+      knob.style.transform = `translate(${x * travel}px, ${y * travel}px)`;
+      if (y < -0.6 && t.my >= -0.6) this.queueJump('stickJump');
+      if (y > 0.6 && t.my <= 0.6) this.taps.add('drop');
+      t.mx = x; t.my = y;
     };
-    stick('#stick-move', false);
-    stick('#stick-aim', true);
-    for (const key of ['jump', 'block'] as const) {
+    pad('#stick-move', move, (cancel) => {
+      knob.style.transform = '';
+      t.mx = t.my = 0;
+      if (cancel) { this.taps.delete('stickJump'); this.taps.delete('drop'); }
+    }, move);
+    for (const key of ['jump', 'block', 'aim'] as const) {
       pad('#btn-' + key, () => {
+        if (key === 'aim') this.mouseAim = false;
         if (key === 'jump') this.queueJump(key);
         else this.taps.add(key);
         t[key] = true;

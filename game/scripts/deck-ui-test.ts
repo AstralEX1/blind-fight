@@ -50,22 +50,21 @@ try {
   await page.locator('.bf-shuffle').waitFor();
   await page.evaluate(()=>document.fonts.ready);
   await shot(page,'shuffle');
-  await page.locator('.bf-kit[data-kit="sniper"]').click();
-  await page.locator('.bf-kit-lock').click();
-  const schedule=['vulnerability','mission','upgrade','vulnerability','curse','mission','upgrade','intrigue'];
+  assert.equal(await page.locator('.bf-kit').count(),0);
+  const schedule=['mission','vulnerability','intrigue','vulnerability','mission','upgrade','curse','upgrade'];
   for (const [i,kind] of schedule.entries()) {
     const row=page.locator('.bf-draft:not(.dealing)');
     await row.locator('.bf-cards .cv-' + kind + ':enabled').first().waitFor({timeout:12000});
     await page.waitForFunction(()=>Number(document.querySelector('.bf-timer b')?.textContent)>1);
     const build=row.locator('.bf-build-path');
     assert.equal(await build.locator('[data-pick]').count(),8);
-    assert.equal(await build.locator('.bf-build-label b').textContent(),(i+1)+' / 9');
-    assert.match((await build.locator('[aria-current="step"]').getAttribute('aria-label'))!,new RegExp('^Pick '+(i+2)+','));
+    assert.equal(await build.locator('.bf-build-label b').textContent(),i+' / 8');
+    assert.match((await build.locator('[aria-current="step"]').getAttribute('aria-label'))!,new RegExp('^Pick '+(i+1)+','));
     assert.equal(await build.locator('[aria-current="step"]').getAttribute('data-pick'),String(i));
     assert.equal(await build.locator('.held').count(),i);
     if (i === 0) {
       const third = row.locator('.bf-cards .cv').nth(2);
-      assert.equal(await row.locator('.bf-deal-sheet').count(), 3);
+      assert.equal(await row.locator('.bf-deal-sheet').count(), 4);
       const bounds = (await third.boundingBox())!;
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
       await page.mouse.down();
@@ -92,7 +91,7 @@ try {
     assert.equal(await row.locator('.bf-cards .cv.is-picked').getAttribute('data-hotkey'),'2');
     assert.equal(await build.locator('.current.preview').count(),1);
     const publicPick = kind === 'upgrade' || kind === 'curse';
-    assert.equal(await row.locator('.bf-forecast').count(),publicPick ? 1 : 0);
+    assert.ok(await row.locator('.bf-forecast').isVisible());
     if(publicPick){
       assert.equal(await row.locator('.bf-forecast b').textContent(),kind === 'upgrade' ? 'You' : 'Rival');
       assert.match(await row.locator('.bf-forecast strong').textContent() ?? '',/^→ .+/);
@@ -129,8 +128,16 @@ try {
     await page.setViewportSize({width:1366,height:768});
     if(i%2) await page.keyboard.press('Enter');
     else await row.locator('.bf-lock').click();
+    if (kind==='upgrade' || kind==='curse') {
+      const mine=row.locator('.cv.my-pick'), bot=row.locator('.cv.bot-pick');
+      await bot.waitFor();
+      assert.equal(await bot.getAttribute('data-rival'),'BOT');
+      await page.waitForTimeout(1050);
+      assert.ok(await mine.isVisible() && await bot.isVisible(),'both public choices stay visible');
+      await shot(page,'both-'+i);
+    }
     await row.locator('.bf-build-path .landed').waitFor({timeout:2400});
-    assert.equal(await build.locator('.bf-build-label b').textContent(),(i+2)+' / 9');
+    assert.equal(await build.locator('.bf-build-label b').textContent(),(i+1)+' / 8');
     if(i===0) await shot(page, 'landed');
     console.log('pick', i+1,kind,'verified');
   }
@@ -160,7 +167,7 @@ try {
   assert.match(await page.locator('#bf-verify').innerText(),/not on chain/i);
   assert.equal(await page.locator('#bf-result-practice').isVisible(),false,'One local scoring notice is enough.');
   const cues=await page.evaluate(()=> (window as any).cues as string[]);
-  assert.equal(cues.filter(c=>c==='card_pick').length,9,'Starter plus eight round choices');
+  assert.equal(cues.filter(c=>c==='card_pick').length,8,'Five private and three public choices');
   assert.equal(cues.filter(c=>c==='card_land').length,8);
   assert.deepEqual(errors,[]);
   console.log('PASS 8 choices, 6 layouts, deck inspection, landing cues, local verdict');

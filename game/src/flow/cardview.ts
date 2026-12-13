@@ -58,7 +58,7 @@ const CLASSIC_BADGE: Record<string,string> = {
   upg_double_jump:'+1 air jump', upg_ricochet:'+2 bounces', upg_leech:'33% healing',
   upg_shockwave:'5 tiles', upg_blink:'Up to 6 tiles', upg_quick_shield:'−50% block wait',
   upg_overcharge:'1.5s decoy', upg_mirror:'×2 reflection', upg_railgun:'+80% shot speed',
-  upg_buckshot:'+2 shots', upg_boom:'30 blast damage', upg_homing:'Homing',
+  upg_buckshot:'+2 shots', upg_double_shot:'+1 shot', upg_boom:'30 blast damage', upg_homing:'Homing',
   upg_phoenix:'+1 life', upg_huge:'+20% max HP', upg_haymaker:'+50% melee',
   upg_knockout:'×2.5 push', upg_big_shot:'+30% damage', upg_freeze:'−50% speed',
   upg_burn:'10 burn / s', upg_sprinter:'+25% speed', upg_big_mag:'+2 ammo',
@@ -70,7 +70,7 @@ const CLASSIC_BADGE: Record<string,string> = {
 
 interface Award { num:string; unit?:string }
 function sticker(c: { id:string; category:CardCategory }, offline:boolean, badge?:string): Award | null {
-  if (c.category === 'vulnerability') return {num:(offline ? '−' : '+') + SCORING.vulnHit, unit:offline ? 'pts' : 'rival pts'};
+  if (c.category === 'vulnerability') return {num:'−' + SCORING.vulnHit, unit:'pts'};
   if (c.category === 'mission') return {num:'+' + SCORING.missionKill, unit:'pts'};
   if (c.category === 'intrigue') {
     if (c.id === 'int_bounty') return offline ? {num:'−' + SCORING.bountyBonus,unit:'rival pts'}
@@ -131,7 +131,7 @@ export interface CardViewOpts {
   kit?: StarterId;
   /** Show the sealed back. */
   sealed?: boolean;
-  /** Key shown on the card (1-4). */
+  /** Key shown on the card (1–5). */
   hotkey?: number;
   /** Compact size for HUD / settlement use. */
   mini?: boolean;
@@ -162,7 +162,7 @@ export class CardView {
     el.innerHTML = `
       <span class="cv-flip">
         <span class="cv-face cv-front"></span>
-        <span class="cv-face cv-back"><span class="cv-seal">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">${opts.ledgerKind === 'chain' ? 'PRIVATE CARD' : 'PRACTICE CARD'}</span></span>
+        <span class="cv-face cv-back"><span class="cv-seal">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">PRIVATE CARD</span></span>
         <span class="cv-x" aria-hidden="true">✕</span>
       </span>
       <span class="cv-cap"></span>`;

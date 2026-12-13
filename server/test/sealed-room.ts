@@ -159,9 +159,13 @@ async function playRound(room: Room, round: number, watch: ReturnType<typeof obs
     assert.equal(draft.round, round);
     const pub = draft.category === 'upgrade' || draft.category === 'curse';
     if (room.sealed && pub) {
-      const slots = draft.category === 'curse' ? offers.curse : round === 3 ? offers.upgrade3 : offers.upgrade5;
+      const slots = draft.category === 'curse' ? offers.curse : round === 4 ? offers.upgrade3 : offers.upgrade5;
       const ids = draft.category === 'curse' ? CARDS.ids.curse : CARDS.ids.upgrade;
-      assert.deepEqual(draft.shown, slots.map(i => ids[i]));
+      assert.deepEqual(draft.shown.slice(0,slots.length), slots.map(i => ids[i]));
+      if (draft.category === 'upgrade') {
+        assert.equal(draft.shown.length,5);
+        assert.ok(['upg_grow','upg_double_shot','upg_drill'].includes(draft.shown[4]));
+      } else assert.equal(draft.shown.length,slots.length);
     }
     if (room.sealed && !pub) {
       assert.deepEqual(draft.shown, Array(draft.category === 'vulnerability' ? 3 : 4).fill(''));
@@ -208,9 +212,9 @@ test('sealed rounds use D5 public cards and relay verified signatures without lo
     for (const s of seats) sign(s, n, signature(keys[s], r));
     assert.ok(r.sigs.every(Boolean));
     assert.ok(observers.every(o => o.signed.at(-1) === n));
-    if (n === 3) assert.deepEqual(room.match?.upgrades.map(x => x[0]), publicDeals(seed).upgrade3.slice(0, 2).map(i => CARDS.ids.upgrade[i]));
-    if (n === 4) assert.deepEqual(room.match?.curse, publicDeals(seed).curse.slice(0, 2).reverse().map(i => CARDS.ids.curse[i]));
-    if (n === 5) assert.deepEqual(room.match?.upgrades.map(x => x[1]), publicDeals(seed).upgrade5.slice(0, 2).map(i => CARDS.ids.upgrade[i]));
+    if (n === 4) assert.deepEqual(room.match?.upgrades.map(x => x[0]), publicDeals(seed).upgrade3.slice(0, 2).map(i => CARDS.ids.upgrade[i]));
+    if (n === 5) assert.deepEqual(room.match?.curse, publicDeals(seed).curse.slice(0, 2).reverse().map(i => CARDS.ids.curse[i]));
+    if (n === 6) assert.deepEqual(room.match?.upgrades.map(x => x[1]), publicDeals(seed).upgrade5.slice(0, 2).map(i => CARDS.ids.upgrade[i]));
   }
   for (const s of seats) {
     room.onMessage(s, { t: 'reveal', picks: {}, salt: 'test' });

@@ -64,18 +64,18 @@ export function equipStarter(p: Player): void {
   p.weapon = id === 'fists' ? null : id;
   p.ammo = p.weapon ? magazine(p.weapon, p.stats) : 0;
   p.reloadT = p.spinT = 0;
-  p.pickupFire = false;
 }
 
 /** Eligibility is shared with the bot. A loan can't hide a bolt or erase a kit charge. */
 export function canCollect(p: Player, item: GunItem): boolean {
+  if (item.kind === 'health') return p.hp < p.stats.maxHp && p.invulnT <= 0;
   if (item.kind === 'boost') return !!p.stats.starter && !p.boosted;
   if (p.stats.starter) return !!p.usingStarter && !((item.waitForExit ?? 0) & (1 << p.id));
   return !p.weapon || (p.weapon === 'pistol' && item.kind !== 'pistol');
 }
 
-const early: readonly WeaponId[] = ['pistol', 'sword', 'uzi', 'shotgun', 'mitt', 'loop', 'hopstar', 'arcLance'];
-const late: readonly WeaponId[] = ['sniper', 'minigun', 'rocket', 'grenade', 'arcLance', 'shotgun'];
+const early: readonly WeaponId[] = ['pistol', 'sword', 'uzi', 'shotgun', 'chainsaw', 'swordShield', 'hammer', 'spear'];
+const late: readonly WeaponId[] = ['sniper', 'minigun', 'rocket', 'grenade', 'spear', 'shotgun'];
 
 /** On roofed arenas a sky drop may land on a sealed roof. The one-jump nav
  * graph also misses double-jump crossings. Prefer a central open landing in
@@ -111,7 +111,7 @@ export function chargeDue(w: World, first: WeaponId): boolean {
     && w.players.some(p => p.stats.starter && !p.boosted) && !w.guns.some(g => g.kind === 'boost');
 }
 
-/** A contested charge, then a normal item. Featured stages show their toy first.
+/** A contested charge, then a normal item. Featured stages show their featured weapon first.
  * In longer battles a second charge can help the other fighter catch up. */
 export function practiceDrop(w: World, first: WeaponId, random: () => number): GunItem['kind'] {
   const n = w.nextGunId;

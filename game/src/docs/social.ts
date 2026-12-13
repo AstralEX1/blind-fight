@@ -1,7 +1,7 @@
 import { DRAW_SIZE, quote, STAKES, STARTING_POINTS } from '../economy/types';
 import { RULES, TIERS as RANKS } from '../league/types';
 import { TIERS } from '../loot/catalog';
-import { EXTRA, PROTECTED, RULES as LOOT, tierChance } from '../loot/rewards';
+import { PROTECTED, RULES as LOOT, tierChance } from '../loot/rewards';
 
 // Keep the numbers on the guide and the choices in the lobby in sync.
 function stakes(): string {
@@ -17,7 +17,7 @@ function drops(): string {
   return TIERS.map(tier => {
     const { clothes, bonus, refund, price } = LOOT[tier];
     return `<dt>${tier[0].toUpperCase() + tier.slice(1)} · ${(100 * tierChance(tier)).toFixed(2)}%</dt>
-      <dd>${clothes} pieces · ${bonus}% chance of a weapon skin.
+      <dd>${clothes} item · ${bonus}% chance of a weapon skin.
       Duplicate <strong class="bf-gain">+${refund} shards</strong> · Unlock <strong class="bf-cost">${price} shards</strong></dd>`;
   }).join('');
 }
@@ -41,10 +41,10 @@ export function socialDocs(): string {
     </details>
     <p>The top ${RULES.clanPrizes} clans earn permanent banners. Select a clan to see its members, global ranks and past banners.</p></section>
     <section id="chests"><h3>Chests &amp; shards</h3>
-    <p>Win or lose, every scored fight gives one chest. A double KO gives one. A tied timeout gives none. The first chest is legendary, with five pieces across all four tiers and a legendary weapon skin.</p>
-    <p>Open chests from Collection, results or practice pause. Duplicates turn into <strong class="bf-gain">shards</strong>. In Customize, preview locked gear and select Get to see the price before unlocking it.</p>
+    <p>Finish the match for one chest plus one per round won, up to five. In a Zama bot match the fifth slot is reserved for a private weakness hit. The first chest is legendary.</p>
+    <p>Open chests from Collection or results. Duplicates turn into <strong class="bf-gain">shards</strong>. In Customize, preview locked gear and select Get to see the price before unlocking it.</p>
     <details><summary>Standard drops &amp; unlock prices</summary>
-      <p>Keep the better of two rolls. One clothing item matches the chest tier, as does any bonus skin. Extra pieces roll ${TIERS.map(t => EXTRA[t] + '% ' + t).join(', ')}.</p>
+      <p>Keep the better of two rolls. One clothing item matches the chest tier, as does any bonus skin. That makes one or two items per chest.</p>
       <dl>${drops()}</dl>
       <p>The first ${PROTECTED} openings favor unowned items when available. Each duplicate pays shards at the item’s own rarity.</p>
     </details>
