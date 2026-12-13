@@ -6,20 +6,16 @@ import { seededRng, type Pools } from './pools';
 import { unpackRecord } from './killfacts';
 
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
-const KINDS: LedgerKind[] = ['vulnerability', 'mission', 'curse', 'intrigue'];
-
 interface Locked { slot?: number }
 
 export class LocalLedger implements SecretLedger {
   private pools!: Pools;
   private rng: () => number;
-  // Rolls dealt at setup, constant work: every seat gets every roll whether or not it is used.
-  private coin: Record<'vulnerability' | 'curse', [number, number]> = { vulnerability: [0, 0], curse: [0, 0] };
-  private reserveDraw: [number, number] = [0, 0];
   private jackpot: [boolean, boolean] = [false, false];
-  private botRoll: Record<LedgerKind, [number, number]> = { vulnerability: [0, 0], mission: [0, 0], curse: [0, 0], intrigue: [0, 0] };
-  private locked: Record<LedgerKind, [Locked, Locked]> = { vulnerability: [{}, {}], mission: [{}, {}], curse: [{}, {}], intrigue: [{}, {}] };
+  private renewed = new Set<LedgerKind>();
+  private locked: Record<LedgerKind, [Locked, Locked]> = { vulnerability: [{}, {}], mission: [{}, {}], intrigue: [{}, {}] };
   private held: Record<Seat, SeatSecrets> = { 0: {}, 1: {} };
+  private resolved = new Set<number>();
   private fights: { round: number; records: number[] }[] = [];
   private hints = new Map<string, FightHint[]>();
   private dealt = false;
@@ -33,19 +29,12 @@ export class LocalLedger implements SecretLedger {
     if (this.dealt) throw new Error('already dealt');
     this.pools = pools;
     this.dealt = true;
-    const bit = () => (this.rng() < 0.5 ? 0 : 1);
-    const u = (n: number) => Math.floor(this.rng() * n);
-    this.coin.vulnerability = [bit(), bit()];
-    this.coin.curse = [bit(), bit()];
-    this.reserveDraw = [u(4), u(4)];
-    this.jackpot = [bit() === 1, bit() === 1];
-    for (const k of KINDS) this.botRoll[k] = [u(4), u(4)];
+    this.jackpot = [this.rng() < .5, this.rng() < .5];
   }
 
   private shown(kind: LedgerKind): number[] {
-    if (kind === 'mission') return this.pools.mission.shown;
-    if (kind === 'curse') return this.pools.curse;
-    if (kind === 'vulnerability') return this.pools.vulnerability;
+    if (kind === 'mission') return this.renewed.has(kind) ? this.pools.mission2 : this.pools.mission.shown;
+    if (kind === 'vulnerability') return this.renewed.has(kind) ? this.pools.vulnerability2 : this.pools.vulnerability;
     return this.pools.intrigue;
   }
   private cardOf(kind: LedgerKind, dealIndex: number): string {
@@ -60,40 +49,20 @@ export class LocalLedger implements SecretLedger {
   }
 
   async lockBot(seat: Seat, kind: LedgerKind): Promise<void> {
-    // Published policy: value 0-2 = slot, 3 = no preference -> slot 0. For a 4-slot pool all four values are slots.
-    const v = this.botRoll[kind][seat];
-    const n = this.shown(kind).length;
-    await this.lock(seat, kind, v < n ? v : 0);
+    await this.lock(seat, kind, Math.floor(this.rng() * this.shown(kind).length));
   }
 
-  async resolve(kind: LedgerKind, _round: number): Promise<DraftReveal> {
+  async resolve(kind: LedgerKind, round: number): Promise<DraftReveal> {
     const [a, b] = this.locked[kind];
     if (a.slot === undefined || b.slot === undefined) throw new Error(`${kind}: both seats must lock first`);
-    const shown = this.shown(kind);
-    if (kind === 'vulnerability' || kind === 'curse') {
-      // Ban 1, random 1 of the 2 left by the seat's coin.
-      const out: string[] = [];
-      for (const seat of [0, 1] as Seat[]) {
-        const left = shown.map((_, i) => i).filter((i) => i !== this.locked[kind][seat].slot);
-        const card = this.cardOf(kind, shown[left[this.coin[kind][seat]]]);
-        out.push(card);
-        if (kind === 'vulnerability') this.held[seat].vulnerability = card;
-      }
-      return kind === 'curse' ? { kind, curse: [out[0], out[1]] } : { kind };
-    }
-    if (a.slot === b.slot) {
-      const burned = { slot: a.slot, card: this.cardOf(kind, shown[a.slot]) };
-      if (kind === 'mission') {
-        // Each seat gets a hidden replacement from the reserve (the two seats may get the same card).
-        for (const seat of [0, 1] as Seat[]) this.held[seat].mission = this.cardOf('mission', this.pools.mission.reserve[this.reserveDraw[seat]]);
-      }
-      return { kind, burned };
-    }
-    for (const seat of [0, 1] as Seat[]) {
-      const card = this.cardOf(kind, shown[this.locked[kind][seat].slot as number]);
-      if (kind === 'mission') this.held[seat].mission = card;
-      else this.held[seat].intrigue = card;
-    }
+    const expected = kind === 'intrigue' ? 6 : kind === 'mission' ? (this.renewed.has(kind) ? 5 : 2) : (this.renewed.has(kind) ? 4 : 1);
+    if (round !== expected || this.resolved.has(round)) throw new Error(`unexpected ${kind} draft in round ${round}`);
+    const offered = this.shown(kind);
+    this.held[0][kind] = this.cardOf(kind, offered[a.slot]);
+    this.held[1][kind] = this.cardOf(kind, offered[b.slot]);
+    this.resolved.add(round);
+    this.renewed.add(kind);
+    this.locked[kind] = [{}, {}];
     return { kind };
   }
 
@@ -140,12 +109,14 @@ export class LocalLedger implements SecretLedger {
     const r6Kills = [0, 0];
     let lastKiller: Seat | null = null;
     for (const f of this.fights) {
-      for (const u of f.records) {
-        const { killer, mask, selfOut } = unpackRecord(u);
+      for (const [i, u] of f.records.entries()) {
+        const { killer, selfOut } = unpackRecord(u);
         if (selfOut) continue;
         const victim = other(killer);
-        if ((this.mask('vulnerability', victim) & mask) !== 0) hitsOn[victim]++;
-        if (f.round >= 2 && (this.mask('mission', killer) & mask) !== 0) {
+        // A later draft must never rescore an earlier fight. Use the answer recorded at report time.
+        const answer = this.hints.get(`${killer}:${f.round}`)?.find((h) => h.kill === i);
+        if (answer?.vulnHit) hitsOn[victim]++;
+        if (answer?.missionPlus) {
           missionKills[killer]++;
           if (f.round === S.rounds) r6Kills[killer]++;
         }

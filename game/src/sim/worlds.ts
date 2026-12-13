@@ -226,6 +226,49 @@ const STATION = fresh('Station', [
   '#######.........',
 ]);
 
+// Open-edge arenas: sparse platforms over the void. Fighters can leave any screen edge and fall out.
+const RIMFALL = { ...fresh('Rimfall', [
+  '................',
+  '................',
+  '................',
+  '................',
+  '.......###......',
+  '................',
+  '...####.........',
+  '................',
+  '........####....',
+  '................',
+  '................',
+  '........########',
+  '..A.............',
+  '..######........',
+  '................',
+  '................',
+  '................',
+  '................',
+]), rules: { fallOut: true } };
+
+const SKYCUT = { ...fresh('Skycut', [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '..........###...',
+  '................',
+  '...####.........',
+  '................',
+  '........########',
+  '................',
+  '..A.............',
+  '..######........',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+]), rules: { fallOut: true } };
+
 // ---------- existing maps adapted to a mechanic ----------
 
 // Rooms: the centre pillar and the centre block are phase blocks.
@@ -275,7 +318,7 @@ const WORLD_DATA: { id: string; name: string; tier: number; theme: ThemeId; line
     id: 'skyfall', name: 'SKYFALL', tier: 3, theme: 'sky',
     line: 'Crates fall from the sky. Shaking blocks drop.',
     rules: {},
-    maps: [MP.HAILSTORM, MP.CRUMBLE, MP.POWDER, MP.COLLAPSE, MP.GLASS_BRIDGE],
+    maps: [MP.HAILSTORM, MP.CRUMBLE, MP.POWDER, MP.COLLAPSE, MP.GLASS_BRIDGE, RIMFALL, SKYCUT],
   },
   {
     id: 'castle', name: 'CASTLE KEEP', tier: 4, theme: 'castle',

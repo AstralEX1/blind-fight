@@ -33,7 +33,6 @@ export interface BattleResult {
 
 export type MatchEvent =
   | { t: 'draft'; round: number; category: DraftCategory; shown: string[] }
-  | { t: 'burn'; round: number; category: DraftCategory; card: string }
   | { t: 'upgrade'; round: number; seat: Seat; card: string }
   | { t: 'curse'; round: number; seat: Seat; card: string }
   | { t: 'battle'; round: number; points: [number, number]; kills: number }
@@ -61,7 +60,8 @@ export type Picks = [number | null | undefined, number | null | undefined];
 
 export class Match {
   readonly seed: number;
-  readonly pools: Pools;
+  /** Public pools: the local shuffle of `seed`, or the pools a chain ledger dealt from its on-chain seeds (IC-1). */
+  pools: Pools;
   readonly events: MatchEvent[] = [];
   /** 1-based round of the draft or fight in progress; ROUNDS + 1 after the last fight. */
   round = 1;
@@ -98,12 +98,18 @@ export class Match {
 
   static async create(o: MatchOptions): Promise<Match> {
     const m = new Match(o);
-    await o.ledger.deal(m.pools);
+    const dealt = await o.ledger.deal(m.pools);
+    if (dealt) m.pools = dealt;
     m.openDraft();
     return m;
   }
 
-  get category(): DraftCategory { return SCHEDULE[this.round - 1]; }
+  private firstPickDone = false;
+  get doubleDraft(): boolean { return this.round === 4 || this.round === 5; }
+  get category(): DraftCategory {
+    if (!this.firstPickDone && this.doubleDraft) return this.round === 4 ? 'vulnerability' : 'mission';
+    return SCHEDULE[this.round - 1];
+  }
 
   /** Public ids of the cards shown in the current draft. */
   shown(): string[] {
@@ -112,7 +118,8 @@ export class Match {
   private shownRows(): CardRow[] {
     const cat = this.category;
     const t = dealTable(cat);
-    const idx = cat === 'mission' ? this.pools.mission.shown
+    const idx = cat === 'vulnerability' && this.round === 4 ? this.pools.vulnerability2
+      : cat === 'mission' ? (this.round === 5 ? this.pools.mission2 : this.pools.mission.shown)
       : cat === 'upgrade' ? this.pools.upgrade[DRAFT.upgrade.rounds.indexOf(this.round)]
       : this.pools[cat];
     return idx.map((i) => t[i]);
@@ -123,7 +130,7 @@ export class Match {
   }
 
   /**
-   * Run the draft of the current round. `picks[seat]` is the slot a human seat chose (a ban for Vulnerability and Curse);
+   * Run the draft of the current round. `picks[seat]` is the slot a human seat chose (one of the shown cards);
    * null skips an Upgrade. Bot seats ignore `picks`. Returns the public reveal (null for an Upgrade).
    */
   async draft(picks: Picks = [undefined, undefined]): Promise<DraftReveal | null> {
@@ -131,22 +138,25 @@ export class Match {
     const cat = this.category;
     const round = this.round;
     let reveal: DraftReveal | null = null;
-    if (cat === 'upgrade') {
+    if (cat === 'upgrade' || cat === 'curse') {
       const shown = this.shown();
       const slot = ([0, 1] as Seat[]).map((s): number | null => {
         if (this.bots[s]) return Math.floor(this.botRng[s]() * shown.length);
         const p = picks[s];
-        if (p === undefined) throw new Error(`seat ${s} has no pick`);
+        if (p === undefined || (p === null && cat === 'curse') || (p !== null && (!Number.isInteger(p) || p < 0 || p >= shown.length))) throw new Error(`seat ${s} has no pick`);
         return p;
       });
-      if (slot[0] !== null && slot[0] === slot[1]) {
-        this.events.push({ t: 'burn', round, category: cat, card: shown[slot[0]] });
+      if (cat === 'curse') {
+        const curse: [string, string] = [shown[slot[1]!], shown[slot[0]!]];
+        this.curse = curse;
+        reveal = { kind: cat, curse };
+        for (const seat of [0, 1] as const) this.events.push({ t: 'curse', round, seat, card: curse[seat] });
       } else {
-        for (const s of [0, 1] as Seat[]) {
-          const k = slot[s];
+        for (const seat of [0, 1] as const) {
+          const k = slot[seat];
           if (k === null) continue;
-          this.upgrades[s].push(shown[k]);
-          this.events.push({ t: 'upgrade', round, seat: s, card: shown[k] });
+          this.upgrades[seat].push(shown[k]);
+          this.events.push({ t: 'upgrade', round, seat, card: shown[k] });
         }
       }
     } else {
@@ -157,16 +167,14 @@ export class Match {
         else {
           const p = picks[s];
           if (p === undefined || p === null) throw new Error(`seat ${s} has no pick`);
-          await this.ledger.lock(s, kind, p);
+          await this.ledger.lock(s, kind, p, round);
         }
       }
       reveal = await this.ledger.resolve(kind, round);
-      if (reveal.burned) this.events.push({ t: 'burn', round, category: cat, card: reveal.burned.card });
-      if (reveal.curse) {
-        for (const s of [0, 1] as Seat[]) {
-          this.curse[s] = reveal.curse[s];
-          this.events.push({ t: 'curse', round, seat: s, card: reveal.curse[s] });
-        }
+      if (this.doubleDraft && !this.firstPickDone) {
+        this.firstPickDone = true;
+        this.openDraft();
+        return reveal;
       }
     }
     this.phase = 'fight';
@@ -198,6 +206,11 @@ export class Match {
       this.roundRecords.push(r);
       this.killLog.push({ round: this.round, record: r });
     }
+    // Both peers see the same record order, but each sees themselves as seat 0.
+    // In a double KO, use that order before falling back to the points-only rule.
+    if (this.firstScorer === null && b.points[0] && b.points[1] && b.records.length) {
+      this.firstScorer = b.records[0].killer;
+    }
     for (const s of [0, 1] as Seat[]) {
       this.battlePts[s] += b.points[s];
       if (b.points[s] > 0 && this.firstScorer === null) this.firstScorer = s;
@@ -214,7 +227,7 @@ export class Match {
   private async endRound(winner: Seat): Promise<void> {
     const round = this.round;
     const packed = this.roundRecords.map(packRecord);
-    await this.ledger.reportFight(round, packed);
+    await this.ledger.reportFight(round, packed, winner);
     for (const s of this.view) {
       for (const h of await this.ledger.hintsOf(s, round)) {
         this.events.push({ t: 'hint', round, seat: s, hint: { ...h, mask: this.roundRecords[h.kill].mask } });
@@ -228,6 +241,7 @@ export class Match {
     this.roundRecords = [];
     if (round >= ROUNDS) { this.round = ROUNDS + 1; this.phase = 'settle'; return; }
     this.round++;
+    this.firstPickDone = false;
     this.openDraft();
   }
 

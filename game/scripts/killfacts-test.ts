@@ -240,12 +240,12 @@ const blockRecord = (n: number): KillRecord => {
 };
 fact('BLOCK', () => blockRecord(190), () => blockRecord(230), 'kill inside 3 s yes, outside no');
 // 9 FLAWLESS
-fact('FLAWLESS', () => { const w = duel(); w.players[0].hp = 65; return one(lethal(w, 0)); }, () => { const w = duel(); w.players[0].hp = 64; return one(lethal(w, 0)); }, '35 HP lost yes, 36 no');
+fact('FLAWLESS', () => { const w = duel(); w.players[0].hp -= 35; return one(lethal(w, 0)); }, () => { const w = duel(); w.players[0].hp -= 36; return one(lethal(w, 0)); }, '35 HP lost yes, 36 no');
 {
   const w = duel(buildStats(['upg_huge']), baseStats());
-  w.players[0].hp = w.players[0].stats.maxHp - 36; // 36 HP lost (84 of 120 in v2.1)
+  w.players[0].hp = w.players[0].stats.maxHp - 36;
   const r = one(lethal(w, 0));
-  check('FLAWLESS: compares to the real max HP (Huge at 84/120 is not flawless)', !has(r, 'FLAWLESS'));
+  check('FLAWLESS: compares to the real max HP (Huge after losing 36 HP)', !has(r, 'FLAWLESS'));
 }
 
 // ---- Reporting rules -------------------------------------------------------------------------------------

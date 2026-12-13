@@ -1,7 +1,11 @@
 context/
 .env
 .env.*
-node_modules/
+node_modules
+.codegraph/
+.worktrees/
+practice/dist/
+practice/test-artifacts/
 # Landfall (Stick Fight / ROUNDS) audio: not committed until the license document is filed in context/legal/
 assets/landfall/
 game/dist/

@@ -1,20 +1,19 @@
 import Phaser from 'phaser';
-import { BLOCK, GUN, MOVE, magazine, type WeaponId } from '../sim/constants';
+import { BLOCK, GUN, MOVE, PUNCH, WEAPONS, magazine, type WeaponId } from '../sim/constants';
 import { drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
 import { MapData, solidAt } from '../sim/map';
 import { Player } from '../sim/world';
-import { drawAlienBack, drawAlienFront } from './alien/alien';
 import { Skin, skinById } from './alien/skins';
 import { CosmeticFx, Look } from './alien/cosmetics';
 import { artFx, drawHatPiece } from './alien/cosmetics-art';
-import { ALIEN_DIM, DIM, Dims, PT, Rig, armOf, legOf } from './stickman/rig';
+import { DIM, Dims, PT, Rig, armOf, legOf } from './stickman/rig';
+import { drawBackItem, drawHeadDetails, drawHandItem, drawOutfit } from './stickman/cosmetics';
 
 // Stick Fight style fighter: an active ragdoll (stickman/rig.ts) whose points are pulled by damped
 // springs toward a procedural pose computed here. Client-only visual layer: the pelvis is
 // spring-locked to the sim position (hard clamp MAX_DRIFT), gameplay never reads anything from here.
 // After die() the springs switch off and the same points fall as a ragdoll (no pop).
-// Two looks share the rig and the pose code: the stickman (no skin) and a Kenney-style alien
-// (`skin` set, alien/alien.ts) with its own body plan ALIEN_DIM.
+// Every look uses the same stickman rig. A Skin is retained as visual metadata and team colour only.
 
 // ---- tuning constants -------------------------------------------------------------------------
 export const TUNE = {
@@ -89,7 +88,7 @@ export class FighterView {
   face: 1 | -1 = 1;
   twoHand = false; // heavy weapon: the off hand reaches the fore-grip
   dead = false;
-  /** Face expression timers and accessory sway (alien skins, alien/alien.ts). */
+  /** Face expression timers and accessory sway. */
   hurtT = 0;
   blinkT = 0;
   sway = new Spring(13, 0.16);
@@ -113,7 +112,7 @@ export class FighterView {
   /** Wall-slide pose weight 0..1 (smoothed) and the side of the wall. */
   wallK = 0;
   wallSide = 1;
-  /** Drawn width factor of the alien body (1 / sqrt of the squash); read by alien/alien.ts. */
+  /** Drawn width factor of the body (1 / sqrt of the squash). */
   sx = 1;
   /** Overrides the name tag (default: 'YOU' for player 0, the skin name for the bot). */
   nameTag: string | null = null;
@@ -126,6 +125,10 @@ export class FighterView {
   private nameT: Phaser.GameObjects.Text | null = null;
   private nameKey = '';
   private nameW = 0;
+  private ammoT: Phaser.GameObjects.Text | null = null;
+  private ammoKey = '';
+  private cooldownT: Phaser.GameObjects.Text | null = null;
+  private cooldownKey = '';
   // Squash transform of the drawn points (applied in draw, undone after it).
   private xfOn = false;
   private xfSx = 1;
@@ -138,7 +141,6 @@ export class FighterView {
   private saved = new Float64Array(22);
   private nextBlink = 2 + Math.random() * 2;
   private prevVx = 0;
-  private prevVy = 0;
   private accel = 0;
   private landT = 0;
   private landBend = 0;
@@ -150,10 +152,10 @@ export class FighterView {
     this.setSkin(skin);
   }
 
-  /** Switches the look and the body plan; the rig is rebuilt and snapped on the next update. */
+  /** Switches cosmetic skin metadata; all looks keep the original stickman body plan. */
   setSkin(skin: Skin | null): void {
     this.skin = skin;
-    this.dim = skin ? ALIEN_DIM : DIM;
+    this.dim = DIM;
     this.rig = new Rig(this.dim);
     this.needSnap = true;
     this.dead = false;
@@ -192,7 +194,6 @@ export class FighterView {
     this.landT = 0;
     this.accel = 0;
     this.prevVx = 0;
-    this.prevVy = 0;
     this.rig.dead = false;
   }
 
@@ -385,17 +386,7 @@ export class FighterView {
     else if (c < -0.12) this.face = -1;
     this.gunDir = p.aim;
 
-    // Alien: a sudden hitbox velocity change (jump, landing, edge bounce) carries the body with it.
-    // Without this the big helmet on its long neck lags ~25 px at take-off and the head flops sideways.
     const dvx = p.vx - this.prevVx;
-    const dvy = p.vy - this.prevVy;
-    this.prevVy = p.vy;
-    if (this.skin && (Math.abs(dvx) > 300 || Math.abs(dvy) > 300)) {
-      for (const q of this.rig.pts) {
-        if (Math.abs(dvx) > 300) q.vx += dvx * 0.85;
-        if (Math.abs(dvy) > 300) q.vy += dvy * 0.85;
-      }
-    }
     const a = dvx / dt;
     this.prevVx = p.vx;
     this.accel += (clamp(a, -9000, 9000) - this.accel) * (1 - Math.exp(-dt * 22));
@@ -539,8 +530,7 @@ export class FighterView {
       q.tvx = p.vx; q.tvy = p.vy;
     };
     // Lean follows speed and acceleration (a stop leans back), crouch hunches forward.
-    // Alien bean body: the air tuck does not hunch it forward (it read as a dive); the ground crouch still does.
-    const hunch = this.skin && !p.grounded ? 0.12 : 0.6;
+    const hunch = 0.6;
     // Flinch lean (hits, shots) adds on top; against a wall the body leans away from it.
     const lean = clamp(p.vx * TUNE.runLean + this.accel * TUNE.accLean + f * (0.06 + hunch * crouch) + (p.grounded ? 0 : p.vy * 0.00006 * f) + this.flinch.x - this.wallSide * 0.2 * this.wallK, -TUNE.maxLean - 0.2, TUNE.maxLean + 0.2);
     const pel = P[PT.PELVIS];
@@ -553,8 +543,7 @@ export class FighterView {
     set(PT.CHEST, cx, cy, 30, 0.5);
     const ch = P[PT.CHEST];
     const headAng = lean * 0.55 + f * 0.2 + (p.grounded ? 0 : (p.vy < 0 ? -0.05 : 0.1) * f);
-    // The alien head is a big helmet on a long lever (neck 18.5): a stiffer, better damped spring keeps it from flopping.
-    set(PT.HEAD, ch.x + Math.sin(headAng) * D.neck, ch.y - Math.cos(headAng) * D.neck, this.skin ? 34 : 22, this.skin ? 0.55 : 0.3);
+    set(PT.HEAD, ch.x + Math.sin(headAng) * D.neck, ch.y - Math.cos(headAng) * D.neck, 22, 0.3);
 
     if (!p.weapon) {
       this.setFistTargets(set, ch, f, ARM, crouch);
@@ -681,7 +670,7 @@ export class FighterView {
     const P = this.rig.pts;
     const white = this.flash > 0;
     const col = white ? 0xffffff : this.color;
-    const w = DIM.line;
+    const w = this.dim.line;
 
     const poly = (...idx: number[]) => {
       g.lineStyle(w, col, 1);
@@ -703,27 +692,28 @@ export class FighterView {
       g.fillCircle(p.x, p.y, r);
     }
 
-    if (this.skin) drawAlienBack(g, this, this.skin);
-    else {
-      poly(PT.PELVIS, PT.KNEE_L, PT.FOOT_L);
-      poly(PT.PELVIS, PT.KNEE_R, PT.FOOT_R);
-      poly(PT.PELVIS, PT.CHEST);
-      poly(PT.CHEST, PT.ELB_B, PT.HAND_B);
-      // Neck + head
-      poly(PT.CHEST, PT.HEAD);
-      g.fillStyle(col, 1);
-      g.fillCircle(P[PT.HEAD].x, P[PT.HEAD].y, DIM.head);
-      // Gun arm, then the gun block over the hand (the hand sits inside the block, no hand disc).
-      poly(PT.CHEST, PT.ELB_A, PT.HAND_A);
-    }
+    drawBackItem(g, this);
+    poly(PT.PELVIS, PT.KNEE_L, PT.FOOT_L);
+    poly(PT.PELVIS, PT.KNEE_R, PT.FOOT_R);
+    poly(PT.CHEST, PT.ELB_B, PT.HAND_B);
+    poly(PT.PELVIS, PT.CHEST);
+    drawOutfit(g, this);
+    poly(PT.CHEST, PT.HEAD);
+    g.fillStyle(col, 1);
+    g.fillCircle(P[PT.HEAD].x, P[PT.HEAD].y, this.dim.head);
+    g.lineStyle(0.8, this.dark, 0.8);
+    g.strokeCircle(P[PT.HEAD].x, P[PT.HEAD].y, this.dim.head);
+    drawHeadDetails(g, this);
+
     const h = P[PT.HAND_A];
     if (!p.weapon) {
-      // Fists: a round hand on each arm end, no gun.
-      const fr = DIM.line * 0.62;
-      g.fillStyle(this.skin ? (white ? 0xffffff : this.skin.body) : col, 1);
+      poly(PT.CHEST, PT.ELB_A, PT.HAND_A);
+      const fr = this.dim.line * 0.62;
+      g.fillStyle(col, 1);
       g.fillCircle(h.x, h.y, fr);
       g.fillCircle(P[PT.HAND_B].x, P[PT.HAND_B].y, fr);
-      if (this.skin) drawAlienFront(g, this, this.skin);
+      drawHandItem(g, this, PT.HAND_B, PT.ELB_B, true);
+      drawHandItem(g, this, PT.HAND_A, PT.ELB_A, false);
       if (this.dead) {
         if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false));
         return;
@@ -731,6 +721,8 @@ export class FighterView {
       this.drawBars(g, p, leader, false);
       return;
     }
+    poly(PT.CHEST, PT.ELB_A, PT.HAND_A);
+    drawHandItem(g, this, PT.HAND_B, PT.ELB_B, true);
     const limp = this.dead || (this.pumpT > 0 && p.lockT > 0);
     const ang = limp ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x)
       : this.gunAng() + (p.weapon === 'sword' ? this.swordAngle() : 0);
@@ -739,7 +731,7 @@ export class FighterView {
       const tip = WEAPON_ART.sniper.tip;
       drawSight(g, this.map, h.x + Math.cos(ang) * tip, h.y + Math.sin(ang) * tip, p.aim);
     }
-    if (this.skin) drawAlienFront(g, this, this.skin); // alien hand wraps the grip
+    drawHandItem(g, this, PT.HAND_A, PT.ELB_A, false);
     if (this.dead) {
       if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false));
       return;
@@ -748,10 +740,9 @@ export class FighterView {
     void time;
   }
 
-  /** Crown, HP bar and (with a gun) ammo dots. */
+  /** Name, HP, magazine/reload, and attack readiness. */
   private drawBars(g: Phaser.GameObjects.Graphics, p: Player, leader: boolean, armed: boolean): void {
     const P = this.rig.pts;
-    const h = P[PT.HAND_A];
     if (!this.showHud) { this.hideName(); return; }
 
     // ROUNDS HP bar above the head: lime fill, dark olive rim, shrinks from the right. Damage shows as a white
@@ -761,7 +752,12 @@ export class FighterView {
     const kick = this.barKick;
     const bh = bh0 + kick * 1.5;
     const bx = p.x - bw / 2 + (kick > 0.3 ? Math.sin(this.time * 90) * 1.4 * kick : 0);
-    const by = p.y - p.hh - 12 - bh0 - kick * 1.5;
+    const hudScale = this.hudScale(g);
+    const hasAmmo = armed && !!p.weapon;
+    const actionTail = (hasAmmo ? 27 : 17) * hudScale;
+    const headTop = P[PT.HEAD].y - this.dim.head;
+    const hatPad = this.look?.hat && this.look.hat !== 'none' ? 13 : 0;
+    const by = Math.min(p.y - p.hh - 12 - actionTail, headTop - hatPad - 6 * hudScale - actionTail);
     const frac = Math.max(0, Math.min(1, p.hp / p.stats.maxHp));
     const trail = Math.max(frac, this.hpTrail);
     g.fillStyle(0x33490b, 1);
@@ -782,24 +778,49 @@ export class FighterView {
     // Name tag above the bar (ROUNDS: white small caps), the gold crown of the round leader beside it.
     this.drawTag(g, p, p.x, by - 9, leader);
 
-    if (!armed || !p.weapon) return;
-    const max = magazine(p.weapon, p.stats);
-    const cx0 = h.x;
-    // Alien helmets sit right above the gun hand: keep their ammo clear of the face.
-    const cy0 = this.skin ? Math.min(h.y - 14, P[PT.HEAD].y - this.dim.head - 5) : h.y - 14;
-    const loaded = p.reloadT > 0 ? Math.floor((1 - p.reloadT / (GUN.reload * p.stats.reloadMul)) * max) : p.ammo;
-    const color = WEAPON_ART[p.weapon].color;
-    if (max > 8) {
-      const w = 38; // not in sources: chosen (high-capacity magazines use one compact bar)
-      g.fillStyle(0x211825, 0.9); g.fillRect(cx0 - w / 2, cy0 - 3, w, 5);
-      g.fillStyle(color, 1); g.fillRect(cx0 - w / 2 + 1, cy0 - 2, (w - 2) * loaded / max, 3);
-      return;
+    const barW = 42 * hudScale;
+    const barH = 5 * hudScale;
+    const trackX = p.x - barW / 2;
+    if (hasAmmo && p.weapon) {
+      const ammoY = by + 10 * hudScale;
+      const max = Math.max(1, magazine(p.weapon, p.stats));
+      const reloadDuration = Math.max(0.01, GUN.reload * p.stats.reloadMul);
+      const reloading = p.reloadT > 0;
+      const reloadProgress = clamp(1 - p.reloadT / reloadDuration, 0, 1);
+      const loaded = reloading ? Math.floor(reloadProgress * max) : clamp(p.ammo, 0, max);
+      const ratio = reloading ? reloadProgress : clamp(p.ammo / max, 0, 1);
+      const color = WEAPON_ART[p.weapon].color;
+      g.fillStyle(0x111522, 0.96);
+      g.fillRect(trackX, ammoY, barW, barH);
+      if (max > 8) {
+        g.fillStyle(color, 1);
+        g.fillRect(trackX + hudScale, ammoY + hudScale, (barW - 2 * hudScale) * ratio, 2 * hudScale);
+      } else {
+        const step = barW / max;
+        const radius = Math.min(1.45 * hudScale, step * 0.27, barH * 0.35);
+        for (let i = 0; i < max; i++) {
+          g.fillStyle(color, i < loaded ? 1 : 0.28);
+          g.fillCircle(trackX + step * (i + 0.5), ammoY + barH / 2, radius);
+        }
+        if (reloading) {
+          g.fillStyle(0xffd24a, 0.95);
+          g.fillRect(trackX + hudScale, ammoY + barH - hudScale, (barW - 2 * hudScale) * reloadProgress, hudScale);
+        }
+      }
+      this.drawStatusText(g, 'ammo', reloading ? 'RELOAD' : 'AMMO', trackX - 2 * hudScale, ammoY + barH / 2, color, hudScale);
+    } else {
+      this.ammoT?.setVisible(false);
     }
-    for (let i = 0; i < max; i++) {
-      const o = (i - (max - 1) / 2) * 8;
-      g.fillStyle(color, i < loaded ? 1 : 0.25);
-      g.fillCircle(cx0 + o, cy0, 2);
-    }
+
+    const cooldownY = by + (hasAmmo ? 18 : 10) * hudScale;
+    const cooldown = p.weapon ? WEAPONS[p.weapon].cooldown : PUNCH.cooldown;
+    const ready = 1 - clamp(p.cooldown / Math.max(0.01, cooldown), 0, 1);
+    const actionColor = p.weapon ? WEAPON_ART[p.weapon].color : this.color;
+    g.fillStyle(0x111522, 0.96);
+    g.fillRect(trackX, cooldownY, barW, barH);
+    g.fillStyle(actionColor, 1);
+    g.fillRect(trackX + hudScale, cooldownY + hudScale, (barW - 2 * hudScale) * ready, 2 * hudScale);
+    this.drawStatusText(g, 'cooldown', ready > 0.98 ? 'READY' : 'ATK', trackX - 2 * hudScale, cooldownY + barH / 2, actionColor, hudScale);
   }
 
   // ---- name tag + crown -------------------------------------------------------------------------
@@ -812,6 +833,35 @@ export class FighterView {
 
   private hideName(): void {
     if (this.nameT && this.nameT.visible) this.nameT.setVisible(false);
+    this.ammoT?.setVisible(false);
+    this.cooldownT?.setVisible(false);
+  }
+
+  private hudScale(g: Phaser.GameObjects.Graphics): number {
+    const canvas = g.scene.sys.game.canvas;
+    const cssWidth = canvas.getBoundingClientRect().width;
+    const zoom = g.scene.cameras.main.zoom;
+    if (!cssWidth || !canvas.width || !zoom) return 1;
+    return clamp(1 / (cssWidth / canvas.width * zoom), 1, 2.6);
+  }
+
+  private drawStatusText(g: Phaser.GameObjects.Graphics, kind: 'ammo' | 'cooldown', text: string, right: number, cy: number, color: number, scale: number): void {
+    const sc = g.scene;
+    let t = kind === 'ammo' ? this.ammoT : this.cooldownT;
+    if (!t || !t.active || t.scene !== sc) {
+      t = sc.add.text(0, 0, '', { fontFamily: 'Rubik, system-ui, sans-serif', fontSize: '9px', fontStyle: '800', color: '#ffffff', stroke: '#0a1020', strokeThickness: 2 });
+      t.setOrigin(1, 0.5).setResolution(3);
+      sc.children.moveAbove(t, g);
+      if (kind === 'ammo') this.ammoT = t;
+      else this.cooldownT = t;
+    }
+    const key = `${text}:${color}`;
+    if (kind === 'ammo') {
+      if (key !== this.ammoKey) { t.setText(text); t.setColor('#' + mixHex(color, 0xffffff, 0.48).toString(16).padStart(6, '0')); this.ammoKey = key; }
+    } else if (key !== this.cooldownKey) {
+      t.setText(text); t.setColor('#' + mixHex(color, 0xffffff, 0.48).toString(16).padStart(6, '0')); this.cooldownKey = key;
+    }
+    t.setScale(scale).setPosition(right, cy + g.y).setAlpha(g.alpha).setVisible(g.visible);
   }
 
   /**

@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
 const FAST = process.env.JOURNEY_FAST === '1';
-const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'CURSE', 'UPGRADE', 'INTRIGUE'];
+const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'VULNERABILITY', 'CURSE', 'MISSION', 'UPGRADE', 'INTRIGUE'];
 
 let failed = 0;
 function check(name: string, ok: boolean, info = ''): void {
@@ -59,7 +59,9 @@ const INIT = () => {
   const visible = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
   setInterval(() => {
     const sc = document.querySelector('.bf-screen');
-    const kind = sc ? (sc.classList.contains('bf-settle') ? 'settle' : sc.classList.contains('bf-count') ? 'count' : sc.classList.contains('dealing') ? 'dealing' : 'draft') : '';
+    const kind = sc?.classList.contains('bf-settle') ? 'settle' : sc?.classList.contains('bf-count') ? 'count'
+      : sc?.classList.contains('dealing') ? 'dealing' : sc?.classList.contains('bf-draft') ? 'draft'
+      : sc?.classList.contains('bf-shuffle') ? 'shuffle' : '';
     const title = sc?.querySelector('h2')?.textContent ?? '';
     const key = kind + '|' + title;
     if (kind && key !== lastKey && !(kind === 'settle' && lastKey.startsWith('settle|'))) log.push({ t: (performance.now() - t0) / 1000, kind, title });
@@ -99,7 +101,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   const seen = new Set<string>();
   const start = Date.now();
   try {
-  await page.goto(`${base}/?${cfg.query}`);
+  await page.goto(`${base}/?practice=1&${cfg.query}`);
   await page.waitForSelector('#screen-start:not([hidden])', { timeout: 15000 }).catch(() => undefined);
   await shot(page, cfg, 'title', seen);
   let fightMs = 0;
@@ -144,7 +146,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
       if (!same && statsOk) { statsOk = false; statsInfo = `round ${st.round}`; }
     }
     // Screenshots of each screen once its content has settled.
-    const key = st.cls.includes('bf-settle') ? (st.done ? 'settle-done' : 'settle-sealed') : st.cls.includes('bf-count') ? '' : st.cls.includes('dealing') ? 'dealing' : st.cls ? `draft${st.round}-${st.h2.toLowerCase()}` : '';
+    const key = st.cls.includes('bf-settle') ? (st.done ? 'settle-done' : 'settle-sealed') : st.cls.includes('bf-count') ? '' : st.cls.includes('dealing') ? 'dealing' : st.cls.includes('bf-draft') ? `draft${st.round}-${st.h2.toLowerCase()}` : '';
     if (key) {
       stable[key] = (stable[key] ?? 0) + 1;
       const need = key.startsWith('settle') ? 4 : 8;
@@ -259,7 +261,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   const all = [...errors, ...j.ce];
   const r: RunResult = { name: cfg.name, ok: done, totalS, fightS: fightMs / 1000, order, verdict: j.verdict, errors: all, maxIdle: j.idle.max, idleWhere: j.idle.where, shots: seen.size };
   check(`${cfg.name}: result screen reached`, done, `${totalS.toFixed(1)} s`);
-  check(`${cfg.name}: six drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
+  check(`${cfg.name}: eight drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
   check(`${cfg.name}: verdict shown`, cfg.verdict ? j.verdict.includes('YOU ' + cfg.verdict) : /YOU (WIN|LOSE)/.test(j.verdict), j.verdict);
   check(`${cfg.name}: no console error / unhandled rejection`, all.length === 0, all.slice(0, 3).join(' | '));
   check(`${cfg.name}: no waiting state without motion > 2 s`, j.idle.max <= 2, `max ${j.idle.max.toFixed(2)} s ${j.idle.where}`);

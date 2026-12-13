@@ -1,0 +1,447 @@
+// Browser adapter: only the D5 SDK may submit an encrypted pick. Public modifiers run locally.
+import type { Abi, Hex } from 'viem';
+import { CARD_BY_ID, dealTable, type CardCategory } from '../sim/carddata';
+import { KILL_WIRE } from '../sim/killfacts';
+import type { DraftReveal, FightHint, LedgerKind, Seat, SeatSecrets, SettleInput, ResultLines, SettleOutcome } from '../sim/ledger';
+import type { Pools } from '../sim/pools';
+import { POOL_VERSION } from '../sim/pools';
+import type { ChainEvent, ChainJob, FlowLedger, JobStage, SecretKind } from '../sim/sim-chain-ledger';
+import type { ChainConfig } from './config';
+import { NonRetryable } from './sdk/queue';
+import type { BlindFightClient, CardRef, ChainPort, EventMap, EventName, JobInfo } from './sdk/sdk';
+
+const nowS = (): number => performance.now() / 1000;
+const KIND_OF: Record<number, SecretKind> = { 1: 'vulnerability', 2: 'mission', 4: 'vulnerability', 5: 'mission', 6: 'intrigue' };
+
+let portP: Promise<{ port: ChainPort; sdk: typeof import('./sdk/sdk'); store: import('./sdk/burner').KeyStore }> | null = null;
+function sessionPort(cfg: ChainConfig) {
+  portP ??= (async () => {
+    const [chain, sdk, burner, abiMod] = await Promise.all([import('./sdk/chain'), import('./sdk/sdk'), import('./sdk/burner'), import('./BlindFight.abi.json')]);
+    const store = burner.browserStore();
+    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, offloadWorker: '/encrypt.worker.js' });
+    return { port, sdk, store };
+  })().catch((error) => {
+    // A failed import/initialization must not poison all subsequent attempts.
+    portP = null;
+    throw error;
+  });
+  return portP;
+}
+
+/** An explicit denial is final for this click. A temporary outage can still use the SDK's retry policy. */
+export function sponsorFunder(url: string | undefined, invite: string | undefined): ((address: Hex, needWei: bigint) => Promise<void>) | undefined {
+  if (!url) return undefined;
+  const endpoint = `${url.replace(/\/+$/, '')}/fund`;
+  return async (address) => {
+    const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address, invite: invite ?? '' }) });
+    const r = (await res.json().catch(() => null)) as { status?: string; reason?: string } | null;
+    if (r?.status === 'denied') throw new NonRetryable('sponsor denied');
+    if (!res.ok || (r?.status !== 'funded' && r?.status !== 'already-funded')) throw new Error('sponsor unavailable');
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
+  promise.catch(() => undefined);
+  return { promise, resolve, reject };
+}
+
+/** Game deal index of a catalogue card (the game shows pools as indexes into dealTable). */
+function dealIndex(cat: CardCategory, ref: CardRef): number {
+  const i = dealTable(cat).findIndex((c) => c.id === ref.id);
+  if (i < 0) throw new Error(`card ${ref.id} (${cat}) is not in the game's card table`);
+  return i;
+}
+
+/** SDK job label -> the flow chip's job label (view.ts JOB_TXT). */
+function jobLabel(l: string): string {
+  if (l === 'createBotMatch' || l === 'secret deals' || l === 'public deals' || l === 'session') return 'setup';
+  if (/^draft r[14]$|vulnerability card/.test(l)) return 'vulnerability';
+  if (/^draft r[25]$|mission reveal/.test(l)) return 'mission';
+  if (/^draft r6$|intrigue/.test(l)) return 'intrigue';
+  if (/^report r\d$|^hint$/.test(l)) return 'hints';
+  if (/finalize|settle|outcome|breakdown|discloseBreakdown/i.test(l)) return 'final';
+  return l;
+}
+
+/** The part of BlindFightClient this ledger drives (tests pass a fake through ChainLedgerOptions.client). */
+export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'>;
+
+export interface ChainLedgerOptions {
+  /** Test seam: build the client without the SDK modules (default: a BlindFightClient over the page's burner port). */
+  client?: () => Promise<LedgerClient>;
+
+}
+
+export class ChainLedger implements FlowLedger {
+  readonly kind = 'chain' as const;
+  readonly log: { at: number; e: ChainEvent }[] = [];
+  /** Match id on chain (after match.created). */
+  matchId: string | null = null;
+  burner: string | null = null;
+  readonly contract: string;
+  /** Transactions of this match in send order, for receipt links. */
+  readonly txs: EventMap['tx.progress'][] = [];
+
+  private client: LedgerClient | null = null;
+  private clientP!: Promise<LedgerClient>;
+  started = false;
+  private listeners = new Set<(e: ChainEvent) => void>();
+  private offAny: (() => void) | null = null;
+  private disposed = false;
+  private seen = new Map<string, number>();
+  private secret = deferred<EventMap['deals.secretReady']>();
+  private pub = deferred<EventMap['deals.publicReady']>();
+  private visible: SeatSecrets = {};
+  private words = new Map<number, number[]>();
+  private latest = new Map<LedgerKind, number>();
+  private outcome = deferred<{ winner: Seat; draw: boolean }>();
+  private failed = new Set<string>();
+  private retryOpen: 'preflight' | 'locked' | null = null;
+  private fundingPrompt = false;
+  private settlementPending = false;
+  private verified = false;
+  private wins: [number, number] = [0, 0];
+  private lastWinner: Seat = 0;
+
+  constructor(private cfg: ChainConfig, private opts: ChainLedgerOptions = {}) {
+    this.contract = cfg.address;
+  }
+
+  /** Only a deliberate Play or Rematch starts a session, requests gas or sends a transaction. */
+  activate(): void {
+    if (this.started || this.disposed) return;
+    this.started = true;
+    this.openSession();
+  }
+
+  private openSession(): void {
+    this.clientP = this.start();
+    this.clientP.catch(() => {
+      if (!this.client) this.retryOpen = 'preflight';
+      this.emit({ t: 'chain.fail', reason: 'tx', label: 'session',
+        error: 'Cannot verify Blind Fight v5 on Sepolia. Check the connection or deployment. No gas requested.' });
+    });
+  }
+
+  private locked(): void {
+    if (this.retryOpen === 'locked') return;
+    this.retryOpen = 'locked';
+    this.emit({ t: 'chain.fail', reason: 'locked', label: 'session', error: 'Another tab owns this session.' });
+  }
+
+  private async start(): Promise<LedgerClient> {
+    const client = this.opts.client ? await this.opts.client() : await this.sdkClient();
+    if (this.disposed) throw new Error('disposed');
+    this.client = client;
+    this.burner = client.address;
+    this.offAny = client.onAny((name, p) => this.onSdk(name, p));
+    client.prewarm();
+    client.createMatch();
+    return client;
+  }
+
+  private async sdkClient(): Promise<LedgerClient> {
+    const { port, sdk, store } = await sessionPort(this.cfg);
+    if (!port.assertCompatible) throw new Error('SDK does not support D5');
+    await port.assertCompatible();
+    // A fresh persisted slot per match: the game cannot rebuild a half-played match after a reload, so it never resumes one.
+    const storeKey = `${this.cfg.address}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    return new sdk.BlindFightClient(port, { store, storeKey, funder: sponsorFunder(this.cfg.sponsorUrl, this.cfg.invite), fundingWaitMs: 180_000 });
+  }
+
+  // ---------- FlowLedger plumbing ----------
+
+  on(fn: (e: ChainEvent) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+
+  jobs(): ChainJob[] {
+    const list: JobInfo[] = this.client?.jobs() ?? [];
+    const out: ChainJob[] = [];
+    for (const j of list) {
+      if (j.status === 'done' || j.status === 'failed') continue;
+      if (!this.seen.has(j.id)) this.seen.set(j.id, nowS());
+      const stage: JobStage = j.kind === 'decrypt' ? 'decrypting' : 'queued';
+      out.push({ id: Number(j.id.replace(/\D/g, '')) || 0, label: jobLabel(j.label), round: j.round ?? 0, stage, startedAt: this.seen.get(j.id)!, attempt: Math.max(0, j.attempts - 1), readyAt: 0, done: false });
+    }
+    return out;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.offAny?.();
+    this.listeners.clear();
+  }
+
+  /** Failure screen: re-run every failed job (setup after funding, a stalled tx). False when nothing could be retried. */
+  retry(): boolean {
+    if (this.disposed) return false;
+    // A rejected lock is immutable for this port. Only reopen before match creation.
+    if (this.retryOpen && !this.matchId && !this.txs.length) {
+      if (this.retryOpen === 'locked' && !this.opts.client) portP = null;
+      this.retryOpen = null;
+      this.offAny?.();
+      this.offAny = null;
+      this.client = null;
+      this.emit({ t: 'chain.ok' });
+      this.openSession();
+      return true;
+    }
+    const c = this.client;
+    if (!c) return false;
+    let any = false;
+    for (const id of [...this.failed]) { if (c.retry(id)) { any = true; this.failed.delete(id); } }
+    if (this.settlementPending) {
+      this.settlementPending = false;
+      c.retrySettlement();
+      any = true;
+    }
+    if (any) {
+      this.fundingPrompt = false;
+      this.emit({ t: 'chain.ok' });
+    }
+    return any;
+  }
+
+  private emit(e: ChainEvent): void {
+    if (this.disposed) return;
+    this.log.push({ at: nowS(), e });
+    for (const f of [...this.listeners]) { try { f(e); } catch (err) { console.error('chain listener failed', err); } }
+  }
+
+  private tx(update: EventMap['tx.progress']): void {
+    const { hash, operation, round, status, block } = update;
+    if (!/^0x[0-9a-f]{64}$/i.test(hash) || /^0x0+$/.test(hash)) return;
+    const index = this.txs.findIndex(t => t.hash.toLowerCase() === hash.toLowerCase());
+    const prev = this.txs[index];
+    if (prev && (prev.status === 'confirmed' || prev.status === 'failed' || prev.status === status || status === 'submitted')) return;
+    const base = { hash: prev?.hash ?? hash, operation, round };
+    let row: EventMap['tx.progress'];
+    if (status === 'confirmed' || status === 'failed') {
+      if (!Number.isSafeInteger(block) || block <= 0) return;
+      row = { ...base, status, block };
+    } else row = { ...base, status };
+    if (index < 0) this.txs.push(row);
+    else this.txs[index] = row;
+    this.emit({ t: 'chain.tx', ...row });
+  }
+
+  // ---------- SDK events -> flow events ----------
+
+  private onSdk<K extends EventName>(name: K, payload: EventMap[K]): void {
+    const p = payload as never as Record<string, unknown>;
+    switch (name) {
+      case 'tx.progress': this.tx(payload as EventMap['tx.progress']); break;
+      case 'match.setupSent': this.emit({ t: 'match.setupSent' }); break;
+      case 'match.created': {
+        this.matchId = String(p.matchId);
+
+        this.emit({ t: 'match.created' });
+        this.emit({ t: 'chain.match', id: this.matchId, contract: this.contract, burner: this.burner ?? '' });
+        break;
+      }
+      case 'deals.secretReady': this.secret.resolve(payload as EventMap['deals.secretReady']); this.maybeReady(); break;
+      case 'deals.publicReady': this.pub.resolve(payload as EventMap['deals.publicReady']); this.maybeReady(); break;
+      case 'pick.sent': { const r = p.round as number; if (KIND_OF[r]) this.emit({ t: 'pick.sent', kind: KIND_OF[r], round: r }); break; }
+      case 'pick.mined': { const r = p.round as number; if (KIND_OF[r]) { this.emit({ t: 'pick.mined', kind: KIND_OF[r], round: r }); this.emit({ t: 'job.stage', id: r, label: KIND_OF[r], stage: 'done' }); } break; }
+      case 'card.ready': this.onCard(payload as EventMap['card.ready']); break;
+      case 'botStyle.ready': {
+        const s = (payload as EventMap['botStyle.ready']).style;
+        if (s === 'aggressive' || s === 'careful') this.emit({ t: 'botStyle.ready', style: s });
+        break;
+      }
+      case 'report.sent': this.emit({ t: 'report.sent', round: p.round as number }); break;
+      case 'report.mined': this.emit({ t: 'report.mined', round: p.round as number }); this.emit({ t: 'job.stage', id: 100 + (p.round as number), label: 'hints', stage: 'done' }); break;
+      case 'hint.ready': this.onHint(payload as EventMap['hint.ready']); break;
+      case 'hint.unavailable': {
+        const r = (payload as EventMap['hint.unavailable']).round;
+        this.emit({ t: 'hint.unavailable', round: r });
+        break;
+      }
+      case 'tx.retry': this.emit({ t: 'tx.retry', label: jobLabel(String(p.label)), attempt: p.attempt as number, reason: 'Awaiting network confirmation' }); break;
+      case 'decrypt.retry': this.emit({ t: 'decrypt.retry', label: jobLabel(String(p.label)), attempt: p.attempt as number, nextIn: p.nextInSec as number }); break;
+      case 'final.sent': this.emit({ t: 'final.sent' }); break;
+      case 'final.mined': this.emit({ t: 'final.mined' }); this.emit({ t: 'job.stage', id: 999, label: 'final', stage: 'scoring' }); break;
+      case 'outcome.ready': {
+        const o = payload as EventMap['outcome.ready'];
+        const draw = o.outcome === 0;
+        // A draw has no winner seat; the placeholder is the round-6 winner and FlowModel shows DRAW, not this seat.
+        const winner: Seat = o.outcome === 1 ? 0 : o.outcome === 2 ? 1 : this.lastWinner;
+        this.emit({ t: 'job.stage', id: 999, label: 'final', stage: 'decrypting' });
+        this.emit({ t: 'outcome.ready', winner, draw });
+        break;
+      }
+      case 'settle.pending': {
+        if (this.verified || this.settlementPending) break;
+        this.settlementPending = true;
+        this.emit({ t: 'chain.fail', reason: 'tx', label: 'result', error: 'The public deal is not confirmed yet. Retry to check this match again.' });
+        break;
+      }
+      case 'settled': {
+        const s = payload as EventMap['settled'];
+
+        this.emit({ t: 'job.stage', id: 999, label: 'final', stage: 'done' });
+        if (!s.verified) break;
+        this.verified = true;
+        if (this.settlementPending && !this.failed.size) this.emit({ t: 'chain.ok' });
+        this.settlementPending = false;
+        const winner: Seat = s.outcome === 1 ? 0 : s.outcome === 2 ? 1 : this.lastWinner;
+        this.emit({ t: 'settled', winner, draw: s.outcome === 0 });
+        this.outcome.resolve({ winner, draw: s.outcome === 0 });
+        break;
+      }
+      case 'breakdown.ready': this.emit({ t: 'breakdown.ready', lines: this.lines(payload as EventMap['breakdown.ready']) }); break;
+      case 'funding.needed': {
+        this.fundingPrompt = true;
+        this.emit({ t: 'chain.fail', reason: 'funding', label: 'setup', error: 'This session has insufficient Sepolia ETH.' });
+        break;
+      }
+      case 'session.locked': this.locked(); break;
+      case 'tx.failed': {
+        const f = payload as EventMap['tx.failed'];
+        // The SDK can resolve the lock before onAny attaches. It then rejects both commands.
+        if (!this.matchId && /another tab owns this burner session/i.test(f.error)) {
+          this.locked();
+          break;
+        }
+        // Detached reads are optional. Settlement, deal verification and all writes stay blocking.
+        if (f.kind === 'decrypt' && f.label === 'hint') {
+          const round = this.client?.jobs().find(j => j.id === f.jobId)?.round;
+          if (round) this.emit({ t: 'hint.unavailable', round });
+          break;
+        }
+        if (f.kind === 'decrypt' && f.label === 'session') break;
+        if (f.kind === 'decrypt' && /^(vulnerability|mission|intrigue) card$/.test(f.label)) {
+          const round = this.client?.jobs().find(j => j.id === f.jobId)?.round;
+          const kind = round && KIND_OF[round];
+          if (round && kind && this.latest.get(kind) === round && !this.visible[kind]) {
+            this.emit({ t: 'card.unavailable', kind, round });
+          }
+          break;
+        }
+        if (this.verified && (f.label === 'breakdown' || f.label === 'discloseBreakdown')) {
+          this.emit({ t: 'breakdown.unavailable' });
+          break;
+        }
+        if (f.jobId !== null) this.failed.add(f.jobId);
+        const funding = /sponsor|usable|funder|insufficient funds/i.test(f.error);
+        // Deduplicate funding.needed only within this attempt. A second denial needs its own Retry.
+        if (!(funding && this.fundingPrompt)) {
+          this.emit({ t: 'chain.fail', reason: funding ? 'funding' : 'tx', label: jobLabel(f.label),
+            error: funding ? 'Gas funding was not confirmed. Retry or play locally.' : 'Unable to confirm this step. Retry to check again.' });
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+
+  private maybeReady(): void {
+    void Promise.all([this.secret.promise, this.pub.promise]).then(() => {
+      if (this.log.some((l) => l.e.t === 'deals.secretReady')) return;
+      this.emit({ t: 'deals.secretReady' });
+      this.emit({ t: 'deals.publicReady' });
+      this.emit({ t: 'job.stage', id: 0, label: 'setup', stage: 'done' });
+    });
+  }
+
+  private onCard(c: EventMap['card.ready']): void {
+    const kind = KIND_OF[c.round];
+    const id = c.card.id;
+    if (!kind || kind !== c.category || CARD_BY_ID[id]?.category !== kind) {
+      this.emit({ t: 'chain.fail', reason: 'tx', label: 'card check', error: 'The contract and game use different cards.' });
+      return;
+    }
+    if (this.latest.get(kind) === c.round) this.visible[kind] = id;
+    this.emit({ t: 'card.ready', kind, card: id, round: c.round });
+  }
+
+  /** SDK bits are one per own credited kill in kill order; FightHint.kill is the index in the reported word list. */
+  private onHint(h: EventMap['hint.ready']): void {
+    const words = this.words.get(h.round) ?? [];
+    const hints: FightHint[] = [];
+    let k = 0;
+    words.forEach((w, i) => {
+      const killer = (w >> KILL_WIRE.killerShift) & 1;
+      const selfOut = (w & KILL_WIRE.selfOut) !== 0;
+      if (killer === 0 && !selfOut) hints.push({ kill: i, role: 'killer', vulnHit: !!h.bits[k++] });
+    });
+    this.emit({ t: 'hint.ready', round: h.round, hints });
+  }
+
+  private lines(b: EventMap['breakdown.ready']): ResultLines | null {
+    if (!b.bot) return null;
+    const me = b.mine, bot = b.bot;
+    const round = (r: typeof me) => r.total - r.vulnPts - r.missionPts - r.bonus;
+    return {
+      total: [me.total, bot.total],
+      roundPts: [round(me), round(bot)],
+      vuln: [me.vulnPts, bot.vulnPts],
+      mission: [me.missionPts, bot.missionPts],
+      bonus: [me.bonus, bot.bonus],
+      // paidHitsOn of a seat = paid hits on that seat's Vulnerability (scored by the other seat).
+      hitsOn: [me.paidHitsOn, bot.paidHitsOn],
+    };
+  }
+
+  // ---------- SecretLedger ----------
+
+  async deal(_pools: Pools): Promise<Pools> {
+    const [s, p] = await Promise.all([this.secret.promise, this.pub.promise]);
+    return {
+      version: POOL_VERSION,
+      seed: p.seed,
+      vulnerability: s.vuln.map((c) => dealIndex('vulnerability', c)),
+      vulnerability2: s.vuln2.map((c) => dealIndex('vulnerability', c)),
+      mission: { shown: s.mission.map((c) => dealIndex('mission', c)) },
+      mission2: s.mission2.map((c) => dealIndex('mission', c)),
+      upgrade: [p.upgrade3.map((c) => dealIndex('upgrade', c)), p.upgrade5.map((c) => dealIndex('upgrade', c))],
+      curse: p.curse.map((c) => dealIndex('curse', c)),
+      intrigue: s.intrigue.map((c) => dealIndex('intrigue', c)),
+    };
+  }
+
+  async lock(seat: Seat, kind: LedgerKind, slot: number, round?: number): Promise<void> {
+    if (seat !== 0) return;
+    if (!round || KIND_OF[round] !== kind || !Number.isInteger(slot) || slot < 0 || slot >= (kind === 'vulnerability' ? 3 : 4)) throw new Error('invalid private pick');
+    const c = await this.clientP;
+    this.latest.set(kind, round);
+    delete this.visible[kind];
+    this.emit({ t: 'pick.queued', kind, round });
+    c.submitPick(round, slot);
+  }
+
+  async lockBot(): Promise<void> { /* the contract draws the independent bot choices */ }
+  async resolve(kind: LedgerKind): Promise<DraftReveal> { return { kind }; }
+
+  async secretsOf(seat: Seat): Promise<SeatSecrets> {
+    return seat === 0 ? { ...this.visible } : {};
+  }
+
+  async reportFight(round: number, records: number[], winner?: Seat): Promise<void> {
+    const c = await this.clientP;
+    const w: Seat = winner ?? 0;
+    this.wins[w]++;
+    this.lastWinner = w;
+    // The contract accepts at most MAX_KILLS words; the first ones are kept (same rule as the PvP room server).
+    const words = records.slice(0, KILL_WIRE.maxKills);
+    if (records.length > words.length) console.warn(`round ${round}: ${records.length} kill words, cut to ${words.length}`);
+    this.words.set(round, words);
+    c.submitReport(round, w, words);
+    this.emit({ t: 'report.queued', round });
+  }
+
+  /** Never blocks the match: the hint decrypt takes seconds, so hints reach FlowModel as 'hint.ready' events. */
+  async hintsOf(_seat: Seat, _round: number): Promise<FightHint[]> {
+    return [];
+  }
+
+  async settle(input: SettleInput): Promise<SettleOutcome> {
+    const c = await this.clientP;
+    this.lastWinner = input.lastRoundWinner;
+    c.finalize();
+    const o = await this.outcome.promise;
+    return { winner: o.winner };
+  }
+}

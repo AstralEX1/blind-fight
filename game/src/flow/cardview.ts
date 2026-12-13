@@ -44,7 +44,7 @@ function sticker(c: { id: string; category: CardCategory; text: string }): { num
 }
 const hl = (text: string): string => esc(text).replace(/(\+\d+|\d+%|\b\d+\s+seconds?\b)/g, '<em>$1</em>');
 
-export type CardState = 'idle' | 'hover' | 'picked' | 'banned' | 'burned' | 'revealing';
+export type CardState = 'idle' | 'hover' | 'picked' | 'revealing';
 
 export interface CardViewOpts {
   /** Card id (cards-data.json). Null = a back with no known face (opponent secret, or not yet opened). */
@@ -87,9 +87,8 @@ export class CardView {
     el.innerHTML = `
       <span class="cv-flip">
         <span class="cv-face cv-front"></span>
-        <span class="cv-face cv-back"><span class="cv-seal">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-back-txt">SEALED</span><span class="cv-back-sub">ENCRYPTED CARD</span></span>
+        <span class="cv-face cv-back"><span class="cv-seal">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">${opts.ledgerKind === 'chain' ? 'PRIVATE CARD' : 'PRACTICE CARD'}</span></span>
         <span class="cv-x" aria-hidden="true">✕</span>
-        <span class="cv-fire" aria-hidden="true">BURNED</span>
       </span>
       <span class="cv-cap"></span>`;
     this.el = el;
@@ -108,14 +107,16 @@ export class CardView {
   private paintFront(): void {
     const c = this._id ? CARD_BY_ID[this._id] : null;
     if (!c) { this.front.innerHTML = ''; return; }
-    const tag = c.tag ? `<span class="cv-tag">${c.tag === 'active' ? 'ACTIVE' : 'PASSIVE'}</span>` : '';
+    // The draft title already names the category. Put the skill type there on each card instead of over the rules.
+    const skill = c.tag ? (c.tag === 'active' ? 'ACTIVE' : 'PASSIVE') : '';
+    const tag = skill && !this.opts.hotkey ? `<span class="cv-tag">${skill}</span>` : '';
     const secret = SECRET[this.category];
     const st = sticker(c);
     const rule = cardRule(cardText(c), this.opts.ledgerKind ?? 'simulated');
     const name = cardName(c);
     const top = (secret
       ? `<span class="cv-lock" aria-hidden="true">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-cat">${CAT_LABEL[this.category]}</span><span class="cv-only">· Only you</span>`
-      : `<span class="cv-cat">${CAT_LABEL[this.category]}</span><span class="cv-pub">PUBLIC</span>`)
+      : `<span class="cv-cat">${this.opts.hotkey && skill ? skill : CAT_LABEL[this.category]}</span><span class="cv-pub">PUBLIC</span>`)
       + (st ? `<span class="cv-num ${st.kind}">${esc(st.num)}</span>` : '');
     this.front.innerHTML = `
       <span class="cv-top">${top}</span>
@@ -135,7 +136,7 @@ export class CardView {
 
   setState(s: CardState): void {
     this._state = s;
-    for (const k of ['idle', 'hover', 'picked', 'banned', 'burned', 'revealing']) this.el.classList.toggle(`is-${k}`, k === s);
+    for (const k of ['idle', 'hover', 'picked', 'revealing']) this.el.classList.toggle(`is-${k}`, k === s);
     this.el.setAttribute('aria-pressed', String(s === 'picked'));
     if (s === 'revealing') window.setTimeout(() => { if (this._state === 'revealing') this.setState('idle'); }, 650);
   }

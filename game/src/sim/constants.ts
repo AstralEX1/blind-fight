@@ -17,7 +17,7 @@ export const MOVE = {
   hh: 32, // half height standing (64 px; the drawn figure is 63-67 px)
   gravity: 2250, // measured: Stick Fight footage 36 H/s^2 x 64 px / 63 px (research/15)
   fallMul: 1.15, // not in sources: chosen (light fall, a little snappier than the rise)
-  run: 335, // measured: 5.2 H/s x 64 px (research/15)
+  run: 300, // chosen: 10% slower base movement for more deliberate spacing (research/15)
   accGround: 3000, // not in sources: chosen (full speed in 0.11 s; footage: full run speed within 0.33 s incl. start-up)
   accAir: 2400, // not in sources: chosen (footage: air reversal ~1400 px/s^2; owner wants strong air control)
   friction: 1700, // not in sources: chosen (stop in 0.2 s; footage skid is ~0.5 s, cut for control)
@@ -34,7 +34,7 @@ export const MOVE = {
   crouchFall: 1.8, // not in sources: chosen (gravity multiplier while falling and crouching in the air)
   maxFallCrouch: 1500, // not in sources: chosen
   maxFall: 1100, // not in sources: chosen
-  hp: 100, // sources: 100 HP
+  hp: 110, // chosen: a small increase in time to kill
 };
 
 export const BLOCK = {
@@ -127,18 +127,19 @@ export const GUN = {
 
 /** Fists: Stick Fight start rule. Fighters spawn unarmed; fire input punches until a gun is picked up. */
 export const PUNCH = {
-  damage: 14, // chosen: 8 punches kill 100 HP (7 with the +25% card); a gun hit does 28
+  damage: 14, // chosen: 8 punches kill 110 HP (7 with the +25% card); a gun hit does 28
   cooldown: 0.35, // chosen on the task: swing to swing
   windup: 0.08, // chosen: s from swing start to the hit frame (readable swing, a block can still answer)
   reach: 40, // chosen: shoulder to fist centre along the aim
   radius: 20, // chosen: fist hit circle; hits when it touches the foe capsule (so ~72 px shoulder-to-axis at most)
   knock: 650, // chosen: along the aim, stronger than a bullet (320)
   lift: 260, // chosen: upward kick so the target leaves the ground and the knock carries
-  lunge: 120, // chosen: small step forward of the puncher
+  lunge: 190, // chosen: stronger forward pull on a tap
+  recoveryPull: 90, // chosen: forward momentum after a landed melee hit
   stun: 0.12, // chosen: s of ignored move input for the victim
 };
 
-export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword';
+export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword' | 'arcLance';
 export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown';
 
 interface Weapon {
@@ -147,6 +148,7 @@ interface Weapon {
   damage: number; knock: number; recoil: number; muzzle: number;
   auto?: boolean; spin?: number; slow?: number; pellets?: number; spread?: number;
   blast?: number; bounce?: number; inherit?: number; reach?: number;
+  dash?: number; meleeRadius?: number; recoveryPull?: number;
   range: readonly [number, number];
 }
 
@@ -159,7 +161,8 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   minigun: { name: 'MINIGUN', ammo: 60, cooldown: 0.045, weight: 1, projectile: 'bullet', speed: 1300, gravity: 520, life: GUN.life, damage: 6, knock: 90, recoil: 55, muzzle: 55, auto: true, spread: 0.12, spin: 0.4, slow: 0.6, range: [130, 360] },
   rocket: { name: 'ROCKET', ammo: 2, cooldown: 0.9, weight: 1.5, projectile: 'rocket', speed: 650, gravity: 120, life: GUN.life, damage: PROP.blastMax, knock: PROP.blastKnock, recoil: 450, muzzle: 50, blast: 110, range: [140, 440] },
   grenade: { name: 'GRENADE', ammo: 3, cooldown: 0.6, weight: 2, projectile: 'grenade', speed: 720, gravity: MOVE.gravity, life: 1.6, damage: PROP.blastMax, knock: PROP.blastKnock, recoil: 0, muzzle: 26, blast: 120, bounce: 0.45, inherit: 0.25, range: [135, 270] },
-  sword: { name: 'SWORD', ammo: 14, cooldown: 0.32, weight: 1.5, projectile: null, speed: 0, gravity: 0, life: 0, damage: 34, knock: 900, recoil: 0, muzzle: 62, reach: 62, range: [0, 55] },
+  sword: { name: 'SWORD', ammo: 14, cooldown: 0.32, weight: 2, projectile: null, speed: 0, gravity: 0, life: 0, damage: 34, knock: 900, recoil: 0, muzzle: 62, reach: 62, range: [0, 55] },
+  arcLance: { name: 'ARC LANCE', ammo: 8, cooldown: 0.56, weight: 2.5, projectile: null, speed: 0, gravity: 0, life: 0, damage: 32, knock: 820, recoil: 0, muzzle: 72, reach: 98, dash: 740, meleeRadius: 11, recoveryPull: 35, range: [35, 140] },
 };
 
 export function magazine(kind: WeaponId, stats: Stats): number {
@@ -171,8 +174,8 @@ export function magazine(kind: WeaponId, stats: Stats): number {
 /** Gun items that fall into the arena. */
 export const ITEM = {
   firstDelay: 1.5, // chosen: s after round start (task: 1-2 s)
-  interval: 7, // chosen: s between further drops
-  cap: 2, // chosen: most guns lying on the floor at once
+  interval: 4.5, // chosen: more frequent mid-fight drops
+  cap: 3, // chosen: most pickups lying on the floor at once
   gravity: 1800, // chosen: lighter than a fighter, so it floats down readable
   maxFall: 700, // chosen
   halfW: 14, // chosen: half width of the drawn gun
@@ -230,6 +233,11 @@ export interface Stats {
   shockPushX: number;
   shockPushY: number;
   onBlockRefill: boolean;
+  /** Echo Reload: one-hit decoy lifetime. Quick Shield: brief invulnerability and movement slow. */
+  decoyTime: number;
+  blockInvuln: number;
+  blockSlowMul: number;
+  blockSlowTime: number;
   /** Block cooldown multiplier, damage multiplier of a bullet reflected by a block. */
   blockCdMul: number;
   reflectDmgMul: number;
@@ -259,6 +267,7 @@ export function baseStats(): Stats {
     growRate: 0, growCap: 1, drill: false, leech: 0, homing: 0,
     revive: 0, reviveHp: 0, reviveInvuln: 0, bodyScale: 1,
     teleport: 0, shockR: 0, shockPushX: 0, shockPushY: 0, onBlockRefill: false,
+    decoyTime: 0, blockInvuln: 0, blockSlowMul: 1, blockSlowTime: 0,
     blockCdMul: 1, reflectDmgMul: 1, meleeDmgMul: 1, jumpMul: 1, recoilMul: 1, knockTakenMul: 1,
   };
 }

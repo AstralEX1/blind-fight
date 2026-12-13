@@ -211,7 +211,8 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   const p = w.players[1];
   p.hp = 1;
   shoot(w, 20);
-  const revived = p.alive && w.kills.length === 0 && p.stats.maxHp === 65 && near(p.hp, 65 * 0.3, 1e-9) && p.invulnT > 0 && p.revivesLeft === 0;
+  const phoenixHp = Math.round(baseStats().maxHp * 0.65);
+  const revived = p.alive && w.kills.length === 0 && p.stats.maxHp === phoenixHp && near(p.hp, phoenixHp * 0.3, 1e-9) && p.invulnT > 0 && p.revivesLeft === 0;
   // Invulnerable: a second hit does not hurt; after the window the next lethal hit kills.
   arm(w, 0);
   const hpBefore = p.hp;
@@ -224,7 +225,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
   const b2 = ghost(w, 0, p.x - 5, p.y);
   b2.damage = 500;
   run(w, 2, () => [inp(), inp()]);
-  card('upg_phoenix', 'max HP x0.65 (65), revives once at 30% of it, invulnerable 0.3 s, then dies; the revive makes no kill record', revived && held && !p.alive && w.kills.length === 1, `revived ${revived} held ${held} alive ${p.alive} kills ${w.kills.length}`);
+  card('upg_phoenix', 'max HP x0.65, revives once at 30% of it, invulnerable 0.3 s, then dies; the revive makes no kill record', revived && held && !p.alive && w.kills.length === 1, `revived ${revived} held ${held} alive ${p.alive} kills ${w.kills.length}`);
 }
 {
   const s = buildStats(['upg_huge']);
@@ -235,7 +236,7 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
     run(x, 3, () => [inp(), inp()]);
     return x.players[1].hp < x.players[1].stats.maxHp;
   };
-  card('upg_huge', 'max HP x1.2, bigger hit body (x1.3), and run speed x0.9', w.players[0].hp === 120 && ghostHits(1) && !ghostHits(0) && near(topSpeed(s), MOVE.run * 0.9, 1), `hp ${w.players[0].hp}`);
+  card('upg_huge', 'max HP x1.2, bigger hit body (x1.3), and run speed x0.9', w.players[0].hp === Math.round(baseStats().maxHp * 1.2) && ghostHits(1) && !ghostHits(0) && near(topSpeed(s), MOVE.run * 0.9, 1), `hp ${w.players[0].hp}`);
 }
 {
   const punchLoss = (s: Stats): number => {
@@ -319,7 +320,8 @@ function card(id: string, name: string, ok: boolean, info = ''): void {
 // ---- Curses --------------------------------------------------------------------------------------------
 {
   const w = duel(buildStats(['cur_glass_bones']));
-  card('cur_glass_bones', 'max HP x0.8', w.players[0].stats.maxHp === 80 && w.players[0].hp === 80);
+  const hp = Math.round(baseStats().maxHp * 0.8);
+  card('cur_glass_bones', 'max HP x0.8', w.players[0].stats.maxHp === hp && w.players[0].hp === hp);
 }
 {
   const base = jumpApex(baseStats());

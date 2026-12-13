@@ -1,6 +1,7 @@
 import { BLOCK, DT, EDGE, GUN, ITEM, MECH, MOVE, PUNCH, Stats, WORLD_H, WORLD_W, baseStats } from './constants';
 import { COLS, ROWS, TILE } from './constants';
-import { K, MapData, cloneMap, kindAt, lineOfSight, solidAt } from './map';
+import { K, MapData, cloneMap, kindAt, lineOfSight, solidAt, tileSolid } from './map';
+import { softAimAngle } from './aim-assist';
 import { hopDistances, standable } from './nav';
 import { Body, BodyKind, HazardSrc, blastAt, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, playerHazards, punchBody, stepProps, tryWalkPush } from './props';
 import { PROP } from './constants';
@@ -69,6 +70,8 @@ export interface Player {
   punchT: number;
   /** Aim of the swing in progress. */
   punchDir: number;
+  /** True only when this swing started with local aim assistance. */
+  punchAssist: boolean;
   airTime: number;
   wallSliding: boolean;
   sinceFoeHit: number;
@@ -83,6 +86,19 @@ export interface Player {
   burnBy: 0 | 1;
   slowMul: number;
   slowT: number;
+  /** Quick Shield movement slow (separate from Freeze so both can apply at once). */
+  blockSlowMul: number;
+  blockSlowT: number;
+}
+
+/** One public hologram that follows its owner and absorbs one direct incoming projectile hit. */
+export interface Decoy {
+  owner: 0 | 1;
+  x: number;
+  y: number;
+  life: number;
+  bodyScale: number;
+  hh: number;
 }
 
 /** A gun lying on the floor or falling toward it. */
@@ -142,6 +158,7 @@ export type SimEvent =
   | { t: 'reload'; p: 0 | 1 }
   | { t: 'block'; p: 0 | 1; x: number; y: number }
   | { t: 'blocked'; p: 0 | 1; x: number; y: number }
+  | { t: 'decoyHit'; owner: 0 | 1; by: 0 | 1; x: number; y: number }
   | { t: 'reflect'; p: 0 | 1; x: number; y: number }
   | { t: 'edge'; p: 0 | 1; side: EdgeSide; x: number; y: number; dmg: number }
   | { t: 'edgeBounce'; p: 0 | 1; side: EdgeSide; x: number; y: number }
@@ -162,7 +179,7 @@ export type SimEvent =
   /** Block abilities (Shockwave, Blink). */
   | { t: 'ability'; p: 0 | 1; kind: 'shockwave' | 'teleport'; x: number; y: number }
   /** Swing start (dir = radians). */
-  | { t: 'punch'; p: 0 | 1; x: number; y: number; dir: number; weapon: 'sword' | null }
+  | { t: 'punch'; p: 0 | 1; x: number; y: number; dir: number; weapon: WeaponId | null }
   /** A punch landed (p = victim). */
   | { t: 'punchHit'; p: 0 | 1; by: 0 | 1; x: number; y: number; vx: number; vy: number; dmg: number }
   | { t: 'gunSpawn'; id: number; x: number; y: number }
@@ -178,6 +195,7 @@ export interface World {
   map: MapData;
   players: [Player, Player];
   bullets: Bullet[];
+  decoys: Decoy[];
   nextBulletId: number;
   time: number;
   /** Hit points of crate cells (index = r * COLS + c). */
@@ -218,10 +236,10 @@ export function makePlayer(id: 0 | 1, x: number, y: number, stats: Stats = baseS
     lockT: 0, blockT: 0, blockCd: 0,
     alive: true,
     dropT: 0, launched: false,
-    weapon: null, prevFire: false, pickupFire: false, spinT: 0, punchT: 0, punchDir: 0,
+    weapon: null, prevFire: false, pickupFire: false, spinT: 0, punchT: 0, punchDir: 0, punchAssist: false,
     airTime: 0, wallSliding: false, sinceFoeHit: Infinity,
     factSnap: { x, y, air: false, blocked: false, barelyHurt: true }, revivesLeft: stats.revive, invulnT: 0, invulnHp: 0,
-    burnDps: 0, burnT: 0, burnBy: id, slowMul: 1, slowT: 0,
+    burnDps: 0, burnT: 0, burnBy: id, slowMul: 1, slowT: 0, blockSlowMul: 1, blockSlowT: 0,
   };
 }
 
@@ -241,6 +259,7 @@ export function makeWorld(template: MapData, stats: [Stats, Stats], seed = 1, fi
       makePlayer(1, map.spawns[1].x, spawnY(map.spawns[1].y), stats[1]),
     ],
     bullets: [],
+    decoys: [],
     nextBulletId: 1,
     time: 0,
     crateHp,
@@ -433,6 +452,11 @@ export function kill(w: World, p: Player, by: -1 | 0 | 1, vx: number, vy: number
 }
 
 function edgeCheck(w: World, p: Player, ev: SimEvent[]): void {
+  if (w.map.rules.fallOut) {
+    const out = p.x + HW < 0 || p.x - HW > WORLD_W || p.y + p.hh < 0 || p.y - p.hh > WORLD_H;
+    if (out) kill(w, p, p.id === 0 ? 1 : 0, p.vx, p.vy, ev, { cause: 'world' });
+    return;
+  }
   if (p.edgeCd > 0) {
     // Cooldown: no damage, but the screen still holds the fighter (else a fall or a knock in this window leaves it).
     if (p.x - HW < 0) { p.x = HW; p.vx = Math.max(p.vx, 0); }
@@ -532,6 +556,7 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   p.edgeCd = Math.max(0, p.edgeCd - DT);
   p.dropT = Math.max(0, p.dropT - DT);
   p.slowT = Math.max(0, p.slowT - DT);
+  p.blockSlowT = Math.max(0, p.blockSlowT - DT);
   const gm = map.rules.gravity;
 
   // Down on a soft platform (and no solid ground under the feet): drop through it instead of crouching.
@@ -557,7 +582,8 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   // Horizontal
   const slow = inp.fire && p.weapon ? WEAPONS[p.weapon].slow ?? 1 : 1;
   const gatling = p.weapon === 'minigun' && inp.fire && p.spinT + 1e-9 >= WEAPONS.minigun.spin!;
-  const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul * slow * (p.slowT > 0 ? p.slowMul : 1);
+  const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul * slow
+    * (p.slowT > 0 ? p.slowMul : 1) * (p.blockSlowT > 0 ? p.blockSlowMul : 1);
   // Ice: low grip when every solid cell under the feet is ice.
   const under = p.grounded ? groundKinds(map, p) : [];
   const ice = under.length > 0 && under.every((k) => k === K.ICE);
@@ -707,13 +733,31 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
     p.punchT = Math.max(0, p.punchT - DT);
     if (p.punchT === 0) punchLand(w, p, ev);
   }
-  if (p.punchT === 0 && p.weapon === 'sword' && p.ammo === 0) tossWeapon(w, p, 'sword', ev);
+  if (p.punchT === 0 && (p.weapon === 'sword' || p.weapon === 'arcLance') && p.ammo === 0) tossWeapon(w, p, p.weapon, ev);
 }
 
 /** Active upgrades that fire when the block starts: Shockwave, Blink, Overcharge. */
 function onBlockCards(w: World, p: Player, ev: SimEvent[]): void {
   const s = p.stats;
   const foe = w.players[p.id === 0 ? 1 : 0];
+  if (s.decoyTime > 0) {
+    const direction = Math.sign(foe.x - p.x) || (p.id === 0 ? 1 : -1);
+    const decoy: Decoy = {
+      owner: p.id, x: p.x + direction * 48, y: p.y, life: s.decoyTime,
+      bodyScale: s.bodyScale, hh: p.hh,
+    };
+    const previous = w.decoys.findIndex((d) => d.owner === p.id);
+    if (previous >= 0) w.decoys[previous] = decoy;
+    else w.decoys.push(decoy);
+  }
+  if (s.blockInvuln > 0) {
+    p.invulnHp = p.hp;
+    p.invulnT = Math.max(p.invulnT, s.blockInvuln);
+  }
+  if (s.blockSlowTime > 0) {
+    p.blockSlowMul = s.blockSlowMul;
+    p.blockSlowT = Math.max(p.blockSlowT, s.blockSlowTime);
+  }
   if (s.shockR > 0) {
     ev.push({ t: 'ability', p: p.id, kind: 'shockwave', x: p.x, y: p.y });
     const dx = foe.x - p.x;
@@ -751,13 +795,104 @@ export function healLeech(w: World, by: -1 | 0 | 1, victim: 0 | 1, dmg: number):
   a.hp = Math.min(a.stats.maxHp, a.hp + dmg * a.stats.leech);
 }
 
-function stepAttack(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void {
+function segmentIntersectsAabb(x0: number, y0: number, x1: number, y1: number, minX: number, minY: number, maxX: number, maxY: number): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (start: number, delta: number, min: number, max: number): boolean => {
+    if (Math.abs(delta) < 1e-9) return start >= min && start <= max;
+    let a = (min - start) / delta;
+    let z = (max - start) / delta;
+    if (a > z) [a, z] = [z, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, z);
+    return t0 <= t1;
+  };
+  return clip(x0, x1 - x0, minX, maxX) && clip(y0, y1 - y0, minY, maxY);
+}
+
+function segmentHitsBody(x0: number, y0: number, x1: number, y1: number, b: Body, radius: number): boolean {
+  return segmentIntersectsAabb(x0, y0, x1, y1,
+    b.x - b.hw - radius, b.y - b.hh - radius, b.x + b.hw + radius, b.y + b.hh + radius);
+}
+
+function bodyBlocksPath(w: World, x0: number, y0: number, x1: number, y1: number, radius: number): boolean {
+  return w.props.bodies.some((b) => b.alive && segmentHitsBody(x0, y0, x1, y1, b, radius));
+}
+
+function tileBlocksPath(w: World, x0: number, y0: number, x1: number, y1: number): boolean {
+  const minCol = Math.floor(Math.min(x0, x1) / TILE);
+  const maxCol = Math.floor(Math.max(x0, x1) / TILE);
+  const minRow = Math.floor(Math.min(y0, y1) / TILE);
+  const maxRow = Math.floor(Math.max(y0, y1) / TILE);
+  for (let col = minCol; col <= maxCol; col++) {
+    for (let row = minRow; row <= maxRow; row++) {
+      if (tileSolid(w.map, col, row) && segmentIntersectsAabb(
+        x0, y0, x1, y1, col * TILE, row * TILE, (col + 1) * TILE, (row + 1) * TILE,
+      )) return true;
+    }
+  }
+  return false;
+}
+
+function shotPathBlocked(w: World, x0: number, y0: number, angle: number, distance: number): boolean {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const nx = -dy * GUN.bulletR;
+  const ny = dx * GUN.bulletR;
+  for (const side of [-1, 0, 1]) {
+    if (!lineOfSight(w.map, x0 + nx * side, y0 + ny * side,
+      x0 + dx * distance + nx * side, y0 + dy * distance + ny * side)) return true;
+  }
+  return bodyBlocksPath(w, x0, y0, x0 + dx * distance, y0 + dy * distance, GUN.bulletR);
+}
+
+function meleePathBlocked(w: World, x0: number, y0: number, x1: number, y1: number, radius = PUNCH.radius): boolean {
+  return tileBlocksPath(w, x0, y0, x1, y1) || bodyBlocksPath(w, x0, y0, x1, y1, radius);
+}
+
+function meleeAim(w: World, p: Player): number | null {
+  const foe = w.players[p.id === 0 ? 1 : 0];
+  if (!foe.alive) return null;
+  const ox = p.x;
+  const oy = shoulderY(p);
+  const angle = Math.atan2(foe.y - oy, foe.x - ox);
+  const reach = p.weapon === 'sword' || p.weapon === 'arcLance' ? WEAPONS[p.weapon].reach! : PUNCH.reach;
+  const radius = p.weapon === 'arcLance' ? WEAPONS.arcLance.meleeRadius! : PUNCH.radius;
+  const fx = ox + Math.cos(angle) * reach;
+  const fy = oy + Math.sin(angle) * reach;
+  if (capsuleDist(foe, fx, fy) > HW + radius) return null;
+  if (meleePathBlocked(w, ox, oy, fx, fy, radius)) return null;
+  return angle;
+}
+
+const AIM_ASSIST_GUNS = new Set<WeaponId>(['pistol', 'shotgun', 'sniper', 'uzi']);
+
+function gunAim(w: World, p: Player, weapon: WeaponId): number {
+  if (!AIM_ASSIST_GUNS.has(weapon)) return p.aim;
+  const foe = w.players[p.id === 0 ? 1 : 0];
+  if (!foe.alive) return p.aim;
+  const ox = p.x;
+  const oy = shoulderY(p);
+  const dx = foe.x - ox;
+  const dy = foe.y - oy;
+  const distance = Math.hypot(dx, dy);
+  const targetAngle = Math.atan2(dy, dx);
+  if (shotPathBlocked(w, ox, oy, targetAngle, distance)) return p.aim;
+  const candidate = softAimAngle(p.aim, targetAngle);
+  if (candidate === p.aim || shotPathBlocked(w, ox, oy, candidate, distance)) return p.aim;
+  return candidate;
+}
+
+function stepAttack(w: World, p: Player, inp: PlayerInput, ev: SimEvent[], aimAssist = false): void {
   if (!p.alive && p.deadAt !== w.time) return;
   const pressed = inp.fire && !p.prevFire;
   p.prevFire = inp.fire;
   const weapon = p.weapon;
   if (!weapon) {
-    if (inp.fire && p.cooldown <= 1e-9 && p.punchT === 0) punchStart(p, ev);
+    if (inp.fire && p.cooldown <= 1e-9 && p.punchT === 0) {
+      const assistedAim = aimAssist ? meleeAim(w, p) : null;
+      punchStart(p, ev, assistedAim ?? p.aim, assistedAim !== null);
+    }
     return;
   }
   const a = WEAPONS[weapon];
@@ -765,39 +900,55 @@ function stepAttack(w: World, p: Player, inp: PlayerInput, ev: SimEvent[]): void
   if (!(a.auto ? inp.fire : pressed || p.pickupFire) || p.cooldown > 1e-9 || p.spinT + 1e-9 < (a.spin ?? 0)) return;
   p.pickupFire = false;
   if (p.ammo > 0 && p.reloadT <= 0) {
-    if (weapon === 'sword') punchStart(p, ev);
-    else fireWeapon(w, p, weapon, ev);
+    if (weapon === 'sword' || weapon === 'arcLance') {
+      const assistedAim = aimAssist ? meleeAim(w, p) : null;
+      punchStart(p, ev, assistedAim ?? p.aim, assistedAim !== null);
+    } else fireWeapon(w, p, weapon, ev, aimAssist ? gunAim(w, p, weapon) : p.aim);
   } else if (p.sinceShot > 0.25) {
     ev.push({ t: 'empty', p: p.id });
     p.sinceShot = 0;
   }
 }
 
-function punchStart(p: Player, ev: SimEvent[]): void {
-  const sword = p.weapon === 'sword';
-  p.cooldown = sword ? WEAPONS.sword.cooldown : PUNCH.cooldown;
-  if (sword) p.ammo--;
+function punchStart(p: Player, ev: SimEvent[], swingAim = p.aim, assisted = false): void {
+  const weapon = p.weapon;
+  const spec = weapon === 'sword' || weapon === 'arcLance' ? WEAPONS[weapon] : null;
+  p.cooldown = spec?.cooldown ?? PUNCH.cooldown;
+  if (spec) p.ammo--;
   p.punchT = PUNCH.windup;
-  p.punchDir = p.aim;
-  p.vx += Math.cos(p.aim) * PUNCH.lunge;
-  ev.push({ t: 'punch', p: p.id, x: p.x, y: shoulderY(p), dir: p.aim, weapon: sword ? 'sword' : null });
+  p.punchDir = swingAim;
+  p.punchAssist = assisted;
+  const dash = spec?.dash ?? PUNCH.lunge;
+  p.vx += Math.cos(p.aim) * dash; // Aim assist turns only the swing, never the player’s movement.
+  if (weapon === 'arcLance') {
+    p.vy += Math.sin(p.aim) * dash * 0.55;
+    p.grounded = false;
+  }
+  ev.push({ t: 'punch', p: p.id, x: p.x, y: shoulderY(p), dir: swingAim, weapon: weapon === 'sword' || weapon === 'arcLance' ? weapon : null });
 }
 
 function punchLand(w: World, p: Player, ev: SimEvent[]): void {
+  const assisted = p.punchAssist;
+  p.punchAssist = false;
   const foe = w.players[p.id === 0 ? 1 : 0];
   const ox = p.x;
   const oy = shoulderY(p);
   const cx = Math.cos(p.punchDir);
   const cy = Math.sin(p.punchDir);
-  const sword = p.weapon === 'sword';
-  const reach = sword ? WEAPONS.sword.reach! : PUNCH.reach;
+  const weapon = p.weapon;
+  const sword = weapon === 'sword';
+  const spec = weapon === 'sword' || weapon === 'arcLance' ? WEAPONS[weapon] : null;
+  const reach = spec?.reach ?? PUNCH.reach;
+  const radius = spec?.meleeRadius ?? PUNCH.radius;
   const fx = ox + cx * reach;
   const fy = oy + cy * reach;
+  const targetY = Math.max(foe.y - foe.hh + 4, Math.min(foe.y + foe.hh - 4, oy));
+  const assistedBlocked = assisted && meleePathBlocked(w, ox, oy, fx, fy, radius);
   if (sword) for (const b of w.bullets) {
     if (bladeMeets(w, p, b, ox, oy, cx, cy)) reflect(w, p, b, ev, false);
   }
-  if (punchGlass(w, ox, oy, fx, fy, ev)) return;
-  // A punch kicks the nearest loose body at the fist (crates fly, barrels light).
+  if (punchGlass(w, ox, oy, fx, fy, ev, radius)) return;
+  // A melee attack kicks the nearest loose body at its contact point.
   let best: Body | null = null;
   let bd = Infinity;
   for (const b of w.props.bodies) {
@@ -805,25 +956,27 @@ function punchLand(w: World, p: Player, ev: SimEvent[]): void {
     const qx = Math.max(b.x - b.hw, Math.min(b.x + b.hw, fx));
     const qy = Math.max(b.y - b.hh, Math.min(b.y + b.hh, fy));
     const d = Math.hypot(fx - qx, fy - qy);
-    if (d <= PUNCH.radius + 6 && d < bd) {
+    if (d <= radius + 6 && d < bd) {
       bd = d;
       best = b;
     }
   }
   if (best) punchBody(w, best, cx, cy, p.id, ev);
   if (!foe.alive) return;
-  if (capsuleDist(foe, fx, fy) > HW + PUNCH.radius) return;
-  if (!lineOfSight(w.map, ox, oy, foe.x, Math.max(foe.y - foe.hh + 4, Math.min(foe.y + foe.hh - 4, oy)))) return; // a wall between
+  if (capsuleDist(foe, fx, fy) > HW + radius) return;
+  if (!assisted && !lineOfSight(w.map, ox, oy, foe.x, targetY)) return;
+  if (assisted && assistedBlocked) return;
   if (foe.blockT > 0) {
     p.vx -= cx * 240; // stopped dead and bounced off the block
     ev.push({ t: 'blocked', p: foe.id, x: fx, y: fy });
     return;
   }
-  const dmg = (sword ? WEAPONS.sword.damage : PUNCH.damage) * p.stats.damageMul * p.stats.meleeDmgMul;
-  const knock = (sword ? WEAPONS.sword.knock : PUNCH.knock) * p.stats.knockMul * foe.stats.knockTakenMul;
+  const dmg = (spec?.damage ?? PUNCH.damage) * p.stats.damageMul * p.stats.meleeDmgMul;
+  const knock = (spec?.knock ?? PUNCH.knock) * p.stats.knockMul * foe.stats.knockTakenMul;
   foe.hp -= dmg;
   foe.sinceFoeHit = 0;
   healLeech(w, p.id, foe.id, dmg);
+  p.vx += cx * (spec?.recoveryPull ?? PUNCH.recoveryPull);
   foe.vx += cx * knock;
   foe.vy = cy * knock * 0.4 - PUNCH.lift;
   foe.grounded = false;
@@ -945,6 +1098,32 @@ function stepGuns(w: World, ev: SimEvent[]): void {
   });
 }
 
+function decoyDist(d: Decoy, x: number, y: number): number {
+  const radius = HW * d.bodyScale;
+  const half = Math.max(0, d.hh - radius);
+  const cy = Math.max(d.y - half, Math.min(d.y + half, y));
+  return Math.hypot(x - d.x, y - cy);
+}
+
+/** Keep the echo beside its owner and remove expired or ownerless echoes. */
+function stepDecoys(w: World): void {
+  const active: Decoy[] = [];
+  for (const d of w.decoys) {
+    const p = w.players[d.owner];
+    if (!p.alive) continue;
+    d.life = Math.max(0, d.life - DT);
+    if (d.life <= 0) continue;
+    const foe = w.players[d.owner === 0 ? 1 : 0];
+    const direction = Math.sign(foe.x - p.x) || (p.id === 0 ? 1 : -1);
+    d.x = p.x + direction * 48;
+    d.y = p.y;
+    d.bodyScale = p.stats.bodyScale;
+    d.hh = p.hh;
+    active.push(d);
+  }
+  w.decoys = active;
+}
+
 function stepBullets(w: World, ev: SimEvent[]): void {
   const map = w.map;
   const keep: Bullet[] = [];
@@ -1006,6 +1185,19 @@ function stepBullets(w: World, ev: SimEvent[]): void {
       }
       b.x = nx;
       b.y = ny;
+      let intercepted = false;
+      for (let j = 0; j < w.decoys.length; j++) {
+        const d = w.decoys[j];
+        if (d.owner === b.owner || decoyDist(d, b.x, b.y) > HW * d.bodyScale + b.r * growOf(b)) continue;
+        w.decoys.splice(j, 1);
+        ev.push({ t: 'decoyHit', owner: d.owner, by: b.owner, x: b.x, y: b.y });
+        if (rocket) projectileBlast(w, b, ev);
+        else boom(w, b, ev);
+        dead = true;
+        intercepted = true;
+        break;
+      }
+      if (intercepted) break;
       // Player hits. Own bullets hurt only after a bounce (ROUNDS rule).
       for (const p of w.players) {
         if (!p.alive) continue;
@@ -1130,8 +1322,7 @@ function breakGlass(w: World, c: number, r: number, ev: SimEvent[]): void {
 }
 
 /** One punch shatters the closest exposed glass tile touched by the fist circle. */
-function punchGlass(w: World, ox: number, oy: number, fx: number, fy: number, ev: SimEvent[]): boolean {
-  const radius = PUNCH.radius;
+function punchGlass(w: World, ox: number, oy: number, fx: number, fy: number, ev: SimEvent[], radius = PUNCH.radius): boolean {
   let best = -1, dist = Infinity;
   for (let r = Math.max(0, Math.floor((fy - radius) / TILE)); r <= Math.min(ROWS - 1, Math.floor((fy + radius) / TILE)); r++) {
     for (let c = Math.max(0, Math.floor((fx - radius) / TILE)); c <= Math.min(COLS - 1, Math.floor((fx + radius) / TILE)); c++) {
@@ -1203,7 +1394,7 @@ function stepMap(w: World, ev: SimEvent[]): void {
 }
 
 /** Advances the world by one fixed step (DT) and returns the events of that step. */
-export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
+export function step(w: World, inputs: [PlayerInput, PlayerInput], options: { aimAssistPlayer?: 0 | 1 } = {}): SimEvent[] {
   const ev: SimEvent[] = [];
   for (const p of w.players) {
     p.factSnap = snapshotFacts(p);
@@ -1217,9 +1408,10 @@ export function step(w: World, inputs: [PlayerInput, PlayerInput]): SimEvent[] {
   stepPlayer(w, w.players[0], inputs[0], ev);
   stepPlayer(w, w.players[1], inputs[1], ev);
   pickUp(w, inputs, ev);
-  stepAttack(w, w.players[0], inputs[0], ev);
-  stepAttack(w, w.players[1], inputs[1], ev);
+  stepAttack(w, w.players[0], inputs[0], ev, options.aimAssistPlayer === 0);
+  stepAttack(w, w.players[1], inputs[1], ev, options.aimAssistPlayer === 1);
   stepGuns(w, ev);
+  stepDecoys(w);
   stepBullets(w, ev);
   stepFields(w, fpre, ev);
   for (const p of w.players) {

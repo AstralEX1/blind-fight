@@ -1,6 +1,7 @@
 import qrcode from 'qrcode-generator';
 import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
+import './trackpad-assist.css';
 
 // DOM overlay: start screen, score pips, card pick, match over, and the round-flow presentation
 // (kill dim, ROUNDS score circles, Stick Fight announcer words, FIGHT pop, map-swap fade-in). Plain DOM keeps text sharp.
@@ -36,12 +37,18 @@ export const ROUND_END = { dimAt: 0, dimMs: 60 }; // Arena delays the call itsel
 
 export class Ui {
   private stake = false;
+  private aimAssistInput!: HTMLInputElement;
   private bannerT = 0;
   private lastWord = '';
   private clearT = 0;
   private prevPips: string[][] = [[], []];
 
   constructor(private h: Handlers) {
+    const option = document.createElement('label');
+    option.className = 'trackpad-assist';
+    option.innerHTML = '<input id="trackpad-aim-assist" type="checkbox"><span>Trackpad aim assist<small>Soft gun correction · close-range auto-aim</small></span>';
+    $('#screen-start .keys').before(option);
+    this.aimAssistInput = option.querySelector('input')!;
     $('#btn-play').addEventListener('click', () => {
       h.sound('ui_click');
       $('#screen-start').hidden = true;
@@ -101,8 +108,11 @@ export class Ui {
     return ($('#difficulty') as unknown as HTMLSelectElement).value as Difficulty;
   }
 
-  showStart(): void {
+  aimAssistEnabled(): boolean { return this.aimAssistInput.checked; }
+
+  showStart(focusAimAssist = false): void {
     $('#screen-start').hidden = false;
+    if (focusAimAssist) this.aimAssistInput.focus({ preventScroll: true });
   }
 
   // ---------- PvP lobby ----------

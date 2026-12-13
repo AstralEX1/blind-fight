@@ -30,10 +30,10 @@ export function artFx(c: CosmeticFx | undefined, face: number, air: boolean): Ar
 /** Drawing frame: origin, up vector, facing, size. Every shape is given in local units. */
 export class Pen {
   readonly rx: number; readonly ry: number;
-  constructor(public g: Gfx, public ox: number, public oy: number, public ux: number, public uy: number, public f: number, public k: number, public white: boolean, public tint = 0) {
+  constructor(public g: Gfx, public ox: number, public oy: number, public ux: number, public uy: number, public f: number, public k: number, public white: boolean, public tint = 0, public sx = 1, public sy = 1) {
     this.rx = -uy * f; this.ry = ux * f;
   }
-  P(x: number, y: number): V { return { x: this.ox + (this.rx * x + this.ux * y) * this.k, y: this.oy + (this.ry * x + this.uy * y) * this.k }; }
+  P(x: number, y: number): V { return { x: this.ox + (this.rx * x * this.sx + this.ux * y * this.sy) * this.k, y: this.oy + (this.ry * x * this.sx + this.uy * y * this.sy) * this.k }; }
   private baseHue = -9;
   /** Colour of the item swatch (Look.tint): the first saturated colour drawn takes the swatch hue, the others keep their hue offset. */
   c(col: number): number {

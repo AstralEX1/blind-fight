@@ -11,6 +11,8 @@
     "test:cards": "tsx scripts/cards-test.ts",
     "test:killfacts": "tsx scripts/killfacts-test.ts",
     "test:match": "tsx scripts/match-test.ts",
+    "test:chain": "tsx scripts/chain-ledger-test.ts && tsx --test scripts/chain-recovery-test.ts",
+    "test:chain:browser": "tsx scripts/chain-nogas-check.ts && tsx scripts/receipt-ui-test.ts && tsx scripts/receipt-readback-test.ts",
     "test:journey": "tsx scripts/journey.ts",
     "test:journey:pvp": "tsx scripts/journey-pvp.ts",
     "dev:pvp": "tsx scripts/dev-pvp.ts"
@@ -18,8 +20,11 @@
   "dependencies": {
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
+    "@tanstack/query-core": "5.108.7",
+    "@zama-fhe/sdk": "4.0.0-alpha.15",
     "phaser": "^4.2.1",
-    "qrcode-generator": "^1.4.4"
+    "qrcode-generator": "^1.4.4",
+    "viem": "2.58.10"
   },
   "devDependencies": {
     "playwright": "^1.66.0",

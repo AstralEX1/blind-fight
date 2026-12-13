@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PlayerInput } from './sim/world';
+import { inputPointerSource, pointerAimAngle, shouldSuppressTouchPointer } from './sim/aim-assist';
 
 // Keyboard + mouse for desktop; two DOM touch sticks + buttons for phones.
 // Left stick: move (push up = jump, pull down = crouch). Keys: S / Down = crouch. Right stick: aim, fires while held past the dead zone.
@@ -13,14 +14,21 @@ export class LocalInput {
   constructor(private scene: Phaser.Scene) {
     const kb = scene.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,SPACE,UP,DOWN,LEFT,RIGHT,SHIFT,F,E') as Record<string, Phaser.Input.Keyboard.Key>;
+    // Keep Space as a native key so it can toggle the start-screen checkbox; the fixed game page cannot scroll.
+    kb.removeCapture('SPACE');
     scene.input.mouse?.disableContextMenu();
     this.isTouch = window.matchMedia('(pointer: coarse)').matches;
     if (this.isTouch) this.mountTouch();
   }
 
+  get isTouchAimActive(): boolean { return this.isTouch && this.touch.aiming; }
+
   read(px: number, py: number): PlayerInput {
     const k = this.keys;
-    const p = this.scene.input.activePointer;
+    const activePointer = this.scene.input.activePointer;
+    const mousePointer = this.scene.input.mousePointer;
+    const source = inputPointerSource(this.isTouch, this.touch.aiming, mousePointer !== null);
+    const p = source === 'mouse' ? mousePointer! : activePointer;
     let mx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
     let jumpHeld = k.W.isDown || k.SPACE.isDown || k.UP.isDown;
     let block = k.SHIFT.isDown || k.F.isDown || k.E.isDown || p.rightButtonDown();
@@ -28,7 +36,7 @@ export class LocalInput {
     let fire = p.leftButtonDown();
     const cam = this.scene.cameras.main;
     const wp = cam.getWorldPoint(p.x, p.y);
-    let aim = Math.atan2(wp.y - py, wp.x - px);
+    let aim = pointerAimAngle(px, py, wp.x, wp.y);
 
     if (this.isTouch) {
       const t = this.touch;
@@ -39,7 +47,7 @@ export class LocalInput {
       if (t.aiming) {
         aim = Math.atan2(t.ay, t.ax);
         fire = Math.hypot(t.ax, t.ay) > 0.55;
-      } else {
+      } else if (shouldSuppressTouchPointer(this.isTouch, p.wasTouch)) {
         fire = false;
       }
     }

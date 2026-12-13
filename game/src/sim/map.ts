@@ -111,9 +111,11 @@ export interface MapRules {
   lava: null | { delay: number; speed: number; topRow: number };
   /** Crate rain: after `delay` s a crate drops from the sky every `interval` s; `barrel` = share of barrels. */
   rain: null | { delay: number; interval: number; barrel: number };
+  /** Fighters leave the arena and fall out instead of bouncing off screen edges. */
+  fallOut: boolean;
 }
 
-export const DEFAULT_RULES: MapRules = { gravity: 1, phasePeriod: 4, lava: null, rain: null };
+export const DEFAULT_RULES: MapRules = { gravity: 1, phasePeriod: 4, lava: null, rain: null, fallOut: false };
 
 export interface MapData {
   name: string;

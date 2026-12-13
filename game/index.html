@@ -2,11 +2,47 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <script>
+      // Two thumbs on the sticks are a pinch. iOS ignores user-scalable and zooms the page in and out.
+      (function () {
+        var stop = function (e) { e.preventDefault(); };
+        document.addEventListener('gesturestart', stop, { passive: false });
+        document.addEventListener('gesturechange', stop, { passive: false });
+        document.addEventListener('gestureend', stop, { passive: false });
+        document.addEventListener('touchmove', function (e) {
+          if (e.touches.length > 1) e.preventDefault();
+        }, { passive: false });
+      })();
+    </script>
     <meta name="theme-color" content="#2b2e3b" />
     <title>BLIND FIGHT</title>
+    <style>
+      #bf-load { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-content: center; justify-items: center; padding: 20px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f2f3f7; background: #1c1e28; }
+      #bf-load strong { font-size: clamp(28px, 7vw, 44px); letter-spacing: .04em; font-weight: 900; }
+      #bf-load p { margin: 8px 0 18px; color: #c9cde0; }
+      #bf-load button { background: #ff756c; border: 0; padding: 13px 24px; border-radius: 10px; color: #171923; font: 800 16px system-ui, sans-serif; cursor: pointer; }
+    </style>
+    <script>
+      // Works even when a stale deployment or a dropped connection prevents the entry module loading.
+      function retryBoot() {
+        var loading = document.getElementById('bf-load');
+        if (!loading) return;
+        loading.querySelector('p').textContent = 'Having trouble loading. Check your connection and try again.';
+        loading.querySelector('button').hidden = false;
+      }
+      window.addEventListener('error', function (event) {
+        if (event.target instanceof HTMLScriptElement && event.target.type === 'module') retryBoot();
+      }, true);
+      window.setTimeout(retryBoot, 12000);
+    </script>
   </head>
   <body>
+    <section id="bf-load" role="status">
+      <strong>BLIND FIGHT</strong>
+      <p>Loading…</p>
+      <button type="button" hidden onclick="location.reload()">Try again</button>
+    </section>
     <div id="game"></div>
     <div id="hurt"></div>
 
@@ -37,9 +73,10 @@
       <div id="wb-line" class="wb-line"></div>
     </div>
 
+    <button id="bf-music" type="button" aria-label="Music" aria-pressed="true">♫ ON</button>
     <section id="screen-start" class="screen" hidden>
       <h1 class="logo">BLIND FIGHT<span id="bf-title-ledger">secret builds</span></h1>
-      <p class="sub bf-pitch">1v1 shooter against a bot. Six fights, a card draft between them. Some of your cards are sealed: only you can read them, and the ledger counts them at the end.</p>
+      <p class="sub bf-pitch">Pick a card, then fight. Hide your weakness, chase your mission and score the most points in six rounds.</p>
       <p class="bf-practice" id="bf-practice"></p>
       <ul id="bf-setup" class="bf-setup" aria-live="polite"></ul>
       <div class="row">
@@ -99,6 +136,6 @@
       <button id="btn-block" class="tbtn">BLOCK</button>
     </div>
     <section id="rotate" role="status" hidden><strong>Rotate your phone</strong><span>Turn to landscape to continue the fight.</span></section>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

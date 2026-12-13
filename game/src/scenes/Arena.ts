@@ -5,6 +5,7 @@ import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { drawPickups } from '../render/pickups';
 import { drawSpecialProjectiles, WEAPON_ART } from '../render/weapons';
+import { drawSkills } from '../render/skills';
 import { skinById, skinsFromUrl } from '../render/alien/skins';
 import { Look, botLookFor, loadStoredLook, randomLook } from '../render/alien/cosmetics';
 import { initBuilder } from '../ui/builder';
@@ -12,6 +13,7 @@ import { Fx } from '../render/fx';
 import { CameraRig } from '../render/camera';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
 import { Flow } from '../flow/flow';
+import { chainConfig } from '../chain/config';
 import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
@@ -22,6 +24,7 @@ import { AmbientFx } from '../render/ambient';
 import { warmBackdropStep } from '../render/backdrop';
 import { Lighting } from '../render/light';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
+import { canApplyTrackpadAssist } from '../sim/aim-assist';
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 import { CARDS, type Card } from '../sim/cards';
@@ -76,16 +79,18 @@ const FILTERED: WorldDef[] = WORLDS.filter((w) => !ONLY_WORLDS.length || ONLY_WO
 const PLAY_WORLDS = FILTERED.length ? FILTERED : WORLDS;
 const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
 /** Dev flags: ?autoplay=1 the human fighter is bot-controlled and drafts pick by themselves; ?speed=N runs the sim N times faster. */
-const AUTOPLAY = PARAMS.get('autoplay') === '1';
-const SPEED = Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1));
+// A URL must never start a Sepolia session or drive a player's real match.
+const PRACTICE = !chainConfig(PARAMS.toString());
+const AUTOPLAY = PRACTICE && PARAMS.get('autoplay') === '1';
+const SPEED = PRACTICE ? Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1)) : 1;
 const PORTRAIT_FIGHT = matchMedia('(max-width: 760px) and (orientation: portrait)');
 const DEV_FIGHT_RESULT = import.meta.env.DEV && AUTOPLAY ? PARAMS.get('journeyResult') : null;
 /** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
 const END_DIM_AT = 0.45;
-// Shot sound per weapon (render/audio.ts maps each to the Landfall clip or a CC0 fallback).
+// Shot sound per weapon (render/audio.ts maps each to a licensed clip).
 const SHOT_SFX: Record<WeaponId, string> = {
   pistol: 'shot_light', shotgun: 'shot_shotgun', sniper: 'shot_sniper', uzi: 'shot_rifle', minigun: 'shot_minigun',
-  rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing',
+  rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing', arcLance: 'sword_swing',
 };
 // Extra sound of a hazard hit by source (on top of the body hit).
 const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
@@ -117,6 +122,7 @@ export class Arena extends Phaser.Scene {
   private flow!: Flow;
   private bot0: Bot | null = null;
   private holdBanners = false;
+  private aimAssist = false;
   private views!: [FighterView, FighterView];
   private fx!: Fx;
   private camRig!: CameraRig;
@@ -176,6 +182,15 @@ export class Arena extends Phaser.Scene {
     preloadSfx(this);
     this.load.start();
     this.audio = new Audio(this);
+    const music = document.querySelector<HTMLButtonElement>('#bf-music')!;
+    const toggleMusic = () => {
+      const on = this.audio.toggleMusic();
+      music.setAttribute('aria-pressed', String(on));
+      music.textContent = on ? '♫ ON' : '♫ OFF';
+      try { localStorage.setItem('bf.music', on ? 'on' : 'off'); } catch { /* optional */ }
+    };
+    try { if (localStorage.getItem('bf.music') === 'off') toggleMusic(); } catch { /* optional */ }
+    music.onclick = toggleMusic;
     this.input2 = new LocalInput(this);
     this.fx = new Fx(() => this.world.map); // live map (crates break, phase blocks switch)
     this.bgLayer = this.add.container();
@@ -282,6 +297,8 @@ export class Arena extends Phaser.Scene {
   // ---------- match flow ----------
 
   private startMatch(): void {
+    this.audio.startMusic();
+    this.aimAssist = this.ui.aimAssistEnabled() && !AUTOPLAY;
     this.applyLooks(true); // a new random bot look every match
     this.flow.newMatch();
     this.stats = [baseStats(), baseStats()];
@@ -378,7 +395,7 @@ export class Arena extends Phaser.Scene {
       if (this.flow.phase === 'settle') {
         this.phase = 'over';
         this.ui.clearEnd(220);
-        this.flow.settlement(() => this.startMatch());
+        this.flow.settlement(() => this.startMatch(), () => this.ui.showStart(true));
         return;
       }
       // Next world (research/13), then the draft of the next round.
@@ -572,7 +589,7 @@ export class Arena extends Phaser.Scene {
     });
     // The ledger behind the SecretLedger interface: the chain ledger replaces `this.pvpLedger` here, one line.
     const ledger = new MirrorLedger(this.pvpLedger, me);
-    const pvpLedger = this.pvpLedger;
+    this.audio.startMusic();
     this.flow.newPvpMatch(seed, ledger, {
       lock: (round, cat, slot) => new Promise((resolve) => {
         const pub = cat === 'upgrade' || cat === 'curse';
@@ -580,8 +597,7 @@ export class Arena extends Phaser.Scene {
         if (this.lockEarly?.round === round) { const o = this.lockEarly.opp; this.lockEarly = null; resolve(o); return; }
         this.lockWait = { round, resolve };
       }),
-      curseBan: (slot) => pvpLedger.setOpponentCurseBan(slot),
-      go: (round, curse) => s.go(round, curse ? flipPair(curse, me) : undefined),
+      go: (round) => s.go(round),
       oppLocked: () => this.oppLock,
     });
     this.ui.hideLobby();
@@ -642,8 +658,14 @@ export class Arena extends Phaser.Scene {
     this.flow.view.showHud(false);
     this.rounds = [...score.rounds];
     this.ui.setScore(this.rounds, [0, 0], RULES);
-    this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
-    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, winner === this.me ? 'Your opponent left the match. You win by forfeit — no settlement, nothing is scored.' : 'You left the match: forfeit.');
+    // Sol review P2-3: a seat that leaves (or never signs) ends the match without an outcome. The screen names no
+    // winner: the secret cards are never settled, so nobody can say who would have won.
+    this.audio.play('ui_click', { volume: 0.4, jitter: 0 });
+    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, winner === this.me ? 'Your opponent left the match (forfeit). The match is aborted: no settlement, no winner, nothing is scored.' : 'You left the match (forfeit). The match is aborted: no winner, nothing is scored.');
+    const title = document.getElementById('over-title');
+    if (title) title.textContent = 'MATCH ABORTED';
+    document.querySelectorAll('#screen-over .confetti').forEach((n) => n.remove());
+    document.getElementById('screen-over')?.classList.remove('lose');
     this.ui.netStatus('');
     this.peerAwayUntil = 0;
     this.netShownRtt = -1;
@@ -726,7 +748,7 @@ export class Arena extends Phaser.Scene {
     const inBattle = this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
     const rotate = inBattle && PORTRAIT_FIGHT.matches;
     this.rotate.hidden = !rotate;
-    if (rotate) return;
+    if (rotate || this.flow.model.chainFail) return;
     this.phaseT += realDt;
 
     // Idle moments (menu, card pick): build the backdrop textures of the worlds one part per 50 ms, so a round start never has to.
@@ -788,7 +810,9 @@ export class Arena extends Phaser.Scene {
         const i0 = this.bot0 ? this.bot0.think(this.world, DT) : { ...inp, jumpPressed: jp };
         jp = false;
         const i1 = this.bot.think(this.world, DT);
-        const events = step(this.world, [i0, i1]);
+        const events = step(this.world, [i0, i1], {
+          aimAssistPlayer: canApplyTrackpadAssist(this.aimAssist, this.input2.isTouchAimActive) ? 0 : undefined,
+        });
         this.handleEvents(events);
       }
     }
@@ -912,6 +936,10 @@ export class Arena extends Phaser.Scene {
         case 'blocked':
           this.fx.blocked(e.p, e.x, e.y); // white rays on the bubble + star + light
           this.audio.play('parry', { volume: 0.3 });
+          break;
+        case 'decoyHit':
+          this.fx.ring(e.x, e.y, 0xffffff, 34, 0.22);
+          this.fx.glow(e.x, e.y, PALETTE.p[e.owner].main, 46, 0.24);
           break;
         case 'edge':
           this.fx.edge(e.x, e.y, PALETTE.p[e.p].main);
@@ -1117,6 +1145,7 @@ export class Arena extends Phaser.Scene {
     drawPickups(g, this.world, this.phaseT);
     drawSpecialProjectiles(g, this.world.bullets);
     for (const p of this.world.players) this.views[p.id].draw(g, this.shown(p.id as 0 | 1), this.phaseT, p.id === lead);
+    drawSkills(g, this.world, [PALETTE.p[0].main, PALETTE.p[1].main], this.world.time);
 
     // Particles, decals, bullet tracers and muzzle flashes: pooled atlas images (render/fx.ts).
     this.fx.render(this.world.bullets, off);

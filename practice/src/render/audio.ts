@@ -1,0 +1,157 @@
+import Phaser from 'phaser';
+
+// Local audio assets are listed in assets/LICENSES.md. Each variant key is name_1..N.
+// Music is queued with the effects, but it starts only after startMusic() is called.
+
+export const SFX: Record<string, number> = {
+  shot_light: 3,
+  hit_body: 3,
+  hit_body_heavy: 2,
+  hit_wall: 3,
+  ricochet: 3,
+  jump: 3,
+  double_jump: 3,
+  land: 3,
+  death: 3,
+  block: 3,
+  empty_click: 2,
+  round_win: 3,
+  match_win_fanfare: 2,
+  card_hover: 1,
+  card_pick: 1,
+  card_shuffle: 2,
+  card_deal: 1,
+  card_tick: 1,
+  card_slide: 1,
+  card_land: 1,
+  match_stamp: 1,
+  ui_click: 3,
+  shot_heavy: 3,
+  shot_shotgun: 3,
+  shot_small: 3,
+  explosion_big: 3,
+  explosion_small: 3,
+  dash: 3,
+  spring: 1,
+};
+const SINGLE = ['countdown_beep', 'countdown_go', 'reload_rack', 'reload_shell'];
+const CARD_WAV = new Set(['card_hover', 'card_pick', 'card_shuffle', 'card_deal']);
+// Measured peaks differ by about 15 dB between the papery WAVs and normalized transients.
+// Preserve relative call-site levels. Lock and landing read as separate beats without drowning out combat.
+const CARD_GAIN: Record<string,number> = {
+  card_hover: 1.65, card_deal: 1.8, card_pick: 2, card_shuffle: .86,
+  card_tick: .26, card_slide: .34, card_land: .38, match_stamp: .26,
+};
+const MUSIC = [
+  { key: 'music_battle_loop_8bit', path: 'music/battle_loop_8bit.ogg' },
+  { key: 'music_action_boss_145bpm', path: 'music/action_boss_145bpm.ogg' },
+];
+
+// Keep generic weapon and map cues usable without any optional asset packs.
+// Empty values are intentionally silent.
+const FALLBACK: Record<string, string> = {
+  shot_sniper: 'shot_heavy', shot_rifle: 'shot_small', shot_minigun: 'shot_small', shot_rocket: 'explosion_small',
+  grenade_throw: 'dash', explosion: 'explosion_big', swing: 'dash', sword_swing: 'dash', sword_draw: 'reload_rack',
+  sword_hit: 'hit_body_heavy', punch_hit: 'hit_body_heavy', pickup: 'card_pick', throw: 'dash', crate: 'hit_wall',
+  glass_break: 'hit_wall', laser_charge: '', laser_fire: 'shot_heavy', saw_cut: 'hit_body_heavy', chain: '',
+  crumble: 'land', crusher: 'hit_wall', fuse: 'reload_shell', teleport: 'spring', implosion: 'explosion_big',
+  wind: '', footstep: '', parry: 'block', edge_ko: '',
+};
+
+export function preloadSfx(scene: Phaser.Scene): void {
+  for (const [name, n] of Object.entries(SFX)) {
+    const extension = CARD_WAV.has(name) ? 'wav' : 'ogg';
+    for (let i = 1; i <= n; i++) scene.load.audio(`${name}_${i}`, `sfx/${name}_${i}.${extension}`);
+  }
+  for (const name of SINGLE) scene.load.audio(name, `sfx/${name}.ogg`);
+  for (const track of MUSIC) scene.load.audio(track.key, track.path);
+}
+
+export class Audio {
+  muted = false;
+  private musicEnabled = true;
+  private musicStarted = false;
+  private musicTrackIndex = -1;
+  private waitingForMusic = false;
+  private music: Phaser.Sound.BaseSound | undefined;
+
+  constructor(private scene: Phaser.Scene) {
+    scene.events.once('shutdown', this.cleanupMusic);
+  }
+
+  play(name: string, opts: { volume?: number; pitch?: number; jitter?: number } = {}): void {
+    if (this.muted) return;
+    const pick = (n: number | undefined) => (n ? `${name}_${1 + Math.floor(Math.random() * n)}` : name);
+    if (FALLBACK[name] !== undefined && !SFX[name] && !SINGLE.includes(name)) {
+      if (FALLBACK[name]) this.play(FALLBACK[name], opts);
+      return;
+    }
+    const key = pick(SFX[name]);
+    if (!this.scene.cache.audio.exists(key)) return;
+    const jitter = opts.jitter ?? (name in CARD_GAIN ? 0.025 : 0.1);
+    const rate = (opts.pitch ?? 1) * (1 + (Math.random() * 2 - 1) * jitter);
+    const volume = Math.min(1, (opts.volume ?? 0.5) * (CARD_GAIN[name] ?? 1));
+    this.scene.sound.play(key, { volume, rate });
+  }
+
+  /** Call from the Play gesture. Repeated calls do not restart the current track. */
+  startMusic(): void {
+    this.musicStarted = true;
+    if (!this.musicEnabled) return;
+    if (this.music?.isPaused) { this.music.resume(); return; }
+    if (this.music?.isPlaying) return;
+    this.playNextMusic();
+  }
+
+  /** Toggle music without changing the existing SFX mute. Returns the new music state. */
+  toggleMusic(): boolean {
+    this.musicEnabled = !this.musicEnabled;
+    if (!this.musicEnabled) this.music?.pause();
+    else if (this.musicStarted) {
+      if (this.music?.isPaused) this.music.resume();
+      else if (!this.music?.isPlaying) this.startMusic();
+    }
+    return this.musicEnabled;
+  }
+
+  private playNextMusic(): void {
+    if (!this.musicStarted || !this.musicEnabled) return;
+    let next = -1;
+    for (let step = 1; step <= MUSIC.length; step++) {
+      const index = (this.musicTrackIndex + step) % MUSIC.length;
+      if (this.scene.cache.audio.exists(MUSIC[index].key)) { next = index; break; }
+    }
+    if (next < 0) {
+      if (!this.waitingForMusic) {
+        this.waitingForMusic = true;
+        this.scene.load.once('complete', this.onMusicLoaded);
+      }
+      return;
+    }
+
+    this.musicTrackIndex = next;
+    const sound = this.scene.sound.add(MUSIC[next].key, { volume: 0.22 });
+    this.music = sound;
+    sound.once(Phaser.Sound.Events.COMPLETE, () => {
+      if (this.music === sound) this.music = undefined;
+      sound.destroy();
+      this.playNextMusic();
+    });
+    sound.play();
+  }
+
+  private onMusicLoaded = (): void => {
+    this.waitingForMusic = false;
+    this.playNextMusic();
+  };
+
+  private cleanupMusic = (): void => {
+    this.scene.load.off('complete', this.onMusicLoaded);
+    this.waitingForMusic = false;
+    if (this.music) {
+      this.music.stop();
+      this.music.destroy();
+      this.music = undefined;
+    }
+  };
+}

@@ -2,7 +2,7 @@
 // The same code runs in the client and in the contract test, so a verifier can recompute every pool from the seed.
 import { DRAFT, dealTable } from './carddata';
 
-export const POOL_VERSION = 1;
+export const POOL_VERSION = 5;
 
 /** Small seeded RNG (mulberry32); `domain` separates the streams so a pool does not depend on how many numbers another one used. */
 export function seededRng(seed: number, domain: number): () => number {
@@ -34,7 +34,9 @@ export interface Pools {
   version: number;
   seed: number;
   vulnerability: number[];
-  mission: { shown: number[]; reserve: number[] };
+  vulnerability2: number[];
+  mission2: number[];
+  mission: { shown: number[] };
   /** One entry per Upgrade draft round, in order (round 3, round 5): 4 cards each, 8 different cards in total. */
   upgrade: number[][];
   curse: number[];
@@ -55,7 +57,9 @@ export function dealPools(seed: number): Pools {
     version: POOL_VERSION,
     seed,
     vulnerability: vul.slice(0, DRAFT.vulnerability.shown),
-    mission: { shown: mis.slice(0, DRAFT.mission.shown), reserve: mis.slice(DRAFT.mission.shown, DRAFT.mission.shown + (DRAFT.mission.reserve ?? 0)) },
+    vulnerability2: vul.slice(DRAFT.vulnerability.shown, 2 * DRAFT.vulnerability.shown),
+    mission: { shown: mis.slice(0, DRAFT.mission.shown) },
+    mission2: mis.slice(DRAFT.mission.shown, 2 * DRAFT.mission.shown),
     upgrade: DRAFT.upgrade.rounds.map((_, i) => upg.slice(i * shownUpg, (i + 1) * shownUpg)),
     curse: cur.slice(0, DRAFT.curse.shown),
     intrigue: int.slice(0, DRAFT.intrigue.shown),

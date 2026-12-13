@@ -1,0 +1,73 @@
+/* CardView skin. Everything a card looks like is in this file. Card art arrives as a re-skin of .cv-front / .cv-back only. */
+.cv { --cw: clamp(140px, min(15vw, 30vh), 290px); position: relative; width: var(--cw); aspect-ratio: 5 / 7; padding: 0; color: var(--ink);
+  perspective: 900px; transition: transform .16s cubic-bezier(.2, 1.4, .4, 1), filter .16s; text-align: left; flex: none;
+  -webkit-tap-highlight-color: transparent; }
+.cv:focus-visible { outline: 3px solid #fff; outline-offset: 4px; border-radius: 14px; }
+.cv-flip { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .45s cubic-bezier(.3, 1.2, .4, 1); display: block; }
+.cv.is-sealed .cv-flip { transform: rotateY(180deg); }
+.cv-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 14px; display: flex; flex-direction: column;
+  gap: 6px; padding: 12px 12px 10px; overflow: hidden; background: #232636; border: 2px solid #3a3e52; box-shadow: 0 5px 0 #14151d; }
+.cv-front { --edge: #6cb1d4; border-color: var(--edge); background: linear-gradient(180deg, #2c3046, #1f2130); }
+.cv-secret .cv-front { --edge: #a98bff; background: linear-gradient(180deg, #342c52, #1f2130); }
+.cv-curse .cv-front { --edge: #ff6b6b; background: linear-gradient(180deg, #4a2a32, #1f2130); }
+.cv-upgrade .cv-front { --edge: #6ee07a; background: linear-gradient(180deg, #243a30, #1f2130); }
+.cv-back { transform: rotateY(180deg); align-items: center; justify-content: center; border-color: #a98bff;
+  background: repeating-linear-gradient(45deg, #2a2342 0 12px, #201b36 12px 24px); }
+.cv-seal { width: 38%; aspect-ratio: 1; border-radius: 50%; border: 3px solid #a98bff; display: grid; place-items: center; animation: cv-spin 4.5s linear infinite; }
+.cv-seal i { width: 46%; height: 46%; border-radius: 4px; background: #a98bff; transform: rotate(45deg); }
+.cv-back-txt { font: 800 clamp(10px, .9vw, 13px)/1 'Rubik', sans-serif; letter-spacing: .25em; color: #cdbdff; padding-left: .25em; }
+.cv-top { display: flex; justify-content: space-between; gap: 6px; font: 800 clamp(9px, .75vw, 11px)/1.1 'Rubik', sans-serif; letter-spacing: .1em; }
+.cv-cat { color: var(--edge); }
+.cv-lock { color: #cdbdff; white-space: nowrap; }
+.cv-pub { color: #ffb838; }
+.cv-name { font: 400 clamp(20px, 1.8vw, 30px)/1 'Lilita One', sans-serif; letter-spacing: .5px; text-transform: uppercase; margin-top: 4px; overflow-wrap: anywhere; }
+.cv-text { font: 500 clamp(12px, 1vw, 16px)/1.3 'Rubik', sans-serif; color: #dfe2f0; }
+.cv-tag { margin-top: auto; align-self: flex-start; font: 800 10px/1 'Rubik', sans-serif; letter-spacing: .12em; padding: 4px 7px; border-radius: 6px; background: rgba(255, 255, 255, .1); color: #c9cde0; }
+.cv-key { position: absolute; right: 10px; bottom: 8px; width: 22px; height: 22px; border-radius: 6px; background: rgba(255, 255, 255, .12); font: 700 12px/22px 'Rubik', sans-serif; text-align: center; color: #c9cde0; }
+.cv-key:empty { display: none; }
+.cv-cap { position: absolute; left: -10%; right: -10%; top: 100%; margin-top: 10px; text-align: center; font: 600 13px/1.2 'Rubik', sans-serif; color: var(--muted); pointer-events: none; opacity: 0; transition: opacity .2s; }
+.cv-cap.has-cap, .cv.has-cap .cv-cap { opacity: 1; }
+.cv-x, .cv-fire { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; opacity: 0; transform: scale(.4); transition: opacity .2s, transform .25s cubic-bezier(.2, 1.6, .4, 1); backface-visibility: hidden; }
+.cv-x { font: 400 clamp(70px, 8vw, 130px)/1 'Lilita One', sans-serif; color: #ff6b6b; text-shadow: 0 4px 0 #14151d; }
+.cv-fire { font: 400 clamp(20px, 2.2vw, 32px)/1 'Lilita One', sans-serif; letter-spacing: 2px; color: #ffb838; text-shadow: 0 3px 0 #14151d, 0 0 18px #ff7a3c; transform: scale(.4) rotate(-8deg); }
+
+/* States */
+.cv:not(:disabled):hover, .cv.is-hover { transform: translateY(-8px) scale(1.04); z-index: 2; }
+.cv:not(:disabled):hover .cv-face, .cv.is-hover .cv-face { box-shadow: 0 5px 0 #14151d, 0 0 26px -2px var(--edge, #a98bff); }
+.cv.is-picked { transform: translateY(-14px) scale(1.07); z-index: 3; }
+.cv.is-picked .cv-face { border-color: #fff; box-shadow: 0 5px 0 #14151d, 0 0 34px 2px var(--edge, #a98bff); }
+.bf-ban .cv.is-picked .cv-face { border-color: #ff6b6b; box-shadow: 0 5px 0 #14151d, 0 0 34px 2px #ff6b6b; }
+.bf-ban .cv.is-picked .cv-x { opacity: .55; transform: scale(1); }
+.cv.is-banned { transform: scale(.94); filter: grayscale(.8) brightness(.6); }
+.cv.is-banned .cv-x { opacity: 1; transform: scale(1); }
+.cv.is-burned { animation: cv-burn .5s linear 2; filter: brightness(.7) sepia(.5) hue-rotate(-20deg); }
+.cv.is-burned .cv-fire { opacity: 1; transform: scale(1) rotate(-8deg); }
+.cv.is-revealing .cv-flip { animation: cv-reveal .6s cubic-bezier(.3, 1.3, .4, 1); }
+.cv.dim { filter: brightness(.55); }
+.cv:disabled { cursor: default; }
+
+/* Mini (HUD, ledger) */
+.cv-mini { --cw: 74px; }
+.cv-mini .cv-face { padding: 6px; border-radius: 8px; gap: 2px; box-shadow: none; border-width: 1.5px; }
+.cv-mini .cv-text, .cv-mini .cv-top, .cv-mini .cv-tag { display: none; }
+.cv-mini .cv-name { font-size: 13px; margin: 0; }
+
+@keyframes cv-spin { to { transform: rotate(360deg); } }
+@keyframes cv-reveal { 0% { transform: rotateY(180deg) scale(.96); } 60% { transform: rotateY(-12deg) scale(1.06); } 100% { transform: rotateY(0) scale(1); } }
+@keyframes cv-burn { 0%, 100% { translate: 0 0; } 25% { translate: -5px 0; } 75% { translate: 5px 0; } }
+@media (prefers-reduced-motion: reduce) { .cv-flip, .cv { transition: none; } .cv-seal { animation: none; } }
+
+/* Draft-screen card moments (deal-in, shimmer while dealing, shuffle, hidden, YOU / BOT pick marks) */
+.cv.deal { animation: bf-deal .45s cubic-bezier(.2, 1.2, .4, 1) both; animation-delay: var(--d, 0ms); }
+@keyframes bf-deal { from { opacity: 0; transform: translateY(80px) rotate(8deg) scale(.8); } }
+.cv.shimmer .cv-back { animation: bf-shimmer 1.1s ease-in-out infinite; }
+@keyframes bf-shimmer { 50% { filter: brightness(1.5); } }
+.cv.gone { opacity: 0; transform: scale(.8); pointer-events: none; transition: opacity .35s, transform .35s; }
+.cv.my-pick .cv-face { border-color: var(--p0) !important; }
+.cv.bot-pick .cv-face { border-color: var(--p1) !important; box-shadow: 0 5px 0 #14151d, 0 0 26px var(--p1); }
+.cv.bot-pick::before { content: 'BOT'; position: absolute; top: -12px; right: 6px; z-index: 3; padding: 2px 8px; border-radius: 6px; background: var(--p1); color: #14151d; font: 800 11px/14px 'Rubik', sans-serif; }
+.cv.my-pick::after { content: 'YOU'; position: absolute; top: -12px; left: 6px; z-index: 3; padding: 2px 8px; border-radius: 6px; background: var(--p0); color: #14151d; font: 800 11px/14px 'Rubik', sans-serif; }
+.bf-draft.shuffle .cv.is-sealed:not(.gone) { animation: bf-shuf .55s ease-in-out infinite alternate; }
+@keyframes bf-shuf { from { transform: translateX(-70%) rotate(-5deg); } to { transform: translateX(70%) rotate(5deg); } }
+.cv-top > span { white-space: nowrap; }
+@media (max-width: 760px) { .cv-top { letter-spacing: .02em; font-size: 9px; } .cv-lock { font-size: 0; } .cv-lock::first-letter { font-size: 11px; } .cv-lock::after { content: 'YOU'; font-size: 9px; } }

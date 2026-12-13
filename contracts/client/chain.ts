@@ -1,0 +1,204 @@
+// Real ChainPort: viem (burner account, Sepolia) + @zama-fhe/sdk through the helpers of fhe.ts.
+// Kept apart from sdk.ts so the SDK logic and its tests never load the browser FHE stack.
+import { createPublicClient, createWalletClient, http, parseEventLogs } from "viem";
+import type { Abi, Hex, PublicClient, WalletClient } from "viem";
+import { sepolia } from "viem/chains";
+import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
+import { browserStore, loadBurner } from "./burner";
+import type { KeyStore } from "./burner";
+import { DEFAULT_SEPOLIA_RPC, encryptBuild, initFhe } from "./fhe";
+import { RULESET_VERSION, reportDomain, reportTypes } from "./blindfight";
+import { NonRetryable } from "./queue";
+import { gasWithHeadroom } from "./gas";
+import { BlindFightClient, MinedRevert } from "./sdk";
+import type { ChainPort, ClientOptions, TxReceipt } from "./sdk";
+
+export interface RealChainOptions {
+  /** Deployed BlindFight address (deployments/sepolia/BlindFight.json). */
+  contract: Hex;
+  /** Contract ABI (artifacts/contracts/BlindFight.sol/BlindFight.json -> abi). */
+  abi: Abi;
+  rpcUrl?: string;
+  /** Defaults to localStorage, falling back to memory. */
+  storage?: KeyStore;
+  /** See InitFheOptions.offloadWorker. */
+  offloadWorker?: string | false;
+}
+
+const ACL_ABI = [
+  { type: "function", name: "persistAllowed", stateMutability: "view", inputs: [{ name: "handle", type: "bytes32" }, { name: "account", type: "address" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "isAllowedForDecryption", stateMutability: "view", inputs: [{ name: "handle", type: "bytes32" }], outputs: [{ type: "bool" }] },
+] as const;
+
+export async function assertD5Deployment(publicClient: PublicClient, contract: Hex): Promise<void> {
+  const chainId = await publicClient.getChainId();
+  if (chainId !== sepolia.id) throw new NonRetryable(`expected Sepolia (${sepolia.id}), got chain ${chainId}`);
+  const version = await publicClient.readContract({
+    address: contract,
+    abi: [{ type: "function", name: "RULESET_VERSION", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] }],
+    functionName: "RULESET_VERSION",
+  });
+  if (version !== RULESET_VERSION) throw new NonRetryable(`expected BlindFight ruleset ${RULESET_VERSION}, got ${version}`);
+}
+
+export function assertD5Abi(abi: Abi): void {
+  const find = (name: string) => abi.find((item) => item.type === "function" && item.name === name);
+  const matchesPads = (name: string, at: number) => {
+    const fn = find(name);
+    return fn?.type === "function" && fn.inputs[at]?.type === "bytes32[5]";
+  };
+  const seat = find("getSeat");
+  const tuple = seat?.type === "function" ? seat.outputs[0] : undefined;
+  const fields: readonly { name?: string; type: string }[] = tuple && "components" in tuple && Array.isArray(tuple.components) ? tuple.components : [];
+  if (!matchesPads("createBotMatch", 0) || !matchesPads("createPvP", 1) || !matchesPads("joinPvP", 1)
+    || !["firstVulnCard", "firstMissionCard", "vulnCard", "missionCard", "intrigueCard"].every((name) => fields.some((field) => field.name === name && field.type === "bytes32"))) {
+    throw new NonRetryable("a regenerated BlindFight D5 ABI is required");
+  }
+}
+
+export function createRealChain(opts: RealChainOptions): ChainPort {
+  assertD5Abi(opts.abi);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(opts.contract) || /^0x0{40}$/.test(opts.contract)) {
+    throw new NonRetryable("an explicit D5 BlindFight deployment address is required");
+  }
+  const rpc = opts.rpcUrl ?? DEFAULT_SEPOLIA_RPC;
+  const { account } = loadBurner(opts.storage);
+  const publicClient = createPublicClient({ chain: sepolia, transport: http(rpc) }) as PublicClient;
+  const walletClient = createWalletClient({ account, chain: sepolia, transport: http(rpc) }) as WalletClient;
+  const fhe = initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker });
+  const address = account.address;
+  const writer = acquireSessionLock(address);
+  const sentNonces = new Map<Hex, number>();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pc = publicClient as any;
+  // A reverted receipt that used its whole gas limit ran out of gas (R2-2).
+  const outOfGas = async (hash: Hex, gasUsed: bigint) => (await publicClient.getTransaction({ hash })).gas === gasUsed;
+  const parse = (rc: { transactionHash: Hex; blockNumber: bigint; logs: unknown[] }): TxReceipt => {
+    const logs = parseEventLogs({ abi: opts.abi, logs: rc.logs as never });
+    const events = logs.map((l) => ({ name: String((l as { eventName?: string }).eventName), args: ((l as { args?: unknown }).args ?? {}) as Record<string, unknown> }));
+    return { hash: rc.transactionHash, blockNumber: Number(rc.blockNumber), events };
+  };
+
+  return {
+    address,
+    balance: () => publicClient.getBalance({ address }),
+    async gasPrice() {
+      const f = await publicClient.estimateFeesPerGas();
+      return f.maxFeePerGas ?? f.gasPrice ?? 0n;
+    },
+    latestBlock: async () => Number(await publicClient.getBlockNumber()),
+    chainTime: async () => Number((await publicClient.getBlock()).timestamp),
+    async encrypt8(values) {
+      const e = await encryptBuild(fhe, opts.contract, address, values);
+      return { handles: e.handles, proof: e.inputProof };
+    },
+    sessionOwner: () => writer,
+    assertCompatible: () => assertD5Deployment(publicClient, opts.contract),
+    async send(fn, args, o) {
+      if (!(await writer)) throw new Error("this burner is in use in another tab (one writer per burner)");
+      await assertD5Deployment(publicClient, opts.contract);
+      const call = { address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account } as never;
+      const estimate = await publicClient.estimateContractGas(call);
+      const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
+      const nonce = o?.nonce ?? (await publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }));
+      // A replacement (same nonce) must pay more than the stuck tx: double the current fees.
+      const fees = o?.nonce !== undefined ? await publicClient.estimateFeesPerGas() : undefined;
+      const hash = await walletClient.writeContract({
+        ...(call as object),
+        chain: sepolia,
+        gas,
+        nonce,
+        ...(fees ? { maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas * 2n } : {}),
+      } as never);
+      sentNonces.set(hash, nonce);
+      return hash;
+    },
+    async txNonce(hash) {
+      const known = sentNonces.get(hash);
+      if (known !== undefined) return known;
+      try {
+        return (await publicClient.getTransaction({ hash })).nonce;
+      } catch {
+        return null;
+      }
+    },
+    accountNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "latest" }),
+    async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
+      const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: timeoutMs });
+      if (rc.status !== "success") throw new MinedRevert(rc.transactionHash, Number(rc.blockNumber), await outOfGas(rc.transactionHash, rc.gasUsed).catch(() => false));
+      return parse(rc as never);
+    },
+    async receiptOf(hash) {
+      try {
+        const rc = await publicClient.getTransactionReceipt({ hash });
+        if (rc.status === "success") return parse(rc as never);
+        return new MinedRevert(rc.transactionHash, Number(rc.blockNumber), await outOfGas(rc.transactionHash, rc.gasUsed).catch(() => false));
+      } catch (e) {
+        if (/not be found|not found/i.test(String((e as Error).message))) return null;
+        throw e;
+      }
+    },
+    readAt: (block, fn, args) => pc.readContract({ address: opts.contract, abi: opts.abi, functionName: fn, args, blockNumber: BigInt(block) }),
+    async matchesCreated(fromBlock) {
+      const ev = (opts.abi as readonly { type: string; name?: string }[]).find((x) => x.type === "event" && x.name === "MatchCreated");
+      const logs = await pc.getLogs({ address: opts.contract, event: ev, args: { seatA: address }, fromBlock: BigInt(fromBlock), toBlock: "latest" });
+      return (logs as { args: { id: bigint }; blockNumber: bigint; transactionHash: Hex }[]).map((l) => ({ id: l.args.id, block: Number(l.blockNumber), hash: l.transactionHash }));
+    },
+    signReport: (matchId, round, winner, kh) =>
+      account.signTypedData({
+        domain: reportDomain(sepolia.id, opts.contract),
+        types: { FightReport: [...reportTypes.FightReport] },
+        primaryType: "FightReport",
+        message: { matchId, round, winner, killsHash: kh },
+      }),
+    async userDecrypt(handles) {
+      const r = (await fhe.sdk.decryption.decryptValues(handles.map((h) => ({ encryptedValue: h, contractAddress: opts.contract })))) as Record<string, unknown>;
+      const out: Record<string, bigint> = {};
+      for (const h of handles) out[h] = BigInt(r[h] as bigint | number | string);
+      return out;
+    },
+    async publicDecrypt(handles) {
+      const r = (await fhe.sdk.decryption.decryptPublicValues([...handles])) as { clearValues: Record<string, unknown>; decryptionProof: Hex };
+      const clearValues: Record<string, bigint> = {};
+      for (const h of handles) clearValues[h] = BigInt(r.clearValues[h] as bigint | number | string);
+      return { clearValues, proof: r.decryptionProof };
+    },
+    async aclStatus(handle, addresses) {
+      const acl = sepoliaFhe.aclContractAddress as Hex;
+      const publicDecryptable = (await pc.readContract({ address: acl, abi: ACL_ABI, functionName: "isAllowedForDecryption", args: [handle] })) as boolean;
+      const allowed: Record<string, boolean> = {};
+      for (const a of addresses) allowed[a] = (await pc.readContract({ address: acl, abi: ACL_ABI, functionName: "persistAllowed", args: [handle, a] })) as boolean;
+      return { publicDecryptable, allowed };
+    },
+  };
+}
+
+/** The part of the Web Locks API the session lock uses (injectable for tests). */
+export interface LockManagerLike {
+  request: (name: string, opts: object, cb: (lock: unknown) => Promise<void>) => Promise<unknown>;
+}
+
+/**
+ * One owner per burner session (S10, R2-8): two tabs would share the nonce stream, the decrypt loops and the persisted
+ * match. The Web Locks API holds an exclusive lock for the page lifetime; a second tab gets false and the SDK runs it
+ * read-only (event `session.locked`). Without the API (old browsers, Node) the lock is assumed.
+ */
+export function acquireSessionLock(address: string, lockManager?: LockManagerLike): Promise<boolean> {
+  const locks = lockManager ?? (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
+  if (!locks) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    void locks.request(`blindfight.burner.${address.toLowerCase()}`, { ifAvailable: true }, (lock) => {
+      if (!lock) {
+        resolve(false);
+        return Promise.resolve();
+      }
+      resolve(true);
+      return new Promise<void>(() => undefined); // held until the page closes
+    });
+  });
+}
+
+/** Browser entry. Prewarm may run at load; call createMatch only after Play. */
+export function createBlindFightClient(opts: RealChainOptions, clientOpts?: ClientOptions): BlindFightClient {
+  return new BlindFightClient(createRealChain(opts), { store: opts.storage ?? browserStore(), storeKey: opts.contract, ...clientOpts });
+}

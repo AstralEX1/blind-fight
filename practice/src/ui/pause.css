@@ -1,0 +1,75 @@
+/* Preserve the non-interactive world label. Only the pause target takes input. */
+body #world-chip:has(#pause-fight:not([hidden])) {
+  display:flex; align-items:center; gap:6px; padding:0 0 0 11px; max-width:26vw;
+}
+#world-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#pause-fight:not([hidden]) {
+  flex:none; display:grid; place-items:center; pointer-events:auto; cursor:pointer;
+  width:39px; height:38px; border-radius:10px; color:var(--bf-paper); background:#413760; border:1px solid #746b98;
+}
+#pause-fight::after { content:""; width:4px; height:13px; border-inline:4px solid; box-sizing:content-box; }
+#practice-pause {
+  --stock:var(--bf-paper); --table:#191736; --line:#7267a9; --violet:#afa3f2;
+  width:min(91vw,820px); max-height:94dvh; max-width:none; margin:auto; padding:clamp(19px,4.2vh,42px) clamp(16px,3.4vw,44px);
+  border:2px solid #8176c0; border-radius:26px; box-shadow:0 9px #0d0b20; overflow:auto; touch-action:pan-y;
+  background:radial-gradient(ellipse at top,#443881 0%,#211d46 72%); color:var(--stock); text-align:center;
+  font:850 15px/1.2 var(--bf-sans);
+}
+#practice-pause[open] { display:grid; justify-items:center; gap:clamp(11px,2.25vh,24px); }
+#practice-pause::backdrop { background:rgba(8,8,27,.72); }
+#practice-pause h2 { font:400 clamp(32px,min(7vw,7vh),64px)/.95 var(--bf-display); color:var(--stock); letter-spacing:0; transform:rotate(-3deg); text-shadow:0 5px #0f0e24; margin:0 0 .16em; }
+#pause-round { font:1000 13px/1 var(--bf-sans); color:var(--bf-sky); letter-spacing:.12em; }
+#practice-pause .bf-build-path { width:100%; max-width:100%; display:grid; gap:15px; }
+#practice-pause .bf-build-label { display:flex; align-items:center; justify-content:center; gap:9px; }
+#practice-pause .bf-build-label b { font-size:16px; }
+#practice-pause .bf-pocket-name { display:block; max-width:100%; font-size:12px; }
+#practice-pause .bf-pocket-art { height:clamp(42px,8vh,68px); }
+#practice-pause .bf-history {
+  left:50%; top:50%; bottom:auto; transform:translate(-50%,-50%); width:min(470px,100%);
+  box-shadow:0 6px var(--bf-ink),0 0 32px #0f0c2599; animation:none;
+}
+#practice-pause p.pause-hint { margin:0; font-size:14px; color:#c6bfe7; }
+#practice-pause .pause-settings { display:flex; justify-content:center; flex-wrap:wrap; gap:9px; }
+#practice-pause [data-setting] {
+  border-radius:10px; border:1px solid #8178ad; background:#181633; color:#c4bede; padding:8px 14px; min-height:40px;
+  font:1000 13px/1.15 var(--bf-sans); letter-spacing:.02em;
+}
+#practice-pause [aria-pressed=true] { background:#403974; color:var(--stock); }
+#practice-pause :disabled[data-setting] { opacity:.68; }
+#practice-pause #resume-fight {
+  display:block; background:var(--bf-yellow); padding:13px min(8vw,78px); margin:0 0 8px; border:2px solid #fff29d; border-radius:14px;
+  font:400 clamp(16px,2.6vw,23px)/1 var(--bf-display); color:var(--bf-ink); box-shadow:0 5px #f1872a,0 10px var(--bf-ink);
+}
+:is(#pause-fight,#practice-pause button):focus-visible { outline:3px solid var(--bf-sky); outline-offset:3px; }
+#practice-pause button:enabled:active { scale:.97; }
+@media (hover:hover) and (pointer:fine) {
+  :is(#pause-fight,#practice-pause button):enabled:hover { filter:brightness(1.14); }
+}
+@media (max-height:550px) and (orientation:landscape) {
+  #practice-pause[open] {
+    width:min(92vw,770px); padding:12px 20px 16px; border-radius:18px; grid-template-columns:1fr auto; gap:10px 14px;
+    grid-template-areas:"round title" "build build" "hint hint" "settings resume";
+  }
+  #pause-round { grid-area:round; justify-self:start; font-size:11px; }
+  #practice-pause h2 { grid-area:title; font-size:24px; }
+  #practice-pause .bf-build-path { grid-area:build; gap:10px; }
+  #practice-pause p.pause-hint { grid-area:hint; font-size:12px; }
+  #practice-pause .bf-build-label { display:none; }
+  #practice-pause .bf-pocket-name { font-size:10px; }
+  #practice-pause .pause-settings { grid-area:settings; justify-self:start; gap:7px; }
+  #practice-pause [data-setting] { font-size:11px; padding:6px 10px; }
+  #practice-pause #resume-fight { grid-area:resume; padding:10px 24px; font-size:18px; margin:0 0 5px; }
+}
+@media (max-width:720px) and (orientation:landscape) {
+  body #world-chip:has(#pause-fight:not([hidden])) { max-width:22vw; padding-left:6px; gap:4px; }
+  body #world-chip.closing #world-name { font-size:9px; letter-spacing:0; }
+}
+@media (orientation:portrait) {
+  #practice-pause .bf-rail { grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:16px; }
+  #practice-pause .pause-settings { gap:5px; }
+  #practice-pause [data-setting] { font-size:11px; padding:6px 8px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.bf-calm) #practice-pause[open] { animation:pause-open 170ms var(--bf-out); }
+}
+@keyframes pause-open { from { opacity:0; transform:translateY(9px) scale(.977); } }

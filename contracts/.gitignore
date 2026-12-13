@@ -1,0 +1,14 @@
+node_modules/
+artifacts/
+cache/
+types/
+dist/
+coverage/
+fhevmTemp/
+deployments/localhost/
+public/encrypt.worker.js
+.env
+.env.*
+!.env.example
+dist-web/
+web/public/encrypt.worker.js

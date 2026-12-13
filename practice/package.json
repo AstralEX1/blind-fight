@@ -1,0 +1,38 @@
+{
+  "name": "zama-s5-game",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:builds": "tsx scripts/builds-test.ts && tsx scripts/starters-test.ts && tsx scripts/build-preview-test.ts && tsx scripts/practice-scoring-test.ts && tsx scripts/practice-entry-test.ts && tsx scripts/score-note-test.ts",
+    "test:build-ui": "tsx scripts/kit-ui-test.ts && tsx scripts/card-layout-test.ts && tsx scripts/deck-ui-test.ts && tsx scripts/battle-hud-test.ts && tsx scripts/starter-render-test.ts && tsx scripts/fighter-labels-test.ts && tsx scripts/library-test.ts",
+    "test:build-match": "tsx scripts/build-journey.ts 0 2 6",
+    "balance:builds": "tsx scripts/build-matches.ts",
+    "test:cards": "tsx scripts/cards-test.ts",
+    "test:killfacts": "tsx scripts/killfacts-test.ts",
+    "test:match": "tsx scripts/match-test.ts",
+    "test:chain": "tsx scripts/chain-ledger-test.ts",
+    "test:journey": "tsx scripts/journey.ts",
+    "test:journey:pvp": "tsx scripts/journey-pvp.ts",
+    "dev:pvp": "tsx scripts/dev-pvp.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@tanstack/query-core": "5.108.7",
+    "@zama-fhe/sdk": "4.0.0-alpha.15",
+    "phaser": "^4.2.1",
+    "qrcode-generator": "^1.4.4",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  }
+}

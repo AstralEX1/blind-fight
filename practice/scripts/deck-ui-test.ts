@@ -1,0 +1,166 @@
+// Draft a real eight-pick practice match with public fight fixtures. Physics and end-to-end runs live in journey.ts.
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import { chromium, type Page } from 'playwright';
+import { createServer } from 'vite';
+
+const out = 'test-artifacts/deck';
+await mkdir(out, {recursive:true});
+const app = await createServer({ cacheDir: out + '/vite', server:{host:'127.0.0.1', port:0, watch:null, hmr:false} });
+await app.listen();
+const browser = await chromium.launch({args:['--disable-gpu','--disable-background-timer-throttling']});
+const dims = [[1366,768],[390,844],[844,390],[360,740],[1920,1080],[667,375]];
+const errors: string[] = [];
+const shot = async (page: Page, label: string) => page.screenshot({path:out + '/' + label + '.png'});
+try {
+  const page = await browser.newPage({viewport:{width:1366,height:768}});
+  await page.addInitScript('window.__name = f => f');
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => { if (!r.url().startsWith(app.resolvedUrls!.local[0]) && !r.url().startsWith('data:')) errors.push('unexpected external request'); });
+  const html = (await readFile('index.html','utf-8')).replace('<script type="module" src="/src/main.ts"></script>',`
+    <script type="module">
+      import {Flow} from '/src/flow/flow.ts';
+      import '/src/style.css';
+      import '/src/ui/title.css';
+      // Freeze the very first deal mid-flight so the input regression is deterministic.
+      const freeze = new MutationObserver(() => {
+        const sheets = document.querySelectorAll('.bf-deal-sheet');
+        if (!sheets.length) return;
+        freeze.disconnect();
+        for (const sheet of sheets) for (const animation of sheet.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 45;
+        }
+      });
+      freeze.observe(document.body, { childList: true, subtree: true });
+      const cues = [];
+      const flow = new Flow({autoplay:false, sound:key => cues.push(key)}, '?practice=1&lat=0&seed=642&onboard=1');
+      flow.newMatch();
+      await flow.model.matchReady;
+      Object.assign(window, {flow, cues});
+      for (let i=0; i<6; i++) {
+        await flow.draft('Grasslands');
+        while(flow.phase==='fight') await flow.battle({records:[],points:i%2 ? [0,1] : [1,0]});
+      }
+      flow.settlement(()=>{},()=>{});
+    </script>`);
+  await page.route('**/fixture.html', r=>r.fulfill({contentType:'text/html',body:html}));
+  await page.goto(app.resolvedUrls!.local[0] + 'fixture.html');
+  await page.locator('.bf-shuffle').waitFor();
+  await page.evaluate(()=>document.fonts.ready);
+  await shot(page,'shuffle');
+  await page.locator('.bf-kit[data-kit="sniper"]').click();
+  await page.locator('.bf-kit-lock').click();
+  const schedule=['vulnerability','mission','upgrade','vulnerability','curse','mission','upgrade','intrigue'];
+  for (const [i,kind] of schedule.entries()) {
+    const row=page.locator('.bf-draft:not(.dealing)');
+    await row.locator('.bf-cards .cv-' + kind + ':enabled').first().waitFor({timeout:12000});
+    await page.waitForFunction(()=>Number(document.querySelector('.bf-timer b')?.textContent)>1);
+    const build=row.locator('.bf-build-path');
+    assert.equal(await build.locator('[data-pick]').count(),8);
+    assert.equal(await build.locator('.bf-build-label b').textContent(),(i+1)+' / 9');
+    assert.match((await build.locator('[aria-current="step"]').getAttribute('aria-label'))!,new RegExp('^Pick '+(i+2)+','));
+    assert.equal(await build.locator('[aria-current="step"]').getAttribute('data-pick'),String(i));
+    assert.equal(await build.locator('.held').count(),i);
+    if (i === 0) {
+      const third = row.locator('.bf-cards .cv').nth(2);
+      assert.equal(await row.locator('.bf-deal-sheet').count(), 3);
+      const bounds = (await third.boundingBox())!;
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.down();
+      await row.evaluate(root => root.querySelectorAll('.bf-deal-sheet').forEach(el => el.getAnimations().forEach(a => a.finish())));
+      await page.mouse.up();
+      assert.equal(await third.getAttribute('aria-pressed'), 'true', 'release after the deal must keep the pressed slot');
+      assert.equal(await row.locator('.bf-lock.ready').count(), 1);
+    }
+    if (i === 1) {
+      await build.locator('button.held').first().click();
+      assert.ok(await row.locator('.bf-history').isVisible());
+      await page.keyboard.press('Escape');
+      assert.equal(await row.locator('.bf-history').count(),0);
+    }
+    const die = row.getByRole('button',{name:'Pick a random card'});
+    await die.click({timeout:3500});
+    const roll = row.locator('.bf-cards .cv.is-picked');
+    const rolled = await roll.getAttribute('data-hotkey');
+    await die.click();
+    assert.notEqual(await roll.getAttribute('data-hotkey'),rolled,'Another roll changes the preview without locking');
+    assert.equal(await row.locator('.bf-lock:enabled').count(),1);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('2');
+    assert.equal(await row.locator('.bf-cards .cv.is-picked').getAttribute('data-hotkey'),'2');
+    assert.equal(await build.locator('.current.preview').count(),1);
+    const publicPick = kind === 'upgrade' || kind === 'curse';
+    assert.equal(await row.locator('.bf-forecast').count(),publicPick ? 1 : 0);
+    if(publicPick){
+      assert.equal(await row.locator('.bf-forecast b').textContent(),kind === 'upgrade' ? 'You' : 'Rival');
+      assert.match(await row.locator('.bf-forecast strong').textContent() ?? '',/^→ .+/);
+    }
+    for (const [width,height] of dims) {
+      await page.setViewportSize({width,height});
+      await page.waitForTimeout(110);
+      const issues=await row.evaluate(node=>{
+        const problems: string[]=[];
+        const rect=(s:string)=>node.querySelector(s)!.getBoundingClientRect();
+        for(const el of node.querySelectorAll<HTMLElement>('.bf-cards .cv,.bf-lock,.bf-build-path,.bf-timer,.bf-status,.bf-roll')){
+          const r=el.getBoundingClientRect();
+          if(r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.width < 1 || r.height < 1)
+            problems.push(el.className + ' out of bounds ' + [r.left,r.top,r.width,r.height].map(Math.round));
+          if(el.matches('.cv') && r.bottom>rect('.bf-foot').top+1) problems.push('footer overlap');
+        }
+        for(const el of node.querySelectorAll<HTMLElement>('.bf-cards .cv-text,.bf-cards .cv-name')){
+          if(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1||parseFloat(getComputedStyle(el).fontSize)<12)
+            problems.push('text clipped: ' +el.innerText);
+        }
+        const preview=node.querySelector('.bf-forecast')?.getBoundingClientRect();
+        if(preview)for(const child of node.querySelectorAll('.bf-forecast > *')){
+          const r=child.getBoundingClientRect();
+          if(r.left < 0 || r.right > innerWidth || r.bottom > rect('.bf-body').top + 2) problems.push('forecast clipped');
+        }
+        if(rect('.bf-body').bottom > rect('.bf-foot').top+1) problems.push('body/footer');
+        const lock=rect('.bf-lock');
+        if(!node.querySelector('.bf-lock')!.contains(document.elementFromPoint(lock.left+lock.width/2,lock.top+lock.height/2))) problems.push('lock blocked');
+        return problems;
+      });
+      if(issues.length) errors.push(i+' '+width+' '+issues.join(', '));
+      if ([0,1,2,4,6,7].includes(i) && (width===1366 || width===390 || width===844 || issues.length)) await shot(page, i+'-'+width);
+    }
+    await page.setViewportSize({width:1366,height:768});
+    if(i%2) await page.keyboard.press('Enter');
+    else await row.locator('.bf-lock').click();
+    await row.locator('.bf-build-path .landed').waitFor({timeout:2400});
+    assert.equal(await build.locator('.bf-build-label b').textContent(),(i+2)+' / 9');
+    if(i===0) await shot(page, 'landed');
+    console.log('pick', i+1,kind,'verified');
+  }
+  await page.locator('#bf-skip:enabled').click();
+  await page.locator('.bf-settle.done').waitFor({timeout:12000});
+  await page.waitForTimeout(450);
+  await shot(page,'result');
+  assert.equal(await page.locator('.bf-settle .bf-pocket.held').count(),8);
+  assert.equal(await page.locator('.bf-settle .bf-pocket.retired').count(),2);
+  for(const [width,height] of dims) {
+    await page.setViewportSize({width,height});
+    const problems=await page.locator('.bf-settle').evaluate(root=>{
+      const issues:string[]=[];
+      for(const sel of ['.bf-verdict b','.bf-ledger','.bf-sbtns','#bf-again','#bf-settings','.bf-build-path','#bf-verify']){
+        const r = root.querySelector(sel)!.getBoundingClientRect();
+        if(r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1 || r.width < 1) issues.push(sel + ' outside ' + [r.left,r.top,r.width,r.height].map(Math.round));
+      }
+      return issues;
+    });
+    if(problems.length) errors.push('result ' + width + ' ' + problems.join(', '));
+    if([390,844,667].includes(width)) await shot(page,'result-'+width);
+    await page.locator('.bf-settle .bf-pocket').last().click();
+    const detail = await page.locator('.bf-settle .bf-history').boundingBox();
+    if(!detail || detail.x < -1 || detail.y < -1 || detail.y+detail.height>height+1 || detail.x+detail.width>width+1) errors.push('result popup '+width+' '+ JSON.stringify(detail));
+    await page.keyboard.press('Escape');
+  }
+  assert.match(await page.locator('#bf-verify').innerText(),/not on chain/i);
+  assert.equal(await page.locator('#bf-result-practice').isVisible(),false,'One local scoring notice is enough.');
+  const cues=await page.evaluate(()=> (window as any).cues as string[]);
+  assert.equal(cues.filter(c=>c==='card_pick').length,9,'Starter plus eight round choices');
+  assert.equal(cues.filter(c=>c==='card_land').length,8);
+  assert.deepEqual(errors,[]);
+  console.log('PASS 8 choices, 6 layouts, deck inspection, landing cues, local verdict');
+} finally { await browser.close(); await app.close(); }

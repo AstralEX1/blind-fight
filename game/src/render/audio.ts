@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 
-// SFX from /assets/sfx (Kenney CC0 and others, see assets/LICENSES.md); optional Landfall override below.
-// Each key has variants name_1..N; play() picks one at random and varies pitch.
+// Local audio assets are listed in assets/LICENSES.md. Each variant key is name_1..N.
+// Music is queued with the effects, but it starts only after startMusic() is called.
 
 export const SFX: Record<string, number> = {
   shot_light: 3,
@@ -17,8 +17,10 @@ export const SFX: Record<string, number> = {
   empty_click: 2,
   round_win: 3,
   match_win_fanfare: 2,
-  card_hover: 3,
-  card_pick: 3,
+  card_hover: 1,
+  card_pick: 1,
+  card_shuffle: 2,
+  card_deal: 1,
   ui_click: 3,
   shot_heavy: 3,
   shot_shotgun: 3,
@@ -29,9 +31,14 @@ export const SFX: Record<string, number> = {
   spring: 1,
 };
 const SINGLE = ['countdown_beep', 'countdown_go', 'reload_rack', 'reload_shell'];
+const CARD_WAV = new Set(['card_hover', 'card_pick', 'card_shuffle', 'card_deal']);
+const MUSIC = [
+  { key: 'music_battle_loop_8bit', path: 'music/battle_loop_8bit.ogg' },
+  { key: 'music_action_boss_145bpm', path: 'music/action_boss_145bpm.ogg' },
+];
 
-// Slots that only the Landfall set has (weapons, map parts): the CC0 sound used when the Landfall set is absent.
-// '' = silent without Landfall.
+// Keep generic weapon and map cues usable without any optional asset packs.
+// Empty values are intentionally silent.
 const FALLBACK: Record<string, string> = {
   shot_sniper: 'shot_heavy', shot_rifle: 'shot_small', shot_minigun: 'shot_small', shot_rocket: 'explosion_small',
   grenade_throw: 'dash', explosion: 'explosion_big', swing: 'dash', sword_swing: 'dash', sword_draw: 'reload_rack',
@@ -41,40 +48,99 @@ const FALLBACK: Record<string, string> = {
   wind: '', footstep: '', parry: 'block', edge_ko: '',
 };
 
-// Optional Landfall set (gitignored). vite.config.ts injects the manifest of assets/landfall/sfx/index.json
-// at build/dev start, or null when the folder is absent: then nothing under landfall/ is ever requested.
-declare const __LANDFALL_SFX__: Record<string, number> | null;
-const LF: Record<string, number> =
-  typeof __LANDFALL_SFX__ !== 'undefined' && __LANDFALL_SFX__ && !location.search.includes('nolf') ? __LANDFALL_SFX__ : {}; // ?nolf = force CC0 set
-const LF_SINGLE = (name: string) => SINGLE.includes(name);
-
 export function preloadSfx(scene: Phaser.Scene): void {
-  for (const [name, n] of Object.entries(LF)) {
-    if (LF_SINGLE(name)) scene.load.audio(`lf_${name}`, `landfall/sfx/${name}.ogg`);
-    else for (let i = 1; i <= n; i++) scene.load.audio(`lf_${name}_${i}`, `landfall/sfx/${name}_${i}.ogg`);
-  }
   for (const [name, n] of Object.entries(SFX)) {
-    for (let i = 1; i <= n; i++) scene.load.audio(`${name}_${i}`, `sfx/${name}_${i}.ogg`);
+    const extension = CARD_WAV.has(name) ? 'wav' : 'ogg';
+    for (let i = 1; i <= n; i++) scene.load.audio(`${name}_${i}`, `sfx/${name}_${i}.${extension}`);
   }
   for (const name of SINGLE) scene.load.audio(name, `sfx/${name}.ogg`);
+  for (const track of MUSIC) scene.load.audio(track.key, track.path);
 }
 
 export class Audio {
   muted = false;
-  constructor(private scene: Phaser.Scene) {}
+  private musicEnabled = true;
+  private musicStarted = false;
+  private musicTrackIndex = -1;
+  private waitingForMusic = false;
+  private music: Phaser.Sound.BaseSound | undefined;
+
+  constructor(private scene: Phaser.Scene) {
+    scene.events.once('shutdown', this.cleanupMusic);
+  }
 
   play(name: string, opts: { volume?: number; pitch?: number; jitter?: number } = {}): void {
     if (this.muted) return;
-    const pick = (prefix: string, n: number | undefined) => (n ? `${prefix}${name}_${1 + Math.floor(Math.random() * n)}` : `${prefix}${name}`);
-    const lfKey = name in LF ? pick('lf_', LF[name]) : '';
-    if (!(lfKey && this.scene.cache.audio.exists(lfKey)) && FALLBACK[name] !== undefined) {
+    const pick = (n: number | undefined) => (n ? `${name}_${1 + Math.floor(Math.random() * n)}` : name);
+    if (FALLBACK[name] !== undefined && !SFX[name] && !SINGLE.includes(name)) {
       if (FALLBACK[name]) this.play(FALLBACK[name], opts);
       return;
     }
-    const key = lfKey && this.scene.cache.audio.exists(lfKey) ? lfKey : pick('', SFX[name]);
+    const key = pick(SFX[name]);
     if (!this.scene.cache.audio.exists(key)) return;
-    const jitter = opts.jitter ?? 0.1;
+    const jitter = opts.jitter ?? (CARD_WAV.has(name) ? 0.025 : 0.1);
     const rate = (opts.pitch ?? 1) * (1 + (Math.random() * 2 - 1) * jitter);
     this.scene.sound.play(key, { volume: opts.volume ?? 0.5, rate });
   }
+
+  /** Call from the Play gesture. Repeated calls do not restart the current track. */
+  startMusic(): void {
+    this.musicStarted = true;
+    if (!this.musicEnabled) return;
+    if (this.music?.isPaused) { this.music.resume(); return; }
+    if (this.music?.isPlaying) return;
+    this.playNextMusic();
+  }
+
+  /** Toggle music without changing the existing SFX mute. Returns the new music state. */
+  toggleMusic(): boolean {
+    this.musicEnabled = !this.musicEnabled;
+    if (!this.musicEnabled) this.music?.pause();
+    else if (this.musicStarted) {
+      if (this.music?.isPaused) this.music.resume();
+      else if (!this.music?.isPlaying) this.startMusic();
+    }
+    return this.musicEnabled;
+  }
+
+  private playNextMusic(): void {
+    if (!this.musicStarted || !this.musicEnabled) return;
+    let next = -1;
+    for (let step = 1; step <= MUSIC.length; step++) {
+      const index = (this.musicTrackIndex + step) % MUSIC.length;
+      if (this.scene.cache.audio.exists(MUSIC[index].key)) { next = index; break; }
+    }
+    if (next < 0) {
+      if (!this.waitingForMusic) {
+        this.waitingForMusic = true;
+        this.scene.load.once('complete', this.onMusicLoaded);
+      }
+      return;
+    }
+
+    this.musicTrackIndex = next;
+    const sound = this.scene.sound.add(MUSIC[next].key, { volume: 0.22 });
+    this.music = sound;
+    sound.once(Phaser.Sound.Events.COMPLETE, () => {
+      if (this.music === sound) this.music = undefined;
+      sound.destroy();
+      this.playNextMusic();
+    });
+    sound.play();
+  }
+
+  private onMusicLoaded = (): void => {
+    this.waitingForMusic = false;
+    this.playNextMusic();
+  };
+
+  private cleanupMusic = (): void => {
+    this.scene.load.off('complete', this.onMusicLoaded);
+    this.waitingForMusic = false;
+    if (this.music) {
+      this.music.stop();
+      this.music.destroy();
+      this.music = undefined;
+    }
+  };
 }

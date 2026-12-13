@@ -45,20 +45,14 @@ export class BattleTrack {
 
 /**
  * The room server's ledger: public data only. The server never holds a Secret Build value: every secret read throws,
- * and secret drafts resolve with no card. The Curse roll is public by design; the room sets it from the two clients'
- * matching reports of the chain (simulated) result before it closes the Curse draft.
+ * and secret drafts resolve without any secret values.
  */
 export class PublicLedger implements SecretLedger {
-  curse: [string, string] | null = null;
   async deal(_pools: Pools): Promise<void> { /* the deal happens on the ledger the clients use */ }
   async lock(): Promise<void> { throw new Error('the server never locks a pick'); }
   async lockBot(): Promise<void> { throw new Error('no bot seats in PvP'); }
   async resolve(kind: LedgerKind): Promise<DraftReveal> {
-    if (kind !== 'curse') return { kind };
-    if (!this.curse) throw new Error('curse result not reported');
-    const c = this.curse;
-    this.curse = null;
-    return { kind, curse: c };
+    return { kind };
   }
   async secretsOf(): Promise<SeatSecrets> { throw new Error('the server never reads secrets'); }
   async reportFight(_round: number, _records: number[]): Promise<void> { /* signed by the clients, sent by them */ }
@@ -82,7 +76,7 @@ export class MirrorLedger implements SecretLedger {
   constructor(private inner: SecretLedger, private me: Seat) {}
   private s(seat: Seat): Seat { return flipSeat(seat, this.me); }
   deal(p: Pools) { return this.inner.deal(p); }
-  lock(seat: Seat, kind: LedgerKind, slot: number) { return this.inner.lock(this.s(seat), kind, slot); }
+  lock(seat: Seat, kind: LedgerKind, slot: number, round?: number) { return this.inner.lock(this.s(seat), kind, slot, round); }
   lockBot(seat: Seat, kind: LedgerKind) { return this.inner.lockBot(this.s(seat), kind); }
   async resolve(kind: LedgerKind, round: number): Promise<DraftReveal> {
     const r = await this.inner.resolve(kind, round);

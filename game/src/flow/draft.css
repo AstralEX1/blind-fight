@@ -1,0 +1,62 @@
+.bf-screen.bf-shuffle { justify-content:center; gap:12px; overflow:hidden; background:radial-gradient(ellipse at 50% 35%,#443669 0%,#1d1c32 60%,#111321); }
+.bf-shuffle h2 { margin:0; font:400 clamp(21px,4vw,44px)/1.05 'Titan One',sans-serif; text-shadow:0 4px #0e101f; }
+.bf-shuffle p { margin:0; color:#c8c1ec; font:800 14px 'Nunito',sans-serif; }
+.bf-shuffle-art { --w:min(105px,20vw,16vh); position:relative; width:var(--w); height:calc(1.47 * var(--w)); margin:0 0 4vh; }
+.bf-shuffle-art i { position:absolute; inset:0; display:grid; place-content:center; background:repeating-linear-gradient(45deg,#6855aa 0 5px,#7761bd 5px 9px); border-radius:12%; box-shadow:0 5px #171329,inset 0 0 0 3px #ede9ff,inset 0 0 0 7px #40327d; transform:translateY(calc(-1px * var(--i))); animation:bf-riffle 1.05s cubic-bezier(.45,0,.18,1) calc(42ms * var(--i)) 2 both; }
+.bf-shuffle-art b { background:#15122a; border:3px solid #f5be5c; border-radius:50%; color:#ffc65b; padding:.5em .32em; font:400 calc(var(--w) * .27)/1 'Titan One',sans-serif; transform:rotate(-8deg); }
+@keyframes bf-riffle { 0%,100% { transform:translateY(calc(-1px * var(--i))); } 32% { transform:translate(calc(var(--side) * 80%),-20%) rotate(calc(var(--side) * 16deg)); } 65% { transform:translate(calc(var(--side) * 12%),-5%) rotate(calc(var(--side) * -5deg)); } }
+.bf-controls, .bf-build-path { display:flex; justify-content:center; gap:clamp(5px,1.2vw,18px); }
+.bf-controls { margin-top:clamp(6px,3vh,32px); flex-wrap:wrap; max-width:94vw; }
+.bf-controls span { display:grid; gap:6px; min-width:56px; color:#eaeaf5; font:800 clamp(11px,1.4vw,16px) 'Nunito',sans-serif; }
+.bf-controls kbd { align-self:center; padding:6px 10px; color:#272537; background:#fff; border-radius:8px; box-shadow:0 3px #a4a2c4; font:900 1em 'Nunito',sans-serif; }
+.bf-build-path { gap:5px; max-width:94vw; margin:3px 0; font:900 12px 'Nunito',sans-serif; }
+.bf-build-path span { display:flex; align-items:center; gap:5px; padding:4px 8px; border-radius:7px; color:#aaaac1; background:#141625; border:1px solid #404152; }
+.bf-build-path i { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:12vw; font-style:normal; }
+.bf-build-path b { opacity:.75; }
+.bf-build-path .current { background:#ffcc58; color:#241f34; border-color:#ffdc92; }
+.bf-build-path .held { color:#9eecca; border-color:#467360; }
+.bf-build-path .held b { font-size:0; }
+.bf-build-path .held b::after { content:'✓'; font-size:12px; }
+.bf-chip[hidden] { display:none; }
+@media(max-width:720px), (max-height:500px) {
+  .bf-build-path span:not(.current):not(.held) i { display:none; }
+  .bf-build-path { gap:3px; font-size:10px; margin:0; }
+  .bf-build-path span { padding:2px 4px; gap:2px; }
+  .bf-build-path .current i { max-width: none; }
+  .bf-build-path .held i { display: none; }
+  .bf-draft .bf-next { display:none; }
+  .bf-draft .bf-head .bf-rule { font-size:12px; }
+  .bf-controls { gap:9px; }
+  .bf-controls kbd { padding:5px; }
+}
+@media(prefers-reduced-motion: reduce) { .bf-shuffle-art i, .bf-screen .cv.deal { animation:none; } }
+#bf-music { position:fixed; z-index:14; top:max(7px,env(safe-area-inset-top)); left:max(8px,env(safe-area-inset-left)); border:1px solid #ffffff36; background:#171a2ee8; color:#fff; padding:7px 10px; font:700 12px/1.25 Rubik,sans-serif; border-radius:10px; cursor:pointer; pointer-events:auto; }
+#bf-music[aria-pressed=false] { color:#c8c9d7; }
+#bf-music:focus-visible { outline:3px solid #ffcc58; }
+body:has(.bf-hud:not([hidden])) #bf-music { display:none; }
+/* The lift and outline show selection. A second sticker hides the score and scrolls the row on touch. */
+.bf-cards .cv .cv-flip::after { content: none; }
+.bf-draft .cv-front .cv-top { padding-left: max(15px, 7cqi); }
+.bf-draft .cv-front .cv-key { top: .25em; left: .25em; }
+@container (max-width: 180px) {
+  .bf-cards .cv-front .cv-top { letter-spacing: .02em; gap: .3em; }
+}
+@container (max-width: 155px) {
+  .bf-cards .cv-front .cv-top { letter-spacing: 0; }
+  .bf-cards .cv-front .cv-num { padding-inline: .15em; }
+}
+/* Stamp the existing lock once as the card turns over. No animation on the deal or a public pick. */
+.bf-cards .cv.lock-stamp.is-sealed .cv-seal::before {
+  content: ''; position: absolute; width: min(79cqh, 74cqw); aspect-ratio: 1;
+  border: max(2px, 2cqw) solid currentColor; border-radius: 50%; opacity: .84;
+}
+.bf-cards .cv.lock-stamp.is-sealed .cv-seal .cv-ui { width: min(48cqh, 45cqw); height: min(48cqh, 45cqw); }
+@media (prefers-reduced-motion: no-preference) {
+  .bf-cards .cv.lock-stamp.is-sealed .cv-seal::before,
+  .bf-cards .cv.lock-stamp.is-sealed .cv-seal .cv-ui { animation: bf-lock-stamp 225ms ease-out 185ms backwards; }
+  @keyframes bf-lock-stamp {
+    from { transform: scale(1.32) rotate(-10deg); opacity: 0; }
+    58% { transform: scale(.91) rotate(2deg); }
+    to { transform: none; }
+  }
+}

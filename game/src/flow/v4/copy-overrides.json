@@ -21,7 +21,7 @@
  },
  "vul_outclassed": {
   "name": "Outclassed",
-  "rule": "Dying to a foe who took at most one hit pays them."
+  "rule": "Foes missing 35 HP or less score when you die."
  },
  "vul_parried": {
   "name": "Parried",
@@ -37,7 +37,7 @@
  },
  "mis_dive_bomb": {
   "name": "Dive Bomb",
-  "rule": "Kill in mid-air or with an explosion."
+  "rule": "Kill while you are in the air."
  },
  "mis_brawler": {
   "name": "Brawler",
@@ -57,7 +57,7 @@
  },
  "mis_flawless": {
   "name": "Untouched",
-  "rule": "Kill from range or after taking at most one hit."
+  "rule": "Kill from range or with 35 HP or less missing."
  },
  "mis_daredevil": {
   "name": "Daredevil",
@@ -77,11 +77,11 @@
  },
  "upg_quick_shield": {
   "name": "Quick Shield",
-  "rule": "Your block recharges twice as fast."
+  "rule": "Half block cooldown; immune 0.3 s; half-speed for 0.75 s."
  },
  "upg_overcharge": {
-  "name": "Overcharge",
-  "rule": "Blocking reloads your gun."
+  "name": "Echo Reload",
+  "rule": "Block reloads your gun; a clone takes 1 hit for 1.5 s."
  },
  "upg_mirror": {
   "name": "Mirror",

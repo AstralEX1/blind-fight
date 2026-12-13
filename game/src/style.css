@@ -17,9 +17,11 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #1c1e28; color: var(--ink); overflow: hidden;
-  font-family: 'Rubik', system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
-#game { position: fixed; inset: 0; touch-action: none; }
-#game canvas { display: block; }
+  position: fixed; inset: 0; width: 100%; overscroll-behavior: none;
+  font-family: 'Rubik', system-ui, sans-serif; -webkit-user-select: none; user-select: none; touch-action: none;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#game { position: fixed; inset: 0; height: var(--stage-height, 100%); touch-action: none; }
+#game canvas { display: block; touch-action: none; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 
 /* HUD (ROUNDS, research/08 2.2-2.3, measured on a 1280x720 frame) */
@@ -96,7 +98,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 
 /* Screens */
 .screen { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
-.screen[hidden], #hud[hidden], #touch[hidden] { display: none; }
+.screen[hidden], #screen-start button[hidden], #hud[hidden], #touch[hidden] { display: none; }
 .screen.dim { background: rgba(20, 21, 30, .72); backdrop-filter: blur(2px); animation: fade .18s ease-out; }
 #screen-start { background: radial-gradient(circle at 50% 40%, #3a3e52, #23252f 70%); }
 .logo { font-family: 'Lilita One', sans-serif; font-size: clamp(56px, 11vw, 120px); margin: 0; letter-spacing: 2px; line-height: .9;
@@ -197,13 +199,16 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 /* Phone landscape: the arena keeps side gutters and every touch control sits in them, so no control covers a fighter.
    --tg = gutter width (at least 116 px plus the notch inset), --ts = stick size, --tb = button size. */
 @media (max-height: 490px) and (orientation: landscape) {
-  body.touch {
+  /* Phaser measures its parent before LocalInput adds the touch class. */
+  @media (pointer: coarse) {
+    body {
     --sa: max(env(safe-area-inset-left), env(safe-area-inset-right));
     --tg: max(calc(116px + var(--sa)), calc((100vw - (100vh - 64px) * 16 / 9) / 2));
     --ts: min(118px, calc(var(--tg) - var(--sa) - 14px));
     --tb: min(58px, calc(var(--ts) * .52));
+    }
+    body #game { left: var(--tg); right: var(--tg); }
   }
-  body.touch #game { left: var(--tg); right: var(--tg); }
   body.touch .stick { width: var(--ts); height: var(--ts); bottom: max(12px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.14); }
   body.touch #stick-move { left: calc(var(--sa) + (var(--tg) - var(--sa) - var(--ts)) / 2); }
   body.touch #stick-aim { right: calc(var(--sa) + (var(--tg) - var(--sa) - var(--ts)) / 2); }

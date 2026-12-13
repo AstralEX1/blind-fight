@@ -89,7 +89,7 @@ export class Bot {
     const [near, far] = weapon?.range ?? [0, 45]; // not in sources: chosen
     if (Math.abs(dx) > far) mx = Math.sign(dx);
     else if (Math.abs(dx) < near) mx = -Math.sign(dx) || this.strafe;
-    else mx = me.weapon === 'sword' ? 0 : this.strafe * 0.8;
+    else mx = weapon?.projectile === null ? 0 : this.strafe * 0.8;
     if (me.reloadT > 0) mx = -Math.sign(dx) || mx; // back off while reloading
     // Stay away from the screen edges (they hurt).
     if (me.x < 90 && mx < 0) mx = 1;
@@ -254,7 +254,7 @@ export class Bot {
       this.err = (this.r() * 2 - 1) * this.skill.aimError;
       this.errT = 0.25 + this.r() * 0.3;
     }
-    if (!weapon || me.weapon === 'sword') {
+    if (!weapon || weapon.projectile === null) {
       out.aim = Math.atan2(foe.y - (me.y - 20), foe.x - me.x) + this.err; // not in sources: chosen (apply the difficulty aim error to melee too)
       const los0 = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
       this.seenT = los0 ? this.seenT + dt : 0;

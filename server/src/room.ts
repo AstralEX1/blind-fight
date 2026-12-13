@@ -22,9 +22,9 @@ import { SnapDiffer } from '../../game/src/net/delta';
 import { MAX_KILLS, battleWinner, buildReport, roundReport, type FightReport } from '../../game/src/net/report';
 import { verifyReportSig, boundIds } from '../../game/src/net/sign';
 
-type SecretKind = 'vulnerability' | 'mission' | 'intrigue';
+type SecretKind = 'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue';
 type Reveal = { picks: Partial<Record<SecretKind, number>>; salt: string };
-const SECRET_KINDS: SecretKind[] = ['vulnerability', 'mission', 'intrigue'];
+const SECRET_KINDS: SecretKind[] = ['vulnerability', 'mission', 'vulnerability2', 'mission2', 'intrigue'];
 
 export interface Conn { send(m: ServerMsg): void; close(): void }
 
@@ -83,8 +83,8 @@ export class Room {
   timer = 0;
   matchN = 0;
   seed = 0;
-  /** Current draft: who locked, the public slots, who finished the reveal, the reported Curse rolls. */
-  draft = { locks: [false, false] as [boolean, boolean], picks: [undefined, undefined] as [number | null | undefined, number | null | undefined], goes: [false, false] as [boolean, boolean], curses: [null, null] as [[string, string] | null, [string, string] | null] };
+  /** Current draft: who locked, the public slots, who finished the reveal. */
+  draft = { locks: [false, false] as [boolean, boolean], picks: [undefined, undefined] as [number | null | undefined, number | null | undefined], goes: [false, false] as [boolean, boolean] };
   battle: [number, number] = [0, 0];
   /** Battles finished in this room (all matches; stats and tests). */
   battlesPlayed = 0;
@@ -254,7 +254,7 @@ export class Room {
         this.sendReveals();
         return;
       }
-      case 'go': this.onGo(seatIdx, m.round, m.curse); return;
+      case 'go': this.onGo(seatIdx, m.round); return;
       case 'rematch': {
         if (this.phase !== 'done') return;
         s.rematch = true;
@@ -339,7 +339,7 @@ export class Room {
   private openDraft(): void {
     this.phase = 'draft';
     this.timer = 0;
-    this.draft = { locks: [false, false], picks: [undefined, undefined], goes: [false, false], curses: [null, null] };
+    this.draft = { locks: [false, false], picks: [undefined, undefined], goes: [false, false] };
     this.broadcast(this.draftMsg(DRAFT_S));
   }
 
@@ -361,35 +361,24 @@ export class Room {
       this.phase = 'drafted';
       this.timer = 0;
       this.broadcast(this.draftedMsg());
+      // A shared intermission has a second, public choice before anyone starts the countdown.
+      if (m.doubleDraft && !this.isPublic()) this.closeDraft();
     }
   }
 
-  private onGo(seat: 0 | 1, round: number, curse: [string, string] | undefined): void {
+  private onGo(seat: 0 | 1, round: number): void {
     const m = this.match;
     if (!m || this.phase !== 'drafted' || round !== m.round || this.draft.goes[seat]) return;
-    if (m.category === 'curse') {
-      const shown = m.shown();
-      const valid = Array.isArray(curse) && curse.length === 2 && ([0, 1] as const).every((s) => shown.includes(curse[s]) && curse[s] !== shown[this.draft.picks[s] as number]);
-      if (!valid) return; // the Curse round needs the ledger's roll
-      this.draft.curses[seat] = [curse![0], curse![1]];
-    }
     this.draft.goes[seat] = true;
     if (this.draft.goes[0] && this.draft.goes[1]) this.closeDraft();
   }
 
   private closeDraft(): void {
     const m = this.match!;
-    if (m.category === 'curse') {
-      const [a, b] = this.draft.curses;
-      const c = a ?? b;
-      if (!c) { this.forfeit(this.draft.goes[0] ? 1 : 0); return; }
-      if (a && b && a.join() !== b.join()) console.warn(`[room ${this.code}] the two clients reported different Curse rolls; using seat A's`);
-      this.ledger.curse = c;
-    }
     this.phase = 'between';
-    const picks: [number | null | undefined, number | null | undefined] = m.category === 'upgrade' ? [this.draft.picks[0] ?? null, this.draft.picks[1] ?? null] : [undefined, undefined];
+    const picks: [number | null | undefined, number | null | undefined] = this.isPublic() ? [this.draft.picks[0] ?? null, this.draft.picks[1] ?? null] : [undefined, undefined];
     const n = this.matchN;
-    void m.draft(picks).then(() => { if (this.matchN === n && this.phase === 'between') this.startBattle(); })
+    void m.draft(picks).then(() => { if (this.matchN === n && this.phase === 'between') { if (m.phase === 'draft') this.openDraft(); else this.startBattle(); } })
       .catch((err) => console.error(`[room ${this.code}] draft failed`, err));
   }
 
@@ -480,10 +469,7 @@ export class Room {
     else if (this.phase === 'fight' || this.phase === 'ending') this.stepFight();
     else if (this.phase === 'draft' && this.timer >= DRAFT_S * HZ) this.forfeit(this.draft.locks[0] ? 1 : 0);
     else if (this.phase === 'drafted' && this.timer >= GO_S * HZ) {
-      const late = ([0, 1] as const).find((s) => !this.draft.goes[s]);
-      const curseKnown = this.draft.curses[0] || this.draft.curses[1];
-      if (this.match!.category === 'curse' && !curseKnown && late !== undefined) this.forfeit(late);
-      else this.closeDraft();
+      this.closeDraft();
     }
   }
 

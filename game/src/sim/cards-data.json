@@ -266,7 +266,7 @@
    "visibility": "secret",
    "dealIndex": 5,
    "name": "Outclassed",
-   "text": "Dying to a barely hurt foe pays your foe.",
+   "text": "Foes missing 35 HP or less score when you die.",
    "pattern": {
     "anyOf": [
      "FLAWLESS"
@@ -412,7 +412,7 @@
    "visibility": "secret",
    "dealIndex": 5,
    "name": "Riposte",
-   "text": "Kill within 3 s after you block.",
+   "text": "Kill within 3 s after you block or by ricochet.",
    "pattern": {
     "anyOf": [
      "BLOCK",
@@ -431,7 +431,7 @@
    "visibility": "secret",
    "dealIndex": 6,
    "name": "Untouched",
-   "text": "Kill from range or after at most one hit taken.",
+   "text": "Kill from range or with 35 HP or less missing.",
    "pattern": {
     "anyOf": [
      "FLAWLESS",
@@ -558,13 +558,16 @@
    "dealIndex": 5,
    "inDealTable": true,
    "name": "Quick Shield",
-   "text": "Block recharges twice as fast.",
+   "text": "Half block cooldown; immune 0.3 s; half-speed for 0.75 s.",
    "params": {
-    "blockCdMul": 0.5
+    "blockCdMul": 0.5,
+    "blockInvuln": 0.3,
+    "blockSlowMul": 0.5,
+    "blockSlowTime": 0.75
    },
    "engine": "new-small",
    "feedsFacts": "BLOCK",
-   "fun": "More blocks, more reflects; pure duel skill.",
+   "fun": "A quick block buys a brief shield, then slows your escape.",
    "reference": "ROUNDS Defender (-30% block cooldown)"
   },
   {
@@ -574,14 +577,15 @@
    "tag": "active",
    "dealIndex": 6,
    "inDealTable": true,
-   "name": "Overcharge",
-   "text": "Blocking reloads your gun.",
+   "name": "Echo Reload",
+   "text": "Block reloads your gun; a clone takes 1 hit for 1.5 s.",
    "params": {
-    "onBlockRefill": true
+    "onBlockRefill": true,
+    "decoyTime": 1.5
    },
    "engine": "new-small",
    "feedsFacts": "BLOCK",
-   "fun": "Block, then answer with a full magazine at once.",
+   "fun": "Block to reload while your echo catches one incoming shot.",
    "reference": "ROUNDS Tactical Reload"
   },
   {

@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 820" fill="none" aria-hidden="true">
+  <!-- Original key art. The two moving groups are independent of the background and the type. -->
+  <defs>
+    <linearGradient id="bf-sky" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#5e57ee"/><stop offset=".58" stop-color="#9663ee"/><stop offset="1" stop-color="#ff7b8f"/>
+    </linearGradient>
+    <linearGradient id="bf-sun" x1=".1" y1="0" x2=".25" y2="1">
+      <stop stop-color="#fff690"/><stop offset=".5" stop-color="#ffbd48"/><stop offset="1" stop-color="#ff6570"/>
+    </linearGradient>
+    <linearGradient id="bf-cyan" x1=".15" y1=".1" x2=".65" y2="1">
+      <stop stop-color="#b4ffff"/><stop offset=".37" stop-color="#32eeff"/><stop offset="1" stop-color="#0094f7"/>
+    </linearGradient>
+    <linearGradient id="bf-red" x1="0" y1=".05" x2=".4" y2="1">
+      <stop stop-color="#ffc28e"/><stop offset=".35" stop-color="#ff6858"/><stop offset="1" stop-color="#f12364"/>
+    </linearGradient>
+    <pattern id="bf-dots" patternUnits="userSpaceOnUse" width="13" height="13" patternTransform="rotate(26)">
+      <circle cx="5" cy="5" r="3.2" fill="#170e48" opacity=".38"/>
+    </pattern>
+    <path id="bf-glint" d="M0-22 5-4 17 0 5 4 0 22-5 4-17 0-5-4Z"/>
+    <path id="bf-ray" d="M0 0 7 156-10 102Z"/>
+    <clipPath id="bf-orbit"><circle cx="536" cy="402" r="323"/></clipPath>
+    <g id="bf-card">
+      <rect x="-49" y="-67" width="100" height="139" rx="11" fill="#12102a" stroke="#12102a" stroke-width="12"/>
+      <rect x="-49" y="-70" width="98" height="136" rx="10" fill="currentColor" stroke="#fff5d3" stroke-width="5"/>
+      <rect x="-40" y="-60" width="80" height="116" rx="5" stroke="#151233" stroke-width="3"/>
+      <path d="M-40-5 0-55 40-5 0 48Z" fill="#1a153d" stroke="#1a153d" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M-31-4Q-1-41 31-4-1 29-31-4" fill="#fff9df"/>
+      <circle cy="-5" r="12" fill="#211934"/><path d="M2-13 9-8 3-3-2-8Z" fill="white"/>
+      <path d="M-31-54l5 7-5 7-5-7ZM31 34l5 7-5 7-5-7Z" fill="#fff9df"/>
+    </g>
+    <g id="bf-shoe" stroke="#100f2c" stroke-width="9" stroke-linejoin="round">
+      <path d="M-9-27 26-19 22 4Q62 8 58 32L-22 32Z" fill="currentColor"/>
+      <path d="M-24 20 58 22Q66 34 57 42L-24 39Z" fill="#fff7d6"/>
+      <path d="m19 3-3 8M30 6l-2 6" stroke="white" stroke-width="5"/>
+    </g>
+  </defs>
+  <!-- Broken orbital frame and poster-print sun. -->
+  <g transform="rotate(-12 536 402)">
+    <circle cx="536" cy="402" r="348" stroke="#8885ff" opacity=".36" stroke-width="3" stroke-dasharray="135 20 6 21 360 129"/>
+    <circle cx="536" cy="402" r="333" stroke="#7764fc" stroke-width="4"/>
+    <circle cx="536" cy="402" r="322" fill="url(#bf-sky)"/>
+    <g clip-path="url(#bf-orbit)">
+      <circle cx="528" cy="370" r="241" fill="url(#bf-sun)"/>
+      <path fill="#643bbb" opacity=".42" d="M238 457H800L778 467H220ZM265 490H859L836 509H224ZM306 537H887L863 561H284ZM255 584H805V632H255Z"/>
+      <path fill="url(#bf-dots)" d="M184 296Q341 70 669 100L560 53 313 49 177 162ZM484 786 398 597Q708 714 873 279L960 705Z"/>
+      <path fill="#6841b2" d="M172 582 301 491 360 530 411 505 544 594 601 556 655 572 789 431 882 564V790H156Z"/>
+      <path fill="#352476" d="M192 548 332 573 390 657 521 592 563 610 680 534 706 547 836 431 867 726 443 814Z"/>
+      <path fill="#221c59" d="M166 604 396 668 463 617 543 678 721 592 783 638 824 515 963 721 260 819Z"/>
+      <path fill="#fff5bb" opacity=".76" d="M287 248h242l-38 7H238ZM539 194h324l-94 7H554ZM481 214h255l-184 4ZM564 472h286l-153 9Z"/>
+    </g>
+  </g>
+  <g fill="#7670ff">
+    <path d="m72 266 252 43-34 36Z M58 587l242-176-15 62Z M993 380 802 412l68-42Z M237 80l140 114-49-8Z M552 135l83-130-25 92Z M743 590l200 24-153 13ZM418 776l22-101 20 21Z"/>
+    <path opacity=".4" d="M1 326 346 363l-121 43ZM622 46l102-98-52 95ZM948 499l-185-38 108-8ZM995 50 839 208l119-75ZM102 644l140-68-24 27Z"/>
+  </g>
+  <path fill="#ffc62c" d="m185 82 11 28 29 10-29 9-11 29-10-29-27-9 27-10ZM904 254l8 23 25 8-25 7-8 22-6-22-23-7 23-8Z"/>
+  <g fill="#fff4bc"><use href="#bf-glint" x="425" y="62"/><use href="#bf-glint" x="98" y="378"/><use href="#bf-glint" x="823" y="659"/><use href="#bf-glint" x="934" y="528"/></g>
+  <g class="art-cards">
+    <use href="#bf-card" color="#7d60ef" transform="translate(269 194) rotate(-34) scale(.72)"/>
+    <use href="#bf-card" color="#ff5969" transform="translate(855 142) rotate(29) scale(.54)"/>
+    <use href="#bf-card" color="#ffb829" transform="translate(716 651) rotate(25) scale(.88)"/>
+    <use href="#bf-card" color="#7360fc" transform="translate(126 677) rotate(-17) scale(.44)"/>
+  </g>
+  <!-- Speed ribbons. -->
+  <path fill="#00b9fe" d="M16 514q132 29 354-104L271 521l-174 42 59-27Z M24 598l229-65-83 47Z"/>
+  <path fill="#6fffff" d="M53 525q121-2 232-70l-75 54-64 13Z M29 635l202-86-77 45Z"/>
+  <path fill="#ff3c79" d="M686 357Q842 199 1007 216L821 250l103 6-220 97Z M780 428l240-51-94 63Z"/>
+  <path fill="#ffbb85" d="M839 252l121-30-89 11ZM781 343l213-45-147 41ZM848 395l98-8-69 20Z"/>
+  <path fill="#ff7e26" stroke="#23163a" stroke-width="9" stroke-linejoin="round" d="m506 312 61-145 2 121 106-62-63 91 119 4-114 64 104 63-110-6 51 128-92-70-14 171-50-174-96 82 29-112-119 18 113-86-103-37 121-9-59-135Z"/>
+  <path fill="#ffdf37" d="m521 333 34-115 3 98 81-61-61 91 110-7-119 49 96 40-91-4 60 104-88-72 5 142-40-143-79 83 41-97-104 28 101-74-91-23 103-10-42-100Z"/>
+  <path fill="#fffce0" d="m519 347 14-57 18 54 51-36-25 54 70 2-67 31 67 20-79-3 15 59-40-31-3 94-26-101-62 67 35-83-57 18 55-42-70-8 69-7-23-54Z"/>
+  <g stroke="#100f2c" stroke-linecap="round" stroke-linejoin="round">
+    <g class="art-blue">
+      <!-- Cyan dash. Back arm, trailing leg, planted leg, hips and ribcage. -->
+      <path d="M283 459 225 528 142 515M278 490 361 548 295 635M273 490 228 581 143 613M282 502 335 422" stroke-width="48"/>
+      <path d="M283 459 225 528 142 515M278 490 361 548 295 635" stroke="#087bdc" stroke-width="29"/>
+      <path d="M273 490 228 581 143 613M282 502 335 422" stroke="#19cdfd" stroke-width="29"/>
+      <path d="m277 495-53 78-74 30M294 494l52-78" stroke="#94ffff" stroke-width="7"/>
+      <use href="#bf-shoe" color="#06bcf7" transform="translate(140 612) rotate(67) scale(.74)"/>
+      <use href="#bf-shoe" color="#078beb" transform="translate(289 633) rotate(32) scale(.73)"/>
+      <path d="M161 495 153 538l-23-3c-16 16-47 7-47-12q-13-30 17-35l19-1q14-19 23-2Z" fill="url(#bf-cyan)" stroke-width="9"/>
+      <path d="m129 491-12 12 7 10m12-18-6 11" stroke-width="6"/>
+      <path d="m275 456 41-54 47 34-56 68-49-16Z" fill="#164fb4" stroke-width="10"/>
+      <path d="M303 433l29 14-21 3 3 14-26 7 16-16-1-7-15 3Z" fill="#8cfaff" stroke="none"/>
+      <!-- Gold scarf catches the draft. -->
+      <path d="M315 421Q173 350 98 438l60-16-32 36q64-50 150-17l-68 11 24 12-30 16q68-8 122-46Z" fill="#ffb528" stroke-width="9"/>
+      <path d="M291 412Q206 380 133 420q72-50 158-8Z" fill="#fff58b" stroke="none"/>
+      <path d="M324 414 351 445M317 428l26 12" stroke-width="32"/><path d="M324 414 351 445M317 428l26 12" stroke="#ffcf36" stroke-width="16"/>
+      <!-- Head, wrap and the cut eye slits. -->
+      <g transform="rotate(15 321 349)">
+        <circle cx="321" cy="351" r="73" fill="url(#bf-cyan)" stroke-width="12"/>
+        <path d="M262 335q8-37 51-41" stroke="#dbffff" stroke-width="8"/>
+        <path d="M247 348q50-7 138-10l11 23q-5 26-22 32l-71 4q-29-10-56-49Z" fill="#171437" stroke-width="7"/>
+        <path d="m307 355 41 14q-23 29-41-14Zm57 14 22-20q5 35-22 20Z" fill="white" stroke="none"/>
+        <path d="m257 345 20 11m-8-12 13 6" stroke="#514587" stroke-width="4"/>
+        <path d="M248 343q-62-50-87-36l45 23-25 3q22 16 67 10Z" fill="#1883d3" stroke-width="8"/>
+      </g>
+      <!-- Foreshortened arm with a padded comic mitt. -->
+      <path d="m344 448 58 2 52-47" stroke-width="51"/><path d="m344 448 58 2 52-47" stroke="#14c8ff" stroke-width="31"/>
+      <path d="m347 441 57 1 44-39" stroke="#a2feff" stroke-width="6"/>
+      <g transform="rotate(-14 459 402)">
+        <path d="M407 406q-4-34 22-47l52-3q32 1 30 32l-6 26q-9 18-40 22l-35 1Z" fill="url(#bf-cyan)" stroke-width="11"/>
+        <path d="m411 382-26 10 14 50 27-5Z" stroke-width="9" fill="#1f65cc"/>
+        <path d="M424 372q-9 7-8 24l19 5 10-7m14-30-4 18m28-20-6 19" stroke-width="7"/>
+        <path d="M432 368h16m25-1h8" stroke="white" stroke-width="5"/>
+      </g>
+    </g>
+    <!-- Coral flying kick. -->
+    <g class="art-red">
+      <path d="m738 399 90 38 55-67M761 362l79-36 43-16" stroke-width="49"/>
+      <path d="m738 399 90 38 55-67M761 362l79-36 43-16" stroke="#df2366" stroke-width="30"/>
+      <path d="m781 407 44 17 47-61" stroke="#ff8398" stroke-width="6"/>
+      <use href="#bf-shoe" color="#fa4067" transform="translate(881 371) rotate(208) scale(.76)"/>
+      <path d="m853 290 44-20q44-1 42 31c5 26-17 42-47 31q-24 13-28-6Z" fill="url(#bf-red)" stroke-width="10"/>
+      <path d="m888 298-7 13 10 18M875 292l-6 11M908 292l12-3" stroke-width="6"/>
+      <path d="m741 396 4-70" stroke-width="51"/>
+      <path d="M727 311q-14 68-25 78l64 27 8-77Z" fill="#ee3673" stroke-width="11"/>
+      <path d="m713 364 51 32 2-14-46-31Zm9-25 47 28-1-12-41-24Z" fill="#ff9e82" stroke="none"/>
+      <path d="m728 330-62 37-45-60" stroke-width="43"/>
+      <path d="m728 330-62 37-45-60" stroke="#f43b61" stroke-width="25"/>
+      <path d="m598 314-14-14q-8-21 4-30 2-19 26-19 31-1 25 24 19 7 1 31l-28 13Z" fill="url(#bf-red)" stroke-width="9"/>
+      <path d="M634 278q-14-7-18 6l4 13m-15-37v16m-14-7 1 10" stroke-width="6"/>
+      <!-- Coral scarf and crown. -->
+      <path d="M741 317q87-66 153-42l-22 7 53 4q-111 0-144 56Z" fill="#ffd33b" stroke-width="9"/>
+      <path d="M715 314l51 18" stroke-width="32"/><path d="M715 314l51 18" stroke="#ffe055" stroke-width="14"/>
+      <g transform="rotate(22 718 246)">
+        <circle cx="718" cy="246" r="73" fill="url(#bf-red)" stroke-width="12"/>
+        <path d="M653 232q3-30 40-45" stroke="#ffeed1" stroke-width="8"/>
+        <path d="M644 225l68 15 70-8-21 33-30 14-86-12Z" fill="#191134" stroke-width="8"/>
+        <path d="m653 235 20 19q-25 14-20-19Zm33 21 49-12q-18 34-49 12Z" fill="white" stroke="none"/>
+        <path d="M746 241l24-1-11 9" stroke="#623863" stroke-width="4"/>
+        <path d="m666 185-14-61 46 27 22-57 24 55 45-31-12 67Z" stroke-width="10" fill="#ffb622"/>
+        <path d="m675 167-8-22 34 18 20-40 18 38 32-21-5 23Z" fill="#fff073" stroke="none"/>
+        <path d="M671 185h106" stroke-width="20"/><path d="M675 184h99" stroke="#ffdd46" stroke-width="8"/>
+        <path d="m721 144 12 17-11 13-13-13Z" fill="#ff4263" stroke-width="5"/>
+      </g>
+      <path d="m740 404-64 8-86-13" stroke-width="54"/>
+      <path d="m740 404-64 8-86-13" stroke="#fd4466" stroke-width="34"/>
+      <path d="m732 394-60 7-67-11" stroke="#ff9994" stroke-width="7"/>
+      <use href="#bf-shoe" color="#ff5268" transform="translate(596 397) rotate(94) scale(1.04)"/>
+    </g>
+  </g>
+  <g fill="#fffdf0"><use href="#bf-glint" x="520" y="388"/><use href="#bf-glint" x="311" y="620"/><use href="#bf-glint" x="805" y="227"/></g>
+  <g fill="#ffd735"><path d="m380 235 12 42-35-34ZM453 104l15 55-33-23ZM758 509l33 17-3 27ZM532 732l-8-74 22 39ZM847 484l97 18-65 9ZM110 243l65 49-44-9Z"/></g>
+</svg>

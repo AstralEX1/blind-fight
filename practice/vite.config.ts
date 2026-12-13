@@ -1,0 +1,41 @@
+import { defineConfig, type Plugin } from 'vite';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+// Curated CC0/OFL/CC-BY assets live in ../assets (see assets/LICENSES.md) and are served from '/'.
+// Optional gitignored Landfall SFX set: its index.json is inlined so the game never requests files that are absent.
+const lfIndex = '../assets/landfall/sfx/index.json';
+const lf = existsSync(lfIndex) ? readFileSync(lfIndex, 'utf8') : 'null';
+
+// Chain mode (src/chain): the Zama SDK encrypt worker is served at /encrypt.worker.js from node_modules (dev) and
+// emitted into dist/ (build). Under Vite the SDK's own worker spawn breaks and the ZK proof would run on the main
+// thread (contracts client/fhe.ts). COOP/COEP make SharedArrayBuffer available: threaded encrypt is about 2x faster.
+const require = createRequire(import.meta.url);
+const workerFile = path.join(path.dirname(require.resolve('@zama-fhe/sdk/package.json')), 'dist/esm/encrypt.worker.js');
+const headers = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' };
+
+function encryptWorker(): Plugin {
+  return {
+    name: 'zama-encrypt-worker',
+    configureServer(server) {
+      server.middlewares.use('/encrypt.worker.js', (_req, res) => {
+        res.setHeader('Content-Type', 'text/javascript');
+        for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+        res.end(readFileSync(workerFile));
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'encrypt.worker.js', source: readFileSync(workerFile) });
+    },
+  };
+}
+
+export default defineConfig({
+  define: { __LANDFALL_SFX__: lf },
+  publicDir: '../assets',
+  plugins: [encryptWorker()],
+  server: { port: 5180, host: true, headers },
+  preview: { headers },
+  build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+});

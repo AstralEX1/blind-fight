@@ -1,0 +1,137 @@
+/* V4 printed cards. Artwork and type credits in CREDITS.md. The card measures its own inline size,
+   so a short landscape hand and a full-size desktop hand can share the exact same face. */
+.cv {
+  --cw:260px; --c:#369eee; --ink:#15142d; --shade:#1a62ad; --hi:#71e3ff; --em-num:#15549b;
+  --ic-check-dark:url(assets/icons/ui/check-dark.svg);
+  container-type:inline-size; font-family:var(--bf-sans); color:#fff9e9;
+}
+.cv-vulnerability { --c:#ff5a69; --shade:#ae184e; --hi:#ff9d70; --em-num:#bf1b3b; }
+.cv-mission { --c:#2ed6a9; --shade:#076970; --hi:#91f27e; --em-num:#087155; }
+.cv-curse { --c:#c386ff; --shade:#6022a0; --hi:#fb98dc; --em-num:#7022a3; }
+.cv-intrigue { --c:#ffcf45; --shade:#dd5b1c; --hi:#fff480; --em-num:#a33f00; }
+.cv .cv-face {
+  padding:4.4cqi; gap:2.5cqi; border:0; border-radius:6.4cqi; background:#1b1932; font-size:calc(100cqi / 26);
+  box-shadow:inset 0 0 0 .52em var(--c),0 .72em #0a0920; color:#fff9ec;
+}
+/* Give every role a fixed colour and a written label. Keep colour independent of the sign. */
+.cv[data-family=Tank] { --c:#72b9ff; --shade:#3752b7; --hi:#84eaff; --em-num:#214c9b; }
+.cv[data-family=Rush] { --c:#ff9963; --shade:#c8462a; --hi:#ffcd66; --em-num:#b74522; }
+.cv[data-family=Impact] { --c:#f47bc3; --shade:#962b96; --hi:#ffa1b5; --em-num:#a22559; }
+.cv[data-family=Tempo] { --c:#f8ce55; --shade:#de6b19; --hi:#fff78f; --em-num:#aa4100; }
+.cv[data-family=Aim] { --c:#5cdacc; --shade:#045991; --hi:#a1fddb; --em-num:#0e6758; }
+.cv .cv-front {
+  background:linear-gradient(135deg,#302b50,#14122a 52%);
+  gap:2.3cqi; padding:4.6cqi; justify-content:stretch;
+}
+.cv .cv-front .cv-top {
+  position:relative; display:flex; align-items:center; justify-content:center; flex:none;
+  height:9.2cqi; color:var(--c); font:1000 clamp(10px,5.05cqi,16px)/1 var(--bf-sans);
+  text-transform:uppercase; letter-spacing:.12em;
+}
+.cv .cv-cat { color:inherit; }
+.cv .cv-front .cv-lock { position:absolute; right:1cqi; display:block; width:7cqi; height:7cqi; color:#e5deff; }
+.cv .cv-front .cv-lock::after { content:none; }
+.cv-ui { width:100%; height:100%; display:block; }
+.cv .cv-face .cv-name {
+  text-transform:none; display:block; text-align:center; flex:none; margin:0; padding:0 0 .08em; color:#fffaf0;
+  font:400 clamp(12px,min(10.2cqi,calc(128cqi / var(--n,10))),34px)/1.12 var(--bf-display);
+  letter-spacing:-.02em; white-space:nowrap; text-shadow:0 .1em #100c29;
+}
+.cv-win {
+  position:relative; flex:1 1 0; min-height:0; display:grid; place-items:center; border-radius:1.05em;
+  padding:.45em; color:#fffbed; isolation:isolate; overflow:hidden; container-type:size;
+  background:
+    repeating-conic-gradient(from -13deg at 50% 51%,#ffffff12 0 10deg,transparent 10deg 27deg),
+    radial-gradient(ellipse at 50% 45%,var(--hi),var(--c) 50%,var(--shade) 115%);
+  box-shadow:inset 0 .25em #ffffff24,inset 0 -.5em #15123440;
+}
+.cv-win::before,.cv-seal::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+  background:radial-gradient(#14123070 .115em,transparent .14em) 0 0/.62em .62em;
+  mask-image:linear-gradient(135deg,#000b 1%,transparent 32%,transparent 67%,#0009 100%);
+}
+.cv .cv-art {
+  display:block; width:min(83cqh,68cqw); height:min(83cqh,68cqw);
+  filter:drop-shadow(0 .31em 0 color-mix(in srgb,var(--shade),#14102a 38%)) drop-shadow(0 .25em .35em #160e3626);
+  transition:transform 190ms var(--bf-out);
+}
+/* The payoff always has its own row. An icon never sits behind a number. */
+.cv .cv-award {
+  display:flex; align-items:center; justify-content:center; gap:2cqi; flex:none; color:var(--c);
+  min-height:11.5cqi; line-height:1; text-transform:uppercase; white-space:nowrap;
+}
+.cv .cv-award::before,.cv .cv-award::after {
+  content:""; width:12%; height:2px; flex:1; max-width:18%; opacity:.52; border-radius:10px;
+  background:linear-gradient(to right,transparent,currentColor);
+}
+.cv .cv-award::after { transform:scaleX(-1); }
+.cv .cv-num { font:400 clamp(11px,7.1cqi,22px)/1.1 var(--bf-display); letter-spacing:-.012em; }
+.cv .cv-award small { font:1000 clamp(9px,4.6cqi,14px)/1.05 var(--bf-sans); letter-spacing:.055em; }
+.cv .cv-award:has(small) .cv-num { font-size:clamp(14px,10cqi,31px); }
+.cv .cv-award.bad { color:#ff8798; }
+.cv .cv-award.good { color:#75ffca; }
+.cv .cv-face .cv-text {
+  display:grid; place-items:center; flex:none; min-height:29cqi; margin:0;
+  padding:2.2cqi 3cqi; border-radius:3.5cqi; color:#1d1a35; background:#fffaf0; text-align:center;
+  font:850 clamp(12px,6.2cqi,19px)/1.2 var(--bf-sans); text-wrap:balance;
+  box-shadow:0 .19em #a79ec1;
+}
+.cv-rule { display:block; max-width:100%; padding-block:.08em; }
+.cv-text em { color:var(--em-num); font-style:normal; font-weight:1000; }
+.cv .cv-key {
+  position:absolute; display:grid; place-items:center; top:50%; transform:translateY(-50%); left:0; bottom:auto; right:auto;
+  width:clamp(14px,9cqi,28px); height:clamp(14px,9cqi,28px); border-radius:25%; z-index:2;
+  background:#fffaed; color:#1a1735; font:400 clamp(10px,5.6cqi,17px)/1 var(--bf-display); box-shadow:0 .16em #0c0923;
+}
+.cv .cv-key:empty { display:none; }
+.cv .cv-back { --c:#8668fc; background:#211940; justify-content:center; }
+.cv-back-txt { order:-1; font:400 clamp(14px,9cqi,27px)/1.2 var(--bf-display); letter-spacing:.035em; padding:0; color:#fff9e8; }
+.cv .cv-seal {
+  position:relative; flex:1 1 0; width:100%; min-height:0; border:0; border-radius:1em; aspect-ratio:auto;
+  display:grid; place-items:center; color:#fff1a1; overflow:hidden; isolation:isolate; animation:none; container-type:size;
+  background:repeating-conic-gradient(#ddd1ff18 0 12deg,transparent 12deg 29deg),radial-gradient(#9180f2,#522cc8);
+}
+.cv-seal .cv-ui { width:min(55cqh,55cqw); height:min(55cqh,55cqw); filter:drop-shadow(0 .35em #342069); }
+.cv-back-sub { color:#dcd3ff; text-align:center; font:900 clamp(9px,4cqi,14px)/1.2 var(--bf-sans); letter-spacing:.07em; }
+.cv.shimmer .cv-back { animation:none; }
+.cv .cv-x { display:none; }
+.cv-face::after,.cv-seal::after {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(105deg,transparent 39%,#fff5 50%,transparent 61%); transform:translateX(-125%);
+}
+.cv.shimmer .cv-seal::after { animation:v4-sweep 1.2s ease-in-out infinite; }
+@keyframes v4-sweep { to { transform:translateX(125%); } }
+.cv-flip::after {
+  content:""; position:absolute; z-index:4; right:-.7em; top:-.9em; width:clamp(22px,13cqi,40px); aspect-ratio:1;
+  background:var(--bf-yellow) var(--ic-check-dark) center/62% no-repeat;
+  border-radius:50%; box-shadow:0 .21em #0a081e,0 0 0 .2em #14102d; backface-visibility:hidden;
+  opacity:0; transform:translateZ(3px) scale(1.2) rotate(-13deg); pointer-events:none;
+  transition:opacity .12s,transform 160ms var(--bf-out);
+}
+.cv.is-picked .cv-front .cv-lock { visibility:hidden; }
+.cv.is-picked .cv-flip::after { opacity:1; transform:translateZ(3px) rotate(5deg); }
+.cv.bot-pick::before,.cv.my-pick::after { padding:.22em .54em; border-radius:.46em; font:400 clamp(10px,5cqi,15px)/1.2 var(--bf-display); letter-spacing:.025em; box-shadow:0 2px #101024; }
+.cv.bot-pick::before { right:15%; }
+.cv.my-pick::after { left:15%; }
+.cv.is-picked .cv-face { box-shadow:inset 0 0 0 .52em var(--c),0 .72em #0a0920,0 0 0 3px #fff9e8; }
+.cv-mini { --cw:76px; }
+.cv-mini .cv-face { padding:5px; gap:3px; }
+.cv-mini .cv-face :is(.cv-top,.cv-text,.cv-key,.cv-back-sub,.cv-award) { display:none; }
+.cv-mini .cv-face .cv-name { font-size:10px; text-overflow:ellipsis; overflow:hidden; }
+@container (max-width:205px) {
+  .cv .cv-face.cv-front { gap:1.9cqi; padding:4.4cqi; }
+  .cv .cv-face .cv-text { padding:2.1cqi 2.5cqi; min-height:28cqi; line-height:1.15; }
+  .cv .cv-front .cv-top { letter-spacing:.06em; min-height:14px; }
+}
+@container (max-width:155px) {
+  .cv .cv-front .cv-top { font-size:9px; letter-spacing:.025em; }
+  .cv .cv-face .cv-name { letter-spacing:-.035em; }
+  .cv .cv-face .cv-text { padding:1.5cqi; line-height:1.1; }
+  .cv .cv-face.cv-front { gap:1.25cqi; }
+  .cv .cv-rule { padding-block:0; }
+  .cv .cv-art { width:min(92cqh,75cqw); height:min(92cqh,75cqw); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .cv-flip::after,.cv .cv-art { transition:none; }
+  .cv-face::after,.cv-seal::after,.cv.shimmer .cv-seal::after { animation:none; }
+}

@@ -14,19 +14,16 @@ const ONBOARD_UPGRADE = ['New layer — Combat Build: Upgrades are public and ch
 const ONBOARD: Partial<Record<CardCategory, string>> = {
   vulnerability: 'New layer — Secret Build: a hidden weakness. When the opponent kills you that way, they score points nobody can see.',
   mission: 'New layer — Mission: a secret goal that scores hidden points. The bot does not use your Mission when it fights.',
-  curse: 'New layer — Curse: a public debuff. You choose what you can live without.',
+  curse: 'New layer — Curse: a public debuff. Choose a drawback for your opponent.',
   intrigue: 'Last secret — Intrigue: a hidden score twist that only counts at the end.',
 };
 
 /** PvP: the room's side of a draft. Secret picks never pass through here: only "locked". */
 export interface RemoteDraft {
-  /** Lock in (public slot for Upgrade and the Curse ban; nothing for a secret draft) and wait until both locked.
+  /** Lock in (public slot for Upgrade and the Curse; nothing for a secret draft) and wait until both locked.
    *  Resolves with the opponent's public slot (undefined for a secret draft). */
   lock(round: number, cat: CardCategory, slot: number): Promise<number | null | undefined>;
-  /** The opponent's public Curse ban, for the ledger roll. */
-  curseBan(slot: number): void;
-  /** The draft beat and countdown are done here. Curse round: the rolled Curse of each seat (local seats). */
-  go(round: number, curse?: [string, string]): void;
+  go(round: number): void;
   /** The draft opponent line (choosing / locked). */
   oppLocked(): boolean;
 }
@@ -34,7 +31,7 @@ export interface RemoteDraft {
 export class Flow {
   readonly view: FlowView;
   model: FlowModel;
-  private next: FlowModel | null = null;
+
   private search: string;
   private upgradeN = 0;
   private used = false;
@@ -44,7 +41,7 @@ export class Flow {
   constructor(host: ViewHost, search: string) {
     this.search = search;
     this.view = new FlowView(host);
-    // The setup goes out at page load, before Play (FLOW.md 3.0).
+    // The title has no authority to request gas or start a match.
     this.model = new FlowModel(search);
     this.view.attach(this.model);
   }
@@ -54,8 +51,7 @@ export class Flow {
   /** A PvP match: a FlowModel over the PvP ledger (local seats, you = 0) and the room as the opponent's side. */
   newPvpMatch(seed: number, ledger: SecretLedger, remote: RemoteDraft): void {
     this.model.dispose();
-    this.next?.dispose();
-    this.next = null;
+
     this.model = new FlowModel(this.search, seed, { ledger });
     this.used = true;
     this.upgradeN = 0;
@@ -64,14 +60,14 @@ export class Flow {
     this.view.showHud(true);
   }
 
-  /** A new match: the first one uses the model created at page load, later ones the model prewarmed on the result screen. */
+  /** Called only by Play and Rematch. */
   newMatch(): void {
-    if (this.remote) { this.remote = null; this.used = true; this.model.dispose(); this.model = new FlowModel(this.search); this.next = null; }
-    else if (this.used) {
+    if (this.used) {
+      this.remote = null;
       this.model.dispose();
-      this.model = this.next ?? new FlowModel(this.search);
-      this.next = null;
+      this.model = new FlowModel(this.search);
     }
+    this.model.activate();
     this.used = true;
     this.upgradeN = 0;
     this.view.attach(this.model);
@@ -89,6 +85,7 @@ export class Flow {
   /** The draft of the current round, from header to the end of the countdown. */
   async draft(worldName: string): Promise<void> {
     const model = this.model;
+    if (model.match === null || model.match.round === 1) await this.view.shuffle();
     let m = model.match;
     const round = m?.round ?? 1;
     const category: CardCategory = m?.category ?? 'vulnerability';
@@ -106,7 +103,7 @@ export class Flow {
       else if (ONBOARD[category]) onboard.push(ONBOARD[category] as string);
     }
     if (category === 'upgrade') this.upgradeN++;
-    const secs = model.onboarding && round === 1 ? 25 : secret ? 15 : COMBAT_DRAFT_TIMEOUT_S;
+    const secs = round === 1 ? 40 : secret ? 30 : COMBAT_DRAFT_TIMEOUT_S;
     const choice = await this.view.choose({ cat: category, round, ids, secs, worldName, onboard: onboard.filter(Boolean) });
     let picks: [number | null | undefined, number | null | undefined] = [choice.slot, undefined];
     const remote = this.remote;
@@ -116,25 +113,22 @@ export class Flow {
       const opp = await remote.lock(round, category, choice.slot);
       this.view.waitLine(null);
       this.view.setOpp('Opponent: locked ✓');
-      if (category === 'upgrade') picks = [choice.slot, opp ?? null];
-      if (category === 'curse') remote.curseBan(opp as number);
+      if (!secret) picks = [choice.slot, opp ?? null];
     }
-    if (secret) model.lockSecret(category as SecretKind);
+    if (secret) model.lockSecret(category as SecretKind, round);
     const evStart = m.events.length;
     const reveal = await m.draft(picks);
     const evs = m.events.slice(evStart);
-    // Resolve beat (FLOW.md 3.1-3.6). Secret results are not known here: they arrive later as chain events.
-    if (category === 'vulnerability') await this.view.beatBan({ slot: choice.slot, secret: true, ids });
-    else if (category === 'curse') await this.view.beatBan({ slot: choice.slot, secret: false, curse: reveal?.curse, ids });
-    else if (category === 'upgrade') {
-      const burned = evs.some((e) => e.t === 'burn');
+    if (category === 'upgrade' || category === 'curse') {
       const bot = evs.find((e) => e.t === 'upgrade' && e.seat === 1);
-      await this.view.beatUpgrade({ slot: choice.slot, ids, botCard: bot && bot.t === 'upgrade' ? bot.card : burned ? ids[choice.slot] : null, burned });
-    } else await this.view.beatSecretPick({ slot: choice.slot, cat: category });
+      const botCard = category === 'curse' ? reveal?.curse?.[0] : bot?.t === 'upgrade' ? bot.card : null;
+      await this.view.beatUpgrade({ slot: choice.slot, ids, botCard: botCard ?? null, debuff: category === 'curse' });
+    } else await this.view.beatSecretPick(category);
     model.combatChanged();
+    if (m.phase === 'draft') return this.draft(worldName);
     await this.view.countdown();
     if (remote) {
-      remote.go(round, reveal?.curse);
+      remote.go(round);
       this.view.waitLine('Waiting for your opponent…');
     }
   }
@@ -145,14 +139,14 @@ export class Flow {
   }
 
   /** After round 6: the settlement screen. The ledger call is not awaited by the UI. */
-  settlement(again: () => void): void {
+  settlement(again: () => void, changeSettings?: () => void): void {
     const m = this.model.match;
     if (!m) return;
     const wins: [number, number] = [m.wins[0], m.wins[1]];
     this.model.markOnboarded();
-    this.next = new FlowModel(this.search); // prewarm the next match setup while the ledger is counted
+
     void m.settle().catch((err) => console.error('settle failed', err));
-    this.view.settlement({ wins, again });
+    this.view.settlement({ wins, again, changeSettings });
   }
 
   closeScreens(): void { this.view.closeScreen(); }

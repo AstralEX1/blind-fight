@@ -6,12 +6,12 @@
 //
 // URL params (see simOptionsFromUrl): ?lat=<seconds> click-to-result latency of one job (default 0),
 // ?fail=1 drops the first pick tx once and re-sends it; ?fail=2 also drops the final report and shows relayer retries.
-import type { DraftReveal, FightHint, LedgerKind, Seat, SecretLedger, SeatSecrets, SettleInput, SettleLines, SettleOutcome } from './ledger';
+import type { DraftReveal, FightHint, LedgerKind, Seat, SecretLedger, SeatSecrets, SettleInput, ResultLines, SettleOutcome } from './ledger';
 import type { Pools } from './pools';
-import { CARD_BY_ID } from './carddata';
+import type { TxProgress } from '../chain/sdk/events';
 
 export type SecretKind = 'vulnerability' | 'mission' | 'intrigue';
-export type JobStage = 'sent' | 'mined' | 'scoring' | 'decrypting' | 'done';
+export type JobStage = 'queued' | 'sent' | 'mined' | 'scoring' | 'decrypting' | 'done';
 
 export type ChainEvent =
   | { t: 'match.setupSent' }
@@ -21,12 +21,10 @@ export type ChainEvent =
   | { t: 'pick.queued'; kind: LedgerKind; round: number }
   | { t: 'pick.sent'; kind: LedgerKind; round: number }
   | { t: 'pick.mined'; kind: LedgerKind; round: number }
-  /** The own secret card is readable. `card` null = burned Intrigue (nobody gets one). */
-  | { t: 'card.ready'; kind: SecretKind; card: string | null; replacement: boolean; round: number }
-  /** Public burn result of a Mission or Intrigue draft: the burned card, or null when nothing burned. */
-  | { t: 'burn.revealed'; kind: SecretKind; round: number; card: string | null }
+  | { t: 'card.ready'; kind: SecretKind; card: string; round: number }
+  | { t: 'card.unavailable'; kind: SecretKind; round: number }
   | { t: 'botStyle.ready'; style: 'aggressive' | 'careful' }
-  | { t: 'report.sent'; round: number }
+  | { t: 'report.queued' | 'report.sent'; round: number }
   | { t: 'report.mined'; round: number }
   | { t: 'hint.ready'; round: number; hints: FightHint[] }
   | { t: 'tx.retry'; label: string; attempt: number; reason: string }
@@ -34,9 +32,22 @@ export type ChainEvent =
   | { t: 'final.sent' }
   | { t: 'final.mined' }
   | { t: 'job.stage'; id: number; label: string; stage: JobStage }
-  | { t: 'outcome.ready'; winner: Seat }
-  | { t: 'breakdown.ready'; lines: SettleLines | null }
-  | { t: 'settled'; winner: Seat };
+  /** `draw`: the chain decrypted a draw (outcome 0); `winner` is then a placeholder and is not shown. */
+  | { t: 'outcome.ready'; winner: Seat; draw?: boolean }
+  | { t: 'breakdown.ready'; lines: ResultLines | null }
+  | { t: 'breakdown.unavailable' }
+  | { t: 'settled'; winner: Seat; draw?: boolean }
+  // ---- chain ledger only (the simulated ledger never emits these) ----
+  /** The hint handle read as zero although this seat made credited kills: no hint is shown, never a negative one. */
+  | { t: 'hint.unavailable'; round: number }
+  /** The match exists on chain. */
+  | { t: 'chain.match'; id: string; contract: string; burner: string }
+  /** A transaction of this match (receipt links). */
+  | ({ t: 'chain.tx' } & TxProgress)
+  /** A blocking failure: no gas (sponsor denied, spend cap, no sponsor), a failed job, or another tab owns the burner. */
+  | { t: 'chain.fail'; reason: 'funding' | 'tx' | 'locked'; label: string; error: string }
+  /** A retry after chain.fail was accepted. */
+  | { t: 'chain.ok' };
 
 export interface ChainJob {
   id: number;
@@ -72,7 +83,17 @@ const nowS = (): number => performance.now() / 1000;
 
 type Listener = (e: ChainEvent) => void;
 
-export class SimulatedChainLedger implements SecretLedger {
+/** What FlowModel needs from a ledger. SimulatedChainLedger (practice) and ChainLedger (Sepolia, chain/) both fit. */
+export interface FlowLedger extends SecretLedger {
+  readonly kind: 'simulated' | 'chain';
+  readonly txs?: readonly TxProgress[];
+  readonly log: { at: number; e: ChainEvent }[];
+  on(fn: Listener): () => void;
+  jobs(): ChainJob[];
+  dispose(): void;
+}
+
+export class SimulatedChainLedger implements FlowLedger {
   readonly kind: 'simulated' | 'chain' = 'simulated';
   private listeners = new Set<Listener>();
   private active: ChainJob[] = [];
@@ -80,7 +101,7 @@ export class SimulatedChainLedger implements SecretLedger {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private failedPick = false;
   private failedFinal = false;
-  private revealOf = new Map<string, DraftReveal>();
+  private latest = new Map<LedgerKind, number>();
   private readyHints = new Map<string, FightHint[]>();
   private jobReady = new Map<string, Promise<void>>();
   private disposed = false;
@@ -158,9 +179,9 @@ export class SimulatedChainLedger implements SecretLedger {
 
   // ---------- drafts ----------
 
-  async lock(seat: Seat, kind: LedgerKind, slot: number): Promise<void> {
-    await this.inner.lock(seat, kind, slot);
-    if (seat === this.opts.viewer) this.emit({ t: 'pick.queued', kind, round: 0 });
+  async lock(seat: Seat, kind: LedgerKind, slot: number, round = 0): Promise<void> {
+    await this.inner.lock(seat, kind, slot, round);
+    if (seat === this.opts.viewer) this.emit({ t: 'pick.queued', kind, round });
   }
   async lockBot(seat: Seat, kind: LedgerKind): Promise<void> {
     await this.inner.lockBot(seat, kind);
@@ -168,31 +189,17 @@ export class SimulatedChainLedger implements SecretLedger {
 
   async resolve(kind: LedgerKind, round: number): Promise<DraftReveal> {
     const reveal = await this.inner.resolve(kind, round);
-    this.revealOf.set(`${kind}:${round}`, reveal);
-    if (kind === 'curse') return reveal; // public roll of the setup deal: no chain wait
-    const sk = kind as SecretKind;
+    const card = (await this.inner.secretsOf(this.opts.viewer))[kind];
+    if (!card) throw new Error(`missing ${kind} for round ${round}`);
+    this.latest.set(kind, round);
     let retry: { reason: string } | undefined;
     if (this.opts.fail >= 1 && !this.failedPick) { this.failedPick = true; retry = { reason: 'tx dropped' }; }
     const total = this.opts.lat + (retry ? RETRY_S : 0);
     this.emit({ t: 'pick.sent', kind, round });
     void this.begin(`${kind}`, round, total, async () => {
       this.emit({ t: 'pick.mined', kind, round });
-      const mine = await this.inner.secretsOf(this.opts.viewer);
-      if (sk === 'vulnerability') {
-        this.visible.vulnerability = mine.vulnerability;
-        this.emit({ t: 'card.ready', kind: sk, card: mine.vulnerability ?? null, replacement: false, round });
-        return;
-      }
-      this.emit({ t: 'burn.revealed', kind: sk, round, card: reveal.burned?.card ?? null });
-      const card = mine[sk] ?? null;
-      this.visible[sk] = card ?? undefined;
-      this.emit({ t: 'card.ready', kind: sk, card, replacement: !!reveal.burned && sk === 'mission', round });
-      if (sk === 'mission') {
-        const other: Seat = this.opts.viewer === 0 ? 1 : 0;
-        const bot = (await this.inner.secretsOf(other)).mission;
-        const style = bot ? CARD_BY_ID[bot].botStyle : undefined;
-        if (style) this.emit({ t: 'botStyle.ready', style });
-      }
+      if (this.latest.get(kind) === round) this.visible[kind] = card;
+      this.emit({ t: 'card.ready', kind, card, round });
     }, retry);
     return reveal;
   }

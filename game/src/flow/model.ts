@@ -6,15 +6,18 @@ import { CARD_BY_ID, SCORING, patternMask } from '../sim/carddata';
 import type { FightHint, Seat, SecretLedger } from '../sim/ledger';
 import { LocalLedger } from '../sim/local-ledger';
 import { Match, type BattleResult } from '../sim/match';
-import { SimulatedChainLedger, simOptionsFromUrl, type ChainEvent, type SecretKind } from '../sim/sim-chain-ledger';
+import { SimulatedChainLedger, simOptionsFromUrl, type ChainEvent, type FlowLedger, type SecretKind } from '../sim/sim-chain-ledger';
+import { ChainLedger } from '../chain/chain-ledger';
+import { chainConfig } from '../chain/config';
 import type { KillRecord } from '../sim/killfacts';
 
-export type SlotState = 'empty' | 'sealed' | 'burned' | 'known' | 'none';
+export type SlotState = 'empty' | 'sealed' | 'known' | 'unavailable';
 export interface Slot { state: SlotState; card: string | null; note: string; since: number }
 
 export interface HintRow {
   round: number;
-  state: 'none' | 'pending' | 'ready';
+  /** `unavailable`: the chain read of the hint failed; the view never shows it as a miss. */
+  state: 'none' | 'pending' | 'ready' | 'unavailable';
   /** My kills of the bot in this fight (kill order). */
   kills: number;
   /** One bit per own kill once the hint is ready: the kill matched the bot's Vulnerability. */
@@ -33,13 +36,16 @@ export type ModelEvent =
   | { t: 'setup' }
   | { t: 'bot'; style: string }
   | { t: 'chain'; e: ChainEvent }
-  | { t: 'combat' };
+  | { t: 'combat' }
+  /** Chain mode: a blocking failure appeared (model.chainFail) or cleared. */
+  | { t: 'fail' };
 
 const nowS = (): number => performance.now() / 1000;
 const SEEN_KEY = 'bf.onboarded';
 
 export class FlowModel {
-  readonly ledger: SimulatedChainLedger;
+  /** SimulatedChainLedger (practice, PvP) or ChainLedger (bot match on Sepolia, when the build has a contract address). */
+  readonly ledger: FlowLedger;
   readonly seed: number;
   match: Match | null = null;
   readonly matchReady: Promise<Match>;
@@ -55,8 +61,22 @@ export class FlowModel {
   private recs: KillRecord[] = [];
   private allRecs: { round: number; r: KillRecord }[] = [];
   private off: () => void;
-  settleLines: import('../sim/ledger').SettleLines | null = null;
+  settleLines: import('../sim/ledger').ResultLines | null = null;
+  breakdownUnavailable = false;
+  private pausedAt: number | null = null;
+  private pausedSeconds = 0;
+
+  /** Time available to the player excludes a blocking network dialog. */
+  playClock(): number { return (this.pausedAt ?? nowS()) - this.pausedSeconds; }
   outcome: Seat | null = null;
+  /** The chain decrypted a draw (no winner seat). */
+  draw = false;
+  /** Chain mode: the blocking failure on screen (failure screen: Retry / Play practice instead). */
+  chainFail: { reason: 'funding' | 'tx' | 'locked'; label: string; error: string } | null = null;
+  /** Chain mode: the match on Sepolia (result screen). */
+  chainMatch: { id: string; contract: string; burner: string } | null = null;
+  readonly picks = new Map<number, string>();
+  private activeDraft = new Map<SecretKind, number>();
   verified = false;
   settleFailed = false;
 
@@ -75,11 +95,22 @@ export class FlowModel {
     let seen = false;
     try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch { /* storage blocked: treat as first match */ }
     this.onboarding = ob === '0' ? false : ob === '1' ? true : !seen;
-    this.ledger = new SimulatedChainLedger(pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0), simOptionsFromUrl(search));
+    // The one line FLOW.md promised: a bot match on Sepolia when the build has a contract address, else practice.
+    const cfg = pvp ? null : chainConfig(search);
+    this.ledger = cfg ? new ChainLedger(cfg) : new SimulatedChainLedger(pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0), simOptionsFromUrl(search));
     this.off = this.ledger.on((e) => this.onChain(e));
-    // Setup goes out at page load / match start; nothing waits for it except the first draft (DEALING state).
+    // The chain ledger waits here until the player starts a match.
     this.matchReady = Match.create({ seed: this.seed, ledger: this.ledger, bots: pvp ? [false, false] : [false, true], remote: pvp ? [1] : [] }).then((m) => { this.match = m; return m; });
     this.matchReady.catch((err) => console.error('match setup failed', err));
+  }
+
+  get started(): boolean { return !(this.ledger instanceof ChainLedger) || this.ledger.started; }
+  activate(): void {
+    if (this.ledger instanceof ChainLedger && !this.ledger.started) {
+      this.setup.startedAt = nowS();
+      this.ledger.activate();
+      this.emit({ t: 'setup' });
+    }
   }
 
   private blank(): Slot { return { state: 'empty', card: null, note: '', since: 0 }; }
@@ -92,8 +123,9 @@ export class FlowModel {
   // ---------- draft side ----------
 
   /** The player locked a secret pick: its slot turns SEALED at once (the chain result comes later as an event). */
-  lockSecret(kind: SecretKind): void {
-    this.slots[kind] = { state: 'sealed', card: null, note: kind === 'vulnerability' ? 'opens during the fight' : 'burn check', since: nowS() };
+  lockSecret(kind: SecretKind, round: number): void {
+    this.activeDraft.set(kind, round);
+    this.slots[kind] = { state: 'sealed', card: null, note: 'opening', since: nowS() };
     this.emit({ t: 'slot', kind });
   }
 
@@ -108,6 +140,9 @@ export class FlowModel {
   }
   combatChanged(): void { this.emit({ t: 'combat' }); }
 
+  /** Failure screen: Retry. */
+  retryChain(): boolean { return this.ledger instanceof ChainLedger ? this.ledger.retry() : false; }
+
   // ---------- fight side ----------
 
   async recordBattle(b: BattleResult, round: number): Promise<Seat | null> {
@@ -115,7 +150,7 @@ export class FlowModel {
     for (const r of b.records) { this.recs.push(r); this.allRecs.push({ round, r }); }
     const done = await m.recordBattle(b);
     if (done !== null) {
-      // The ledger emitted report.sent inside recordBattle; make sure the row exists even if the event order changes.
+      // Capture this fight's records even if submission happens after the next draft.
       const rows = this.recs;
       this.recs = [];
       if (!this.hints.has(round)) this.hints.set(round, this.newRow(round, rows));
@@ -132,15 +167,20 @@ export class FlowModel {
   /** Local rows of the ticker: computed here from my opened cards and public kill facts, no chain wait. */
   localRows(round: number): { vuln: number | null; mission: number | null; missionTotal: number | null; cap: number } {
     const row = this.hints.get(round);
-    const myV = this.slots.vulnerability.card;
-    const myM = this.slots.mission.card;
+    const myV = this.picks.get(round < 4 ? 1 : 4);
+    const myM = this.picks.get(round < 5 ? 2 : 5);
     const vm = myV ? patternMask(CARD_BY_ID[myV]) : 0;
     const mm = myM ? patternMask(CARD_BY_ID[myM]) : 0;
     const recs = row?.recs ?? [];
     const vuln = myV ? recs.filter((r) => r.killer === 1 && r.victim === 0 && (r.mask & vm) !== 0).length : null;
     const mine = (rec: KillRecord) => rec.killer === 0 && rec.victim === 1 && (rec.mask & mm) !== 0;
     const mission = myM && round >= 2 ? recs.filter(mine).length : null;
-    const total = myM ? Math.min(SCORING.missionCap, this.allRecs.filter((x) => x.round >= 2 && x.round <= round && mine(x.r)).length) : null;
+    const complete = this.picks.has(2) && (round < 5 || this.picks.has(5));
+    const total = !complete ? null : Math.min(SCORING.missionCap, this.allRecs.filter(({ round: r, r: rec }) => {
+      if (r < 2 || r > round || rec.selfOut || rec.killer !== 0 || rec.victim !== 1) return false;
+      const id = this.picks.get(r < 5 ? 2 : 5)!;
+      return (rec.mask & patternMask(CARD_BY_ID[id])) !== 0;
+    }).length);
     return { vuln, mission, missionTotal: total, cap: SCORING.missionCap };
   }
   totalHits(): { dots: number; kills: number } {
@@ -157,58 +197,53 @@ export class FlowModel {
 
   private onChain(e: ChainEvent): void {
     const simulated = this.ledger.kind === 'simulated';
-    this.emit({ t: 'chain', e });
     switch (e.t) {
       case 'match.setupSent': this.setup.sent = true; this.emit({ t: 'setup' }); break;
       case 'match.created': this.setup.created = true; this.emit({ t: 'setup' }); break;
       case 'deals.secretReady': this.setup.ready = true; this.emit({ t: 'setup' }); break;
-      case 'tx.retry': this.chainErr = `${e.label}: ${simulated ? 'local retry' : 'tx dropped, re-sending'} #${e.attempt + 1}`; if (e.label === 'setup') this.setup.retry = e.attempt; this.emit({ t: 'setup' }); break;
+      case 'tx.retry': this.chainErr = `${e.label}: ${simulated ? 'local retry' : 'checking again'} #${e.attempt + 1}`; if (e.label === 'setup') this.setup.retry = e.attempt; this.emit({ t: 'setup' }); break;
       case 'decrypt.retry': this.chainErr = `${e.label}: ${simulated ? 'local retry' : 'relayer slow, retrying'} #${e.attempt + 1}`; break;
       case 'job.stage': if (e.stage === 'done') this.chainErr = null; break;
       case 'card.ready': this.onCard(e); break;
-      case 'burn.revealed': this.onBurn(e); break;
+      case 'card.unavailable':
+        if (this.activeDraft.get(e.kind) === e.round && this.slots[e.kind].state === 'sealed') {
+          this.slots[e.kind] = { state: 'unavailable', card: null, note: '', since: nowS() };
+          this.emit({ t: 'slot', kind: e.kind });
+        }
+        break;
       case 'botStyle.ready': this.botStyle = e.style; this.emit({ t: 'bot', style: e.style }); break;
+      case 'report.queued':
       case 'report.sent': if (!this.hints.has(e.round)) this.hints.set(e.round, this.newRow(e.round, this.recs.slice())); break;
       case 'hint.ready': this.onHint(e.round, e.hints); break;
-      case 'outcome.ready': this.outcome = e.winner; break;
-      case 'breakdown.ready': this.settleLines = e.lines; break;
-      case 'settled': this.verified = true; break;
+      case 'outcome.ready': this.outcome = e.winner; this.draw = !!e.draw; break;
+      case 'chain.fail':
+        this.pausedAt ??= nowS();
+        this.chainFail = { reason: e.reason, label: e.label, error: e.error }; this.emit({ t: 'fail' }); break;
+      case 'chain.ok':
+        if (this.pausedAt !== null) this.pausedSeconds += nowS() - this.pausedAt;
+        this.pausedAt = null;
+        this.chainFail = null; this.emit({ t: 'fail' }); break;
+      case 'chain.match': this.chainMatch = { id: e.id, contract: e.contract, burner: e.burner }; break;
+      case 'hint.unavailable': {
+        const row = this.hints.get(e.round);
+        if (row) { row.state = 'unavailable'; this.emit({ t: 'hint', round: e.round, late: !this.visibleHints.has(e.round) }); }
+        break;
+      }
+      case 'breakdown.ready': this.settleLines = e.lines; this.breakdownUnavailable = !e.lines; break;
+      case 'breakdown.unavailable': this.breakdownUnavailable = !this.settleLines; break;
+      case 'settled': this.outcome = e.winner; this.draw = !!e.draw; this.verified = !simulated; break;
       default: break;
     }
+    this.emit({ t: 'chain', e });
   }
 
   private onCard(e: Extract<ChainEvent, { t: 'card.ready' }>): void {
-    const kind = e.kind;
-    const name = e.card ? CARD_BY_ID[e.card].name : '';
-    const text = e.card ? cardRule(CARD_BY_ID[e.card].text, this.ledger.kind) : '';
-    if (!e.card) {
-      // Burned Intrigue: nobody gets one.
-      this.slots[kind] = { state: 'none', card: null, note: 'burned', since: nowS() };
-      this.emit({ t: 'slot', kind });
-      return;
-    }
-    this.slots[kind] = { state: 'known', card: e.card, note: '', since: nowS() };
-    this.emit({ t: 'slot', kind });
-    if (kind === 'vulnerability') {
-      this.banner('private', false, '🔒 ONLY YOU', `Your Vulnerability: ${name.toUpperCase()} — ${text} ${this.pvp ? 'Your opponent' : 'The bot'} scores hidden points when it happens.`);
-    } else if (e.replacement) {
-      this.banner('private', false, '🔒 ONLY YOU', `Your hidden new ${kind === 'mission' ? 'Mission' : 'Intrigue'}: ${name.toUpperCase()} — the bot knows only that it is not the burned one.`);
-    } else {
-      if (this.pvp) this.banner('private', true, '🔒 ONLY YOU', `Your ${kind === 'mission' ? 'Mission' : 'Intrigue'}: ${name.toUpperCase()} — sealed (simulated ledger). A burn is checked at settlement.`);
-      else this.banner('private', true, '🔒 ONLY YOU', `No burn: your ${kind === 'mission' ? 'Mission' : 'Intrigue'} ${name.toUpperCase()} is ${this.ledger.kind === 'chain' ? 'sealed on chain' : 'set in the local ledger'} ✓`);
-    }
-  }
-
-  private onBurn(e: Extract<ChainEvent, { t: 'burn.revealed' }>): void {
-    if (!e.card) return;
-    const name = CARD_BY_ID[e.card].name.toUpperCase();
-    if (e.kind === 'mission') {
-      this.slots.mission = { state: 'burned', card: null, note: 'burned · new one dealing', since: nowS() };
-      this.emit({ t: 'slot', kind: 'mission' });
-      this.banner('public', false, 'BURNED', `${name} — you both picked it`);
-    } else {
-      this.banner('public', false, 'BURNED', `${name} — nobody gets an Intrigue`);
-    }
+    this.picks.set(e.round, e.card);
+    if (this.activeDraft.get(e.kind) !== e.round) return;
+    this.slots[e.kind] = { state: 'known', card: e.card, note: '', since: nowS() };
+    this.emit({ t: 'slot', kind: e.kind });
+    const c = CARD_BY_ID[e.card];
+    this.banner('private', true, this.ledger.kind === 'chain' ? 'PRIVATE · DECRYPTED' : 'PRIVATE · PRACTICE', `${c.name} · ${cardRule(c.text, this.ledger.kind)}`);
   }
 
   private onHint(round: number, hints: FightHint[]): void {

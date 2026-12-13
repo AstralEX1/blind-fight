@@ -1,0 +1,21 @@
+@font-face { font-family: Lilita; src: url('/fonts/LilitaOne-Regular.ttf'); font-display: swap; }
+@font-face { font-family: Rubik; src: url('/fonts/Rubik-Variable.ttf'); font-weight: 300 900; font-display: swap; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #181a25; color: #f6f6ff; min-height: 100svh; padding: clamp(18px, 5vw, 64px); display: grid; place-items: center; font: 500 16px/1.5 Rubik, system-ui, sans-serif; }
+main { width: min(100%, 560px); overflow-wrap: anywhere; min-width: 0; }
+header, nav, footer, dl div { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+header, dl div { justify-content: space-between; }
+header strong { font: 25px Lilita, sans-serif; letter-spacing: .5px; }
+header span, #match { font-size: 13px; font-weight: 800; letter-spacing: 1.3px; color: #b5bbd0; }
+section { margin: 22px 0; padding: clamp(18px, 4vw, 32px); background: #272b39; border-radius: 18px; box-shadow: 0 6px #10111a; }
+h1 { margin: 12px 0; font: clamp(37px, 8vw, 66px)/1 Lilita, sans-serif; color: #ffb96c; }
+.verified h1 { color: #80e891; }
+dl { margin: 20px 0; }
+dl div { border-top: 1px solid #424657; padding: 10px 0; }
+dd { margin: 0; font-weight: 750; }
+#scope, dt { color: #c0c5d6; }
+#scope { font-size: 14px; margin-bottom: 0; }
+a { color: #9ed7ff; text-underline-offset: 3px; }
+button { cursor: pointer; border: 0; border-radius: 10px; background: #ff756c; color: #151625; padding: 13px 20px; font: 20px Lilita, sans-serif; }
+button:disabled { cursor: wait; opacity: .65; }
+footer { margin-top: 24px; font-size: 14px; }

@@ -1,0 +1,43 @@
+#screen-start .trackpad-assist {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 360px);
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 12px;
+  background: rgba(20, 21, 30, .45);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+#screen-start .trackpad-assist input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--team);
+  flex: none;
+}
+
+#screen-start .trackpad-assist span {
+  display: grid;
+  gap: 2px;
+  font: 600 13px/1.25 'Rubik', system-ui, sans-serif;
+}
+
+#screen-start .trackpad-assist small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+#screen-start .trackpad-assist:focus-within {
+  outline: 2px solid var(--team);
+  outline-offset: 3px;
+}
+
+.bf-settle #bf-settings {
+  font-size: 17px;
+  padding: 11px 18px;
+}

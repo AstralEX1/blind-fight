@@ -14,10 +14,11 @@ export function rollWeapon(w: World): WeaponId {
 
 export function shoulderY(p: Player): number { return p.y + GUN.shoulderY * p.hh / MOVE.hh; }
 
-export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]): void {
+export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[], shotAim = p.aim): void {
   const a = WEAPONS[weapon];
   if (!a.projectile) return;
-  const c = Math.cos(p.aim), s = Math.sin(p.aim), y = shoulderY(p);
+  const c = Math.cos(shotAim), s = Math.sin(shotAim), y = shoulderY(p);
+  const recoilC = Math.cos(p.aim), recoilS = Math.sin(p.aim);
   let mx = p.x + c * a.muzzle, my = y + s * a.muzzle;
   if (!lineOfSight(w.map, p.x, y, mx, my) || solidAt(w.map, mx, my)) { mx = p.x; my = y; }
   // Never skip a point-blank target or cover between the shoulder and the muzzle.
@@ -37,7 +38,7 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
   for (let i = 0; i < count; i++) {
     const spread = fan;
     const off = count > 1 ? (2 * i / (count - 1) - 1) * spread : spread ? (rand(w, 'shotRngState') * 2 - 1) * spread : 0;
-    const ang = p.aim + off;
+    const ang = shotAim + off;
     w.bullets.push({
       id: w.nextBulletId++, shotId, owner: p.id, kind: a.projectile, weapon, x: mx, y: my,
       vx: Math.cos(ang) * speed + p.vx * (a.inherit ?? 0), vy: Math.sin(ang) * speed + p.vy * (a.inherit ?? 0),
@@ -52,25 +53,25 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
   if (weapon === 'pistol' && p.ammo === 0) p.reloadT = GUN.reload * p.stats.reloadMul;
   const k = (weapon === 'pistol' && p.grounded ? a.recoil * 0.35 : a.recoil) * p.stats.recoilMul;
   if (weapon === 'minigun') {
-    const backward = -(p.vx * c + p.vy * s);
+    const backward = -(p.vx * recoilC + p.vy * recoilS);
     const push = Math.min(k, Math.max(0, 650 - backward));
-    p.vx -= c * push;
+    p.vx -= recoilC * push;
     // Cap the thrust added by the weapon, not jumps or external knockback.
     const ceilingSpeed = Math.max(0, p.y - p.hh - 4) * 5; // not in sources: chosen; taper thrust near the ceiling
     const thrustCap = -Math.min(150 * w.map.rules.gravity, ceilingSpeed);
-    p.vy -= s > 0 ? Math.min(s * push, Math.max(0, p.vy - thrustCap)) : s * push;
+    p.vy -= recoilS > 0 ? Math.min(recoilS * push, Math.max(0, p.vy - thrustCap)) : recoilS * push;
     if (p.vy < 0) p.grounded = false;
   } else {
-    p.vx -= c * k;
+    p.vx -= recoilC * k;
     if (weapon === 'pistol') {
-      if (!p.grounded) p.vy -= s * k * 0.6;
+      if (!p.grounded) p.vy -= recoilS * k * 0.6;
     } else {
-      p.vy -= s * k;
-      if (p.vy < 0 || (weapon === 'shotgun' && s >= 0)) p.grounded = false;
+      p.vy -= recoilS * k;
+      if (p.vy < 0 || (weapon === 'shotgun' && recoilS >= 0)) p.grounded = false;
       if (weapon === 'shotgun' || weapon === 'sniper') p.lockT = Math.max(p.lockT, 0.15);
     }
   }
-  ev.push({ t: 'shot', p: p.id, weapon, x: mx, y: my, a: p.aim, recoil: k });
+  ev.push({ t: 'shot', p: p.id, weapon, x: mx, y: my, a: shotAim, recoil: k });
   if (weapon !== 'pistol' && p.ammo === 0) tossWeapon(w, p, weapon, ev, shotId);
 }
 

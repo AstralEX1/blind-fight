@@ -136,7 +136,7 @@ function jumpHeight(w: World, frames = 120): number {
   const p = w.players[0];
   let hurt = 0;
   for (let f = 0; f < 60; f++) for (const e of step(w, [{ ...IDLE_INPUT, mx: 1 }, IDLE_INPUT])) if (e.t === 'hazard') hurt += e.dmg;
-  check('spikes: touching them hurts', hurt === MECH.spikeDamage && p.hp === 100 - MECH.spikeDamage, `dmg ${hurt}, hp ${p.hp}`);
+  check('spikes: touching them hurts', hurt === MECH.spikeDamage && p.hp === p.stats.maxHp - MECH.spikeDamage, `dmg ${hurt}, hp ${p.hp}`);
 }
 
 // Lava: lavaY stays at the bottom before the delay, then rises and stops at topRow.
@@ -147,7 +147,8 @@ function jumpHeight(w: World, frames = 120): number {
   const y0 = w.lavaY;
   run(w, Math.round(10 / DT));
   check('lava: rises after the delay and stops at topRow', y0 === WORLD_H && w.lavaY === 12 * TILE, `before ${y0}, after ${w.lavaY}`);
-  check('lava: a player under it gets hurt or launched', w.players[0].hp < 100 || w.players[0].y + w.players[0].hp < 12 * TILE);
+  const p = w.players[0];
+  check('lava: a player under it gets hurt or launched', p.hp < p.stats.maxHp || p.y + p.hh < 12 * TILE);
 }
 
 // Low gravity: a jump goes about 2x higher.

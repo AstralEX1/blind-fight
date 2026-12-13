@@ -14,6 +14,7 @@ export const WEAPON_ART: Record<WeaponId, { color: number; tip: number; center: 
   rocket:  { color: 0xffa75d, tip: 33, center: 8 },
   grenade: { color: 0xb9eb68, tip: 7, center: 1 },
   sword:   { color: 0xbfc4ff, tip: 44, center: 18 },
+  arcLance:{ color: 0x75f3e8, tip: 68, center: 25 },
 };
 
 /** Same vector silhouettes on a grip, a pickup, and a discarded spinning weapon. */
@@ -75,6 +76,12 @@ export function drawWeapon(g: Graphics, kind: WeaponId, x: number, y: number, a:
       poly(accent, [9,-3,35,-3,42,0,35,3,9,3]);
       poly(0xffffff, [10,-2,35,-2,40,0,10,0]);
       box(0xffcb6b,5,-7,3,14); box(metal,-8,-2,11,4);
+      break;
+    case 'arcLance':
+      circle(edge,-8,0,10); circle(accent,-8,0,7); circle(0xffffff,-8,0,3);
+      poly(edge, [-2,-6,42,-4,68,0,42,4,-2,6]);
+      poly(accent, [0,-2,42,-2,60,0,42,2,0,2]);
+      poly(0xffffff, [12,-1,47,-1,56,0,47,1,12,1]);
       break;
   }
 }
