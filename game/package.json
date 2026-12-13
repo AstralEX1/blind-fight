@@ -20,6 +20,7 @@
     "test:latency": "tsx scripts/highlights-test.ts && tsx scripts/latency-ui-test.ts",
     "test:chain:browser": "tsx scripts/chain-nogas-check.ts && tsx scripts/receipt-ui-test.ts && tsx scripts/receipt-readback-test.ts",
     "test:journey": "tsx scripts/journey.ts",
+    "test:scanner": "node --import tsx scripts/scanner-test.ts",
     "test:home": "tsx scripts/home-ui-test.ts",
     "test:docs": "tsx scripts/docs-ui-test.ts",
     "test:loot": "tsx --test scripts/loot-test.ts scripts/finishes-test.ts",

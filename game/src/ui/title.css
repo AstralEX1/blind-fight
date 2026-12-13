@@ -249,3 +249,17 @@ body:has(#screen-start:not([hidden])) .bf-chip:not(.busy,.err) { display:none; }
   #screen-start #home-options .title-options { grid-column:2; grid-row:3; }
   #screen-start .collection-choices button { min-height:105px; }
 }
+
+#screen-start #open-scanner {
+  position:absolute; top:var(--head); right:calc(var(--right) + clamp(46px,7.3vmin,69px) + 10px);
+  height:clamp(46px,7.3vmin,69px); border-radius:15px; text-decoration:none; color:var(--bf-sky);
+  box-shadow:inset 0 2px #ffffff15,0 4px var(--bf-ink); padding:0 15px; font-size:clamp(13px,1.9vmin,20px);
+}
+#open-scanner svg { width:1.5em; }
+#open-scanner:focus-visible { outline:3px solid var(--bf-yellow); outline-offset:4px; }
+@media (hover:hover) and (pointer:fine) { #open-scanner:hover { filter:brightness(1.16); } }
+@media (max-width:960px) {
+  #screen-start #open-scanner { aspect-ratio:1; padding:0; }
+  #open-scanner svg { width:52%; }
+  #open-scanner span { display:none; }
+}

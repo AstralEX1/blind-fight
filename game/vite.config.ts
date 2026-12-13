@@ -50,8 +50,10 @@ function omitLocalRelayer(): Plugin {
   };
 }
 
+// Only public deployment coordinates belong in the read-only scanner.
+const d5 = require('../contracts/deployments/sepolia/BlindFight.json');
 export default defineConfig({
-  define: { __LANDFALL_SFX__: lf },
+  define: { __LANDFALL_SFX__: lf, __D5_DEPLOYMENT__: JSON.stringify({address:d5.address, block:d5.receipt.blockNumber}) },
   publicDir: '../assets',
   plugins: [omitLocalRelayer(), encryptWorker()],
   server: { port: 5180, host: true, headers },

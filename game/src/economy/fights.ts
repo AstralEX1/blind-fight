@@ -8,7 +8,7 @@ import { Bot, BOT_NORMAL } from '../sim/bot';
 import { DT } from '../sim/constants';
 import { battlePoints, makeBattleWorld } from '../sim/fight-runner';
 import { Match } from '../sim/match';
-import { seededRng } from '../sim/pools';
+import { fixturePicks } from './fixture-picks';
 import { IDLE_INPUT, step } from '../sim/world';
 import { practiceBotSeed } from '../sim/worlds';
 
@@ -21,14 +21,14 @@ export async function arenaFights(seed: number): Promise<Round[]> {
   const deals = publicDeals(seed);
   match.pools.upgrade = [deals.upgrade3, deals.upgrade5];
   match.pools.curse = deals.curse;
-  const pickA = seededRng(seed, 40), pickB = seededRng(seed, 41);
+  const picks = fixturePicks(seed);
   const track = new BattleTrack(seed);
   const reports: Round[] = [];
   while (match.phase !== 'settle') {
     while (match.phase === 'draft') {
       if (match.category === 'upgrade' || match.category === 'curse') {
         const count = match.shown().length;
-        await match.draft([Math.floor(pickA() * count), Math.floor(pickB() * count)]);
+        await match.draft(picks(count));
       } else await match.draft(); // Both seats are remote. PublicLedger advances without choosing anything.
     }
     const words: number[] = [];

@@ -38,7 +38,8 @@ try {
     await p.goto(origin+(practice?'?practice=1&lat=0&nolf':'?nolf'));
     await p.locator('#btn-play').waitFor({timeout:60000});
     await p.evaluate(()=>document.fonts.ready);
-    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?4:5);
+    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?5:6);
+    assert.equal(await p.locator('#open-scanner').getAttribute('href'), '?scanner');
     assert.equal(await p.locator('#btn-league').isVisible(),!practice);
     assert.equal((await p.locator('#btn-play').innerText()).replace(/\s+/g,' '),practice?'PLAY':'PLAY ON SEPOLIA');
     const inspect = async (label:string) => {

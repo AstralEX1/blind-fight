@@ -28,7 +28,7 @@ main.innerHTML = `
     </dl>
     <p id="scope">Only the result and public rounds appear here.</p>
   </section>
-  <nav><button type="button">Check again</button><a id="play">Play Blind Fight</a></nav>
+  <nav><button type="button">Check again</button><a id="scan" hidden>Match scanner</a><a id="play">Play Blind Fight</a></nav>
   <footer></footer>`;
 const get = (selector: string) => main.querySelector<HTMLElement>(selector)!;
 const button = main.querySelector('button')!;
@@ -90,6 +90,9 @@ async function check() {
           })) throw new Error('Settlement event mismatch');
     }
     link('Contract', '/address/' + address);
+    const scan = main.querySelector<HTMLAnchorElement>('#scan')!;
+    scan.href = '?scanner=' + id;
+    scan.hidden = false;
     if (match.phase === 5) { status('Match closed', 'This match ended without a verified result.'); return; }
     if (match.phase !== 4) {
       status('Pending', 'No settled winner yet. This page only reads the chain. It cannot submit missing steps.');

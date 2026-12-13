@@ -1331,7 +1331,7 @@ export class FlowView {
       <h3>SEPOLIA${cm ? ` · MATCH #${esc(cm.id)}` : ''}</h3>
       <p>${cm ? `Contract ${a(`${ETHERSCAN}/address/${cm.contract}`, short(cm.contract))}` : ''}${cm?.burner ? ` · Player ${a(`${ETHERSCAN}/address/${cm.burner}`, short(cm.burner))}` : ''}</p>
       <p>${m.pvp ? 'Both players signed the rounds. The contract scored encrypted picks.' : 'Your secret picks stay encrypted during play. The browser reports the fights. The contract checks the score.'}</p>
-      ${cm ? '<p><a data-public-receipt target="_blank" rel="noopener noreferrer">Check this match without a wallet ↗</a></p>' : ''}
+      ${cm ? '<p><a data-public-receipt target="_blank" rel="noopener noreferrer">Check this match without a wallet ↗</a> · ' + a('?scanner=' + encodeURIComponent(cm.id), 'Match scanner ↗') + '</p>' : ''}
       <ul class="bf-txs"></ul>`;
     const list = box.querySelector('.bf-txs')!;
     for (const tx of m.ledger.txs ?? []) {

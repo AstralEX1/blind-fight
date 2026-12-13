@@ -10,6 +10,7 @@ import type { FightHint, Seat, SecretLedger } from '../sim/ledger';
 import { LocalLedger } from '../sim/local-ledger';
 import { Match, type BattleResult } from '../sim/match';
 import { SimulatedChainLedger, simOptionsFromUrl, type ChainEvent, type FlowLedger, type SecretKind } from '../sim/sim-chain-ledger';
+import { rememberBuild } from '../scanner/builds';
 import { ChainLedger } from '../chain/chain-ledger';
 import { chainConfig } from '../chain/config';
 import { KILL_WIRE, type KillRecord } from '../sim/killfacts';
@@ -279,7 +280,10 @@ export class FlowModel {
         this.breakdownUnavailable = !this.personalScore;
         break;
       case 'breakdown.unavailable': this.breakdownUnavailable = !this.settleLines && !this.personalScore; break;
-      case 'settled': this.settlementHash = e.hash; this.outcome = e.winner; this.draw = !!e.draw; this.verified = !simulated; break;
+      case 'settled':
+        this.settlementHash = e.hash; this.outcome = e.winner; this.draw = !!e.draw; this.verified = !simulated;
+        if (this.verified && this.chainMatch && this.match) rememberBuild(this.chainMatch, this.match.events);
+        break;
       default: break;
     }
     this.emit({ t: 'chain', e });

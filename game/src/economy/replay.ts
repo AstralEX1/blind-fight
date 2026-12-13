@@ -1,6 +1,6 @@
 // This replays the CPU fixture only. The chain verifier checks the match ID, events and signatures.
 import { killsHash, ROUNDS } from '../chain/sdk/blindfight';
-import { arenaFights } from './fights';
+import { arenaFights as currentFights } from './fights';
 
 function fields(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -21,6 +21,10 @@ export async function replayExample(input: unknown) {
   if (!Array.isArray(fights) || !Array.isArray(reports) || fights.length !== ROUNDS || reports.length !== ROUNDS)
     throw new Error('Expected six public fights and six reports');
 
+  // These CPU fixtures predate the current physics and public draft order.
+  const arenaFights = matchId === 8 || matchId === 10
+    ? (await import('./exhibition.mjs')).arenaFights
+    : currentFights;
   const replay = await arenaFights(simulationSeed);
   const rounds = replay.map((battle, i) => {
     const round = i + 1, report = fields(reports[i]);

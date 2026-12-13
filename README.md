@@ -13,6 +13,7 @@ One client serves the game and public receipts. The primary branch is `AstralEX1
 - **[Solo practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** runs the starter kits and local simulation without a wallet or room. The same client serves every mode.
 - **Collection** groups Cards, Chests and Customize. Open **Menu → Docs** for scoring, arenas and controls. The tile next to Play opens difficulty, Ranked and private rooms. [Your collection](game/CHESTS.md) stays in this browser.
 - **[Duel 10](https://play.31-77-204-20.sslip.io/?duel=10)** is a read-only Sepolia example. The optional Duel Arena and Mission Cup contracts are disabled for live play in this build.
+- **Scanner** opens the read-only D5 match history. Use `?scanner=10` for a specific match. The winner comes from settlement. Round reports, the public deal, accounts and blocks link to Sepolia Etherscan. **Builds** shows up to 100 locally recorded combat builds from settled matches and the reproducible Duel 10 replay. Other matches show the available public cards. Private picks are never archived.
 - **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
 
 ### While Sepolia confirms a match
@@ -38,6 +39,7 @@ npm --prefix server ci
 (cd game && npm run test:match && npm run test:builds && npm run test:build-ui)
 (cd server && npm run typecheck && npm test)
 npm --prefix game run test:league
+npm --prefix game run test:scanner
 npm --prefix game run test:home
 npm --prefix game run test:docs
 npm --prefix game run test:loot
@@ -66,3 +68,9 @@ The deployed bot match is a testnet demo. Public testnet services can delay encr
 [Game rules and scoring](game/PRIVATE-BUILD.md) describe the six rounds, private choices and public drafts. Run `npm --prefix game run test:final` for the scoring, equipment and combat checks. The December 13 source baseline reproduced the live HTML and room bundle (SHA-256 prefixes `63e5c2a02e92` and `5cc9fdc20500`) and passed all 56 checks. Keep the room and client rules together. The Sepolia deployment manifest still identifies the original D5 bytecode. The later Solidity optimization is for local testing until a separate deployment is approved.
 
 Warm-up shows the current confirmation step, an explorer link once a transaction exists, and rotating tips. It never awards match points. Run `npm --prefix game run test:latency` and `(cd game && node --import tsx scripts/tx-ui-test.ts)` to check the overlay and transaction panel. Both passed on desktop and touch layouts using synthetic events.
+
+### Scanner and exhibition history
+
+Use `npm --prefix game run test:scanner` to check settlement indexing, seat order, local storage, public bonuses and both recorded duels. Current matches record public powers in rounds 4 and 6 and the curse in round 5. The scanner shows only contract offers when no build is available. It keeps bonus powers separate from the on-chain offers.
+
+The two historical CPU exhibitions use the simulator bundled from `707d7bd` in `game/src/economy/exhibition.mjs`. Only the historical replay loads it. Duel 10 matches all six public rounds. Duel 8 matches its recorded simulation seed but still differs on the published map. To reproduce the frozen module in a checkout with that commit, run `(cd game && node scripts/freeze-duel-replay.mjs)`. Keep this module independent of future combat tuning.
