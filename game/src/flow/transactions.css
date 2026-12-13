@@ -12,9 +12,10 @@
   --tx-top:calc(var(--hud-bottom) + 7px);
   top:var(--tx-top); right:var(--hud-side); left:auto; max-width:none; transform:none; padding:0; overflow:visible;
 }
-.bf-root:has(.bf-warmup,.bf-settle.is-replaying) .bf-chip.tx-live {
+.bf-root:has(.bf-settle.is-replaying) .bf-chip.tx-live {
   display:block; --tx-top:calc(var(--hud-top) + 49px);
 }
+.bf-root:has(.bf-warmup) .bf-chip.tx-live { display:block; }
 .bf-root:has(.bf-pop.rival, .bf-fail) .bf-chip.tx-live,
 body:has(#screen-start:not([hidden])) .bf-root .bf-chip.tx-live { display:none; }
 .tx-live :is(.tx-toggle,.tx-list) {
@@ -62,10 +63,7 @@ body:has(#screen-start:not([hidden])) .bf-root .bf-chip.tx-live { display:none; 
 @media (max-width:900px), (max-height:490px) {
   .tx-live .tx-toggle { padding:4px 7px; gap:5px; font-size:10px; min-height:25px; }
   .tx-live .tx-state { font-size:10px; }
-  .bf-root:has(.bf-warmup,.bf-settle.is-replaying) .bf-chip.tx-live { --tx-top:calc(var(--hud-top) + 50px); }
-}
-@media (orientation:portrait) {
-  .bf-root:has(.bf-screen.bf-warmup) .bf-chip.tx-live { --tx-top:var(--hud-top); }
+  .bf-root:has(.bf-settle.is-replaying) .bf-chip.tx-live { --tx-top:calc(var(--hud-top) + 50px); }
 }
 @media (max-width:560px) {
   .tx-live .tx-toggle .tx-label { display:none; }
@@ -73,6 +71,8 @@ body:has(#screen-start:not([hidden])) .bf-root .bf-chip.tx-live { display:none; 
   .tx-live .tx-toggle[data-status="confirmed"] .tx-state { display:none; }
   .tx-live .tx-list { font-size:11px; }
 }
+.bf-root:has(.bf-warmup) .tx-toggle { min-height:44px; }
+.bf-root:has(.bf-warmup) .tx-toggle :is(.tx-label,.tx-state) { display:none; }
 @media (prefers-reduced-motion:reduce) {
   .tx-live [data-status="submitted"] i { animation:none; }
 }

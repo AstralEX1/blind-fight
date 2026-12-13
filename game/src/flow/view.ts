@@ -29,9 +29,20 @@ import './battle.css';
 import { paintRead, readHeadline, trigger } from './read-panel';
 import './read.css';
 import './result.css';
-import { RoundRecap, type PlayHighlight, verificationStage, warmupStage } from './chain-wait';
+import { RoundRecap, type PlayHighlight, verificationStage, warmupStage, warmupTx } from './chain-wait';
 import './chain-wait.css';
-import { TransactionChip, txName, TX_STATE } from './transactions';
+import { TransactionChip, shortHash, txName, TX_STATE } from './transactions';
+
+const WARMUP_TIPS = [
+  'Win rounds and complete missions to score.',
+  'Jump again in midair to reach a higher ledge.',
+  'Zama scores your encrypted build.',
+  'Hold toward a wall to slow your fall.',
+  'Pick a weakness your rival rarely triggers.',
+  'Release jump early for a short hop.',
+  'Changing missions keeps the points you earned.',
+  'Tap jump against a wall to climb it.',
+];
 
 export interface ViewHost { sound(name: string): void; autoplay: boolean; replay?: PlayHighlight }
 
@@ -131,12 +142,44 @@ export class FlowView {
     const touch = matchMedia('(pointer: coarse)').matches;
     const keys = touch ? [['Left stick', 'Move'], ['Aim', 'Attack'], ['↑', 'Jump']]
       : [['A D', 'Move'], ['Space', 'Jump'], ['Click', 'Attack'], ['Shift', 'Block']];
-    s.innerHTML = `<div class="bf-spar-label"><b>WARM-UP</b><span>Win rounds, pick powers and complete missions while Zama scores your encrypted build.</span></div>
-      <div class="bf-deal-stage" role="status" data-waiting>${spin()}<span></span></div>
+    s.innerHTML = `<div class="bf-spar-label"><b>WARM-UP</b><span>No points</span></div>
+      <div class="bf-spar-load">
+        <div class="bf-deal-stage" role="status" aria-atomic="true" data-waiting>
+          <i aria-hidden="true">${cardBack().repeat(3)}</i><strong></strong>
+        </div>
+        <a hidden target="_blank" rel="noopener noreferrer">View transaction <code></code> ↗</a>
+      </div>
+      <div class="bf-spar-tip"><b>TIP</b><span></span></div>
       <div class="bf-spar-keys">${keys.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>`;
-    const line = s.querySelector('.bf-deal-stage span:last-child')!;
-    const paint = () => { line.textContent = warmupStage(this.model); };
-    this.endChoice = this.model.on(e => { if (e.t === 'chain') paint(); });
+    const stage = s.querySelector<HTMLElement>('.bf-deal-stage')!;
+    const link = s.querySelector('a')!;
+    const tip = s.querySelector('.bf-spar-tip span')!;
+    const model = this.model;
+    // Animate only changed copy. Never replace a focused explorer link on a receipt update.
+    const update = (el: Element, text: string) => {
+      if (el.textContent === text) return;
+      const next = document.createElement('span');
+      next.textContent = text;
+      el.replaceChildren(next);
+    };
+    const paint = () => {
+      const tx = warmupTx(model);
+      s.inert = !!model.chainFail;
+      stage.toggleAttribute('data-waiting', !model.chainFail && tx?.status !== 'failed');
+      update(stage.querySelector('strong')!, warmupStage(model));
+      link.hidden = !tx;
+      if (!tx) return;
+      link.href = ETHERSCAN + '/tx/' + tx.hash;
+      link.querySelector('code')!.textContent = shortHash(tx.hash);
+      link.setAttribute('aria-label', `${txName(tx)} · ${TX_STATE[tx.status]} · View on Sepolia Etherscan`);
+    };
+    let index = 0;
+    update(tip, WARMUP_TIPS[index]);
+    const timer = window.setInterval(() => {
+      if (!model.chainFail && !document.hidden) update(tip, WARMUP_TIPS[++index % WARMUP_TIPS.length]);
+    }, 6000);
+    const off = model.on(e => { if (e.t === 'chain') paint(); });
+    this.endChoice = () => { off(); window.clearInterval(timer); };
     paint();
   }
 

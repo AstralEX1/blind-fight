@@ -1,4 +1,4 @@
-/* The warm-up is an unscored arena. The overlay must never consume a pointer or touch. */
+/* Let sparring input through everywhere except the explorer link and history. */
 body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
 .bf-root:has(.bf-warmup, .bf-settle.is-replaying) .bf-chip { display:none; }
 .bf-root .bf-screen.bf-warmup, .bf-root .bf-screen.bf-settle.is-replaying {
@@ -6,7 +6,7 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
   background:linear-gradient(180deg,#0d092cb0,transparent 19%,transparent 80%,#0c092baf);
   color:#fff9f0; font-family:var(--bf-sans);
 }
-.bf-root .bf-screen.bf-warmup { pointer-events:none; }
+.bf-root .bf-screen.bf-warmup { pointer-events:none; gap:5px; justify-content:flex-start; }
 .bf-spar-label, .bf-replay-round {
   position:absolute; left:var(--hud-side); top:var(--hud-top); display:grid; justify-items:start;
   text-shadow:0 2px 3px #110c26; gap:5px; text-align:left;
@@ -18,16 +18,60 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
 .bf-spar-label span, .bf-replay-round span {
   font:1000 clamp(11px,1.65vh,15px)/1.35 var(--bf-sans);
 }
-.bf-deal-stage, .bf-spar-keys, .bf-settle.is-replaying #bf-verify {
+.bf-spar-keys, .bf-settle.is-replaying #bf-verify {
   background:#16132eed; color:#fffafa; border:1px solid #e7daff3d;
   box-shadow:0 3px 0 #0a0820c4; border-radius:14px;
 }
-.bf-deal-stage, .bf-settle.is-replaying #bf-verify {
+.bf-settle.is-replaying #bf-verify {
   position:absolute; top:var(--hud-top); right:var(--hud-side);
   display:flex; align-items:center; gap:5px; margin:0;
   font:900 clamp(11px,1.8vh,16px)/1.2 var(--bf-sans); padding:9px 14px;
 }
-.bf-deal-stage .bf-spin, .bf-settle #bf-verify .bf-spin { color:#67f4c2; }
+.bf-settle #bf-verify .bf-spin { color:#67f4c2; }
+.bf-spar-label b { font-size:clamp(15px,2vw,24px); }
+.bf-spar-load {
+  margin-top:var(--hud-top); display:grid; justify-items:center; width:max-content; max-width:60vw;
+}
+.bf-deal-stage {
+  display:flex; align-items:center; gap:.56em; padding:.32em .85em .36em;
+  border:1px solid #c7aaff66; border-radius:.62em; background:linear-gradient(170deg,#352760,#17152ff5);
+  box-shadow:0 4px #0e092a, inset 0 2px #ffffff14; color:#fff9ed;
+  font:400 clamp(17px,2.3vw,32px)/1.13 var(--bf-display); text-shadow:0 2px #100d29;
+}
+.bf-deal-stage strong { font:inherit; text-wrap:balance; text-align:center; }
+.bf-deal-stage i { display:grid; place-items:center; width:1.4em; flex:none; }
+.bf-deal-stage .bf-back-art {
+  grid-area:1/1; width:.78em; height:1.1em; transform-origin:50% 95%;
+  transform:rotate(var(--fan,0deg)) translateY(var(--lift,-8%));
+}
+.bf-deal-stage svg:first-child { --fan:-29deg; --lift:4%; }
+.bf-deal-stage svg:nth-child(2) { --fan:29deg; --lift:4%; }
+.bf-spar-load a {
+  display:flex; align-items:center; gap:8px; min-height:44px; padding:0 13px; margin-top:4px;
+  pointer-events:auto; touch-action:manipulation; text-decoration:none; border-radius:12px;
+  color:#82ffdb; background:#100e29ed; font:1000 clamp(12px,1.55vh,15px)/1 var(--bf-sans);
+}
+.bf-spar-load code { font:700 .9em/1 ui-monospace,monospace; color:#fff; }
+.bf-spar-load a:is(:hover,:focus-visible) { background:#312652; outline:2px solid #82ffdb; }
+.bf-spar-load a:active { background:#473872; }
+.bf-spar-tip {
+  position:absolute; left:50%; transform:translateX(-50%); bottom:calc(77px + env(safe-area-inset-bottom));
+  width:max-content; max-width:90vw; display:flex; align-items:center; gap:10px;
+  padding:7px 14px; border-radius:12px; background:#100e29e8;
+  font:900 clamp(13px,1.9vh,18px)/1.25 var(--bf-sans); text-wrap:balance;
+}
+.bf-spar-tip b {
+  font:400 .9em/1 var(--bf-display); transform:rotate(-5deg); padding:4px 7px;
+  background:var(--bf-yellow); color:#221637; border-radius:5px; box-shadow:0 2px #c97822;
+}
+@keyframes bf-fan { 0%, 80%, 100% { transform:rotate(-6deg); } 35%, 55% { transform:rotate(var(--fan,0deg)) translateY(var(--lift,-16%)); } }
+@keyframes bf-deal-in { from { opacity:0; transform:translateY(.3em) scale(.96); } }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.bf-calm) .bf-deal-stage[data-waiting] svg { animation:bf-fan 1.65s ease-in-out infinite; }
+  :root:not(.bf-calm) .bf-deal-stage strong span,
+  :root:not(.bf-calm) .bf-spar-tip span span { display:block; animation:bf-deal-in .2s ease-out; }
+  :root:not(.bf-calm) .bf-spar-load a { animation:bf-fade .22s ease-out; }
+}
 .bf-spar-keys {
   position:absolute; bottom:max(12px, env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
   display:flex; align-items:center; gap:clamp(12px,2vw,28px); padding:10px 18px 12px; white-space:nowrap;
@@ -87,7 +131,9 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
 @media (max-width:900px), (max-height:490px) {
   .bf-spar-keys { bottom:max(6px, env(safe-area-inset-bottom)); padding:5px 9px 7px; gap:12px; }
   .bf-spar-keys kbd { padding:3px 4px; }
-  .bf-deal-stage, .bf-settle.is-replaying #bf-verify { padding:6px 9px; max-width:34vw; }
+  .bf-settle.is-replaying #bf-verify { padding:6px 9px; max-width:34vw; }
+  .bf-spar-tip { position:static; transform:none; max-width:70vw; font-size:12px; padding:4px 10px; }
+  .bf-spar-load a { margin-top:2px; }
   .bf-settle.is-replaying .bf-sbtns { gap:6px; }
   .bf-settle.is-replaying .bf-sbtns .btn { padding:7px 10px; font-size:11px; }
   .bf-round-count { font-size:12px; gap:0 6px; }
@@ -108,12 +154,9 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
 
 .bf-screen.bf-settle.chain { animation:none; }
 @media (orientation:portrait) {
-  .bf-spar-label { top:max(8vh,env(safe-area-inset-top)); left:0; width:100%; justify-items:center; }
-  .bf-spar-label b { font-size:clamp(30px,9vw,46px); }
-  .bf-deal-stage {
-    top:21vh; left:50%; right:auto; transform:translateX(-50%);
-    max-width:92vw; width:max-content; font-size:clamp(12px,3.6vw,18px);
-  }
+  .bf-spar-load { margin-top:calc(var(--hud-top) + max(50px,8vh)); max-width:96vw; }
+  .bf-deal-stage { font-size:clamp(16px,5.2vw,28px); }
+  .bf-spar-tip { position:static; transform:none; margin-top:2vh; max-width:92vw; font-size:clamp(12px,3.55vw,16px); }
   .bf-spar-keys { top:calc(50% + 29vw + 10px); bottom:auto; width:max-content; }
   body:has(.bf-warmup) #touch .stick { width:min(28vw,112px); height:min(28vw,112px); }
   body:has(.bf-warmup) #stick-move { left:3vw; }

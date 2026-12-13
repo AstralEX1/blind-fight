@@ -1,11 +1,12 @@
 // A real Phaser scene with a gated local deal. No network, session or signer.
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 process.env.VITE_BLINDFIGHT_ADDRESS = '0x' + '1'.repeat(40);
 const dir = 'test-artifacts/latency';
+const receipt = JSON.parse(await readFile('../contracts/docs/d5-match.json', 'utf8')).receipts[0];
 await mkdir(dir, { recursive: true });
 const app = await createServer({
   envDir: false, cacheDir: dir + '/vite', logLevel: 'error',
@@ -42,11 +43,20 @@ try {
     await page.locator('.bf-warmup').waitFor({ timeout: 1750 });
     assert.equal(await page.locator('.bf-timer').count(), 0);
     await page.locator('#touch').waitFor({ state: width < 900 ? 'visible' : 'hidden', timeout: 1500 });
-    await page.evaluate(() => {
+    await page.evaluate(({tx, block}) => {
       const a = (window as any).__arena;
       a.flow.model.onChain({ t: 'match.setupSent' });
+      a.flow.model.ledger.onSdk('tx.progress', { operation: 'createBotMatch', hash:tx, status:'confirmed', block });
+      a.flow.model.onChain({ t: 'match.created' });
       if (a.phase !== 'warmup') throw Error('Warm-up must be playable');
-    });
+    }, receipt);
+    assert.match(await page.locator('.bf-deal-stage').innerText(), /shuffling/i);
+    assert.equal(await page.locator('.bf-warmup a').getAttribute('href'), 'https://sepolia.etherscan.io/tx/' + receipt.tx);
+    if (width < 900) assert.ok(await page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const tip = box('.bf-spar-tip');
+      return tip.top >= box('.bf-warmup a').bottom && tip.bottom < innerHeight * .36;
+    }), 'Touch tips must stay below the transaction and above the platforms');
     assert.equal(await page.locator('#rotate').isVisible(), false);
     if (width < 900) {
       // Chromium only lets Playwright resize a window after leaving native fullscreen.

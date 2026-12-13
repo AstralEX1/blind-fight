@@ -3,16 +3,25 @@ import type { ChainEvent } from '../sim/sim-chain-ledger';
 
 export type PlayHighlight = (round: number | null) => boolean;
 
+export function warmupTx(model: FlowModel) {
+  const tx = model.ledger.txs?.at(-1);
+  return tx && ['createBotMatch', 'createPvP', 'joinPvP', 'publishPublicDeals'].includes(tx.operation) ? tx : undefined;
+}
+
 /** Initial funding and encryption race. Show the current dependency, never a made-up ETA. */
 export function warmupStage(model: FlowModel): string {
-  if (model.setup.created) return 'Opening your private cards';
-  if (model.ledger.txs?.at(-1)?.status === 'unknown') return 'Rechecking your match on Sepolia';
-  if (model.setup.sent) return 'Confirming your match on Sepolia';
+  const tx = warmupTx(model);
+  if (tx?.status === 'failed') return 'Transaction failed';
+  if (tx?.status === 'unknown') return 'Rechecking receipt';
+  if (tx?.status === 'submitted') return tx.operation === 'publishPublicDeals' ? 'Confirming shuffle' : 'Confirming on Sepolia';
+  if (model.setup.created) return 'Shuffling your deck';
+  if (tx?.status === 'confirmed') return 'Opening your match';
+  if (model.setup.sent) return 'Confirming on Sepolia';
   const saw = (stage: Extract<ChainEvent, { t: 'chain.startup' }>['stage']) =>
     model.ledger.log.some(({ e }) => e.t === 'chain.startup' && e.stage === stage);
-  if (saw('funding') && !saw('funded')) return 'Covering your gas on Sepolia';
-  if (saw('encrypted')) return 'Sending your encrypted deal';
-  if (saw('encrypting')) return 'Encrypting your deck';
+  if (saw('funding') && !saw('funded')) return 'Covering gas fees';
+  if (saw('encrypted')) return 'Sending to Sepolia';
+  if (saw('encrypting')) return 'Encrypting your deal';
   return 'Connecting to Sepolia';
 }
 

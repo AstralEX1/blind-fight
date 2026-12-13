@@ -11,7 +11,7 @@ export const TX_STATE = { submitted: 'Submitted', unknown: 'Receipt unknown', co
 export const txName = (tx: TxProgress) => `${TX_NAME[tx.operation]}${tx.round ? ` R${tx.round}` : ''}`;
 
 const mark = { submitted: '', confirmed: '✓', unknown: '?', failed: '!' };
-const shortHash = (hash: string) => hash.slice(0, 6) + '…' + hash.slice(-4);
+export const shortHash = (hash: string) => hash.slice(0, 6) + '…' + hash.slice(-4);
 
 /** One quiet line while playing, a non-modal list of public receipts on demand.
  * The ledger validates and deduplicates hashes. No transaction is started here. */

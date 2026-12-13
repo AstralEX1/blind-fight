@@ -99,6 +99,25 @@ try {
       };
       const first = { operation: 'createBotMatch', hash: hash(1) } as const;
       const second = { operation: 'draft', round: 1, hash: hash(2) } as const;
+      const stage = page.locator('.bf-deal-stage');
+      const direct = page.locator('.bf-warmup a');
+      const tip = page.locator('.bf-spar-tip');
+      assert.ok(await stage.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2 && r.top < innerHeight / 4;
+      }), 'Loading stage is centered above play');
+      assert.equal(await direct.isVisible(), false, 'No explorer link before broadcast');
+      const startup = (stage: string) => page.evaluate(stage => {
+        (window as any).ledger.emit({ t: 'chain.startup', stage });
+      }, stage);
+      await startup('encrypting');
+      assert.match(await stage.innerText(), /encrypting/i);
+      const firstTip = await tip.innerText();
+      await startup('funding');
+      await startup('encrypted');
+      assert.match(await stage.innerText(), /gas/i);
+      await startup('funded');
+      assert.match(await stage.innerText(), /sending.*sepolia/i);
       assert.equal(await toggle.count(), 0);
       await emit({ ...first, status: 'submitted' });
       await toggle.waitFor();
@@ -107,7 +126,27 @@ try {
       assert.equal(await toggle.getAttribute('data-status'), 'submitted');
       assert.equal(await link(1).getAttribute('data-status'), 'submitted');
       await checkLayout(page, 'warmup');
+      assert.match(await stage.innerText(), /confirming/i);
+      assert.equal(await direct.getAttribute('href'), explorer(1));
+      assert.equal(await direct.getAttribute('target'), '_blank');
+      assert.match(await direct.getAttribute('rel') ?? '', /noopener/);
+      assert.equal(await tip.innerText(), firstTip);
+      // Exercise native link activation, intercepting the click before navigation.
+      await direct.evaluate(el => el.addEventListener('click', event => {
+        event.preventDefault(); el.setAttribute('data-activated', 'yes');
+      }, { once:true }));
+      if (touch) await direct.tap(); else await direct.press('Enter');
+      assert.equal(await direct.getAttribute('data-activated'), 'yes');
       await emit({ ...first, status: 'unknown' });
+      assert.match(await stage.innerText(), /rechecking/i);
+      if (!touch) {
+        await page.waitForFunction(text => document.querySelector<HTMLElement>('.bf-spar-tip')?.innerText !== text,
+          firstTip, {timeout: 8000});
+        assert.ok(await direct.evaluate(el => el === document.activeElement), 'Tip rotation keeps link focus');
+      }
+      await page.emulateMedia({ reducedMotion:'reduce' });
+      assert.deepEqual(await page.locator('.bf-warmup').evaluate(el => el.getAnimations({subtree:true}).map(a =>
+        a instanceof CSSAnimation ? a.animationName : a instanceof CSSTransition ? a.transitionProperty : a.id)), []);
       assert.equal(await toggle.getAttribute('data-status'), 'unknown');
       await page.evaluate(() => {
         const { view, dealTable } = window as any;
@@ -115,6 +154,9 @@ try {
         void view.choose({ cat: 'vulnerability', ids, round: 1, secs: 60, worldName: 'Grasslands', onboard: [] });
       });
       await page.locator('.bf-draft:not(.dealing) .cv:enabled').first().waitFor();
+      assert.equal(await tip.count(), 0);
+      assert.equal(await direct.count(), 0);
+      await page.emulateMedia({ reducedMotion:'no-preference' });
       await emit({ ...second, status: 'submitted' });
       await checkLayout(page, 'draft');
       await open();

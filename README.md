@@ -64,3 +64,5 @@ The deployed bot match is a testnet demo. Public testnet services can delay encr
 ### D5 private build
 
 [Game rules and scoring](game/PRIVATE-BUILD.md) describe the six rounds, private choices and public drafts. Run `npm --prefix game run test:final` for the scoring, equipment and combat checks. The December 13 source baseline reproduced the live HTML and room bundle (SHA-256 prefixes `63e5c2a02e92` and `5cc9fdc20500`) and passed all 56 checks. Keep the room and client rules together. The Sepolia deployment manifest still identifies the original D5 bytecode. The later Solidity optimization is for local testing until a separate deployment is approved.
+
+Warm-up shows the current confirmation step, an explorer link once a transaction exists, and rotating tips. It never awards match points. Run `npm --prefix game run test:latency` and `(cd game && node --import tsx scripts/tx-ui-test.ts)` to check the overlay and transaction panel. Both passed on desktop and touch layouts using synthetic events.
