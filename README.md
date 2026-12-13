@@ -11,6 +11,12 @@ One client serves the game and public receipts. The primary branch is `AstralEX1
 - **[Solo practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** runs the starter kits and local simulation without a wallet or room. All three modes share the same client build.
 - **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
 
+### While Sepolia confirms a match
+
+Play opens an unscored warm-up arena. Move, jump and practise against a bot while the deal is encrypted. The first draft opens automatically. The warm-up never spends a pick, advances the round or submits a combat report.
+
+After round six you can watch the decisive moments from each round, switch to the scorecard or open the receipt. The replay shows public round wins. Secret cards can still change the winner. The client displays the verdict once the contract reaches `Settled`. Portrait screens and devices with reduced motion start on the scorecard.
+
 See [the game guide](game/README.md) for controls, builds and lobby setup, [the contract guide](contracts/README.md) for the deployment, and [asset licenses](assets/LICENSES.md) for attribution.
 
 ## Build and check
@@ -24,6 +30,7 @@ npm --prefix server ci
 (cd game && npx playwright install chromium)
 (cd contracts && GAME_ROOT=../game npm test && npm run typecheck:client)
 (cd game && npm run typecheck && npm run test:chain && node scripts/chain-parity-test.cjs)
+(cd game && npm run test:latency && npm run test:chain:browser)
 (cd game && npm run test:match && npm run test:builds && npm run test:build-ui)
 (cd server && npm run typecheck && npm test)
 npm --prefix game run test:journey:pvp
@@ -35,7 +42,7 @@ For local play run `npm --prefix game run dev` with no chain settings. The produ
 
 ## Production handoff
 
-The December 13 release serves a single entry point from `/var/www/blind-fight-v5`. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Existing connections using the previous room path can finish their sessions.
+The December 13 release serves a single entry point from the `/var/www/blind-fight-speed` symlink. The build emits gzip copies alongside the original files. Upload both to a new release directory, verify their checksums and switch the symlink atomically. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Keep previous hashed assets available so players with an open tab can finish their matches. The encryption worker has a short cache lifetime and must remain compatible with open tabs.
 
 - The [room service](deploy/blind-fight-rooms.service) accepts the site's `/v5/ws` traffic on loopback port 21876. The public `/health` endpoint returns `ok`.
 - The [gas sponsor](deploy/blind-fight-sponsor.service) accepts same-origin requests via `POST /gas/fund` on loopback port 21877. It uses a separate Sepolia account with a 0.009 ETH aggregate grant cap. State persists in `/var/lib/blind-fight-sponsor`. Preserve this directory across releases.

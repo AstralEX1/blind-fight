@@ -26,8 +26,10 @@ import './v4/flow.skin.css';
 import './draft.css';
 import './battle.css';
 import './result.css';
+import { RoundRecap, type PlayHighlight, verificationStage, warmupStage } from './chain-wait';
+import './chain-wait.css';
 
-export interface ViewHost { sound(name: string): void; autoplay: boolean }
+export interface ViewHost { sound(name: string): void; autoplay: boolean; replay?: PlayHighlight }
 
 const NAMES: Record<CardCategory, string> = { vulnerability: 'VULNERABILITY', mission: 'MISSION', upgrade: 'UPGRADE', curse: 'CURSE', intrigue: 'INTRIGUE' };
 const PRACTICE_TITLE: Record<CardCategory, string> = {
@@ -94,6 +96,7 @@ export class FlowView {
   private tickerRound = 0;
   private title!: HTMLElement | null;
   private popover: HTMLElement | null = null;
+  private recap: RoundRecap | null = null;
 
   constructor(private host: ViewHost) {
     document.body.append(this.root);
@@ -120,8 +123,27 @@ export class FlowView {
     }).observe(this.root, { childList: true, subtree: true, characterData: true });
   }
 
-  /** The countdown is translucent. Everything else here completely covers the playfield. */
-  get coversArena(): boolean { return !!this.screen && !this.screen.classList.contains('bf-count'); }
+  get coversArena(): boolean {
+    return !!this.screen && !this.screen.matches('.bf-count, .bf-warmup, .is-replaying');
+  }
+
+  replayProgress(value: number, next: boolean): void { this.recap?.progress(value, next); }
+
+  /** Keep the normal controls live while the real private deal opens in the background. */
+  warmup(): void {
+    const s = this.mount('bf-warmup');
+    this.showHud(false);
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const keys = touch ? [['Left stick', 'Move'], ['Right stick', 'Attack'], ['↑', 'Jump']]
+      : [['A D', 'Move'], ['Space', 'Jump'], ['Click', 'Attack'], ['Shift', 'Block']];
+    s.innerHTML = `<div class="bf-spar-label"><b>WARM-UP</b><span>No points · Cards open automatically</span></div>
+      <div class="bf-deal-stage" role="status" data-waiting>${spin()}<span></span></div>
+      <div class="bf-spar-keys">${keys.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>`;
+    const line = s.querySelector('.bf-deal-stage span:last-child')!;
+    const paint = () => { line.textContent = warmupStage(this.model); };
+    this.endChoice = this.model.on(e => { if (e.t === 'chain') paint(); });
+    paint();
+  }
 
   /** PvP: the opponent line of the draft footer ("Opponent: choosing / locked"). */
   setOpp(html: string): void {
@@ -647,7 +669,7 @@ export class FlowView {
         finish(false);
       };
       const onKey = (ev: KeyboardEvent) => {
-        if (this.model.chainFail || ev.repeat && ev.key === 'Enter' || ev.ctrlKey || ev.altKey || ev.metaKey || this.root.querySelector('.bf-fail')) return;
+        if (this.model.chainFail || ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey || this.root.querySelector('.bf-fail')) return;
         if (ev.key === 'Escape' && tk.classList.contains('open')) { toggleHints(); return; }
         const n = Number(ev.key);
         const keyPick = (i: number) => {
@@ -951,6 +973,16 @@ export class FlowView {
     const skipBtn = q<HTMLButtonElement>('#bf-skip');
     const receipt = q<HTMLElement>('#bf-chain');
     const receiptBtn = q<HTMLButtonElement>('#bf-receipt');
+    const updateVerification = () => {
+      if (local || m.verified) return;
+      verify.querySelector('span:last-child')!.textContent = verificationStage(m);
+    };
+    if (!local) {
+      updateVerification();
+      if (this.host.replay && m.match?.roundWinners.length === 6 && !m.verified) {
+        this.recap = new RoundRecap(s, this.host.replay, m, !calm && !matchMedia('(orientation: portrait)').matches);
+      }
+    }
     const updateLink = () => {
       if (local || !m.chainMatch) return;
       const tx = m.ledger.txs?.find(t => t.operation === 'settle' && t.status === 'confirmed');
@@ -977,6 +1009,7 @@ export class FlowView {
       receipt.hidden = !receipt.hidden;
       receiptBtn.setAttribute('aria-expanded', String(!receipt.hidden));
       if (!receipt.hidden) {
+        this.recap?.hide();
         this.paintChainBox(receipt);
         updateLink();
         receiptBtn.scrollIntoView({ block: 'start' });
@@ -1040,6 +1073,8 @@ export class FlowView {
     const reveal = async () => {
       if (revealing || m.outcome === null || (!local && !m.verified)) return;
       revealing = true;
+      this.recap?.dispose();
+      this.recap = null;
       dataIn = true;
       this.ticks.delete(upd);
       if (local) {
@@ -1129,6 +1164,7 @@ export class FlowView {
     };
     const off = local ? null : m.on(event => {
       if (event.t !== 'chain') return;
+      updateVerification();
       if (event.e.t === 'chain.tx' && !receipt.hidden) this.paintChainBox(receipt);
       if (event.e.t === 'chain.tx' || event.e.t === 'settled') updateLink();
       if (event.e.t === 'settled') void reveal();
@@ -1138,6 +1174,8 @@ export class FlowView {
       }
     });
     this.offSettlement = () => {
+      this.recap?.dispose();
+      this.recap = null;
       off?.();
       this.offSettlement = undefined;
       this.ticks.delete(upd);

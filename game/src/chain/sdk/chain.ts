@@ -1,8 +1,8 @@
 // D5 source: contracts/client/chain.ts. Sync changes from the contract workspace.
 // Real ChainPort: viem (burner account, Sepolia) + @zama-fhe/sdk through the helpers of fhe.ts.
 // Kept apart from sdk.ts so the SDK logic and its tests never load the browser FHE stack.
-import { createPublicClient, createWalletClient, http, parseEventLogs } from "viem";
-import type { Abi, Hex, PublicClient, WalletClient } from "viem";
+import { createPublicClient, createWalletClient, http, parseEventLogs, TransactionReceiptNotFoundError } from "viem";
+import type { Abi, Hex, PublicClient, TransactionReceipt, WalletClient } from "viem";
 import { sepolia } from "viem/chains";
 import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
 import { browserStore, loadBurner } from "./burner";
@@ -32,8 +32,16 @@ const ACL_ABI = [
 ] as const;
 
 export async function assertD5Deployment(publicClient: PublicClient, contract: Hex): Promise<void> {
+  await assertSepolia(publicClient);
+  await assertRuleset(publicClient, contract);
+}
+
+async function assertSepolia(publicClient: PublicClient): Promise<void> {
   const chainId = await publicClient.getChainId();
   if (chainId !== sepolia.id) throw new NonRetryable(`expected Sepolia (${sepolia.id}), got chain ${chainId}`);
+}
+
+async function assertRuleset(publicClient: PublicClient, contract: Hex): Promise<void> {
   const version = await publicClient.readContract({
     address: contract,
     abi: [{ type: "function", name: "RULESET_VERSION", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] }],
@@ -57,6 +65,52 @@ export function assertD5Abi(abi: Abi): void {
   }
 }
 
+/** A node may announce the head before its receipt index catches up. Check the exact
+ * hash directly so that a delayed receipt never has to wait for another block.
+ * The SDK owns replacement, retries and reconciliation. This loop only reads. */
+export async function pollMinedReceipt<T extends Pick<TransactionReceipt, "transactionHash" | "blockNumber" | "status" | "gasUsed">>(
+  hash: Hex,
+  read: () => Promise<T>,
+  outOfGas: (hash: Hex, gasUsed: bigint) => Promise<boolean>,
+  timeoutMs: number,
+  pollMs = 1000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  const bounded = async <R>(request: () => Promise<R>): Promise<R> => {
+    const left = deadline - Date.now();
+    if (!(left > 0 && Number.isFinite(left))) throw new Error("receipt timeout");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("receipt timeout")), left);
+    });
+    try {
+      return await Promise.race([request(), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  for (;;) {
+    let rc: T;
+    try {
+      rc = await bounded(read);
+    } catch (e) {
+      if (!(e instanceof TransactionReceiptNotFoundError)) throw e;
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error("receipt timeout");
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(left, pollMs)));
+      continue;
+    }
+    const block = Number(rc.blockNumber);
+    if (rc.transactionHash.toLowerCase() !== hash.toLowerCase() || !Number.isSafeInteger(block) || block <= 0) {
+      throw new Error("receipt does not match the submitted transaction");
+    }
+    if (rc.status === "success") return rc;
+    if (rc.status !== "reverted") throw new Error("invalid receipt status");
+    const exhausted = await bounded(() => outOfGas(hash, rc.gasUsed)).catch(() => false);
+    throw new MinedRevert(hash, block, exhausted);
+  }
+}
+
 export function createRealChain(opts: RealChainOptions): ChainPort {
   assertD5Abi(opts.abi);
   if (!/^0x[0-9a-fA-F]{40}$/.test(opts.contract) || /^0x0{40}$/.test(opts.contract)) {
@@ -75,7 +129,8 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   // A reverted receipt that used its whole gas limit ran out of gas (R2-2).
   const outOfGas = async (hash: Hex, gasUsed: bigint) => (await publicClient.getTransaction({ hash })).gas === gasUsed;
   const parse = (rc: { transactionHash: Hex; blockNumber: bigint; logs: unknown[] }): TxReceipt => {
-    const logs = parseEventLogs({ abi: opts.abi, logs: rc.logs as never });
+    const emitted = rc.logs.filter(log => (log as { address?: string }).address?.toLowerCase() === opts.contract.toLowerCase());
+    const logs = parseEventLogs({ abi: opts.abi, logs: emitted as never });
     const events = logs.map((l) => ({ name: String((l as { eventName?: string }).eventName), args: ((l as { args?: unknown }).args ?? {}) as Record<string, unknown> }));
     return { hash: rc.transactionHash, blockNumber: Number(rc.blockNumber), events };
   };
@@ -97,19 +152,26 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
     assertCompatible: () => assertD5Deployment(publicClient, opts.contract),
     async send(fn, args, o) {
       if (!(await writer)) throw new Error("this burner is in use in another tab (one writer per burner)");
-      await assertD5Deployment(publicClient, opts.contract);
+      await assertSepolia(publicClient);
       const call = { address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account } as never;
-      const estimate = await publicClient.estimateContractGas(call);
+      // One round trip for independent reads. A write still needs all checks, in nonce order.
+      const [, estimate, nonce, fees] = await Promise.all([
+        assertRuleset(publicClient, opts.contract),
+        publicClient.estimateContractGas(call),
+        o?.nonce ?? publicClient.getTransactionCount({ address, blockTag: "pending" }),
+        publicClient.estimateFeesPerGas(),
+      ]);
       const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
-      const nonce = o?.nonce ?? (await publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }));
-      // A replacement (same nonce) must pay more than the stuck tx: double the current fees.
-      const fees = o?.nonce !== undefined ? await publicClient.estimateFeesPerGas() : undefined;
+      // A replacement (same nonce) must pay more than the stuck tx.
+      const factor = o?.nonce !== undefined ? 2n : 1n;
       const hash = await walletClient.writeContract({
         ...(call as object),
         chain: sepolia,
+        chainId: sepolia.id,
         gas,
         nonce,
-        ...(fees ? { maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas * 2n } : {}),
+        maxFeePerGas: fees.maxFeePerGas * factor,
+        maxPriorityFeePerGas: fees.maxPriorityFeePerGas * factor,
       } as never);
       sentNonces.set(hash, nonce);
       return hash;
@@ -125,9 +187,8 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
     },
     accountNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "latest" }),
     async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
-      const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: timeoutMs });
-      if (rc.status !== "success") throw new MinedRevert(rc.transactionHash, Number(rc.blockNumber), await outOfGas(rc.transactionHash, rc.gasUsed).catch(() => false));
-      return parse(rc as never);
+      const rc = await pollMinedReceipt(hash, () => publicClient.getTransactionReceipt({ hash }), outOfGas, timeoutMs);
+      return parse(rc);
     },
     async receiptOf(hash) {
       try {
@@ -135,7 +196,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
         if (rc.status === "success") return parse(rc as never);
         return new MinedRevert(rc.transactionHash, Number(rc.blockNumber), await outOfGas(rc.transactionHash, rc.gasUsed).catch(() => false));
       } catch (e) {
-        if (/not be found|not found/i.test(String((e as Error).message))) return null;
+        if (e instanceof TransactionReceiptNotFoundError) return null;
         throw e;
       }
     },

@@ -208,11 +208,11 @@ export class CameraRig {
   constructor(private cam: Phaser.Cameras.Scene2D.Camera) {}
 
   /** Start of a new battle: reset zoom, slow motion and shake, begin the map arrival. */
-  startBattle(): void {
+  startBattle(animateEntry = true): void {
     this.gateFrame = gateBounds(this.world()?.map);
     this.reduce = reduceShakeEnabled();
-    this.mapT = this.reduce ? 1 : 0;
-    this.mapOffsetY = this.reduce ? 0 : WORLD_H;
+    this.mapT = this.reduce || !animateEntry ? 1 : 0;
+    this.mapOffsetY = this.mapT ? 0 : WORLD_H;
     this.timeScale = 1;
     this.slowT = 0;
     this.rollT = 0;

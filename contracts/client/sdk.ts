@@ -258,12 +258,14 @@ export class BlindFightClient {
 
   private encP?: Promise<{ handles: Hex[]; proof: Hex }>;
   private warmed = false;
+  private checkingFunds?: Promise<{ bal: bigint; need: bigint }>;
   private createJob: string | null = null;
   private cursor = 0;
   private buffered = new Map<string, () => void>();
   private submitted = new Set<string>();
   private finalizeQueued = false;
   private settleQueued = false;
+  private pendingProof?: { id: bigint; handle: Hex; outcome: 0 | 1 | 2; proof: Hex };
   /** R2-8: whole-session ownership (sends, decrypt loops, persisted state). */
   private ownership: Promise<boolean>;
   private locked = false;
@@ -336,18 +338,19 @@ export class BlindFightClient {
     return this.guard("prewarm", () => {
       if (this.warmed) return { jobId: null };
       this.warmed = true;
-      this.pads();
-      // Prewarm only: the first encryption loads the FHE public key and WASM. It is not a job with a retry deadline;
-      // setup awaits the same promise (bounded there) and a failure clears it for a fresh attempt.
-      const warm = Date.now();
-      void this.encrypted().then(
-        () => this.ev.emit("pads.encrypted", { ms: Date.now() - warm }),
-        () => undefined,
-      );
+      // Start proof generation alongside the balance check, but only for the active tab.
+      // Setup awaits the same bounded promise. A failed prewarm is retried there.
+      void this.ownership.then(async (owner) => {
+        if (!owner) return;
+        const warm = Date.now();
+        await this.encrypted();
+        this.ev.emit("pads.encrypted", { ms: Date.now() - warm });
+      }).catch(() => undefined);
       const jobId = this.q.detach({
         label: "session",
         kind: "decrypt",
         run: async () => {
+          if (!(await this.ownership)) return;
           const { bal, need } = await this.funds();
           this.ev.emit("session.ready", { address: this.port.address, funded: bal >= need, balanceWei: bal.toString(), needWei: need.toString() });
         },
@@ -548,6 +551,7 @@ export class BlindFightClient {
 
   /** Drop the persisted match (after Settled or Aborted, or to start a new one). */
   forget() {
+    this.pendingProof = undefined;
     this.saved = { v: RULESET_VERSION, seat: 0, hashes: {}, picks: {}, reports: {} };
     this.persist();
   }
@@ -600,19 +604,23 @@ export class BlindFightClient {
       kind: "tx",
       run: async () => {
         if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
+        const fresh = this.saved.startBlock === undefined && !this.saved.hashes.setup;
+        // Get the recovery marker during funding. No transaction is possible until the
+        // balance and deployment have passed and the marker has been persisted.
+        const marker = fresh ? this.rpc(() => this.port.latestBlock()).catch(() => undefined) : undefined;
         await this.ensureFunds();
         if (this.saved.matchId) return this.synthetic("setup");
-        this.saved.startBlock ??= await this.rpc(() => this.port.latestBlock());
+        this.saved.startBlock ??= (await marker) ?? await this.rpc(() => this.port.latestBlock());
         this.persist();
-        // A setup tx sent before (receipt lost, or the hash itself lost after broadcast): find the match first.
-        const found = await this.findSetup(fn);
-        if (found) return found;
+        // Only a previous attempt can have lost a receipt or even the broadcast hash.
+        const recovery = fresh ? undefined : await this.findSetup(fn);
+        if (recovery?.receipt) return recovery.receipt;
         const enc = await this.relay(() => this.encrypted());
         const args = mode === "bot" ? [enc.handles, enc.proof] : [seatB, enc.handles, enc.proof];
-        const hash = await this.rpc(() => this.port.send(fn, args));
+        const opts = recovery?.nonce === undefined ? undefined : { nonce: recovery.nonce };
+        const hash = await this.rpc(() => this.port.send(fn, args, opts));
         this.ev.emit("tx.progress", { operation: fn, hash, status: "submitted" });
-        this.saved.hashes.setup = hash;
-        this.persist();
+        await this.rememberTx("setup", hash, recovery?.nonce);
         this.ev.emit("match.setupSent", { hash });
         const rc = await this.receipt(fn, hash);
         this.takeMatchId(rc);
@@ -621,8 +629,11 @@ export class BlindFightClient {
       after: (rc) => {
         this.ev.emit("match.created", { matchId: this.saved.matchId!, block: rc.blockNumber, hash: rc.hash });
         if (mode === "bot") {
-          this.startSecretDeals();
-          this.startPublicDeals();
+          // Both seeds exist in the creation block. Share that view instead of
+          // requesting the latest height twice. Retry a stale node via the normal view.
+          const initial = this.view(rc.blockNumber).catch(() => undefined);
+          this.startSecretDeals(initial);
+          this.startPublicDeals(initial);
         } else {
           this.startWhenJoined();
         }
@@ -632,21 +643,34 @@ export class BlindFightClient {
     return { jobId };
   }
 
-  private async findSetup(fn: TxOperation): Promise<TxReceipt | null> {
+  private async findSetup(fn: TxOperation): Promise<{ receipt?: TxReceipt; nonce?: number }> {
     const prev = this.saved.hashes.setup;
     if (prev) {
       const r = await this.peekReceipt(fn, prev);
-      if (r && r !== "reverted" && r !== "out-of-gas") {
+      if (r === "reverted" || r === "out-of-gas") return {}; // The old nonce was consumed.
+      if (r) {
         this.takeMatchId(r);
-        return r;
+        return { receipt: r };
       }
     }
     const list = await this.rpc(() => this.port.matchesCreated(this.saved.startBlock ?? 0));
     const mine = list[list.length - 1];
-    if (!mine) return null;
-    this.saved.matchId = mine.id.toString();
-    this.persist();
-    return { hash: mine.hash, blockNumber: mine.block, events: [] };
+    if (mine) {
+      this.saved.matchId = mine.id.toString();
+      this.persist();
+      return { receipt: { hash: mine.hash, blockNumber: mine.block, events: [] } };
+    }
+    if (!prev) return {};
+    // A pending creation has neither a receipt nor a log. Never create a second
+    // match at a fresh nonce simply because RPC indexing is behind.
+    let receipt: TxReceipt;
+    try {
+      receipt = await this.receipt(fn, prev, undefined, Math.min(this.t.receiptMs, 12_000));
+    } catch {
+      return { nonce: await this.replacementNonce("setup", prev) };
+    }
+    this.takeMatchId(receipt);
+    return { receipt };
   }
 
   private takeMatchId(rc: TxReceipt) {
@@ -667,28 +691,36 @@ export class BlindFightClient {
   }
 
   /** Usable balance = max fee per gas x match gas (x2 headroom for fee moves during the match). */
-  private async funds(): Promise<{ bal: bigint; need: bigint }> {
-    const [bal, gp] = await this.rpc(() => Promise.all([this.port.balance(), this.port.gasPrice()]));
-    const need = gp * (this.opts.matchGas ?? 45_000_000n) * 2n;
-    return { bal, need };
+  private funds(): Promise<{ bal: bigint; need: bigint }> {
+    // Prewarm and setup can request this simultaneously. Never cache a completed
+    // reading across a sponsor transfer, a retry or a change in gas price.
+    this.checkingFunds ??= this.rpc(() => Promise.all([this.port.balance(), this.port.gasPrice()]))
+      .then(([bal, gp]) => ({ bal, need: gp * (this.opts.matchGas ?? 45_000_000n) * 2n }))
+      .finally(() => { this.checkingFunds = undefined; });
+    return this.checkingFunds;
   }
 
   private async ensureFunds() {
     if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
-    if (this.port.assertCompatible) await this.rpc(() => this.port.assertCompatible!());
-    let { bal, need } = await this.funds();
+    const [funds] = await Promise.all([
+      this.funds(),
+      this.port.assertCompatible && this.rpc(() => this.port.assertCompatible!()),
+    ]);
+    let { bal, need } = funds;
     if (bal >= need) return;
     if (this.opts.funder) {
       this.ev.emit("funding.requested", { address: this.port.address, needWei: (need - bal).toString() });
       await withTimeout(this.opts.funder(this.port.address, need - bal), this.t.rpcMs * 2, "funder");
       const until = Date.now() + (this.opts.fundingWaitMs ?? 120_000);
+      let polls = 0;
       while (Date.now() < until) {
         ({ bal, need } = await this.funds());
         if (bal >= need) {
           this.ev.emit("session.ready", { address: this.port.address, funded: true, balanceWei: bal.toString(), needWei: need.toString() });
           return;
         }
-        await this.sleep(this.opts.pollMs ?? 3000);
+        // A sponsored receipt may reach the browser RPC slightly later than the server.
+        await this.sleep(this.opts.pollMs ?? (++polls <= 4 ? 1000 : 3000));
       }
     }
     this.ev.emit("funding.needed", { address: this.port.address, balanceWei: bal.toString(), needWei: need.toString() });
@@ -696,6 +728,27 @@ export class BlindFightClient {
   }
 
   // ---------------------------------------------------------------- internals: tx with reconciliation
+
+  private async rememberTx(key: string, hash: Hex, replacement?: number) {
+    this.saved.hashes[key] = hash;
+    if (this.saved.nonces) delete this.saved.nonces[key];
+    this.persist(); // Preserve the hash even if the nonce lookup is interrupted.
+    const n = replacement ?? await this.port.txNonce?.(hash).catch(() => null);
+    if (n !== null && n !== undefined) {
+      (this.saved.nonces ??= {})[key] = n;
+      this.persist();
+    }
+  }
+
+  private async replacementNonce(key: string, prev: Hex): Promise<number> {
+    const n = this.saved.nonces?.[key] ?? (await this.rpc(async () => (await this.port.txNonce?.(prev)) ?? null));
+    if (n === null || !Number.isSafeInteger(n) || n < 0 || !this.port.accountNonce) {
+      throw new Error("cannot check the pending transaction nonce yet");
+    }
+    const latest = await this.rpc(() => this.port.accountNonce!());
+    if (latest > n) throw new Error(`nonce ${n} is used but the result is not visible yet`);
+    return n; // Still pending or dropped: replace only at the original nonce.
+  }
 
   /**
    * One tx step with a postcondition. Order: (1) postcondition true -> done; (2) a hash sent before -> its receipt;
@@ -718,17 +771,11 @@ export class BlindFightClient {
       if (r && r !== "reverted" && r !== "out-of-gas") return this.mined(o, r);
       if (r === null) {
         try {
-          return this.mined(o, await this.receipt(fn, prev, o.round, Math.min(this.t.receiptMs, 30_000)));
+          return this.mined(o, await this.receipt(fn, prev, o.round, Math.min(this.t.receiptMs, 12_000)));
         } catch {
           if (await isDone()) return this.synthetic(key);
           // R2-4: not mined in time. Check the nonce before any resend.
-          const n = this.saved.nonces?.[key] ?? (await this.rpc(async () => (await this.port.txNonce?.(prev)) ?? null));
-          if (n !== null && n !== undefined && this.port.accountNonce) {
-            const latest = await this.rpc(() => this.port.accountNonce!());
-            // The nonce is used: the tx (or its replacement) mined, the reads are behind. Retry later, never send a new one.
-            if (latest > n) throw new Error(`nonce ${n} is used but the result is not visible yet`);
-            replaceNonce = n; // still pending or dropped: replace it with the same nonce
-          }
+          replaceNonce = await this.replacementNonce(key, prev);
         }
       }
     }
@@ -743,10 +790,7 @@ export class BlindFightClient {
       throw e;
     }
     this.ev.emit("tx.progress", { operation: fn, hash, round: o.round, status: "submitted" });
-    this.saved.hashes[key] = hash;
-    const sentNonce = await this.port.txNonce?.(hash).catch(() => null);
-    if (sentNonce !== null && sentNonce !== undefined) (this.saved.nonces ??= {})[key] = sentNonce;
-    this.persist();
+    await this.rememberTx(key, hash, replaceNonce);
     if (o.prefix === "pick") this.ev.emit("pick.sent", { round: o.round!, hash });
     if (o.prefix === "report") this.ev.emit("report.sent", { round: o.round!, hash });
     if (o.prefix === "final") this.ev.emit("final.sent", { hash });
@@ -926,7 +970,7 @@ export class BlindFightClient {
       label: "finalize",
       kind: "tx",
       run: () => this.tx("finalize", "finalize", [this.id()], { done: (m) => num(m.phase) >= PHASE.Finalized, prefix: "final" }),
-      after: () => this.startOutcome(),
+      after: (rc) => this.startOutcome(rc),
     });
   }
 
@@ -944,9 +988,10 @@ export class BlindFightClient {
     });
   }
 
-  private startSecretDeals() {
+  private startSecretDeals(initial?: Promise<MatchViewLite | undefined>) {
     this.detachJob("secret deals", async () => {
-      const m = await this.view();
+      const m = (await initial) ?? await this.view();
+      initial = undefined; // Retry against a fresh view if a node returned unusable handles.
       const vals = await this.relay(() => this.port.userDecrypt([m.secretSeed]));
       const pools = secretPools(Number(val(vals, m.secretSeed)));
       this.ev.emit("deals.secretReady", {
@@ -959,10 +1004,11 @@ export class BlindFightClient {
     });
   }
 
-  private startPublicDeals(known?: MatchViewLite) {
+  private startPublicDeals(known?: MatchViewLite | Promise<MatchViewLite | undefined>) {
     this.detachJob("public deals", async () => {
       const id = this.id();
-      const m = known ?? (await this.view());
+      const m = (await known) ?? await this.view();
+      known = undefined; // Retry against a fresh view if a node returned unusable handles.
       const pd = await this.relay(() => this.port.publicDecrypt([m.publicSeed]));
       const seed = Number(val(pd.clearValues, m.publicSeed));
       const deals = publicDeals(seed);
@@ -1049,7 +1095,7 @@ export class BlindFightClient {
   }
 
   /** Outcome decrypt -> outcome.ready (pending verification) -> settle after the deals are published -> breakdown. */
-  private startOutcome() {
+  private startOutcome(finalized?: TxReceipt) {
     if (this.settleQueued) return;
     this.settleQueued = true;
     this.q.detach({
@@ -1057,16 +1103,39 @@ export class BlindFightClient {
       kind: "decrypt",
       run: async () => {
         if (!(await this.ownership)) return;
-        const m = await this.view();
-        const pd = await this.relay(() => this.port.publicDecrypt([m.outcomeHandle]));
-        const outcome = Number(val(pd.clearValues, m.outcomeHandle)) as 0 | 1 | 2;
-        return { outcome, proof: pd.proof, published: m.dealsPublished };
+        // The mined event gives us the handle before getMatch returns. Start the KMS call now,
+        // but never publish a result until the pinned view agrees. Retries read fresh state.
+        const id = this.id();
+        const rc = finalized;
+        finalized = undefined;
+        const event = rc?.events.find((e) => e.name === "MatchFinalized" && String(e.args.id) === String(id));
+        const h = event?.args.outcomeHandle;
+        const view = this.view(rc?.blockNumber);
+        const decrypt = async (handle: Hex) => {
+          const cached = this.pendingProof;
+          if (cached?.id === id && cached.handle === handle) return cached;
+          const pd = await this.relay(() => this.port.publicDecrypt([handle]));
+          const outcome = Number(val(pd.clearValues, handle));
+          if (outcome !== 0 && outcome !== 1 && outcome !== 2) throw new Error("invalid outcome");
+          return { id, handle, outcome: outcome as 0 | 1 | 2, proof: pd.proof };
+        };
+        const proof = typeof h === "string" && /^0x[0-9a-f]{64}$/i.test(h) && h !== ZERO32
+          ? decrypt(h as Hex)
+          : view.then((m) => decrypt(m.outcomeHandle));
+        const [m, result] = await Promise.all([view, proof]);
+        if (num(m.phase) !== PHASE.Finalized && num(m.phase) !== PHASE.Settled) throw new Error("finalization not visible yet");
+        if (m.outcomeHandle.toLowerCase() !== result.handle.toLowerCase()) throw new Error("outcome handle changed");
+        return { result, published: m.dealsPublished };
       },
       after: (result) => {
         if (!result) return;
-        const { outcome, proof, published } = result;
-        const signatures = parseInt(proof.slice(2, 4), 16);
-        this.ev.emit("outcome.ready", { outcome, winner: this.label(outcome), signatures, verified: false });
+        const { result: decoded, published } = result;
+        const { outcome, proof } = decoded;
+        if (decoded !== this.pendingProof) {
+          const signatures = parseInt(proof.slice(2, 4), 16);
+          this.ev.emit("outcome.ready", { outcome, winner: this.label(outcome), signatures, verified: false });
+        }
+        this.pendingProof = undefined;
         if (published) return this.queueSettlement(outcome, proof);
         // Publication has its own timeout. An RPC retry must not decrypt again or lose the proof.
         const until = Date.now() + this.t.settleWaitMs;
@@ -1083,6 +1152,7 @@ export class BlindFightClient {
           },
           after: (ready) => {
             if (ready) return this.queueSettlement(outcome, proof);
+            this.pendingProof = decoded;
             this.settleQueued = false;
             this.ev.emit("settle.pending", { reason: "public deals not published yet; call retrySettlement()" });
           },
@@ -1098,11 +1168,14 @@ export class BlindFightClient {
       run: () => this.tx("settle", "settle", [this.id(), outcome, proof], { done: (v) => num(v.phase) === PHASE.Settled }),
       after: (rc) => {
         // Queue callbacks are synchronous. Keep the receipt in a separate, retryable read-only job.
+        let block: number | undefined = rc.blockNumber;
         this.q.detach({
           label: "verify settlement",
           kind: "tx",
           run: async () => {
-            const v = await this.view(Math.max(rc.blockNumber, await this.readBlock()));
+            const pinned = block;
+            block = undefined; // Refresh the head on retry if this node was behind.
+            const v = await this.view(pinned);
             if (num(v.phase) !== PHASE.Settled) throw new Error("settle mined but phase is not Settled in reads yet");
             return num(v.outcome) as 0 | 1 | 2;
           },
@@ -1122,15 +1195,17 @@ export class BlindFightClient {
       label: "discloseBreakdown",
       kind: "tx",
       run: () => this.tx("breakdown", "discloseBreakdown", [this.id()], { done: (m) => m.breakdownDisclosed }),
-      after: () => this.startBreakdown(),
+      after: (rc) => this.startBreakdown(rc.blockNumber),
     });
   }
 
-  private startBreakdown() {
+  private startBreakdown(disclosedAt: number) {
     const me = this.seat;
+    let first = true;
     this.detachJob("breakdown", async () => {
-      const b = await this.rpc(() => this.port.latestBlock());
-      const a = await this.seatView(me, b);
+      const b = first ? disclosedAt : await this.readBlock();
+      first = false;
+      const [a, o] = await Promise.all([this.seatView(me, b), this.mode === "bot" ? this.seatView(1, b) : undefined]);
       const rowsH = (s: SeatViewLite) => [s.total, s.vulnPts, s.missionPts, s.bonus, s.paidHitsOn];
       const rows = (s: SeatViewLite, map: Record<string, bigint>): BreakdownRows => ({
         total: Number(val(map, s.total)),
@@ -1139,12 +1214,11 @@ export class BlindFightClient {
         bonus: Number(val(map, s.bonus)),
         paidHitsOn: Number(val(map, s.paidHitsOn)),
       });
-      if (this.mode !== "bot") {
+      if (!o) {
         const mine = await this.relay(() => this.port.userDecrypt(rowsH(a)));
         this.ev.emit("breakdown.ready", { mine: rows(a, mine), bot: null });
         return;
       }
-      const o = await this.seatView(1, b);
       const cards = [o.firstVulnCard, o.firstMissionCard, o.vulnCard, o.missionCard, o.intrigueCard];
       const [mine, pub] = await this.relay(() => Promise.all([this.port.userDecrypt([...rowsH(a), ...rowsH(o)]), this.port.publicDecrypt(cards)]));
       this.ev.emit("breakdown.ready", {

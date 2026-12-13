@@ -24,6 +24,8 @@ class FakeChain implements ChainPort {
   failSend = new Map<string, number>();
   failUserDecrypt = 0;
   failPublicDecrypt = 0;
+  finalizedLog?: { id: bigint; outcomeHandle: Hex };
+  outcomeDecrypts = 0;
   userDecryptCalls = 0;
   /** hint mask by round; undefined = zero handle (no hint). */
   hints = new Map<number, number>();
@@ -156,6 +158,9 @@ class FakeChain implements ChainPort {
     if (fn === "abort") st.phase = 5;
   }
   private rc(hash: Hex, fn: string): TxReceipt {
+    if (fn === "finalize" && this.finalizedLog) {
+      return { hash, blockNumber: this.block, events: [{ name: "MatchFinalized", args: this.finalizedLog }] };
+    }
     const events = fn === "createBotMatch" ? [{ name: "MatchCreated", args: { id: MATCH_ID, mode: 1, seatA: this.address, seatB: ZERO32 } }] : [];
     return { hash, blockNumber: this.block, events };
   }
@@ -281,6 +286,7 @@ class FakeChain implements ChainPort {
     return Object.fromEntries(handles.map((x) => [x, this.values.get(x)!]));
   }
   async publicDecrypt(handles: readonly Hex[]) {
+    if (handles[0] === this.h("outcome")) this.outcomeDecrypts++;
     if (this.failPublicDecrypt > 0) {
       this.failPublicDecrypt--;
       throw new Error("relayer down");
@@ -629,6 +635,67 @@ describe("BlindFightClient (fake ChainPort)", function () {
     expect(s.of("tx.progress").filter(e => e.operation === "createBotMatch").map(e => e.status)).to.deep.equal(["submitted", "unknown"]);
   });
 
+  it("pending setup waits for a late receipt without starting a second match", async () => {
+    const s = setup();
+    s.chain.hideReceipt.set("createBotMatch", 1);
+    s.chain.hideLookups = 4; // wait, peek, wait again, then the next peek sees it
+    s.client.createMatch();
+    await s.client.whenIdle();
+    expect(s.of("match.setupSent")).to.have.length(1);
+    expect(s.of("match.created")).to.have.length(1);
+    expect(s.of("match.created")[0].hash).to.equal(s.of("match.setupSent")[0].hash);
+  });
+
+  it("pending setup without a known nonce stays retryable without another send", async () => {
+    const s = setup();
+    s.chain.drop.set("createBotMatch", 1);
+    s.chain.txNonce = async () => null;
+    s.client.createMatch();
+    await s.client.whenIdle();
+    expect(s.chain.sent).to.have.length(1);
+    expect(s.of("match.created")).to.have.length(0);
+    expect(s.of("tx.failed")[0].jobId).to.be.a("string");
+  });
+
+  it("pending setup replaces a dropped transaction only at its saved nonce after reload", async () => {
+    const chain = new FakeChain();
+    const opts = { ...FAST, store: new MemoryStore(), storeKey: "pending-setup" };
+    const a = setup(chain, { ...opts, policies: { ...FAST.policies, tx: { maxAttempts: 1 } } });
+    chain.drop.set("createBotMatch", 1);
+    a.client.createMatch();
+    await a.client.whenIdle();
+    chain.nonceOf.clear();
+    const b = setup(chain, opts);
+    b.client.createMatch();
+    await b.client.whenIdle();
+    expect(chain.sendOpts[1]).to.deep.include({ nonce: 0 });
+    expect(b.of("match.created")).to.have.length(1);
+  });
+
+  it("pending setup can send again after a confirmed revert consumed its nonce", async () => {
+    const s = setup();
+    s.chain.outOfGas.set("createBotMatch", 1);
+    s.client.createMatch();
+    await s.client.whenIdle();
+    expect(s.of("match.setupSent")).to.have.length(2);
+    expect(s.chain.sendOpts[1]?.nonce).to.equal(undefined);
+    expect(s.of("match.created")).to.have.length(1);
+  });
+
+  it("pending setup can recover a lost broadcast hash from creation logs", async () => {
+    const s = setup();
+    const send = s.chain.send.bind(s.chain);
+    s.chain.send = async (fn, args, opts) => {
+      const hash = await send(fn, args, opts);
+      if (fn === "createBotMatch") throw new Error("RPC interrupted after broadcast");
+      return hash;
+    };
+    s.client.createMatch();
+    await s.client.whenIdle();
+    expect(s.chain.sent.filter(t => t.fn === "createBotMatch")).to.have.length(1);
+    expect(s.of("match.created")).to.have.length(1);
+  });
+
   it("never attributes a different hash or an RPC error message to a mined receipt", async () => {
     const s = setup();
     const wait = s.chain.waitReceipt.bind(s.chain);
@@ -805,6 +872,8 @@ describe("BlindFightClient (fake ChainPort)", function () {
     await s.waitFor("settled");
     await s.client.whenIdle();
     expect(s.of("settled")[0].verified).to.equal(true);
+    expect(s.chain.outcomeDecrypts).to.equal(1);
+    expect(s.of("outcome.ready")).to.have.length(1);
   });
 
   it("R2-3: another account published the deals first: no publish tx, settle proceeds", async () => {
@@ -907,6 +976,26 @@ describe("BlindFightClient (fake ChainPort)", function () {
     expect(after.some(e => e.status === "failed")).to.equal(false);
   });
 
+  it("pending report with an unknown nonce never sends a second transaction", async () => {
+    const s = setup();
+    await toRound3(s);
+    await s.client.whenIdle();
+    s.chain.drop.set("report", 1);
+    s.chain.txNonce = async () => null;
+    const waits: number[] = [];
+    const wait = s.chain.waitReceipt.bind(s.chain);
+    s.chain.waitReceipt = async (hash, timeoutMs?: number) => {
+      if (timeoutMs !== undefined) waits.push(timeoutMs);
+      return wait(hash);
+    };
+    s.client.submitPick(4, 0);
+    s.client.submitReport(4, 0, []);
+    await s.client.whenIdle();
+    expect(s.chain.st.reportsDone).to.equal(3);
+    expect(s.of("tx.failed")).to.have.length(1);
+    expect(waits.slice(-2)).to.deep.equal([12_000, 12_000]);
+  });
+
   it("R2-4: a mined tx that a lagging node does not show yet is not sent again", async () => {
     const s = setup();
     await toRound3(s);
@@ -919,6 +1008,66 @@ describe("BlindFightClient (fake ChainPort)", function () {
     expect(s.chain.sent.filter((x) => x.fn === "report")).to.have.length(4); // no duplicate report 4
     expect(s.chain.st.reportsDone).to.equal(4);
     expect(s.of("tx.failed")).to.have.length(0);
+  });
+
+  it("overlaps result decryption with the pinned finalization read and checks both before displaying it", async () => {
+    const s = setup();
+    const { chain } = s;
+    chain.finalizedLog = { id: MATCH_ID, outcomeHandle: chain.h("outcome") };
+    const read = chain.readAt.bind(chain);
+    let firstFinalized = true;
+    let decryptedDuringRead = false, publishedDuringRead = false;
+    let finalReadBlock = 0;
+    chain.readAt = async <T>(block: number, fn: string, args: readonly unknown[]) => {
+      if (fn === "getMatch" && firstFinalized && chain.st.phase === 3) {
+        firstFinalized = false;
+        finalReadBlock = block;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        decryptedDuringRead = chain.outcomeDecrypts === 1;
+        publishedDuringRead = s.of("outcome.ready").length > 0;
+      }
+      return read<T>(block, fn, args);
+    };
+    await playMatch(s);
+    await s.client.whenIdle();
+    expect(finalReadBlock).to.equal(s.of("final.mined")[0].block);
+    expect(decryptedDuringRead).to.equal(true);
+    expect(publishedDuringRead).to.equal(false);
+    expect(s.of("outcome.ready")[0]).to.deep.include({ outcome: 1, verified: false });
+    expect(s.of("settled")[0]).to.deep.include({ outcome: 1, verified: true });
+  });
+
+  it("ignores a mismatched finalized handle and uses the current match view on retry", async () => {
+    const s = setup();
+    s.chain.finalizedLog = { id: MATCH_ID, outcomeHandle: s.chain.h("different outcome", 2) };
+    await playMatch(s);
+    await s.client.whenIdle();
+    expect(s.of("outcome.ready").map((e) => e.outcome)).to.deep.equal([1]);
+    expect(s.of("settled")[0].outcome).to.equal(1);
+    expect(s.chain.sent.filter((e) => e.fn === "settle")).to.have.length(1);
+  });
+
+  it("reads both score sheets in parallel at the disclosure block", async () => {
+    const s = setup();
+    const read = s.chain.readAt.bind(s.chain);
+    const rows: number[] = [];
+    let paired = false;
+    s.chain.readAt = async <T>(block: number, fn: string, args: readonly unknown[]) => {
+      if (s.chain.st.breakdownDisclosed && fn === "getSeat") {
+        rows.push(block);
+        if (args[1] === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          paired = rows.length === 2;
+        }
+      }
+      return read<T>(block, fn, args);
+    };
+    await playMatch(s);
+    await s.client.whenIdle();
+    const confirmed = s.of("tx.progress").find((e) => e.operation === "discloseBreakdown" && e.status === "confirmed");
+    expect(paired).to.equal(true);
+    expect(rows).to.deep.equal([confirmed?.block, confirmed?.block]);
+    expect(s.of("breakdown.ready")).to.have.length(1);
   });
 
   it("R2-4: verified only from a read that shows Settled", async () => {

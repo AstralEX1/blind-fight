@@ -10,3 +10,4 @@ export VITE_BLINDFIGHT_ADDRESS
 export VITE_SPONSOR_URL=/gas
 export VITE_MP_URL=wss://play.31-77-204-20.sslip.io/v5/ws
 npm --prefix game run build
+node deploy/compress-client.cjs

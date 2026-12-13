@@ -1,0 +1,96 @@
+import type { FlowModel } from './model';
+import type { ChainEvent } from '../sim/sim-chain-ledger';
+
+export type PlayHighlight = (round: number | null) => boolean;
+
+/** Initial funding and encryption race. Show the current dependency, never a made-up ETA. */
+export function warmupStage(model: FlowModel): string {
+  if (model.setup.created) return 'Opening your private cards';
+  if (model.ledger.txs?.at(-1)?.status === 'unknown') return 'Rechecking your match on Sepolia';
+  if (model.setup.sent) return 'Confirming your match on Sepolia';
+  const saw = (stage: Extract<ChainEvent, { t: 'chain.startup' }>['stage']) =>
+    model.ledger.log.some(({ e }) => e.t === 'chain.startup' && e.stage === stage);
+  if (saw('funding') && !saw('funded')) return 'Covering your gas on Sepolia';
+  if (saw('encrypted')) return 'Sending your encrypted deal';
+  if (saw('encrypting')) return 'Encrypting your deck';
+  return 'Connecting to Sepolia';
+}
+
+export function verificationStage(model: FlowModel): string {
+  if (model.ledger.txs?.at(-1)?.status === 'unknown') return 'Rechecking the last transaction on Sepolia';
+  if (model.outcome !== null) return 'Score decrypted · Confirming on Sepolia';
+  if (model.ledger.log.some(({ e }) => e.t === 'final.mined')) return 'Opening the encrypted result';
+  const reports = new Set<number>();
+  for (const { e } of model.ledger.log) if (e.t === 'report.mined') reports.add(e.round);
+  if (reports.size === 6) return 'Scoring secret cards';
+  return 'Rounds confirmed on Sepolia · ' + reports.size + ' / 6';
+}
+
+/** Only the six public round winners are used here. Secret points can overturn that lead. */
+export class RoundRecap {
+  private readonly el = document.createElement('div');
+  private readonly toggle = document.createElement('button');
+  private current = 0;
+  private bar: HTMLElement | null = null;
+
+  constructor(private screen: HTMLElement, private play: PlayHighlight, model: FlowModel, auto: boolean) {
+    const match = model.match!;
+    const [you, bot] = match.wins;
+    this.el.className = 'bf-round-recap';
+    this.el.innerHTML = `
+      <div class="bf-replay-head">
+        <div class="bf-replay-round"><span>HIGHLIGHTS</span><b></b></div>
+        <div class="bf-round-count"><span>YOU</span><b>${you} – ${bot}</b><span>BOT</span><small>ROUNDS WON</small></div>
+      </div>
+      <nav aria-label="Watch round highlights">${match.roundWinners.map((seat, i) => {
+        const name = seat === 0 ? 'YOU' : 'BOT';
+        return `<button type="button" data-replay-round="${i + 1}" aria-label="Replay round ${i + 1}, won by ${name}" aria-pressed="false" class="${seat ? 'rival' : 'own'}">
+          <span>R${i + 1}</span><b>${name}</b><i></i></button>`;
+      }).join('')}</nav>`;
+    this.toggle.type = 'button';
+    this.toggle.className = 'btn alt';
+    this.toggle.dataset.toggleReplay = '';
+    this.toggle.textContent = 'HIGHLIGHTS';
+    this.toggle.onclick = () => this.current ? this.hide() : this.select(1);
+    screen.querySelector('.bf-sbtns')!.prepend(this.toggle);
+    screen.append(this.el);
+    this.el.querySelectorAll<HTMLButtonElement>('button').forEach((button, i) => {
+      button.onclick = () => this.select(i + 1);
+    });
+    if (auto) this.select(1);
+  }
+
+  private select(round: number): void {
+    if (!this.play(round)) { this.hide(); return; }
+    // Keep the receipt button and the scrollable panel in sync when jumping back to the reel.
+    this.screen.querySelector<HTMLElement>('#bf-chain')!.hidden = true;
+    this.screen.querySelector('#bf-receipt')!.setAttribute('aria-expanded', 'false');
+    this.current = round;
+    this.screen.classList.add('is-replaying');
+    this.screen.scrollTop = 0;
+    this.toggle.textContent = 'SCORECARD';
+    this.el.querySelector('.bf-replay-round b')!.textContent = 'ROUND ' + round;
+    this.el.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i + 1 === round)));
+    this.bar = this.el.querySelector('[aria-pressed=true] i');
+    this.progress(0, false);
+  }
+
+  progress(value: number, next: boolean): void {
+    if (this.bar) this.bar.style.transform = 'scaleX(' + value + ')';
+    if (next && this.current) this.select(this.current % 6 + 1);
+  }
+
+  hide(): void {
+    this.play(null);
+    this.screen.classList.remove('is-replaying');
+    this.toggle.textContent = 'HIGHLIGHTS';
+    this.current = 0;
+    this.bar = null;
+  }
+
+  dispose(): void {
+    this.hide();
+    this.el.remove();
+    this.toggle.remove();
+  }
+}

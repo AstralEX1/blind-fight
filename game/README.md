@@ -24,6 +24,8 @@ Run in `game/` with the existing dependencies and a local Playwright Chromium br
 
 ```sh
 npm run typecheck
+npm run test:latency
+npm run test:chain
 npm run test:builds
 npm run test:build-ui
 npm run test:build-match
@@ -40,11 +42,22 @@ The old curse-ban deployment is incompatible. Confirm the version on chain befor
 Only public values belong in the browser bundle. Serve over HTTPS with the isolation headers from `vite.config.ts`
 and serve `/encrypt.worker.js` as JavaScript. The default build without an address supports practice.
 
-A deliberate PLAY ON SEPOLIA click starts a bot match. A browser-local account submits the moves.
+PLAY ON SEPOLIA starts a warm-up against a bot while the deal is prepared. You can move, jump, attack and
+block. Warm-up knockouts have no effect on the match. The first draft opens as soon as the cards are ready.
+
+After round six, select a round in HIGHLIGHTS to replay its finish or choose SCORECARD to review public
+round wins. Portrait and reduced-motion layouts open the scorecard first. A replay uses an in-memory
+snapshot and recorded inputs. The simulation runs separately from the match and submits no reports.
+The verified result replaces the replay automatically.
+
+On the title screen the browser can fetch static files from this site. Only a deliberate click starts a session. A browser-local account submits the moves.
 The client checks compatibility before requesting gas. Retry can recheck a failed connection, tab lock or funding
 request. PLAY PRACTICE INSTEAD opens a local match. The browser reports combat, and the contract handles deals,
 sealed picks and encrypted scoring. The verified verdict can arrive before the optional score details.
-The SDK in `src/chain/sdk/` mirrors `contracts/client/` for D5.
+The SDK in `src/chain/sdk/` mirrors `contracts/client/` for D5. The browser polls the exact transaction
+hash every second. After 36 seconds without a receipt the queue reconciles contract state and rechecks
+the hash for up to 12 seconds. A replacement for a pending transaction requires its original nonce.
+These intervals govern recovery. They do not predict when Sepolia will confirm a transaction.
 
 Open RECEIPT after the final fight for the public read-only match link. It can be opened in another browser
 without a wallet. When supplied, the settlement hash is checked against the event and match state at its block.

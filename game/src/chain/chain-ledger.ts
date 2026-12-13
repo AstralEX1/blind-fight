@@ -7,8 +7,13 @@ import type { Pools } from '../sim/pools';
 import { POOL_VERSION } from '../sim/pools';
 import type { ChainEvent, ChainJob, FlowLedger, JobStage, SecretKind } from '../sim/sim-chain-ledger';
 import type { ChainConfig } from './config';
+import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
 import { NonRetryable } from './sdk/queue';
 import type { BlindFightClient, CardRef, ChainPort, EventMap, EventName, JobInfo } from './sdk/sdk';
+
+// Reconcile a missing receipt before an entire round can queue behind it.
+// This only starts recovery. The SDK still checks state and nonce before replacing a transaction.
+export const browserTimeouts = { receiptMs: 36_000 } as const;
 
 const nowS = (): number => performance.now() / 1000;
 const KIND_OF: Record<number, SecretKind> = { 1: 'vulnerability', 2: 'mission', 4: 'vulnerability', 5: 'mission', 6: 'intrigue' };
@@ -16,9 +21,9 @@ const KIND_OF: Record<number, SecretKind> = { 1: 'vulnerability', 2: 'mission', 
 let portP: Promise<{ port: ChainPort; sdk: typeof import('./sdk/sdk'); store: import('./sdk/burner').KeyStore }> | null = null;
 function sessionPort(cfg: ChainConfig) {
   portP ??= (async () => {
-    const [chain, sdk, burner, abiMod] = await Promise.all([import('./sdk/chain'), import('./sdk/sdk'), import('./sdk/burner'), import('./BlindFight.abi.json')]);
+    const [chain, sdk, burner, abiMod] = await loadChainModules();
     const store = burner.browserStore();
-    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, offloadWorker: '/encrypt.worker.js' });
+    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, offloadWorker: ENCRYPT_WORKER });
     return { port, sdk, store };
   })().catch((error) => {
     // A failed import/initialization must not poison all subsequent attempts.
@@ -108,6 +113,7 @@ export class ChainLedger implements FlowLedger {
 
   constructor(private cfg: ChainConfig, private opts: ChainLedgerOptions = {}) {
     this.contract = cfg.address;
+    if (!opts.client) hintChainAssets();
   }
 
   /** Only a deliberate Play or Rematch starts a session, requests gas or sends a transaction. */
@@ -138,6 +144,7 @@ export class ChainLedger implements FlowLedger {
     this.client = client;
     this.burner = client.address;
     this.offAny = client.onAny((name, p) => this.onSdk(name, p));
+    this.emit({ t: 'chain.startup', stage: 'encrypting' });
     client.prewarm();
     client.createMatch();
     return client;
@@ -149,7 +156,7 @@ export class ChainLedger implements FlowLedger {
     await port.assertCompatible();
     // A fresh persisted slot per match: the game cannot rebuild a half-played match after a reload, so it never resumes one.
     const storeKey = `${this.cfg.address}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    return new sdk.BlindFightClient(port, { store, storeKey, funder: sponsorFunder(this.cfg.sponsorUrl, this.cfg.invite), fundingWaitMs: 180_000 });
+    return new sdk.BlindFightClient(port, { store, storeKey, timeouts: browserTimeouts, funder: sponsorFunder(this.cfg.sponsorUrl, this.cfg.invite), fundingWaitMs: 180_000 });
   }
 
   // ---------- FlowLedger plumbing ----------
@@ -233,11 +240,18 @@ export class ChainLedger implements FlowLedger {
     const p = payload as never as Record<string, unknown>;
     switch (name) {
       case 'tx.progress': this.tx(payload as EventMap['tx.progress']); break;
+      case 'pads.encrypted': this.emit({ t: 'chain.startup', stage: 'encrypted' }); break;
+      case 'funding.requested': this.emit({ t: 'chain.startup', stage: 'funding' }); break;
+      case 'session.ready': {
+        if ((payload as EventMap['session.ready']).funded) this.emit({ t: 'chain.startup', stage: 'funded' });
+        break;
+      }
       case 'match.setupSent': this.emit({ t: 'match.setupSent' }); break;
       case 'match.created': {
         this.matchId = String(p.matchId);
 
         this.emit({ t: 'match.created' });
+        this.emit({ t: 'chain.startup', stage: 'decrypting' });
         this.emit({ t: 'chain.match', id: this.matchId, contract: this.contract, burner: this.burner ?? '' });
         break;
       }

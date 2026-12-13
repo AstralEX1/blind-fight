@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { LIVE_BATTLE_TIMEOUT_S } from '../match-config';
+import { Highlights, type Highlight } from '../sim/highlights';
 import { makeBattleWorld } from '../sim/fight-runner';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
@@ -56,7 +57,7 @@ export const PALETTE = {
   ],
 };
 
-type Phase = 'intro' | 'fight' | 'dying' | 'pick' | 'over' | 'draft' | 'between';
+type Phase = 'warmup' | 'intro' | 'fight' | 'dying' | 'pick' | 'over' | 'draft' | 'between';
 
 /** Flat colours per world theme (used only with ?skin=flat). */
 const FLAT_THEME: Record<ThemeId, { bg: number; ground: number; accent: number }> = {
@@ -127,6 +128,10 @@ export class Arena extends Phaser.Scene {
   private light!: Lighting;
   private stats: [Stats, Stats] = [baseStats(), baseStats()];
   private flow!: Flow;
+  private readonly highlights = new Highlights();
+  private replay: Highlight | null = null;
+  private warmupN = 0;
+  private respawnAt = 0;
   private bot0: Bot | null = null;
   private holdBanners = false;
   private aimAssist = false;
@@ -228,7 +233,7 @@ export class Arena extends Phaser.Scene {
       this.light.pulse(s);
     };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
-    this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY }, location.search);
+    this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY, replay: round => this.showReplay(round) }, location.search);
     initLibrary(() => ({offline:this.flow.model.offline, kind:this.flow.model.ledger.kind}),
       key => this.audio.play(key, {volume:.25}));
     this.practicePause = new PracticePause(this.flow, () => this.stopInput(),
@@ -325,6 +330,8 @@ export class Arena extends Phaser.Scene {
     this.aimAssist = this.ui.aimAssistEnabled() && !AUTOPLAY;
     this.applyLooks(true); // a new random bot look every match
     this.ui.setTeams(this.me, false, PALETTE.p);
+    this.highlights.clear();
+    this.replay = null;
     this.flow.newMatch();
     this.stats = [baseStats(), baseStats()];
     this.battle = [0, 0];
@@ -338,7 +345,106 @@ export class Arena extends Phaser.Scene {
     this.worldN = 0;
     this.enterWorld(nextWorld(null, this.visited, rng(subSeed(this.matchSeed, 1, 0)), PLAY_WORLDS));
     this.ui.setScore(this.rounds, this.battle, RULES);
-    void this.runDraft();
+    if (this.flow.model.ledger.kind === 'chain') void this.warmup();
+    else void this.runDraft();
+  }
+
+  /** A local, unscored world on an independent seed. Never call battle() or advance the match RNG here. */
+  private async warmup(): Promise<void> {
+    const model = this.flow.model;
+    this.warmupN = 0;
+    this.flow.view.warmup();
+    this.map = this.cur.maps[0];
+    this.drawBg();
+    this.restartWarmup();
+    try {
+      await model.matchReady;
+    } catch {
+      // The chain error overlay owns retries. Do not fall through into an uninitialised draft.
+      return;
+    }
+    if (this.flow.model !== model || !this.sys.isActive()) return;
+    this.stopInput();
+    this.acc = 0;
+    this.rotate.hidden = true;
+    this.flow.view.showHud(true);
+    this.audio.play('card_shuffle', { volume: 0.35 });
+    await this.runDraft();
+  }
+
+  private restartWarmup(): void {
+    const seed = subSeed(this.matchSeed, 91, ++this.warmupN);
+    this.world = makeBattleWorld(this.map, [baseStats(), baseStats()], seed, 1);
+    this.bot = new Bot(1, seed, BOT_PRESETS.easy);
+    this.bot0 = null;
+    this.respawnAt = 0;
+    this.phase = 'warmup';
+    this.ui.clearEnd(0);
+    this.resetArenaView(false);
+  }
+
+  private resetArenaView(animateEntry: boolean): void {
+    this.acc = 0;
+    this.phaseT = 0;
+    this.fx.clear();
+    this.pendingEnd = null;
+    for (const i of [0, 1]) {
+      const p = this.world.players[i];
+      this.views[i].reset(p.x, p.y);
+      if (this.replay && !p.alive) this.views[i].die(0, 0);
+    }
+    this.drawMap();
+    this.camRig.startBattle(animateEntry);
+  }
+
+  /** Replays never feed controls, deaths, sound, haptics or reports back to the completed match. */
+  private showReplay(round: number | null): boolean {
+    this.replay = round === null ? null : this.highlights.open(round);
+    if (!this.replay) return false;
+    this.stopInput();
+    this.world = this.replay.world;
+    this.map = this.replay.map;
+    this.cur = worldOfMap(this.map.name) ?? this.cur;
+    this.drawBg();
+    this.resetArenaView(false);
+    return true;
+  }
+
+  private advanceReplay(dt: number): void {
+    const replay = this.replay!;
+    this.acc += dt * (replay.progress > .64 ? .58 : 1);
+    while (this.acc >= DT && !replay.done) {
+      this.acc -= DT;
+      const [a, b] = replay.world.players;
+      const alive = [a.alive, b.alive];
+      const events = replay.advance();
+      for (const e of events) {
+        if (e.t === 'death') {
+          const p = this.world.players[e.p];
+          this.views[e.p].die(e.vx * .9, e.vy * .9);
+          this.fx.death(p.x, p.y, e.vx, e.vy, PALETTE.p[e.p].main);
+        } else if (e.t === 'jump') this.views[e.p].onJump();
+        else if (e.t === 'hit' || e.t === 'punchHit') {
+          this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
+          if (e.t === 'hit') this.fx.hit(e, PALETTE.p[e.p].main);
+          else this.fx.punchHit(e, PALETTE.p[e.p].main);
+        } else if (e.t === 'block') this.fx.block(e.p, e.x, e.y);
+        else if (e.t === 'punch') this.views[e.p].onPunch(e.dir);
+        else if (e.t === 'shot') this.views[e.p].onShot(e.recoil, e.a, e.weapon);
+        else if (e.t === 'gate' && (e.who === 0 || e.who === 1)) this.views[e.who].reset(e.x2, e.y2);
+        else if (e.t === 'ability' && e.kind === 'teleport') {
+          const p = this.world.players[e.p];
+          this.views[e.p].reset(p.x, p.y);
+        }
+      }
+      // Timeout is resolved between simulation steps, without a normal death event.
+      for (const i of [0, 1]) {
+        if (alive[i] && !replay.world.players[i].alive && !events.some(e => e.t === 'death' && e.p === i)) {
+          this.views[i].die(0, 0);
+        }
+      }
+    }
+    this.flow.view.replayProgress(replay.progress, replay.done && this.acc >= .55);
   }
 
   /** The draft of the current round (FLOW.md), then the next fight. The draft never blocks on the chain after the first deal. */
@@ -379,10 +485,9 @@ export class Arena extends Phaser.Scene {
     const auto = kits ? practiceBotSeed(this.matchSeed,this.battleN,0) : 2000 + this.battleN;
     this.bot = new Bot(1, rival, BOT_PRESETS[this.ui.difficulty()]);
     this.bot0 = AUTOPLAY ? new Bot(0, auto, BOT_PRESETS.normal) : null;
-    this.fx.clear();
-    this.pendingEnd = null;
-    this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
-    this.views[1].reset(this.world.players[1].x, this.world.players[1].y);
+    if (this.flow.model.ledger.kind === 'chain') {
+      this.highlights.begin(this.map, this.stats, subSeed(this.matchSeed, 3, this.battleN), this.battleN, this.world);
+    }
     if (import.meta.env.DEV || import.meta.env.MODE === 'weapon-preview') {
       const preview = new URLSearchParams(location.search).get('weapon');
       if (preview && Object.hasOwn(WEAPONS, preview)) for (const p of this.world.players) {
@@ -390,10 +495,8 @@ export class Arena extends Phaser.Scene {
         p.ammo = magazine(p.weapon, p.stats);
       }
     }
-    this.drawMap();
     this.phase = 'intro';
-    this.phaseT = 0;
-    this.camRig.startBattle(); // new map scrolls in vertically (ROUNDS, measured)
+    this.resetArenaView(true);
     this.ui.cut(); // hard cut: dim + circles + word vanish, the new map fades in from dark in ~130 ms
     // A new world gets a banner (name + its one new mechanic) and a longer intro so the line can be read.
     this.introLen = this.newWorld ? 1.6 : 0.55; // not in sources: chosen
@@ -409,6 +512,7 @@ export class Arena extends Phaser.Scene {
     const points: [number, number] = draw ? [0, 0] : !w.players[0].alive && !w.players[1].alive ? [1, 1] : winner === 0 ? [1, 0] : [0, 1];
     this.audio.play('round_win', { volume: 0.4, jitter: 0 });
     this.phase = 'between';
+    const round = this.flow.round;
     void this.flow.battle({ records: [...w.kills], points }).then(async (roundWinner) => {
       this.battle[0] += points[0];
       this.battle[1] += points[1];
@@ -417,6 +521,7 @@ export class Arena extends Phaser.Scene {
         this.startBattle();
         return;
       }
+      this.highlights.finish(round, roundWinner);
       this.rounds = this.flow.wins;
       this.battle = [0, 0];
       this.ui.setScore(this.rounds, this.battle, RULES);
@@ -780,8 +885,10 @@ export class Arena extends Phaser.Scene {
 
   update(_t: number, deltaMs: number): void {
     const realDt = Math.min(0.05, deltaMs / 1000);
-    const inBattle = this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
-    const rotate = inBattle && PORTRAIT_FIGHT.matches;
+    const warming = this.phase === 'warmup';
+    const inBattle = warming || this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
+    // The portrait warm-up remains playable. Never obscure the retry and practice actions.
+    const rotate = inBattle && !warming && !this.flow.model.chainFail && PORTRAIT_FIGHT.matches;
     this.rotate.hidden = !rotate;
     const canPause = this.phase === 'fight' && !this.net && !AUTOPLAY && !this.bot0 &&
       !this.flow.model.pvp && this.flow.model.ledger.kind === 'simulated';
@@ -807,9 +914,10 @@ export class Arena extends Phaser.Scene {
     }
 
     // A disconnected peer freezes prediction. Do not replay clicks made while waiting for them.
-    this.input2.setMode(!inBattle || this.peerAwayUntil ? 'off' : this.phase === 'fight' ? 'fight' : 'ready');
+    const playable = warming || this.phase === 'fight';
+    this.input2.setMode(!inBattle || this.peerAwayUntil ? 'off' : playable ? 'fight' : 'ready');
     const p0 = this.world.players[this.me];
-    let inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y, p0.aim) : IDLE_INPUT;
+    let inp = playable || this.phase === 'dying' ? this.input2.read(p0.x, p0.y, p0.aim) : IDLE_INPUT;
     // DEV ?autoplay=1 (PvP tests): the local fighter is driven by the sim bot reading the predicted world.
     if (AUTOPLAY && this.net && this.phase === 'fight') {
       if (!this.autoBot || this.autoSeat !== this.me) { this.autoBot = new Bot(this.me, 7 + this.me, BOT_PRESETS.hard); this.autoSeat = this.me; }
@@ -840,21 +948,29 @@ export class Arena extends Phaser.Scene {
       if (r.events.length) this.handleEvents(r.events);
       if (this.netLater.length && !(this.phase === 'dying' && this.phaseT < DYING_S)) this.netLater.shift()!();
       this.netHud();
+    } else if (this.replay) {
+      this.advanceReplay(realDt);
     } else if (this.camRig.hitStop > 0) {
       // sim frozen (hit-stop)
-    } else if ((this.phase === 'fight' || this.phase === 'dying') && !DEV_FIGHT_RESULT) {
+    } else if ((playable || this.phase === 'dying') && !DEV_FIGHT_RESULT) {
       this.acc += realDt * this.camRig.timeScale * SPEED;
       while (this.acc >= DT) {
         this.acc -= DT;
         const i0 = this.bot0 ? this.bot0.think(this.world, DT) : inp;
         const i1 = this.bot.think(this.world, DT);
-        const events = step(this.world, [i0, i1], {
-          aimAssistPlayer: canApplyTrackpadAssist(this.aimAssist, this.input2.isTouchAimActive) ? 0 : undefined,
-        });
+        const aimAssistPlayer = canApplyTrackpadAssist(this.aimAssist, this.input2.isTouchAimActive) ? 0 : undefined;
+        const pair: [PlayerInput, PlayerInput] = [i0, i1];
+        if (!warming) this.highlights.beforeStep(this.world, pair, aimAssistPlayer);
+        const events = step(this.world, pair, { aimAssistPlayer });
         this.input2.consume();
         if (this.acc >= DT && !this.bot0) inp = this.input2.read(p0.x, p0.y, p0.aim);
         this.handleEvents(events);
       }
+    }
+
+    if (warming && this.world.players.some(p => !p.alive)) {
+      if (!this.respawnAt) this.respawnAt = this.phaseT + .75;
+      if (this.phaseT >= this.respawnAt) this.restartWarmup();
     }
 
     // Keep the input gate, warmup, network and match clocks alive under opaque DOM screens.

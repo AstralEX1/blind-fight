@@ -1,10 +1,19 @@
-    root /var/www/blind-fight-v5;
+    root /var/www/blind-fight-speed;
+    gzip_static on;
+    gzip_vary on;
+    location = /encrypt.worker.js {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=120, must-revalidate";
+        add_header Cross-Origin-Opener-Policy same-origin always;
+        add_header Cross-Origin-Embedder-Policy credentialless always;
+    }
     add_header Cross-Origin-Opener-Policy same-origin always;
     add_header Cross-Origin-Embedder-Policy credentialless always;
     add_header Cache-Control no-cache always;
     location = / {
         try_files /index.html =404;
     }
+    location = /latency-check { return 302 /$is_args$args; }
     location = /index.html { return 302 /$is_args$args; }
     location = /practice/ { return 302 /?practice=1&lat=0; }
     location = /standard/ { return 302 /$is_args$args; }
@@ -50,6 +59,18 @@
         add_header Cross-Origin-Embedder-Policy credentialless always;
     }
     location @prior_client {
+        root /var/www/blind-fight-static-26c8b03d;
+        try_files $uri @trial_assets;
+    }
+    location @trial_assets {
+        root /var/www/blind-fight-static-2b9dd1bf;
+        try_files $uri @d5_baseline;
+    }
+    location @d5_baseline {
+        root /var/www/blind-fight-v5;
+        try_files $uri @prior_rooms_client;
+    }
+    location @prior_rooms_client {
         root /var/www/rounds-d13;
         try_files $uri @earlier_assets;
     }

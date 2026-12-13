@@ -40,6 +40,8 @@ export type ChainEvent =
   // ---- chain ledger only (the simulated ledger never emits these) ----
   /** The hint handle read as zero although this seat made credited kills: no hint is shown, never a negative one. */
   | { t: 'hint.unavailable'; round: number }
+  /** Funding and pad encryption run concurrently, so their completion order can vary. */
+  | { t: 'chain.startup'; stage: 'encrypting' | 'funding' | 'funded' | 'encrypted' | 'decrypting' }
   /** The match exists on chain. */
   | { t: 'chain.match'; id: string; contract: string; burner: string }
   /** A transaction of this match (receipt links). */

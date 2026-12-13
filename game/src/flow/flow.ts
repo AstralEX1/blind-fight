@@ -85,7 +85,7 @@ export class Flow {
   /** The draft of the current round, from header to the end of the countdown. */
   async draft(worldName: string): Promise<void> {
     const model = this.model;
-    if (model.match === null || model.match.round === 1) await this.view.shuffle();
+    if (model.ledger.kind === 'simulated' && (model.match === null || model.match.round === 1)) await this.view.shuffle();
     let m = model.match;
     const round = m?.round ?? 1;
     const category: CardCategory = m?.category ?? 'vulnerability';
