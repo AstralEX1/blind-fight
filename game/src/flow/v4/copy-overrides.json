@@ -1,99 +1,143 @@
 {
  "vul_clipped_wings": {
   "name": "Clipped Wings",
-  "rule": "Dying in the air pays your foe."
+  "rule": "You get KO’d in midair."
  },
  "vul_glass_jaw": {
   "name": "Glass Jaw",
-  "rule": "Dying point-blank pays your foe."
+  "rule": "You get KO’d at close range."
  },
  "vul_vertigo": {
   "name": "Vertigo",
-  "rule": "Dying in the air or to the arena pays your foe."
+  "rule": "You get KO’d in midair or by a hazard."
  },
  "vul_brittle": {
-  "name": "Bulletproof",
-  "rule": "Dying to a fist, blast or the arena pays your foe."
+  "name": "Brittle",
+  "rule": "You get KO’d by melee, a blast or a hazard."
  },
  "vul_blindside": {
   "name": "Blindside",
-  "rule": "Dying from range, by ricochet or to the arena pays your foe."
+  "rule": "A long shot, ricochet or hazard KOs you."
  },
  "vul_outclassed": {
   "name": "Outclassed",
-  "rule": "Dying to a foe who took at most one hit pays them."
+  "rule": "They KO you when they’re missing ≤35 HP."
  },
  "vul_parried": {
   "name": "Parried",
-  "rule": "Dying within 3 s after your foe blocks pays them."
+  "rule": "They KO you within 3s of their block."
  },
  "vul_dive_bombed": {
   "name": "Dive-Bombed",
-  "rule": "Dying to a foe in mid-air pays them."
+  "rule": "They KO you while they’re airborne."
  },
  "mis_skeet": {
   "name": "Skeet",
-  "rule": "Kill a foe who is in the air."
+  "rule": "KO a rival who’s in the air."
  },
  "mis_dive_bomb": {
   "name": "Dive Bomb",
-  "rule": "Kill in mid-air or with an explosion."
+  "rule": "KO a rival while you’re in the air."
  },
  "mis_brawler": {
   "name": "Brawler",
-  "rule": "Kill with melee or point-blank."
+  "rule": "Score a melee KO or a close-range KO."
  },
  "mis_ring_out": {
-  "name": "No Bullets",
-  "rule": "Kill with melee, a blast or the arena."
+  "name": "Rough Play",
+  "rule": "Score a KO with melee, a blast or a hazard."
  },
  "mis_trick_shot": {
   "name": "Trick Shot",
-  "rule": "Kill from range, in mid-air or by ricochet."
+  "rule": "KO from midair, by long shot or by ricochet."
  },
  "mis_riposte": {
   "name": "Riposte",
-  "rule": "Kill within 3 s after you block or by ricochet."
+  "rule": "Score a ricochet KO or a KO within 3s of your block."
  },
  "mis_flawless": {
-  "name": "Untouched",
-  "rule": "Kill from range or after taking at most one hit."
+  "name": "Clean Shot",
+  "rule": "KO with a long shot or while missing ≤35 HP."
  },
  "mis_daredevil": {
   "name": "Daredevil",
-  "rule": "Kill in mid-air or knock your foe into the arena."
+  "rule": "Score a KO while airborne or with a hazard."
  },
  "upg_double_jump": {
   "name": "Double Jump",
-  "rule": "Jump once more while in the air."
+  "rule": "Jump once more in midair."
  },
  "upg_ricochet": {
   "name": "Ricochet",
-  "rule": "Your bullets bounce off walls twice."
+  "rule": "Bullets bounce off walls twice."
+ },
+ "upg_leech": {
+  "name": "Leech",
+  "rule": "Heal for 33% of the damage you deal."
+ },
+ "upg_shockwave": {
+  "name": "Shockwave",
+  "rule": "Block to push nearby rivals away."
  },
  "upg_blink": {
   "name": "Blink",
-  "rule": "Blocking moves you 6 tiles forward."
+  "rule": "Block to blink up to 6 tiles forward."
  },
  "upg_quick_shield": {
   "name": "Quick Shield",
-  "rule": "Your block recharges twice as fast."
+  "rule": "Block twice as often. Immune 0.3s, half speed 0.75s."
  },
  "upg_overcharge": {
-  "name": "Overcharge",
-  "rule": "Blocking reloads your gun."
+  "name": "Echo Reload",
+  "rule": "Block to refill ammo and create a 1-hit decoy for 1.5s."
  },
  "upg_mirror": {
   "name": "Mirror",
-  "rule": "Blocked bullets fly back with double damage."
+  "rule": "Reflected shots deal double damage when you block."
+ },
+ "upg_railgun": {
+  "name": "Railgun",
+  "rule": "Shots fly straight and 80% faster. Deal 10% less damage."
+ },
+ "upg_buckshot": {
+  "name": "Buckshot",
+  "rule": "Fire 2 extra shots in a fan. Deal 35% less damage."
+ },
+ "upg_boom": {
+  "name": "Boom",
+  "rule": "Bullets and pellets explode on impact."
  },
  "upg_homing": {
   "name": "Homing",
-  "rule": "Bullets curve toward your foe."
+  "rule": "Shots curve toward your rival."
  },
  "upg_phoenix": {
   "name": "Phoenix",
-  "rule": "Revive once per fight at 30% HP; max HP is 35% lower."
+  "rule": "Revive once per fight at 30% HP. Lose 35% max HP."
+ },
+ "upg_huge": {
+  "name": "Huge",
+  "rule": "Gain 20% max HP. Grow 30% bigger and move 10% slower."
+ },
+ "upg_haymaker": {
+  "name": "Haymaker",
+  "rule": "Your melee hits deal 50% more damage."
+ },
+ "upg_knockout": {
+  "name": "Knockout",
+  "rule": "Your hits knock rivals back 2.5× as hard."
+ },
+ "upg_big_shot": {
+  "name": "Big Shot",
+  "rule": "Shots are 2.5× larger, 30% stronger and 25% slower."
+ },
+ "upg_freeze": {
+  "name": "Freeze",
+  "rule": "Your hits halve your rival’s speed for 1.5s."
+ },
+ "upg_burn": {
+  "name": "Burn",
+  "rule": "Your hits burn for 10 damage per second for 3s."
  },
  "upg_sprinter": {
   "name": "Sprinter",
@@ -101,7 +145,7 @@
  },
  "upg_big_mag": {
   "name": "Big Mag",
-  "rule": "Each magazine holds 2 more bullets."
+  "rule": "Each magazine holds 2 extra shots."
  },
  "upg_quick_reload": {
   "name": "Quick Reload",
@@ -111,52 +155,80 @@
   "name": "Drill",
   "rule": "Bullets pass through walls."
  },
+ "upg_grow": {
+  "name": "Grow",
+  "rule": "Shots grow in flight, up to 2.5× their size."
+ },
  "cur_glass_bones": {
   "name": "Glass Bones",
-  "rule": "Your max HP is 20% lower."
+  "rule": "Max HP drops by 20%."
+ },
+ "cur_lead_boots": {
+  "name": "Lead Boots",
+  "rule": "Jump height drops by 25%."
  },
  "cur_slow_hands": {
   "name": "Slow Hands",
-  "rule": "Reload takes twice as long."
+  "rule": "Reloads take twice as long."
+ },
+ "cur_kickback": {
+  "name": "Kickback",
+  "rule": "Shots kick back 3× as hard."
  },
  "cur_small_mag": {
   "name": "Small Mag",
-  "rule": "Each magazine holds half as many bullets."
+  "rule": "Magazines hold half as many shots, with a minimum of 1."
+ },
+ "cur_rusty_shield": {
+  "name": "Rusty Shield",
+  "rule": "Block takes twice as long to recharge."
  },
  "cur_sluggish": {
   "name": "Sluggish",
-  "rule": "Move 30% slower."
+  "rule": "Movement speed drops by 30%."
  },
  "cur_featherweight": {
   "name": "Featherweight",
-  "rule": "Hits knock you twice as far."
+  "rule": "Hits cause twice as much knockback."
  },
  "int_comeback": {
   "name": "Comeback",
-  "rule": "Gain +4 if you won fewer rounds than your foe."
+  "rule": "Win fewer rounds than your rival."
  },
  "int_insurance": {
   "name": "Insurance",
-  "rule": "The first hit on your Vulnerability pays no points."
+  "rule": "They score nothing on your first weakness hit."
+ },
+ "int_all_in": {
+  "name": "All In",
+  "rule": "Match your mission in round 6 or they get +2."
+ },
+ "int_sabotage": {
+  "name": "Sabotage",
+  "rule": "Only one of their mission KOs can score this match."
  },
  "int_final_blow": {
   "name": "Final Blow",
-  "rule": "Gain +3 if you make the match’s last kill."
+  "rule": "Score the last KO of the match."
  },
  "int_bounty": {
   "name": "Bounty",
-  "rule": "Gain +1 more per hit on your foe’s Vulnerability."
+  "rule": "Gain 1 extra point for each exposed weakness KO."
  },
  "int_clean_sheet": {
   "name": "Clean Sheet",
-  "rule": "Gain +5 if your Vulnerability is hit at most once."
+  "rule": "Finish with at most 1 weakness hit."
+ },
+ "int_jackpot": {
+  "name": "Jackpot",
+  "rule": "Win a coin flip. Your odds are 50%."
  },
  "int_safety_net": {
   "name": "Safety Net",
-  "rule": "Gain +3 if your Mission never paid."
+  "rule": "Finish the match with zero mission points."
  },
  "int_copycat": {
   "name": "Copycat",
-  "rule": "Gain +2 per kill that fits your foe’s Mission."
+  "rule": "Score KOs that match your rival’s mission."
  }
 }

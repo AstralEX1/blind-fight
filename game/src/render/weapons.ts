@@ -1,7 +1,9 @@
 import type Phaser from 'phaser';
-import { WEAPONS, type WeaponId } from '../sim/constants';
+import { TILE, WEAPONS, type WeaponId } from '../sim/constants';
 import { solidAt, type MapData } from '../sim/map';
+import { returning, toyFlight } from '../sim/toys';
 import type { Bullet, Player } from '../sim/world';
+import type { FighterView } from './fighter';
 
 type Graphics = Phaser.GameObjects.Graphics;
 // Art dimensions and tints: not in sources: chosen.
@@ -14,7 +16,25 @@ export const WEAPON_ART: Record<WeaponId, { color: number; tip: number; center: 
   rocket:  { color: 0xffa75d, tip: 33, center: 8 },
   grenade: { color: 0xb9eb68, tip: 7, center: 1 },
   sword:   { color: 0xbfc4ff, tip: 44, center: 18 },
+  arcLance:{ color: 0x75f3e8, tip: 68, center: 25 },
+  mitt:    { color: 0xff526f, tip: 29, center: 11 },
+  jelly:   { color: 0xd88aff, tip: 17, center: 3 },
+  loop:    { color: 0x9bff56, tip: 24, center: 10 },
+  puff:    { color: 0x52e7ff, tip: 25, center: 8 },
+  hopstar: { color: 0xffdc3f, tip: 24, center: 8 },
 };
+
+// The shared rig calls drawWeapon with a grip transform, not a player. Scope the action
+// pose to that one draw: never apply it to a pickup or to the projectile itself.
+const activeGrip = new WeakMap<Graphics, FighterView>();
+export function drawEquipped(g: Graphics, view: FighterView, p: Player, time: number, leader: boolean, shots: readonly Bullet[]): void {
+  const active = (p.weapon === 'mitt' && view.punchAge < 0.22) ||
+    (p.weapon === 'loop' && shots.some(b => b.kind === 'loop'));
+  if (!active) return view.draw(g, p, time, leader);
+  activeGrip.set(g, view);
+  try { view.draw(g, p, time, leader); }
+  finally { activeGrip.delete(g); }
+}
 
 /** Same vector silhouettes on a grip, a pickup, and a discarded spinning weapon. */
 export function drawWeapon(g: Graphics, kind: WeaponId, x: number, y: number, a: number, scale = 1, flip = 1, white = false): void {
@@ -38,6 +58,55 @@ export function drawWeapon(g: Graphics, kind: WeaponId, x: number, y: number, a:
     const q = point(u, v); g.fillStyle(color, 1); g.fillCircle(q.x, q.y, r * scale);
   };
   switch (kind) {
+    case 'mitt': {
+      // Pleated cuff, padded knuckles and a separate thumb.
+      const age = activeGrip.get(g)?.punchAge ?? 0;
+      const extend = 13 * Math.max(0, Math.min(age / 0.08, (0.22 - age) / 0.14));
+      const fold = 4 + extend / 3;
+      box(edge,-7,-9,9,18); box(0xffcf5a,-5,-7,5,14);
+      for (let i = 0; i < 3; i++) {
+        const u = fold * i;
+        poly(edge,[u,-8,u+fold+1,-5,u+fold+1,5,u,8]);
+        box(0xfff3c9,u+1,-5,fold*0.45,10);
+      }
+      circle(edge,18+extend,-2,12); circle(edge,12+extend,6,7);
+      circle(accent,18+extend,-2,9.5); circle(accent,12+extend,6,4.6);
+      circle(0xffffff,16+extend,-7,2.5); box(0xb62653,18+extend,3,6,2);
+      break;
+    }
+    case 'jelly':
+      // A mushroom handle grips the thick, soft stamp face.
+      circle(edge,2,-7,8); circle(accent,2,-7,5.5); circle(0xffffff,0,-9,1.9);
+      box(edge,-2,-3,8,7); box(0xffe0ff,0,-3,4,7);
+      poly(edge,[-13,11,-10,0,14,0,17,11,14,14,-10,14]);
+      poly(accent,[-10,10,-8,2,12,2,14,10,12,11,-8,11]);
+      box(0xffffff,-7,4,10,2); box(0x8e46c8,-9,9,22,2);
+      break;
+    case 'loop': {
+      if (activeGrip.has(g)) {
+        // The ring is away. Leave the cuff and the ammo display in place.
+        box(edge,-5,-6,10,12); box(accent,-2,-5,4,10);
+        break;
+      }
+      const q = point(10,0);
+      g.lineStyle(9 * scale,edge,1); g.strokeCircle(q.x,q.y,10 * scale);
+      g.lineStyle(5 * scale,accent,1); g.strokeCircle(q.x,q.y,10 * scale);
+      circle(0xffffff,3,-7,2.5); circle(0xffffff,17,7,2.5);
+      break;
+    }
+    case 'puff':
+      // The fish faces the aim ray. Its fins stay legible at pickup scale.
+      poly(edge,[-11,-9,4,0,-11,9]); poly(accent,[-9,-5,0,0,-9,5]);
+      poly(edge,[0,-6,3,-15,9,-10,16,-15,17,-5,14,14,7,10,1,14]);
+      circle(edge,9,0,12); circle(accent,9,0,9.6);
+      circle(0xe4fbff,9,4,5.5); circle(edge,13,-3,3.8); circle(0xffffff,14,-4,1.5);
+      circle(edge,21,1,4); circle(0xffac56,21,1,2.4); circle(0xffffff,5,-4,2);
+      break;
+    case 'hopstar':
+      poly(edge,[8,-17,14,-6,26,-5,17,4,19,16,8,10,-3,16,-1,4,-10,-5,2,-6]);
+      poly(accent,[8,-12,12,-4,21,-3,14,3,16,11,8,7,0,11,2,3,-5,-3,4,-4]);
+      poly(0xffffff,[8,-7,10,-1,15,0,10,2,8,6,6,2,1,0,6,-1]);
+      break;
     case 'pistol':
       poly(edge, [-7,-6,16,-6,16,3,4,3,2,13,-6,13,-4,3,-7,3]);
       box(metal,-5,-4,19,5); box(accent,8,-4,6,2);
@@ -76,6 +145,12 @@ export function drawWeapon(g: Graphics, kind: WeaponId, x: number, y: number, a:
       poly(0xffffff, [10,-2,35,-2,40,0,10,0]);
       box(0xffcb6b,5,-7,3,14); box(metal,-8,-2,11,4);
       break;
+    case 'arcLance':
+      circle(edge,-8,0,10); circle(accent,-8,0,7); circle(0xffffff,-8,0,3);
+      poly(edge, [-2,-6,42,-4,68,0,42,4,-2,6]);
+      poly(accent, [0,-2,42,-2,60,0,42,2,0,2]);
+      poly(0xffffff, [12,-1,47,-1,56,0,47,1,12,1]);
+      break;
   }
 }
 
@@ -89,8 +164,51 @@ export function drawSight(g: Graphics, map: MapData, x: number, y: number, a: nu
   if (d < 1600) { g.fillStyle(0xff8aa7, 1); g.fillCircle(ex, ey, 2.4); }
 }
 
+function drawToyAction(g: Graphics, b: Bullet): void {
+  const { x, y, age, weapon } = b;
+  const art = WEAPON_ART[weapon];
+  if (b.kind === 'jelly') {
+    const wobble = Math.sin(age * 9);
+    const width = TILE - 3 + wobble * 2;
+    g.fillStyle(0x241535,1); g.fillEllipse(x,y-4,TILE+2,12);
+    g.fillStyle(0x9f40d6,1); g.fillEllipse(x,y-6,width,10);
+    g.fillStyle(art.color,1); g.fillEllipse(x,y-9-wobble,width,8);
+    g.lineStyle(2,0xffecff,1); g.strokeEllipse(x,y-9-wobble,width-2,7);
+    const top = y - 21 - 2 * wobble;
+    g.lineStyle(5,0x38164e,1); g.lineBetween(x-6,top+5,x,top); g.lineBetween(x,top,x+6,top+5);
+    g.lineStyle(2.5,0xffffff,1); g.lineBetween(x-6,top+5,x,top); g.lineBetween(x,top,x+6,top+5);
+    return;
+  }
+  const dir = Math.atan2(b.vy,b.vx), dx = Math.cos(dir), dy = Math.sin(dir);
+  if (b.kind === 'puff') {
+    const r = b.r + 1.5 + Math.sin(age * 11);
+    g.fillStyle(art.color,0.32); g.fillCircle(x,y,r);
+    g.lineStyle(3.5,0x16314e,0.92); g.strokeCircle(x,y,r);
+    g.lineStyle(1.8,0xc9ffff,1); g.strokeCircle(x,y,r);
+    g.fillStyle(0xffffff,1); g.fillCircle(x-r*0.45,y-r*0.62,2.2);
+    for (let i = 0; i < 2; i++) {
+      const d = r + 5 + i*7;
+      g.strokeCircle(x-dx*d,y-dy*d-i*4,2.5-i);
+    }
+    drawWeapon(g,weapon,x-dx*5,y-dy*5,dir,0.56,dx < 0 ? -1 : 1);
+    return;
+  }
+  // The wake flips with the disc. A white glint marks the return, not a ricochet.
+  const home = returning(b);
+  for (const side of [-1,1]) {
+    const ex = x - dy*side*6, ey = y + dx*side*6;
+    g.lineStyle(3,home ? 0xffffff : art.color,0.74);
+    g.lineBetween(ex-dx*7,ey-dy*7,ex-dx*25,ey-dy*25);
+  }
+  const angle = (home ? -1 : 1) * age * (b.kind === 'loop' ? 10 : 6);
+  const scale = b.kind === 'loop' ? 0.92 : 0.79;
+  const offset = scale * art.center;
+  drawWeapon(g,weapon,x-Math.cos(angle)*offset,y-Math.sin(angle)*offset,angle,scale);
+}
+
 export function drawSpecialProjectiles(g: Graphics, bullets: readonly Bullet[]): void {
   for (const b of bullets) {
+    if (toyFlight(b.kind)) { drawToyAction(g, b); continue; }
     if (b.kind === 'thrown') drawWeapon(g, b.weapon, b.x, b.y, b.life * 18 + b.id, 0.72);
     if (b.kind === 'grenade') {
       const a = b.life * 11;

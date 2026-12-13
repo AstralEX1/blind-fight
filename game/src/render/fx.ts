@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { MapData, solidAt } from '../sim/map';
-import { COLS, ITEM, ROWS, TILE, WORLD_H, WORLD_W } from '../sim/constants';
-import type { Bullet } from '../sim/world';
+import { COLS, GUN, ITEM, ROWS, TILE, WORLD_H, WORLD_W } from '../sim/constants';
+import { reduceShakeEnabled } from './camera';
+import type { Bullet, Player, SimEvent } from '../sim/world';
 import { ATLAS, F, FrameName, ORIGIN, ensureAtlas } from './fx/atlas';
-import { PICK } from './pickups';
+import { BOOST_COLOR, PICK, pickupY } from './pickups';
+import { ToyFeedback } from './toy-feedback';
 import { WEAPON_ART } from './weapons';
 import type { WeaponId } from '../sim/constants';
 
@@ -15,12 +17,12 @@ import type { WeaponId } from '../sim/constants';
 // - every emissive gets a coloured additive halo sprite under/around it (14d 3.1: +0.2 ms).
 
 export type Kind = 'dot' | 'spark' | 'ring' | 'puff' | 'smoke' | 'halo' | 'glow' | 'shell' | 'star' | 'arc' | 'chunk'
-  | 'lump' | 'cap' | 'shard' | 'edisc' | 'muz' | 'dash' | 'glow2' | 'glowo';
+  | 'lump' | 'cap' | 'shard' | 'edisc' | 'muz' | 'dash' | 'glow2' | 'glowo' | 'wave';
 const K_DOT = 0, K_SPARK = 1, K_RING = 2, K_PUFF = 3, K_SMOKE = 4, K_HALO = 5, K_GLOW = 6, K_SHELL = 7, K_STAR = 8, K_ARC = 9, K_CHUNK = 10,
-  K_LUMP = 11, K_CAP = 12, K_SHARD = 13, K_EDISC = 14, K_MUZ = 15, K_DASH = 16, K_GLOW2 = 17, K_GLOWO = 18;
+  K_LUMP = 11, K_CAP = 12, K_SHARD = 13, K_EDISC = 14, K_MUZ = 15, K_DASH = 16, K_GLOW2 = 17, K_GLOWO = 18, K_WAVE = 19;
 const KIND_ID: Record<Kind, number> = {
   dot: K_DOT, spark: K_SPARK, ring: K_RING, puff: K_PUFF, smoke: K_SMOKE, halo: K_HALO, glow: K_GLOW, shell: K_SHELL, star: K_STAR, arc: K_ARC, chunk: K_CHUNK,
-  lump: K_LUMP, cap: K_CAP, shard: K_SHARD, edisc: K_EDISC, muz: K_MUZ, dash: K_DASH, glow2: K_GLOW2, glowo: K_GLOWO,
+  lump: K_LUMP, cap: K_CAP, shard: K_SHARD, edisc: K_EDISC, muz: K_MUZ, dash: K_DASH, glow2: K_GLOW2, glowo: K_GLOWO, wave: K_WAVE,
 };
 /** Draw pass inside the normal layer: 0 under (halo discs), 1 default, 2 over (shards). */
 const ZPASS = new Uint8Array(24).fill(1);
@@ -53,8 +55,13 @@ export interface BurstOpts {
   life?: number; grav?: number; drag?: number; kind?: Kind; paint?: boolean; add?: boolean; bounce?: boolean; delay?: number;
 }
 
-/** What the scene gives Fx about a fighter (shield bubble follows it). */
-export interface BodyInfo { x: number; y: number; blockT: number; alive: boolean }
+/** Display positions account for prediction corrections. Motion and shields follow the same body. */
+export type BodyInfo = Pick<Player, 'x' | 'y' | 'vx' | 'vy' | 'hp' | 'grounded' | 'blockT' | 'invulnT' | 'stats' | 'alive'>;
+interface ContactMark { dx: number; dy: number; a: number; size: number; color: number; life: number; left: number }
+interface Heal { x: number; y: number; side: number; left: number }
+type Pickup = Extract<SimEvent, { t: 'pickup' }>;
+const PICKUP_TIME = 0.23;
+const HEAL_TIME = 0.34;
 
 const MAX = 1400; // particle pool size (all kinds)
 const DECAL_RES = 1.5; // decal texture px per world unit: 1920x1080, the canvas resolution (world 1280x720 x 1.5)
@@ -95,6 +102,8 @@ const EMBER = 0xd39d05;
 const SHIELD_R = 46; // bubble radius (ROUNDS 1.3x blob)
 
 export class Fx {
+  readonly toys = new ToyFeedback(this);
+
   // ---- particle pool (struct of arrays) ----
   count = 0;
   private x = new Float32Array(MAX);
@@ -117,10 +126,18 @@ export class Fx {
   // ---- muzzle flashes (one slot per player) ----
   private flT = new Float32Array(2);
   private flMax = new Float32Array(2);
+  private flFresh = [false, false];
   private flA = new Float32Array(2);
   private flS = new Float32Array(2);
   private flKind: [WeaponId, WeaponId] = ['pistol', 'pistol'];
   private shPop = new Float32Array(2); // shield pop-in overshoot timer
+  private guardT = new Float32Array(2);
+  private guardAngle = new Float32Array(2);
+  private marks: (ContactMark | null)[] = [null, null];
+  private catches: ({ item: Pickup; left: number } | null)[] = [null, null];
+  private revived = [false, false];
+  private shownHp = [Infinity, Infinity];
+  private heals: (Heal | null)[] = [null, null];
   /** Drawn barrel tip of player p (set by the scene). */
   muzzleOf: ((p: 0 | 1, kind: WeaponId) => { x: number; y: number }) | null = null;
   /** Player colour (PALETTE.p[p].main), set by the scene: bullets, flashes and the shield use it. */
@@ -133,8 +150,11 @@ export class Fx {
   onShock: ((x: number, y: number, strength: number) => void) | null = null;
 
   // ---- bullet tracers: first seen point per bullet id (reset on bounce) ----
-  private tracer = new Map<number, { x: number; y: number; n: number; f: number }>();
+  private tracer = new Map<number, { x: number; y: number; n: number; owner: number; f: number }>();
   private frameNo = 0;
+  // Cosmetic emitters follow the simulation clock, including hit-stop, on a 60 Hz reference timeline.
+  private prevTick = 0;
+  private tick = 0;
 
   // ---- display ----
   private scene: Phaser.Scene | null = null;
@@ -278,16 +298,18 @@ export class Fx {
   // ---------------- event recipes (research/14 mapping table) ----------------
 
   /** Gun shot: glued flash + bloom, a lumpy blob that detaches and flies with the bullet (SF), sparks, smoke, shell. */
-  shot(p: 0 | 1, mx: number, my: number, a: number, _recoil: number, weapon: WeaponId = 'pistol'): void {
-    if (weapon === 'grenade' || weapon === 'sword') return;
+  shot(p: 0 | 1, mx: number, my: number, a: number, recoil: number, weapon: WeaponId = 'pistol'): void {
+    if (weapon === 'grenade' || weapon === 'sword' || weapon === 'arcLance') return;
     const heavy = weapon === 'shotgun';
     const auto = weapon === 'uzi' || weapon === 'minigun';
     const col = vivid(this.pc(p));
     this.flKind[p] = weapon;
+    this.flFresh[p] = true;
     this.flT[p] = heavy ? 0.09 : auto ? 0.038 : 0.055; // not in sources: chosen except measured pistol (research/14)
     this.flMax[p] = this.flT[p];
     this.flA[p] = a;
-    this.flS[p] = heavy ? 2.4 : auto ? 0.48 : 1;
+    const force = Number.isFinite(recoil) ? Math.max(0, Math.min(1, recoil / (4 * GUN.recoilAir))) : 0;
+    this.flS[p] = (heavy ? 1.8 : auto ? 0.56 : 1) * (0.93 + 0.18 * force + 0.1 * rnd());
     const ca = Math.cos(a), sa = Math.sin(a);
     if (weapon === 'rocket') {
       const bx = mx - ca * 50, by = my - sa * 50;
@@ -296,19 +318,23 @@ export class Fx {
       this.bloom(bx, by, 0xffb271, 61, 0.11);
       return;
     }
-    if (heavy) for (let i = 0; i < 4; i++) {
+    // A long rising flare sits directly over the ammo row. Keep the flare at the hand for steep poses.
+    const compact = sa < -0.72 || reduceShakeEnabled();
+    if (heavy && !compact) for (let i = 0; i < 4; i++) {
       const dir = a + (i - 1.5) * 0.14;
       this.add({ x: mx, y: my, vx: Math.cos(dir) * 1030, vy: Math.sin(dir) * 1030,
         color: 0xffd36a, size: 2.2, life: 0.09, delay: 0.034, kind: 'spark', drag: 5, add: true });
     }
     // Sparks: hot yellow and shooter colour, additive (ROUNDS 14b 3).
-    this.burst(mx + ca * 6, my + sa * 6, heavy ? 7 : 4, { color: 0xffd23a, speed: heavy ? 900 : 700, dir: a, spread: heavy ? 0.6 : 0.4, size: 1.6, life: 0.12, drag: 6, kind: 'spark', add: true });
-    this.burst(mx + ca * 6, my + sa * 6, 3, { color: mix(col, 0xffffff, 0.35), speed: 520, dir: a, spread: 0.9, size: 1.4, life: 0.2, drag: 5, kind: 'spark', add: true });
-    // Residual thin streaks around the shooter.
-    this.burst(mx + ca * 4, my + sa * 4, 3, { color: 0xffffff, speed: 300, dir: a, spread: 1.2, size: 1, life: 0.22, drag: 4, kind: 'spark', add: true });
-    // SF: the muzzle blob detaches and travels with the bullet for 3 frames; soft halo rides with it.
-    const bs = heavy ? 56 : 44;
-    if (weapon === 'pistol') {
+    if (compact) {
+      this.burst(mx + ca * 5, my + sa * 5, 3, { color: 0xffeaa0, speed: 200, dir: a, spread: 1.4, size: 1.4, life: 0.08, drag: 6, kind: 'spark', add: true });
+    } else {
+      this.burst(mx + ca * 6, my + sa * 6, heavy ? 7 : auto ? 2 : 4, { color: 0xffd23a, speed: heavy ? 900 : 700, dir: a, spread: heavy ? 0.6 : 0.4, size: 1.6, life: 0.12, drag: 6, kind: 'spark', add: true });
+      this.burst(mx + ca * 6, my + sa * 6, auto ? 1 : 3, { color: mix(col, 0xffffff, 0.35), speed: 520, dir: a, spread: 0.9, size: 1.4, life: 0.2, drag: 5, kind: 'spark', add: true });
+      if (!auto) this.burst(mx + ca * 4, my + sa * 4, 3, { color: 0xffffff, speed: 300, dir: a, spread: 1.2, size: 1, life: 0.22, drag: 4, kind: 'spark', add: true });
+    }
+    if (weapon === 'pistol' && !compact) {
+      const bs = 44;
       this.add({ x: mx + ca * 10, y: my + sa * 10, vx: ca * 1250, vy: sa * 1250, size: bs, life: 0.055, color: mix(col, 0xf3fb08, 0.6), kind: 'muz', drag: 0, rot: a });
       this.add({ x: mx + ca * 14, y: my + sa * 14, vx: ca * 1250, vy: sa * 1250, size: bs * 0.9, life: 0.07, color: col, kind: 'glow2', drag: 0, add: true, asp: 0.8 });
     }
@@ -342,21 +368,30 @@ export class Fx {
     this.bloom(x, y, 0xffd34a, 30, 0.12, 0.7);
   }
 
-  /** Bullet hits a body: ROUNDS white hit halo + streaks, victim-colour paint that sticks (chunky blobs). */
-  hit(x: number, y: number, vx: number, vy: number, victim: number): void {
+  // Keep one accent per fighter, close to the contact. Pin it to the pose so a rapid burst cannot leave
+  // a chain of icons over the name and health bar as the fighter flies away.
+  private mark(p: 0 | 1, x: number, y: number, a: number, size: number, color: number, life: number): void {
+    const b = this.bodyOf?.(p);
+    if (!b) return;
+    const dx = x - b.x, dy = y - b.y;
+    const k = Math.min(1, 16 / Math.max(1, Math.hypot(dx, dy)));
+    this.marks[p] = { dx: k * dx, dy: k * dy, a, size, color, life, left: life };
+  }
+
+  /** Scale the paint fan to actual damage. Three quick glancing hits should not cover a whole platform. */
+  hit({ p, by, x, y, vx, vy, dmg }: Extract<SimEvent, { t: 'hit' }>, victim: number): void {
     const a = Math.atan2(vy, vx);
-    // Victim-colour paint (SF 17b): a fan of small drops along the shot, a few chunky blobs; all stick where they land.
-    this.burst(x, y, 16, { color: victim, speed: 720, dir: a, spread: 1.2, size: 2.8, life: 0.95, grav: 1300, drag: 1.1, paint: true });
-    this.burst(x, y, 6, { color: victim, speed: 380, dir: a, spread: 2.4, size: 5.5, life: 0.95, grav: 1300, drag: 1.4, paint: true });
-    this.burst(x, y, 3, { color: victim, speed: 230, dir: a, spread: 2.8, size: 8.5, life: 0.95, grav: 1300, drag: 1.4, paint: true });
-    // ROUNDS: a white disc with strong bloom for 2-4 frames, a white streak along the shot, yellow sparks.
-    this.glow(x, y, 0xffffff, 42, 0.1);
-    this.bloom(x, y, 0xffffff, 74, 0.13, 0.9);
-    this.add({ x, y, size: 11, life: 0.05, color: 0xffffff, kind: 'dot', drag: 0, add: true });
-    this.burst(x, y, 2, { color: 0xffffff, speed: 1100, dir: a, spread: 0.18, size: 3, life: 0.12, drag: 4, kind: 'spark', add: true });
-    this.burst(x, y, 8, { color: 0xffe08a, speed: 640, dir: a, spread: 1.4, size: 1.8, life: 0.16, drag: 5, kind: 'spark', add: true });
-    this.star(x, y, 0xffffff, 22, 0.08);
-    this.light(x, y, 115, mix(victim, 0xffffff, 0.55), 0.75, 0.16);
+    const k = Math.max(0.45, Math.min(1.3, Math.sqrt(dmg / GUN.damage)));
+    const force = k * (reduceShakeEnabled() ? 0.65 : 1);
+    this.burst(x, y, Math.round(11 * force), { color: victim, speed: 680 * force, dir: a, spread: 1.2, size: 2.7 * force, life: 0.8, grav: 1300, drag: 1.1, paint: true });
+    this.burst(x, y, Math.round(4 * force), { color: victim, speed: 380 * force, dir: a, spread: 2.4, size: 5 * force, life: 0.85, grav: 1300, drag: 1.4, paint: true });
+    if (force >= 1) this.burst(x, y, 2, { color: victim, speed: 230, dir: a, spread: 2.8, size: 7, life: 0.95, grav: 1300, drag: 1.4, paint: true });
+    this.glow(x, y, 0xffffff, 28 * force, 0.09);
+    this.bloom(x, y, 0xffeacb, 56 * force, 0.12, 0.72);
+    this.burst(x, y, Math.round(7 * force), { color: 0xffe08a, speed: 700, dir: a, spread: 1.4, size: 1.8, life: 0.16, drag: 5, kind: 'spark', add: true });
+    this.mark(p, x, y, a, 12 + 17 * force, 0xffdf73, 0.14);
+    this.leech(by, p, x, y);
+    this.light(x, y, 100 * force, mix(victim, 0xffffff, 0.55), 0.67, 0.13);
   }
 
   /** Fist swing: white crescent arc in front of the puncher (research/09 Melee row). */
@@ -372,10 +407,11 @@ export class Fx {
   }
 
   /** Punch lands: shockwave ring, star, streaks, victim-colour paint, dust. */
-  punchHit(x: number, y: number, vx: number, vy: number, victim: number): void {
+  punchHit({ p, by, x, y, vx, vy }: Extract<SimEvent, { t: 'punchHit' }>, victim: number): void {
     const a = Math.atan2(vy, vx);
     this.ring(x, y, 0xdde2ea, 42, 0.18);
-    this.star(x, y, 0xffffff, 24, 0.1);
+    this.mark(p, x, y, a, 33, 0xfff7cf, 0.16);
+    this.leech(by, p, x, y);
     this.glow(x, y, 0xffffff, 34, 0.09);
     this.bloom(x, y, 0xffffff, 64, 0.12, 0.8);
     this.burst(x, y, 6, { color: 0xffffff, speed: 560, dir: a, spread: 2.2, size: 1.8, life: 0.14, drag: 5, kind: 'spark', add: true });
@@ -603,6 +639,7 @@ export class Fx {
 
   land(x: number, y: number, speed: number): void {
     if (speed > 500) {
+      if (!reduceShakeEnabled()) this.ring(x, y - 1, 0xfff3d6, Math.min(46, speed / 22), 0.16, 0.16);
       this.puffs(x - 5, y, 2, Math.PI, 0.5, 140, 6.5);
       this.puffs(x + 5, y, 2, 0, 0.5, 140, 6.5);
     } else if (speed > 260) {
@@ -611,15 +648,69 @@ export class Fx {
     }
   }
 
-  pickup(x: number, y: number, color: number): void {
-    this.ring(x, y, 0xffffff, 26, 0.2);
-    this.bloom(x, y, mix(color, 0xffe9a0, 0.5), 70, 0.25, 0.9);
-    for (let j = 0; j < 5; j++) {
-      const a = rnd() * 6.283;
-      this.add({ x: x + Math.cos(a) * 8, y: y + Math.sin(a) * 8, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120 - 60, size: 7, life: 0.3, color: j % 2 ? color : 0xffffff, kind: 'star', drag: 4, rot: rnd(), add: true });
+  /** Two lifting arcs mark the fighter who collected a charge without adding a text label. */
+  boost({ p, x, y }: Extract<SimEvent, { t: 'boost' }>): void {
+    const body = this.bodyOf?.(p);
+    this.bloom(x, y, BOOST_COLOR, 42, 0.18, 0.65);
+    this.light(x, y, 110, BOOST_COLOR, 0.65, 0.26);
+    if (reduceShakeEnabled()) return;
+    this.ring(x, y, 0xe5fffa, 43, 0.25, 0.5);
+    for (const side of [-1, 1]) {
+      this.add({ x: (body?.x ?? x) + side * 15, y: (body?.y ?? y) + 20, vx: side * 30, vy: -155,
+        size: 18, color: BOOST_COLOR, life: 0.36, kind: 'arc', rot: side * 1.7, add: true });
     }
-    this.puffs(x, y + 10, 2, -Math.PI / 2, 2, 50, 4);
-    this.light(x, y, 90, mix(color, 0xffe9a0, 0.5), 0.6, 0.25);
+  }
+
+  pickup(item: Pickup): void {
+    const { p, x, y, weapon } = item;
+    const color = WEAPON_ART[weapon].color;
+    this.catches[p] = { item, left: PICKUP_TIME };
+    if (!reduceShakeEnabled()) this.ring(x, y, color, 30, 0.18, 0.52);
+    this.bloom(x, y, color, 42, 0.16, 0.55);
+    this.light(x, y, 80, mix(color, 0xffe9a0, 0.5), 0.48, 0.18);
+  }
+
+  /** A block can trigger Shockwave and then Blink. The origin stays at the block, even after the move. */
+  ability({ p, x, y, kind }: Extract<SimEvent, { t: 'ability' }>, origin?: { x: number; y: number }): void {
+    if (kind === 'shockwave') {
+      const radius = this.bodyOf?.(p).stats.shockR;
+      if (!radius) return;
+      const c = mix(this.pc(p), 0xffffff, 0.52);
+      this.add({ x, y, kind: 'wave', size: radius, color: c, life: 0.32 });
+      return;
+    }
+    const violet = 0xddaeff;
+    this.bloom(x, y, violet, 48, 0.18, 0.55);
+    this.catches[p] = null;
+    if (!origin || reduceShakeEnabled()) return;
+    const dx = x - origin.x, dy = y - origin.y;
+    const a = Math.atan2(dy, dx);
+    const distance = Math.hypot(dx, dy);
+    this.add({ x: origin.x, y: origin.y, kind: 'ring', size: 43, asp: 0.27, rot: a + Math.PI / 2, color: violet, life: 0.24 });
+    // A dotted ribbon reveals the distance actually travelled, including wall-shortened Blinks.
+    const n = Math.floor(distance / 32);
+    for (let i = 0; i < n; i++) {
+      const k = (i + 0.2) / n;
+      this.add({ x: origin.x + k * dx, y: origin.y + k * dy, rot: a, size: 17, asp: 3, color: i % 2 ? violet : 0xffffff,
+        kind: 'cap', life: 0.16, delay: k * 0.06 });
+    }
+  }
+
+  /** Phoenix saves a life. No KO shake or score flash. The wings last exactly as long as the visible shield. */
+  revive({ p, x, y }: Extract<SimEvent, { t: 'revive' }>): void {
+    this.revived[p] = true;
+    this.marks[p] = null;
+    this.heals[p] = null;
+    this.light(x, y, 88, 0xffa849, 0.7, 0.24);
+    if (!reduceShakeEnabled()) this.ring(x, y + 24, 0xffc955, 50, 0.24, 0.3);
+  }
+
+  /** Only show Leech on a visible gain. A full HP bar, a self-hit or a Phoenix return cannot trigger it. */
+  private leech(by: 0 | 1, victim: 0 | 1, x: number, y: number): void {
+    if (by === victim || this.revived[by] || this.heals[by]) return;
+    const b = this.bodyOf?.(by);
+    if (!b?.alive || b.stats.leech <= 0 || b.hp <= this.shownHp[by]) return;
+    this.heals[by] = { x, y, side: x < b.x ? 1 : -1, left: HEAL_TIME };
   }
 
   gunExpire(x: number, y: number, color: number): void {
@@ -627,20 +718,21 @@ export class Fx {
     this.puffs(x, y, 3, -Math.PI / 2, 2, 35, 4, color);
   }
 
-  gunSpawn(x: number, y: number): void {
-    this.glow(x, y, 0xffe9a0, 34, 0.35);
-    this.bloom(x, y, 0xfbbf21, 110, 0.45, 0.9);
+  gunSpawn(x: number, y: number, boost = false): void {
+    const color = boost ? BOOST_COLOR : 0xfbbf21;
+    this.glow(x, y, boost ? 0xbaffee : 0xffe9a0, 34, 0.35);
+    this.bloom(x, y, color, 110, 0.45, 0.9);
     this.ring(x, y, 0xffffff, 30, 0.3);
     for (let j = 0; j < 6; j++) {
       const a = rnd() * 6.283;
       this.add({ x, y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, size: 6 + rnd() * 4, life: 0.35, color: 0xfff3c0, kind: 'star', drag: 5, rot: rnd(), add: true });
     }
-    this.light(x, y, 120, 0xfbbf21, 0.7, 0.4);
+    this.light(x, y, 120, color, 0.7, 0.4);
   }
 
   /** Shield bubble pops in (the bubble itself is drawn each frame from bodyOf while blockT > 0). */
   block(p: 0 | 1, x: number, y: number): void {
-    this.shPop[p] = 0.14;
+    this.shPop[p] = reduceShakeEnabled() ? 0 : 0.14;
     const c = mix(this.pc(p), 0xffffff, 0.8);
     this.light(x, y, 110, c, 0.5, 0.2);
     if (!this.bodyOf) this.ring(x, y, 0xffffff, SHIELD_R * 2, 0.4);
@@ -649,7 +741,15 @@ export class Fx {
   /** A shot hit the shield: 4-6 white rays on the ring, a star, light. (x, y) = the bullet. */
   blocked(p: 0 | 1, x: number, y: number): void {
     let a = 0;
-    if (this.bodyOf) { const b = this.bodyOf(p); a = Math.atan2(y - b.y, x - b.x); }
+    if (this.bodyOf) {
+      const b = this.bodyOf(p);
+      a = Math.atan2(y - b.y, x - b.x);
+      // A cool crescent hugs the defended side, distinct from the gold open spokes of a damaging hit.
+      this.guardT[p] = 0.17;
+      this.guardAngle[p] = a;
+      x = b.x + Math.cos(a) * SHIELD_R;
+      y = b.y + Math.sin(a) * SHIELD_R;
+    }
     this.burst(x, y, 6, { color: 0xffffff, speed: 760, dir: a, spread: 2.6, size: 2.6, life: 0.2, drag: 5, kind: 'spark', add: true });
     this.burst(x, y, 4, { color: 0xffe08a, speed: 420, dir: a, spread: 3, size: 1.6, life: 0.16, drag: 5, kind: 'spark', add: true });
     this.star(x, y, 0xffffff, 24, 0.1);
@@ -739,9 +839,20 @@ export class Fx {
   // ---------------- simulation ----------------
 
   update(dt: number): void {
+    this.prevTick = this.tick;
+    this.tick += Math.max(0, dt) * 60;
     for (let p = 0; p < 2; p++) {
-      if (this.flT[p] > 0) this.flT[p] -= dt;
+      // A 38ms flash would disappear before its first draw on a 50ms frame.
+      if (this.flFresh[p]) this.flFresh[p] = false;
+      else if (this.flT[p] > 0) this.flT[p] -= dt;
       if (this.shPop[p] > 0) this.shPop[p] -= dt;
+      if (this.guardT[p] > 0) this.guardT[p] -= dt;
+      const mark = this.marks[p];
+      if (mark && (mark.left -= dt) <= 0) this.marks[p] = null;
+      const caught = this.catches[p];
+      if (caught && (caught.left -= dt) <= 0) this.catches[p] = null;
+      const heal = this.heals[p];
+      if (heal && (heal.left -= dt) <= 0) this.heals[p] = null;
     }
     if (dt <= 0) return;
     const map = this.map();
@@ -907,8 +1018,17 @@ export class Fx {
   clear(): void {
     this.count = 0;
     this.flT.fill(0);
+    this.flFresh.fill(false);
+    this.prevTick = this.tick = 0;
     this.shPop.fill(0);
+    this.guardT.fill(0);
+    this.marks.fill(null);
+    this.catches.fill(null);
+    this.revived.fill(false);
+    this.heals.fill(null);
+    this.shownHp.fill(Infinity);
     this.tracer.clear();
+    this.toys.clear();
     this.decalRT?.clear();
     this.decalRT?.setVisible(false);
     this.decalCount = 0;
@@ -989,7 +1109,7 @@ export class Fx {
           case K_RING: {
             const e = 1 - (1 - age) * (1 - age); // ease-out
             const r = s * (0.35 + 0.65 * e) / 29;
-            this.put(layer, F.ring, x, y, 0, r, r * this.asp[i], c, 0.9 * t);
+            this.put(layer, F.ring, x, y, this.rot[i], r, r * this.asp[i], c, 0.9 * t);
             break;
           }
           case K_PUFF: {
@@ -1078,8 +1198,20 @@ export class Fx {
           }
           case K_DASH: {
             const e = 1 - (1 - age) * (1 - age) * (1 - age);
-            const r = s * (0.2 + 0.8 * e) / 58;
-            this.put(layer, F.ringd, x, y, this.rot[i], r, r, c, this.asp[i] * t);
+            const calm = reduceShakeEnabled();
+            const r = s * (calm ? 1 : 0.2 + 0.8 * e) / 58;
+            this.put(layer, F.ringd, x, y, calm ? 0 : this.rot[i], r, r, c, this.asp[i] * t);
+            break;
+          }
+          case K_WAVE: {
+            // Hold at the actual card radius for the last third of the cue.
+            const k = reduceShakeEnabled() ? 1 : 1 - Math.max(0, 1 - age * 1.5) ** 3;
+            const radius = s * (0.24 + 0.76 * k);
+            for (let j = 0; j < 12; j++) {
+              const a = j * Math.PI / 6;
+              this.put(layer, F.wave, x + Math.cos(a) * radius, y + Math.sin(a) * radius,
+                a + Math.PI / 2, radius / 122, Math.min(1.2, radius / 122), c, Math.min(0.88, t * 2));
+            }
             break;
           }
           default: { // K_CHUNK
@@ -1095,7 +1227,7 @@ export class Fx {
     for (let j = 0; j < bullets.length; j++) {
       const b = bullets[j];
       if (b.kind === 'rocket') {
-        if ((fno + b.id) % 2 === 0) {
+        if (this.emitDue(2, b.id)) {
           const a = Math.atan2(b.vy, b.vx);
           const c = Math.cos(a), s = Math.sin(a);
           this.add({ x: b.x - c * 15, y: b.y - s * 15, vx: -c * 48, vy: -s * 48 - 20,
@@ -1104,23 +1236,40 @@ export class Fx {
         this.put(L_A, F.glow2, b.x, b.y, 0, 0.75, 0.75, 0xff9252, 0.44);
         continue;
       }
-      if (b.kind === 'grenade' || b.kind === 'thrown') continue;
+      if (b.kind !== 'bullet' && b.kind !== 'pellet') {
+        if (b.kind === 'loop') this.toys.disc(b);
+        else if (b.kind === 'hopstar' && b.age > 0.06 && this.emitDue(5, b.id)) {
+          // Leave the mark at an observed point on the curve, including after a bounce.
+          this.add({ kind: 'star', x: b.x, y: b.y, rot: b.age * 6, size: b.bounced ? 10 : 8,
+            life: 0.18, color: WEAPON_ART.hopstar.color });
+        }
+        continue; // special items have their own silhouette
+      }
       let tr = this.tracer.get(b.id);
-      if (!tr) { tr = { x: b.x, y: b.y, n: b.bounces, f: fno }; this.tracer.set(b.id, tr); }
-      if (tr.n !== b.bounces) { tr.x = b.x; tr.y = b.y; tr.n = b.bounces; }
+      if (!tr) { tr = { x: b.x, y: b.y, n: b.bounces, owner: b.owner, f: fno }; this.tracer.set(b.id, tr); }
+      if (tr.n !== b.bounces || tr.owner !== b.owner) { tr.x = b.x; tr.y = b.y; tr.n = b.bounces; tr.owner = b.owner; }
       tr.f = fno;
       const ang = Math.atan2(b.vy, b.vx);
       const col = vivid(this.pc(b.owner)); // saturated, so the stacked additive layers do not burn to white
       const hot = mix(col, 0xffffff, 0.8);
       const dx = b.x - tr.x, dy = b.y - tr.y;
       const hist = Math.sqrt(dx * dx + dy * dy);
-      const len = Math.min(46, hist);
+      // Match the public collision radius (including growing shots); keep the trail proportional to travel speed.
+      const grow = b.growRate > 0 ? Math.min(b.growCap, 1 + b.growRate * b.age) : 1;
+      const radius = b.r * grow;
+      const size = radius / GUN.bulletR;
+      const len = Math.min(76, Math.hypot(b.vx, b.vy) * 0.04, hist);
       this.put(L_A, F.glow2, b.x, b.y, 0, 0.95, 0.95, col, 0.42); // halo bloom, r ~30
       this.put(L_A, F.glow, b.x, b.y, 0, 0.5, 0.5, col, 0.6); // tight bloom, r ~16
       if (len > 1) this.put(L_A, F.streak, b.x, b.y, ang, len / 60, 1.2, col, 0.7); // SF tracer
       const tail = 0.45 + 0.55 * Math.min(1, hist / 40);
-      this.put(L_N, F.comet, b.x, b.y, ang, 0.64 * tail, 0.64, col, 1); // comet: flat colour, round head, tapering tail
-      this.put(L_N, F.dot, b.x, b.y, ang, 3.9 / 15, 3.3 / 15, hot, 1); // near-white core
+      this.put(L_N, F.comet, b.x, b.y, ang, 0.64 * tail * Math.sqrt(size), radius / 9, col, 1);
+      if (size > 1.1) this.put(L_N, F.dot, b.x, b.y, ang, radius / 15, radius / 15, col, 1);
+      this.put(L_N, F.dot, b.x, b.y, ang, 3.9 * size / 15, 3.3 * size / 15, hot, 1);
+      if (b.reflected) {
+        const r = (radius + 4) / 29;
+        this.put(L_N, F.ring2, b.x, b.y, ang, r, r, 0xa4ffff, 0.96);
+      }
     }
     if (this.tracer.size > bullets.length) for (const [id, tr] of this.tracer) if (tr.f !== fno) this.tracer.delete(id);
 
@@ -1131,18 +1280,21 @@ export class Fx {
         const kind = this.flKind[p];
         const m = this.muzzleOf(p, kind);
         const t = this.flT[p] / this.flMax[p];
-        const sc = this.flS[p] * (0.85 + rnd() * 0.35) * (0.6 + 0.4 * t);
+        const sc = this.flS[p] * (0.6 + 0.4 * t) * (reduceShakeEnabled() ? 0.68 : 1);
         const a = this.flA[p];
         const col = vivid(this.pc(p));
         if (kind === 'shotgun' && t < 0.48) continue; // wedge gives way to the four travelling streaks
-        this.put(L_A, F.glow2, m.x, m.y, 0, 1.1 * sc, 1.1 * sc, mix(col, 0xffc040, 0.4), 0.85 * t);
+        const up = Math.max(0, Math.min(1, (-Math.sin(a) - 0.6) / 0.35));
+        const natural = (kind === 'sniper' ? 1.65 : kind === 'pistol' ? 0.86 : 0.8) * sc;
+        const length = natural - up * Math.max(0, natural - 0.27);
+        const widthScale = sc * (1 - up * 0.32);
+        this.put(L_A, F.glow2, m.x, m.y, 0, 1.1 * widthScale, 1.1 * widthScale, mix(col, 0xffc040, 0.4), 0.85 * t);
         if (kind === 'pistol') {
-          this.put(L_N, F.muzzle, m.x, m.y, a, 0.86 * sc, 0.72 * sc, 0xffda51, t);
+          this.put(L_N, F.muzzle, m.x, m.y, a, length, 0.72 * widthScale, 0xffda51, t);
         } else {
           const width = kind === 'sniper' ? 0.24 : kind === 'shotgun' ? 0.38 : 0.68;
-          const length = kind === 'sniper' ? 1.65 : 0.8;
-          this.put(L_A, F.cone, m.x, m.y, a, length * sc, width * sc, mix(col, 0xffc800, 0.55), 1);
-          this.put(L_A, F.cone, m.x, m.y, a, length * 0.68 * sc, width * 0.55 * sc, 0xffffff, t);
+          this.put(L_A, F.cone, m.x, m.y, a, length, width * widthScale, mix(col, 0xffc800, 0.55), 1);
+          this.put(L_A, F.cone, m.x, m.y, a, length * 0.68, width * 0.55 * widthScale, 0xffffff, t);
         }
         this.put(L_N, F.dot, m.x, m.y, 0, 0.34 * sc, 0.34 * sc, 0xfffbe8, t);
       }
@@ -1152,7 +1304,24 @@ export class Fx {
     if (this.bodyOf) {
       for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
         const bd = this.bodyOf(p);
-        if (!bd.alive || bd.blockT <= 0) continue;
+        this.shownHp[p] = bd.hp;
+        if (!bd.alive) continue;
+        const caught = this.catches[p];
+        if (caught) this.drawCatch(caught.item, bd, caught.left);
+        const heal = this.heals[p];
+        if (heal) this.drawHeal(bd, heal);
+        if (this.revived[p]) {
+          if (bd.invulnT > 0) this.drawPhoenix(bd);
+          else this.revived[p] = false;
+        }
+        const mark = this.marks[p];
+        if (mark) {
+          const t = mark.left / mark.life;
+          const r = mark.size * (reduceShakeEnabled() ? 0.88 : 1.17 - 0.55 * t * t * t) / 29;
+          this.put(L_T, F.contact, bd.x + mark.dx, bd.y + mark.dy, mark.a, r, r, mark.color, Math.min(1, t * 2));
+        }
+        if (!bd.grounded && !reduceShakeEnabled()) this.speedLines(bd, this.pc(p));
+        if (bd.blockT <= 0) continue;
         const fade = Math.min(1, bd.blockT / 0.1);
         const pop = this.shPop[p] > 0 ? 1 + 0.3 * (this.shPop[p] / 0.14) : 1;
         const R = SHIELD_R * pop;
@@ -1160,6 +1329,10 @@ export class Fx {
         this.put(L_A, F.glow2, bd.x, bd.y, 0, R * 2.1 / 32, R * 2.1 / 32, c, 0.22 * fade);
         this.put(L_A, F.dot, bd.x, bd.y, 0, (R - 2) / 15, (R - 2) / 15, c, 0.09 * fade);
         this.put(L_A, F.ring2, bd.x, bd.y, 0, R / 29, R / 29, 0xffffff, fade);
+        if (this.guardT[p] > 0) {
+          const r = (R + 3) / 30;
+          this.put(L_T, F.arc, bd.x, bd.y, this.guardAngle[p], r, r, 0x9afaff, Math.min(1, this.guardT[p] * 10) * fade);
+        }
       }
     }
 
@@ -1174,6 +1347,71 @@ export class Fx {
     }
   }
 
+  /** The collectible's glints arc into the moving hand. Follow the drawn item even when its user turns. */
+  private drawCatch({ p, x, y, weapon }: Pickup, b: BodyInfo, left: number): void {
+    const end = this.muzzleOf?.(p, weapon) ?? b;
+    const tx = b.x + (end.x - b.x) * 0.55, ty = b.y + (end.y - b.y) * 0.55;
+    const travel = !reduceShakeEnabled() && Math.hypot(x - tx, y - ty) < 160;
+    const color = WEAPON_ART[weapon].color;
+    const t = 1 - left / PICKUP_TIME;
+    const fade = Math.min(1, (1 - t) * 4);
+    for (let i = travel ? 2 : 0; i >= 0; i--) {
+      const k = travel ? Math.min(1, Math.max(0, (t - i * 0.09) * 1.6)) : 1;
+      const px = x + (tx - x) * k, py = y + (ty - y) * k - 80 * k * (1 - k);
+      const r = (i ? 6 - i : 12) / 31;
+      this.put(L_T, F.star, px, py, travel ? k * 1.6 : 0, r, r, i ? color : 0xffffff, fade);
+      if (!i) this.put(L_A, F.glow, px, py, 0, 0.57, 0.57, color, 0.78 * fade);
+    }
+  }
+
+  private drawPhoenix(b: BodyInfo): void {
+    const t = Math.min(1, b.invulnT / b.stats.reviveInvuln);
+    const open = reduceShakeEnabled() ? 1 : 1 - t ** 5;
+    const k = 0.44 + 0.4 * open;
+    for (let side = -1; side <= 1; side += 2) {
+      this.put(L_T, F.wing, b.x + side * 6, b.y + 9, side * (0.6 - 0.73 * open), side * k, k, 0xffffff, Math.min(1, t * 3));
+    }
+  }
+
+  /** A mint thread closes toward the recipient, then a small plus sits beside their shoulder. */
+  private drawHeal(b: BodyInfo, heal: Heal): void {
+    const calm = reduceShakeEnabled(), t = 1 - heal.left / HEAL_TIME;
+    const x = b.x + 21 * heal.side, y = b.y - 5 - (calm ? 0 : 11 * t);
+    const color = 0x69ffb0;
+    if (!calm && t < 0.4) {
+      const dx = x - heal.x, dy = y - heal.y;
+      const scale = Math.hypot(dx, dy) * (1 - t / 0.4) / 64;
+      this.put(L_A, F.streak, x, y, Math.atan2(dy, dx), scale, 0.55, color, 0.76);
+    }
+    const alpha = Math.min(1, (1 - t) * 3);
+    this.put(L_A, F.glow, x, y, 0, 0.54, 0.54, color, 0.55 * alpha);
+    for (let i = 0; i < 2; i++) {
+      const ink = i ? color : 0x13213a, length = i ? 2 : 2.5, width = i ? 0.66 : 1.15;
+      this.put(L_T, F.rect, x, y, 0, length, width, ink, alpha);
+      this.put(L_T, F.rect, x, y, 0, width, length, ink, alpha);
+    }
+  }
+
+  /** Two tapered strokes behind a fast airborne fighter. Angle and opacity come from the actual velocity. */
+  private speedLines(b: BodyInfo, color: number): void {
+    const speed = Math.hypot(b.vx, b.vy);
+    if (!Number.isFinite(speed) || speed <= 540) return;
+    const k = Math.min(1, (speed - 540) / 400);
+    const dx = b.vx / speed, dy = b.vy / speed;
+    const a = Math.atan2(dy, dx);
+    const len = (15 + 38 * k) * (1 - 0.55 * Math.max(0, dy)); // leave the overhead gauges readable on fast falls
+    for (let side = -1; side <= 1; side += 2) {
+      const distance = side < 0 ? 16 : 23;
+      const x = b.x - dx * distance - 14 * dy * side;
+      const y = b.y - dy * distance + 14 * dx * side;
+      this.put(L_N, F.streak, x, y, a, len * (side < 0 ? 1 : 0.7) / 64, 0.57, mix(color, 0xffffff, 0.46), 0.8 * k);
+    }
+  }
+
+  private emitDue(period: number, offset = 0): boolean {
+    return !reduceShakeEnabled() && Math.floor((this.tick + offset) / period) > Math.floor((this.prevTick + offset) / period);
+  }
+
   private drawGuns(): void {
     const w = PICK.w;
     if (!w) return;
@@ -1181,18 +1419,17 @@ export class Fx {
     for (let j = 0; j < w.guns.length; j++) {
       const it = w.guns[j];
       const pulse = 0.5 + 0.5 * Math.sin(time * 5 + it.id);
-      const bob = it.landed ? Math.sin(time * 3 + it.id) * 2 - 6 : 0;
-      const x = it.x, y = it.y + bob;
-      const gold = WEAPON_ART[it.kind].color;
+      const x = it.x, y = pickupY(it, time);
+      const gold = it.kind === 'boost' ? BOOST_COLOR : WEAPON_ART[it.kind].color;
       this.put(L_A, F.glow2, x, y, 0, (ITEM.halfW + 30 + pulse * 6) / 32, (ITEM.halfW + 30 + pulse * 6) / 32, gold, 0.42 + 0.25 * pulse);
       if (!it.landed) {
         // Falling: a bright comet trail above, so the drop is seen from afar.
         this.put(L_A, F.streak, x, y - 6, Math.PI / 2, 120 / 60, 2.2, gold, 0.75);
         this.put(L_A, F.streak, x, y - 6, Math.PI / 2, 70 / 60, 0.9, 0xffffff, 0.8);
-        if ((this.frameNo & 3) === 0) {
+        if (this.emitDue(4)) {
           this.add({ x: x + (rnd() - 0.5) * 16, y: y - 20 - rnd() * 50, vx: (rnd() - 0.5) * 20, vy: 30 + rnd() * 40, size: 1.8, life: 0.4, color: 0xfff3c0, kind: 'dot', drag: 1, add: true });
         }
-      } else if ((this.frameNo & 15) === (it.id & 15)) {
+      } else if (this.emitDue(16, -it.id)) {
         this.add({ x: x + (rnd() - 0.5) * 26, y: y + 4, vx: (rnd() - 0.5) * 12, vy: -(22 + rnd() * 26), size: 1.7, life: 0.9, color: 0xffe9a0, kind: 'dot', drag: 0.6, add: true });
       }
     }

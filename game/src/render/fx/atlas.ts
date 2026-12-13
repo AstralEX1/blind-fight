@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 
 // One generated canvas atlas for every FX sprite (particles, tracers, muzzle flash, decal stamps, ambient).
-// One texture = Phaser can batch all FX images into very few draw calls. All shapes are white; images tint them.
+// One texture = Phaser can batch all FX images into very few draw calls. Sprites use white for tint, with a baked dark keyline on the contact marks.
 
 export const ATLAS = 'fx_atlas';
 
@@ -14,6 +14,9 @@ export const F = {
   glow: 'glow', // radial glow, radius 32
   ring: 'ring', // ring, radius 29, line 3
   star: 'star', // 4-point star, radius 31
+  contact: 'contact', // asymmetric, open-center impact marks pointing along +x
+  wing: 'wing', // one gilded Phoenix wing, mirrored about the inner end
+  wave: 'wave', // one 30-degree crest. Twelve form the outline of a Shockwave
   arc: 'arc', // crescent bulging to +x, outer radius 30
   cone: 'cone', // muzzle cone 64x32, apex at x=0; origin (0, 0.5)
   shard: 'shard', // flat irregular triangle in a 32 cell (shards, wood, glass)
@@ -40,6 +43,9 @@ const CELLS: Record<FrameName, [number, number, number, number]> = {
   glow: [0, 32, 64, 64],
   ring: [64, 32, 64, 64],
   star: [128, 32, 64, 64],
+  contact: [0, 256, 64, 64],
+  wing: [64, 256, 64, 64],
+  wave: [192, 96, 64, 32],
   arc: [192, 32, 64, 64],
   cone: [0, 96, 64, 32],
   muzzle: [64, 96, 64, 32],
@@ -60,6 +66,7 @@ export const ORIGIN: Partial<Record<FrameName, [number, number]>> = {
   comet: [53 / 64, 0.5],
   muzzle: [0.08, 0.5],
   cap: [14 / 64, 0.5],
+  wing: [7 / 64, 45 / 64],
 };
 
 export const ATLAS_W = 256;
@@ -175,6 +182,60 @@ export function ensureAtlas(scene: Phaser.Scene): void {
   c.fillStyle = g; c.fillRect(64, 192, 64, 64);
   // ringd: dashed ring (10 dashes)
   c.lineWidth = 5; c.setLineDash([24, 12.44]); c.beginPath(); c.arc(192, 256, 58, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+
+  // Leave the center clear so the fighter and the point of contact stay legible on bright and dark maps.
+  c.save();
+  c.translate(32, 288);
+  c.setLineDash([]);
+  c.lineWidth = 3;
+  c.lineJoin = 'round';
+  c.strokeStyle = '#12152a';
+  c.fillStyle = '#fff';
+  for (const [a, length, width] of [[0, 29, 4], [-0.82, 28, 3.5], [0.98, 25, 3.5], [-2.02, 22, 3], [2.12, 19, 3]]) {
+    c.save(); c.rotate(a);
+    c.beginPath(); c.moveTo(10, -width); c.lineTo(length, -1); c.lineTo(12, width); c.closePath();
+    c.stroke(); c.fill();
+    c.restore();
+  }
+  c.restore();
+
+  // Short curved segments keep a large shockwave sharp instead of stretching a low-resolution circle.
+  c.save();
+  c.translate(192, 96);
+  c.lineJoin = 'round';
+  c.lineWidth = 2;
+  c.strokeStyle = '#151932';
+  c.fillStyle = '#fff';
+  c.beginPath();
+  c.moveTo(3, 20); c.quadraticCurveTo(13, 17, 26, 16);
+  c.lineTo(32, 10); c.lineTo(38, 16); c.quadraticCurveTo(51, 17, 61, 20);
+  c.quadraticCurveTo(32, 18, 3, 20); c.closePath();
+  c.stroke(); c.fill();
+  c.restore();
+
+  // A folded fan of three hooked feathers. The white leading edge stays visible against lava.
+  c.save();
+  c.translate(64, 256);
+  c.lineJoin = 'round';
+  c.lineWidth = 4;
+  c.strokeStyle = '#411d30';
+  const gold = c.createLinearGradient(0, 8, 0, 48);
+  gold.addColorStop(0, '#fffbd6');
+  gold.addColorStop(0.56, '#ffce47');
+  gold.addColorStop(1, '#ff6e26');
+  c.fillStyle = gold;
+  c.beginPath();
+  c.moveTo(7, 45);
+  c.bezierCurveTo(10, 27, 32, 28, 58, 5);
+  c.quadraticCurveTo(56, 18, 37, 30);
+  c.lineTo(56, 23);
+  c.quadraticCurveTo(50, 36, 31, 40);
+  c.lineTo(46, 40);
+  c.quadraticCurveTo(33, 53, 7, 45);
+  c.closePath(); c.stroke(); c.fill();
+  c.fillStyle = '#fffce0';
+  c.beginPath(); c.moveTo(10, 43); c.quadraticCurveTo(16, 32, 33, 31); c.lineTo(18, 41); c.closePath(); c.fill();
+  c.restore();
 
   tex.refresh();
   for (const name of Object.keys(CELLS) as FrameName[]) {

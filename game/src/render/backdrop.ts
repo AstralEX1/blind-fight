@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
 import { WORLD_H, WORLD_W } from '../sim/constants';
+import { reduceShakeEnabled } from './camera';
+import type { ThemeId } from '../sim/worlds';
+import {
+  BALLOONS, BALLOON_H, BALLOON_PIVOT, BALLOON_W, CABIN_SIZE, MILLS, SAIL_SIZE, cabinX, cabinY, paintBalloon,
+  paintCabin, paintLandmark, paintSails, palm, turret,
+} from './landmarks';
 
 // Backdrop art (render only). Stick Fight / ROUNDS mood: every world is one dark hue family with one accent,
 // 2-3 receding silhouette layers with haze between them, hard-edged translucent discs, drifting fog noise, stars.
@@ -24,7 +30,7 @@ export interface LayerSpec {
 }
 
 export interface BackdropSpec {
-  id: string;
+  id: ThemeId;
   sky: [number, number];
   haze: number;
   accent: number;
@@ -44,19 +50,19 @@ export interface BackdropSpec {
 
 export const BACKDROPS: Record<string, BackdropSpec> = {
   grass: {
-    id: 'grass', sky: [0x0a1f2e, 0x1d4748], haze: 0x4fa79a, accent: 0xffd66b,
+    id: 'grass', sky: [0x0a2136, 0x34847d], haze: 0x4fa79a, accent: 0xffd66b,
     far: { kind: 'hills', color: 0x1c4f52, base: 0.62, amp: 0.1, seed: 11, lit: 0.5 },
     mid: { kind: 'hills', color: 0x123a40, base: 0.74, amp: 0.09, seed: 23, lit: 0.45 },
     near: { kind: 'hills', color: 0x0c2a30, base: 0.9, amp: 0.05, seed: 37, lit: 0.3 },
-    orb: { x: 0.8, y: 0.2, r: 44, color: 0xffe9a0, hard: true, a: 0.5 },
+    orb: { x: 0.8, y: 0.2, r: 60, color: 0xffe9a0, hard: true, a: 0.65 },
     stars: 36, twinkle: 0, discs: 3, fog: { tint: 0x9fe0cf, a: 0.1 },
   },
   jungle: {
-    id: 'jungle', sky: [0x150f33, 0x3b2868], haze: 0x7a5ec0, accent: 0xd8ff7a,
-    far: { kind: 'trees', color: 0x3a2b72, base: 0.4, amp: 0.1, seed: 5, lit: 0.4 },
-    mid: { kind: 'trees', color: 0x261a50, base: 0.5, amp: 0.12, seed: 9, lit: 0.4 },
+    id: 'jungle', sky: [0x211441, 0x553f8f], haze: 0x7a5ec0, accent: 0xd8ff7a,
+    far: { kind: 'trees', color: 0x382969, base: 0.44, amp: 0.1, seed: 5, lit: 0.28 },
+    mid: { kind: 'trees', color: 0x211642, base: 0.53, amp: 0.12, seed: 9, lit: 0.22 },
     near: { kind: 'hills', color: 0x180f38, base: 0.92, amp: 0.05, seed: 17, lit: 0.3 },
-    orb: { x: 0.24, y: 0.22, r: 70, color: 0xc9a6ff, hard: true, a: 0.3 },
+    orb: { x: 0.24, y: 0.22, r: 76, color: 0xe2bbff, hard: true, a: 0.52 },
     stars: 30, twinkle: 0, discs: 3, fog: { tint: 0xb59cf0, a: 0.12 },
   },
   frost: {
@@ -68,22 +74,22 @@ export const BACKDROPS: Record<string, BackdropSpec> = {
     extra: 'aurora', stars: 60, twinkle: 8, discs: 2, fog: { tint: 0xb8dcff, a: 0.13 },
   },
   canyon: {
-    id: 'canyon', sky: [0x150f20, 0x4a2f3e], haze: 0x8a6272, accent: 0xffa24a,
+    id: 'canyon', sky: [0x24162b, 0xb7644b], haze: 0x9e5d5f, accent: 0xffa24a,
     far: { kind: 'mesas', color: 0x3b2634, base: 0.62, amp: 0.1, seed: 4, lit: 0.4 },
     mid: { kind: 'mesas', color: 0x2a1b2a, base: 0.76, amp: 0.1, seed: 12, lit: 0.35 },
     near: { kind: 'hills', color: 0x1c1220, base: 0.93, amp: 0.04, seed: 19, lit: 0.3 },
-    orb: { x: 0.7, y: 0.5, r: 90, color: 0xffb060, hard: true, a: 0.3 },
+    orb: { x: 0.76, y: 0.35, r: 106, color: 0xffb064, hard: true, a: 0.53 },
     stars: 24, twinkle: 0, discs: 2, fog: { tint: 0xe8a070, a: 0.1 },
   },
   steel: {
-    id: 'steel', sky: [0x0c141d, 0x28343f], haze: 0x5d7488, accent: 0x6dff8a,
-    far: { kind: 'girders', color: 0x2d3b4b, base: 0.34, amp: 0.2, seed: 6, lit: 0.45 },
-    mid: { kind: 'girders', color: 0x1b2631, base: 0.46, amp: 0.2, seed: 13, lit: 0.4, lamps: 0x6dff8a },
+    id: 'steel', sky: [0x0e202f, 0x416372], haze: 0x5d7488, accent: 0x6dff8a,
+    far: { kind: 'girders', color: 0x2d3b4b, base: 0.54, amp: 0.2, seed: 6, lit: 0.45 },
+    mid: { kind: 'girders', color: 0x1b2631, base: 0.58, amp: 0.2, seed: 13, lit: 0.4, lamps: 0x6dff8a },
     near: { kind: 'hills', color: 0x111922, base: 0.94, amp: 0.03, seed: 21, lit: 0.2 },
     stars: 0, twinkle: 0, discs: 3, fog: { tint: 0x9fb4c8, a: 0.12 },
   },
   lava: {
-    id: 'lava', sky: [0x0e0709, 0x2b1315], haze: 0x70302a, accent: 0xff7a2a,
+    id: 'lava', sky: [0x180913, 0x552124], haze: 0x913429, accent: 0xff7a2a,
     far: { kind: 'peaks', color: 0x2e1a1d, base: 0.58, amp: 0.2, seed: 2, lit: 0.45 },
     mid: { kind: 'peaks', color: 0x1f1214, base: 0.74, amp: 0.15, seed: 7, lit: 0.4 },
     near: { kind: 'hills', color: 0x150a0c, base: 0.93, amp: 0.04, seed: 15, lit: 0.3 },
@@ -99,26 +105,26 @@ export const BACKDROPS: Record<string, BackdropSpec> = {
   // Moving-part worlds (research/16). Factory: amber work lamps on dark girders; castle: cold moonlit towers;
   // sky: a bright dusk above the clouds (things fall out of it).
   factory: {
-    id: 'factory', sky: [0x120d0a, 0x3a2a1e], haze: 0x8a6a48, accent: 0xffb838,
-    far: { kind: 'girders', color: 0x3a2c22, base: 0.3, amp: 0.22, seed: 61, lit: 0.45 },
-    mid: { kind: 'pillars', color: 0x261d17, base: 0.44, amp: 0.2, seed: 67, lit: 0.4, lamps: 0xffb838 },
+    id: 'factory', sky: [0x271627, 0x814b31], haze: 0x8a6a48, accent: 0xffb838,
+    far: { kind: 'girders', color: 0x3a2c22, base: 0.57, amp: 0.22, seed: 61, lit: 0.45 },
+    mid: { kind: 'pillars', color: 0x261d17, base: 0.61, amp: 0.2, seed: 67, lit: 0.4, lamps: 0xffb838 },
     near: { kind: 'hills', color: 0x17110d, base: 0.95, amp: 0.02, seed: 71, lit: 0.2 },
     stars: 0, twinkle: 0, discs: 3, fog: { tint: 0xd8a870, a: 0.12 }, vents: 4,
   },
   castle: {
     id: 'castle', sky: [0x0a0c1c, 0x2a2f52], haze: 0x5a6296, accent: 0xa8c4ff,
-    far: { kind: 'pillars', color: 0x262b4c, base: 0.36, amp: 0.25, seed: 81, lit: 0.5 },
-    mid: { kind: 'pillars', color: 0x181c36, base: 0.5, amp: 0.22, seed: 87, lit: 0.45, lamps: 0xffc070 },
+    far: { kind: 'pillars', color: 0x262b4c, base: 0.49, amp: 0.25, seed: 81, lit: 0.3 },
+    mid: { kind: 'pillars', color: 0x181c36, base: 0.58, amp: 0.22, seed: 87, lit: 0.3, lamps: 0xffc070 },
     near: { kind: 'hills', color: 0x0e1124, base: 0.94, amp: 0.03, seed: 93, lit: 0.3 },
-    orb: { x: 0.78, y: 0.18, r: 54, color: 0xeef2ff, hard: true, a: 0.55 },
+    orb: { x: 0.78, y: 0.2, r: 79, color: 0xeef2ff, hard: true, a: 0.58 },
     stars: 50, twinkle: 10, discs: 2, fog: { tint: 0xaab8ff, a: 0.12 },
   },
   sky: {
-    id: 'sky', sky: [0x1e2a5a, 0xe08a6a], haze: 0xf0b090, accent: 0xffe08a,
+    id: 'sky', sky: [0x202b59, 0xab6270], haze: 0xe79a8a, accent: 0xffe08a,
     far: { kind: 'hills', color: 0xc97a7a, base: 0.78, amp: 0.05, seed: 101, lit: 0.7 },
     mid: { kind: 'hills', color: 0xa65e72, base: 0.88, amp: 0.05, seed: 107, lit: 0.6 },
     near: { kind: 'hills', color: 0x7a4462, base: 0.97, amp: 0.03, seed: 113, lit: 0.5 },
-    orb: { x: 0.3, y: 0.62, r: 110, color: 0xffd28a, hard: true, a: 0.55 },
+    orb: { x: 0.34, y: 0.435, r: 89, color: 0xffbf7e, hard: true, a: 0.5 },
     stars: 14, twinkle: 4, discs: 4, fog: { tint: 0xffe0c8, a: 0.16 },
   },
 };
@@ -164,7 +170,9 @@ function worldCtx(ctx: CanvasRenderingContext2D): void {
   ctx.setTransform(RES, 0, 0, RES, PAD_X * RES, PAD_Y * RES);
 }
 
-/** Shared textures: soft glow, dot, tileable fog noise. */
+const FOG_SIZE = 256;
+
+/** Shared textures: soft glow, dot, horizontally tileable fog noise. */
 export function ensureEmissiveTextures(scene: Phaser.Scene): void {
   if (!scene.textures.exists('e_glow')) {
     const t = canvasTex(scene, 'e_glow', 64, 64);
@@ -192,9 +200,9 @@ export function ensureEmissiveTextures(scene: Phaser.Scene): void {
     }
   }
   if (!scene.textures.exists('e_fog')) {
-    const t = canvasTex(scene, 'e_fog', 256, 256);
+    const t = canvasTex(scene, 'e_fog', FOG_SIZE, FOG_SIZE);
     if (t) {
-      const N = 256;
+      const N = FOG_SIZE;
       const rnd = mulberry32(1234);
       const octs = [4, 8, 16, 32];
       const lat = octs.map((n) => {
@@ -204,6 +212,10 @@ export function ensureEmissiveTextures(scene: Phaser.Scene): void {
       });
       const img = t.ctx.createImageData(N, N);
       for (let y = 0; y < N; y++) {
+        // The texture covers one cloud bank vertically. Feather both ends so even
+        // a bright sky never shows the rectangular edge of a moving TileSprite.
+        const edge = Math.min(1, Math.min(y, N - 1 - y) / (N * 0.3));
+        const envelope = edge * edge * (3 - 2 * edge);
         for (let x = 0; x < N; x++) {
           let v = 0;
           let amp = 0.5;
@@ -231,7 +243,7 @@ export function ensureEmissiveTextures(scene: Phaser.Scene): void {
           const al = Math.pow(Math.max(0, Math.min(1, (v - 0.38) * 2.6)), 1.3);
           const i = (y * N + x) * 4;
           img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-          img.data[i + 3] = Math.round(al * 255);
+          img.data[i + 3] = Math.round(al * envelope * 255);
         }
       }
       t.ctx.putImageData(img, 0, 0);
@@ -256,7 +268,7 @@ function drawSky(ctx: CanvasRenderingContext2D, sp: BackdropSpec): void {
     const r = 120 + rnd() * 220;
     const x = rnd() * WORLD_W;
     const y = WORLD_H * (0.15 + rnd() * 0.5);
-    ctx.fillStyle = css(i % 2 ? sp.sky[0] : mix(sp.sky[1], sp.haze, 0.5), i % 2 ? 0.28 : 0.09);
+    ctx.fillStyle = css(i % 2 ? sp.sky[0] : mix(sp.sky[1], sp.haze, 0.5), i % 2 ? 0.09 : 0.055);
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
 
@@ -274,17 +286,6 @@ function drawSky(ctx: CanvasRenderingContext2D, sp: BackdropSpec): void {
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
     ctx.globalCompositeOperation = 'source-over';
-    // A pale planet with a shaded side and a ring (SF-style flat disc, no outline).
-    const px = WORLD_W * 0.78;
-    const py = WORLD_H * 0.3;
-    ctx.fillStyle = css(0x3a3680);
-    ctx.beginPath(); ctx.arc(px, py, 74, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = css(0x2a2663, 0.9);
-    ctx.beginPath(); ctx.arc(px + 18, py + 12, 70, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = css(0x4d48a0, 0.85);
-    ctx.beginPath(); ctx.arc(px - 22, py - 20, 40, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = css(0x6f66c8, 0.35); ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.ellipse(px, py, 118, 26, -0.35, 0, Math.PI * 2); ctx.stroke();
   }
 
   if (sp.orb) {
@@ -313,7 +314,7 @@ function drawSky(ctx: CanvasRenderingContext2D, sp: BackdropSpec): void {
       for (let x = -PAD_X; x < WORLD_W + PAD_X; x += 5) {
         const top = y0 + Math.sin(x * 0.006 + ph) * 38 + Math.sin(x * 0.017 + ph * 2) * 12;
         const len = 150 + Math.sin(x * 0.01 + ph * 3) * 50;
-        const a = 0.06 * (0.6 + 0.4 * Math.sin(x * 0.02 + ph));
+        const a = 0.17 * (0.6 + 0.4 * Math.sin(x * 0.02 + ph));
         const lg = ctx.createLinearGradient(0, top, 0, top + len);
         lg.addColorStop(0, css(col, a * 0.3));
         lg.addColorStop(0.15, css(col, a));
@@ -334,6 +335,7 @@ function drawSky(ctx: CanvasRenderingContext2D, sp: BackdropSpec): void {
     const y = rnd() * WORLD_H * (sp.extra === 'nebula' ? 0.95 : 0.5);
     ctx.fillRect(x, y, s, s);
   }
+  paintLandmark(ctx, sp.id);
 }
 
 /** Adds fine noise to hide the 8-bit bands of the dark gradients. */
@@ -366,11 +368,12 @@ function drawLayer(ctx: CanvasRenderingContext2D, L: LayerSpec, sp: BackdropSpec
   const bottom = WORLD_H + PAD_Y;
 
   // Mist behind the silhouettes: rises from the ridge line.
-  const mist = ctx.createLinearGradient(0, yb - A - 140, 0, yb + A + 30);
+  const mist = ctx.createLinearGradient(0, yb - A - 140, 0, bottom);
   mist.addColorStop(0, css(sp.haze, 0));
-  mist.addColorStop(1, css(sp.haze, 0.3));
+  mist.addColorStop(0.6, css(sp.haze, 0.28));
+  mist.addColorStop(1, css(sp.haze, 0.06));
   ctx.fillStyle = mist;
-  ctx.fillRect(W0, yb - A - 140, TW, A * 2 + 170);
+  ctx.fillRect(W0, yb - A - 140, TW, bottom - yb + A + 140);
 
   ctx.fillStyle = css(L.color);
   const shade = css(0x000000, 0.2);
@@ -412,6 +415,15 @@ function drawLayer(ctx: CanvasRenderingContext2D, L: LayerSpec, sp: BackdropSpec
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(r.x, r.y); ctx.lineTo(p.x - (p.x - r.x) * 0.02, Math.max(l.y, r.y) + 20); ctx.closePath(); ctx.fill();
         ctx.fillStyle = lit;
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(l.x, l.y); ctx.lineTo(p.x + (l.x - p.x) * 0.3, Math.max(l.y, r.y) + 10); ctx.closePath(); ctx.fill();
+        if (sp.id === 'frost') {
+          const cap = Math.min(36, (l.y - p.y) * 0.33, (r.y - p.y) * 0.33);
+          const left = p.x + (l.x - p.x) * cap / (l.y - p.y);
+          const right = p.x + (r.x - p.x) * cap / (r.y - p.y);
+          ctx.fillStyle = css(0x97caff, 0.28);
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(right, p.y + cap);
+          ctx.lineTo(p.x, p.y + cap * 0.61); ctx.lineTo(p.x - 5, p.y + cap * 0.82);
+          ctx.lineTo(left, p.y + cap); ctx.closePath(); ctx.fill();
+        }
       }
       break;
     }
@@ -421,15 +433,18 @@ function drawLayer(ctx: CanvasRenderingContext2D, L: LayerSpec, sp: BackdropSpec
         const w = 120 + rnd() * 160;
         const top = yb - A * (0.4 + rnd() * 0.9);
         ctx.fillStyle = css(L.color);
-        ctx.fillRect(x, top, w, bottom - top);
+        ctx.beginPath(); ctx.moveTo(x - 25, bottom); ctx.lineTo(x, top + 24);
+        ctx.lineTo(x + 8, top); ctx.lineTo(x + w - 13, top); ctx.lineTo(x + w, top + 15);
+        ctx.lineTo(x + w + 32, bottom); ctx.closePath(); ctx.fill();
         // second tier
         const w2 = w * (0.4 + rnd() * 0.25);
         const top2 = top - 24 - rnd() * 26;
         const x2 = x + (w - w2) * (0.2 + rnd() * 0.6);
-        ctx.fillRect(x2, top2, w2, top - top2 + 2);
+        ctx.beginPath(); ctx.moveTo(x2 - 7, top + 2); ctx.lineTo(x2 + 9, top2);
+        ctx.lineTo(x2 + w2 - 10, top2); ctx.lineTo(x2 + w2 + 8, top + 2); ctx.closePath(); ctx.fill();
         ctx.fillStyle = shade;
-        ctx.fillRect(x + w * 0.72, top, w * 0.28, bottom - top);
-        ctx.fillRect(x2 + w2 * 0.7, top2, w2 * 0.3, top - top2);
+        ctx.fillRect(x + w * 0.72, top, w * 0.2, bottom - top);
+        ctx.fillRect(x2 + w2 * 0.7, top2, w2 * 0.17, top - top2);
         x += w - 10 + rnd() * 70;
       }
       break;
@@ -445,11 +460,24 @@ function drawLayer(ctx: CanvasRenderingContext2D, L: LayerSpec, sp: BackdropSpec
         x += w + 70 + rnd() * 130;
       }
       ctx.fillStyle = css(L.color);
-      for (const p of pts) {
+      for (const [index, p] of pts.entries()) {
         ctx.fillRect(p.x, p.top, p.w, bottom - p.top);
         ctx.fillRect(p.x - 5, p.top, p.w + 10, 9); // cap
+        if (sp.id === 'castle') turret(ctx, p.x, p.top, p.w, css(L.color), L === sp.far || index % 2 === 0);
         ctx.fillStyle = shade; ctx.fillRect(p.x + p.w * 0.66, p.top + 9, p.w * 0.34, bottom - p.top); ctx.fillStyle = css(L.color);
         if (L.lamps) anchors.push({ x: p.x + p.w / 2, y: p.top + 14 });
+      }
+      if (sp.id === 'castle' && L === sp.far) {
+        // Recessed archways keep the sky visible between the watchtowers.
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const x0 = a.x + a.w, x1 = b.x;
+          const y = Math.max(a.top, b.top) + 60;
+          ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 112);
+          ctx.bezierCurveTo(x1, y - 5, x0, y - 5, x0, y + 112);
+          ctx.closePath(); ctx.fill();
+          for (let x = x0 + 5; x < x1 - 12; x += 23) ctx.fillRect(x, y - 10, 12, 12);
+        }
       }
       if (L.kind === 'girders') {
         // Cross beams and braces between neighbours.
@@ -468,25 +496,13 @@ function drawLayer(ctx: CanvasRenderingContext2D, L: LayerSpec, sp: BackdropSpec
       break;
     }
     case 'trees': {
-      // Tall trunks with hanging canopy blobs and vines; the layer reads as a forest wall.
-      let x = W0 + rnd() * 30;
-      while (x < W1) {
-        const w = 12 + rnd() * 20;
-        const top = yb - A * (0.3 + rnd() * 1.2) - 60;
-        ctx.fillStyle = css(L.color);
-        ctx.fillRect(x, top, w, bottom - top);
-        ctx.fillStyle = shade; ctx.fillRect(x + w * 0.65, top, w * 0.35, bottom - top); ctx.fillStyle = css(L.color);
-        const n = 3 + Math.floor(rnd() * 3);
-        for (let i = 0; i < n; i++) {
-          const r = 34 + rnd() * 44;
-          ctx.beginPath(); ctx.arc(x + w / 2 + (rnd() - 0.5) * 120, top + (rnd() - 0.2) * 50, r, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.strokeStyle = css(L.color); ctx.lineWidth = 3;
-        for (let i = 0; i < 2; i++) {
-          const vx = x + w / 2 + (rnd() - 0.5) * 140;
-          ctx.beginPath(); ctx.moveTo(vx, top + 20); ctx.lineTo(vx + (rnd() - 0.5) * 12, top + 80 + rnd() * 120); ctx.stroke();
-        }
-        x += 70 + rnd() * 150;
+      for (let x = W0 + rnd() * 60; x < W1; x += 125 + rnd() * 146) {
+        const y = yb + (rnd() - 0.5) * A * 1.6;
+        palm(ctx, x, y, 0.78 + rnd() * 0.4, css(L.color), rnd() < 0.5 ? 1 : -1);
+      }
+      if (L === sp.mid) {
+        palm(ctx, 29, 158, 1.45, css(L.color), 1);
+        palm(ctx, 1184, 168, 1.29, css(L.color), -1);
       }
       break;
     }
@@ -535,17 +551,20 @@ function drawLayer(ctx: CanvasRenderingContext2D, L: LayerSpec, sp: BackdropSpec
 interface Par { o: Phaser.GameObjects.GameObject & { x: number; y: number }; x: number; y: number; f: number }
 interface Pulse { o: Phaser.GameObjects.Image; a: number; amp: number; speed: number; ph: number }
 interface Twinkle { o: Phaser.GameObjects.Image; a: number; speed: number; ph: number }
-interface Drift { s: Phaser.GameObjects.TileSprite; vx: number; vy: number }
+interface Drift { s: Phaser.GameObjects.TileSprite; vx: number }
 
 interface Live {
   scene: Phaser.Scene;
+  layer: Phaser.GameObjects.Container;
   fn: (time: number, delta: number) => void;
 }
 let live: Live | null = null;
 const ANCHORS: Record<string, Anchor[]> = {}; // lamp positions per generated layer texture (survive a rebuild)
 
 function stop(): void {
-  if (live) live.scene.events.off(Phaser.Scenes.Events.UPDATE, live.fn);
+  if (!live) return;
+  live.scene.events.off(Phaser.Scenes.Events.UPDATE, live.fn);
+  live.layer.off(Phaser.GameObjects.Events.DESTROY, stop);
   live = null;
 }
 
@@ -557,6 +576,16 @@ function ensureBackdropTex(scene: Phaser.Scene, sp: BackdropSpec, n: string): vo
   if (n === 'sky') {
     const sky = canvasTex(scene, key, px, py);
     if (sky) { drawSky(sky.ctx, sp); dither(sky.ctx, px, py); sky.refresh(); }
+    if (sp.id === 'grass') {
+      const sails = canvasTex(scene, 'bd_mill_sails', SAIL_SIZE, SAIL_SIZE);
+      if (sails) { paintSails(sails.ctx); sails.refresh(); }
+    } else if (sp.id === 'frost') {
+      const cabin = canvasTex(scene, 'bd_cabin', CABIN_SIZE, CABIN_SIZE);
+      if (cabin) { paintCabin(cabin.ctx); cabin.refresh(); }
+    } else if (sp.id === 'sky') {
+      const balloon = canvasTex(scene, 'bd_balloon', BALLOON_W, BALLOON_H);
+      if (balloon) { paintBalloon(balloon.ctx); balloon.refresh(); }
+    }
     return;
   }
   const L = sp[n as 'far' | 'mid' | 'near'];
@@ -624,15 +653,24 @@ export function buildBackdrop(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
   // Sky first, then far -> near. The image covers the world plus the parallax margin.
   const img = (k: string) => scene.add.image(-PAD_X, -PAD_Y, k).setOrigin(0).setScale(1 / RES);
   add(img(key('sky')), 0.02);
+  const mills = sp.id === 'grass' ? MILLS.map(m => add(scene.add.image(m.x, m.y, 'bd_mill_sails')
+    .setScale(m.size).setRotation(m.angle), 0.02)) : [];
+  const balloons = sp.id === 'sky' ? BALLOONS.map(b => add(scene.add.image(b.x, b.y, 'bd_balloon')
+    .setOrigin(0.5, BALLOON_PIVOT / BALLOON_H).setScale(b.size), 0.04)) : [];
+  const cabins = sp.id === 'frost' ? [0.29, 0.74].map(offset => {
+    const car = scene.add.image(cabinX(offset), cabinY(offset), 'bd_cabin').setOrigin(0.5, 0);
+    layer.add(car);
+    return { car, offset };
+  }) : [];
 
   // Fog sheets: tileable noise, drifting slowly; one far (behind the mid layer), one near (in front of it).
-  const fog = (a: number, scale: number, vx: number, vy: number, y: number, h: number) => {
+  const fog = (a: number, scale: number, vx: number, y: number, h: number) => {
     const s = scene.add.tileSprite(-PAD_X, y, TW, h, 'e_fog').setOrigin(0).setTint(sp.fog.tint).setAlpha(a);
-    s.setTileScale(scale, scale);
-    s.tilePositionX = Math.random() * 256;
+    s.setTileScale(scale, h / FOG_SIZE);
+    s.tilePositionX = (sp.sky[0] + drifts.length * 93) % FOG_SIZE;
     layer.add(s);
     par.push({ o: s, x: s.x, y: s.y, f: 0.1 });
-    drifts.push({ s, vx, vy });
+    drifts.push({ s, vx });
     return s;
   };
 
@@ -647,13 +685,13 @@ export function buildBackdrop(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
   }
 
   if (sp.far) { add(img(key('far')), 0.05); }
-  fog(sp.fog.a * 0.7, 3.2, 6, 0, WORLD_H * 0.35, WORLD_H * 0.6);
+  fog(sp.fog.a * 0.7, 3.2, 6, WORLD_H * 0.35, WORLD_H * 0.6);
   if (sp.mid) {
     add(img(key('mid')), 0.1);
     if (sp.mid.lamps) {
       for (const p of lampAnchors['mid'] ?? []) {
-        glow(p.x, p.y + 6, 64, sp.mid.lamps, 0.55, 0.1, 0.25, 0.6 + (p.x % 7) * 0.1);
-        glow(p.x, p.y + 4, 14, 0xffffff, 0.8, 0.1, 0.1, 1.2);
+        glow(p.x, p.y + 6, 52, sp.mid.lamps, 0.4, 0.1, 0.25, 0.6 + (p.x % 7) * 0.1);
+        glow(p.x, p.y + 4, 11, 0xffffff, 0.68, 0.1, 0.1, 1.2);
       }
     }
   }
@@ -663,29 +701,42 @@ export function buildBackdrop(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
       glow(x, WORLD_H * 0.92, 60, sp.accent, 0.25, 0.1, 0.4, 0.5 + rs() * 0.6, 2.4, 0.7);
     }
   }
-  fog(sp.fog.a, 4.5, -10, 2, WORLD_H * 0.5, WORLD_H * 0.55);
+  fog(sp.fog.a, 4.5, -10, WORLD_H * 0.5, WORLD_H * 0.55);
   if (sp.near) add(img(key('near')), 0.18);
   // A thin low mist along the ground line.
-  fog(sp.fog.a * 1.2, 5, 14, 0, WORLD_H * 0.78, WORLD_H * 0.3);
+  fog(sp.fog.a * 1.2, 5, 14, WORLD_H * 0.78, WORLD_H * 0.3);
 
   const cam = scene.cameras.main;
   const t0 = { t: 0 };
   const fn = (_time: number, delta: number): void => {
-    const dt = delta / 1000;
+    if (reduceShakeEnabled()) return;
+    const dt = Math.min(delta, 100) / 1000;
     t0.t += dt;
     const t = t0.t;
+    for (let i = 0; i < mills.length; i++) mills[i].rotation += dt * (0.13 + i * 0.06);
     // Parallax: layers shift with the camera's offset from the arena centre (far layers less).
     const cx = cam.scrollX + cam.width / 2 - WORLD_W / 2;
     const cy = cam.scrollY + cam.height / 2 - WORLD_H / 2;
+    for (let i = 0; i < cabins.length; i++) {
+      const { car, offset } = cabins[i];
+      const u = (offset + t / 120) % 1;
+      car.x = cabinX(u) + cx * 0.02;
+      car.y = cabinY(u) + cy * 0.01;
+    }
     for (let i = 0; i < par.length; i++) {
       const p = par[i];
       p.o.x = p.x + cx * p.f;
       p.o.y = p.y + cy * p.f * 0.5;
     }
+    // Offset the three balloons from their parallax anchors, without accumulating drift.
+    for (let i = 0; i < balloons.length; i++) {
+      const phase = t * (0.36 + i * 0.047) + i * 2.35;
+      balloons[i].y += Math.sin(phase) * (9 - i * 2);
+      balloons[i].rotation = Math.sin(phase * 0.7) * 0.035;
+    }
     for (let i = 0; i < drifts.length; i++) {
       const d = drifts[i];
       d.s.tilePositionX += d.vx * dt;
-      d.s.tilePositionY += d.vy * dt;
     }
     for (let i = 0; i < twinkles.length; i++) {
       const w = twinkles[i];
@@ -697,7 +748,7 @@ export function buildBackdrop(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
     }
   };
   scene.events.on(Phaser.Scenes.Events.UPDATE, fn);
-  live = { scene, fn };
+  live = { scene, layer, fn };
   layer.once(Phaser.GameObjects.Events.DESTROY, stop);
 }
 

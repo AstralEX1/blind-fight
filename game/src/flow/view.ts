@@ -1,36 +1,61 @@
 // FlowView: every DOM screen of the between-fight flow (FLOW.md section 4): title steps, draft, countdown, HUD slots,
 // chain chip, banners, hint ticker, settlement. It only reads FlowModel state and never waits on the ledger.
 // Every element that waits for the chain carries [data-waiting] and a running CSS animation (the journey test checks it).
-import { BOT_PRACTICE_LABEL, PVP_LABEL } from '../match-config';
-import { CARD_BY_ID, FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
+import { BOT_PRACTICE_LABEL, PVP_LABEL, cardRule } from '../match-config';
+import { ETHERSCAN, practiceUrl } from '../chain/config';
+import { rememberResult, resultLink } from '../chain/receipt-link';
+import type { TxOperation, TxProgress } from '../chain/sdk/events';
+import { FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
+import { DISPLAY_CARDS as CARD_BY_ID } from '../sim/practice-cards';
 import type { SecretKind } from '../sim/sim-chain-ledger';
-import { CardView, isSecretCategory } from './cardview';
+import { POWER, FOCUS } from '../sim/builds';
+import { WEAPONS, type WeaponId } from '../sim/constants';
+import { LOAN_SECONDS, STARTER_PROFILES, type StarterId } from '../sim/starters';
+import type { Player } from '../sim/world';
+import { starterIcon, starterName } from './starter-art';
+import { BuildRail, cardBack } from './deck';
+import { kitDraft, diceIcon, nextCard } from './kit-draft';
+import { seededRng } from '../sim/pools';
+import { practiceLabel } from './card-copy';
+import { missionNote, practiceHighlight, weakSpotNote } from './score-note';
+import { forecastPick } from './forecast';
+import { CardView, cardName, cardIcon, cardText, lockIcon, isSecretCategory } from './cardview';
 import type { Banner, FlowModel, ModelEvent } from './model';
 import './flow.css';
 import './v4/flow.skin.css';
+import './draft.css';
+import './battle.css';
+import './result.css';
 
 export interface ViewHost { sound(name: string): void; autoplay: boolean }
 
 const NAMES: Record<CardCategory, string> = { vulnerability: 'VULNERABILITY', mission: 'MISSION', upgrade: 'UPGRADE', curse: 'CURSE', intrigue: 'INTRIGUE' };
-const RULES: Record<CardCategory, string> = {
-  vulnerability: 'Ban 1 of 3. The contract then flips a fair coin between the other two and seals the result. Only you will ever see it.',
-  mission: 'Pick 1 of 4 in secret. If the bot picks the same card, it burns in public and each of you gets a new hidden Mission.',
-  upgrade: 'Pick 1 of 4. Both picks are public. If the bot picks the same card, it burns and nobody gets it.',
-  curse: 'Ban 1 of 3. A random one of the other two becomes your Curse. Curses are public.',
-  intrigue: 'Pick 1 of 4 in secret. If the bot picks the same card, it burns and nobody gets an Intrigue.',
+const PRACTICE_TITLE: Record<CardCategory, string> = {
+  vulnerability: 'YOUR WEAKNESS', mission: 'YOUR MISSION', upgrade: 'POWER UP',
+  curse: 'WEAKEN YOUR RIVAL', intrigue: 'FINAL TWIST',
 };
-const TIPS = [
-  'Nobody, not even the developers, can read these rows until the contract opens them.',
-  'The contract scores both sides on encrypted data. Only the winner is made public.',
-  'Your hidden cards were picked and rolled by the contract, not by this page.',
-  'The bot cannot see your Vulnerability. You cannot see its Mission.',
-];
-const PRACTICE_TIPS = ['The local ledger counts your secret cards in this browser.', 'The bot does not use your hidden cards.', 'Self-outs award a fight point, but never match a secret card.'];
-const LOCAL_STAGE: Record<string, string> = { sent: 'queued', mined: 'received', scoring: 'scoring locally', decrypting: 'preparing reveal', done: 'done' };
-const SECRET_HELP = 'Secrets only count kills your foe caused.';
-const FACT_LABELS: Record<keyof typeof FACT_BIT, string> = { MELEE: 'melee', BLAST: 'blast', WORLD: 'the arena', CLOSE: 'point-blank', LONG: 'from range', VICTIM_AIR: 'in the air', KILLER_AIR: 'in mid-air', REBOUND: 'ricochet', BLOCK: 'after you block', FLAWLESS: 'barely hurt' };
-const STAGE_TXT: Record<string, string> = { sent: 'sent', mined: 'mined', scoring: 'scoring on encrypted data', decrypting: 'decrypting', done: 'done' };
-const JOB_TXT: Record<string, string> = { hints: 'fight report', setup: 'match setup', final: 'final score', vulnerability: 'Vulnerability', mission: 'Mission', intrigue: 'Intrigue' };
+const RULES: Record<CardCategory, string> = {
+  vulnerability: `Your rival gets +${SCORING.vulnHit} points for each KO that fits your weakness.`,
+  mission: `Earn +${SCORING.missionKill} points per matching KO. Up to ${SCORING.missionCap} KOs count.`,
+  upgrade: 'Pick a power. Both players can take the same one.',
+  curse: 'Choose a penalty for your rival.',
+  intrigue: 'Choose a secret rule for the final score.',
+};
+const PRACTICE_TIPS = ['Both missions share a 3-KO limit.', 'A self-out never triggers a secret card.', 'Replacing a card keeps points from earlier rounds.'];
+const SECRET_HELP = 'Self-outs never trigger cards.';
+const FACT_LABELS: Record<keyof typeof FACT_BIT, string> = {
+  MELEE: 'melee', BLAST: 'blast', WORLD: 'arena hazard', CLOSE: 'close range', LONG: 'long shot',
+  VICTIM_AIR: 'rival airborne', KILLER_AIR: 'you airborne', REBOUND: 'ricochet',
+  BLOCK: 'during or within 3s of your block', FLAWLESS: 'you had ≤35 HP missing',
+};
+const signed = (n: number) => n < 0 ? `−${-n}` : n > 0 ? `+${n}` : '0';
+const TX_NAME: Record<TxOperation, string> = {
+  createBotMatch: 'Match', createPvP: 'Match', joinPvP: 'Join', abort: 'Abort', publishPublicDeals: 'Shuffle',
+  draft: 'Pick', lockPick: 'Pick', forceLock: 'Auto-pick', report: 'Fight', prepareScore: 'Scoring',
+  finalize: 'Final score', settle: 'Result', discloseBreakdown: 'Details',
+};
+const TX_STATE = { submitted: 'Submitted', unknown: 'Receipt unknown', confirmed: 'Confirmed', failed: 'Failed' };
+const txName = (tx: TxProgress) => `${TX_NAME[tx.operation]}${tx.round ? ` R${tx.round}` : ''}`;
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -40,6 +65,8 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): 
 }
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const esc = (s: string): string => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] as string);
+const DEAL_STAGGER = 55;
+const DEAL_DURATION = 275;
 const nowS = (): number => performance.now() / 1000;
 const spin = (): string => '<i class="bf-spin" aria-hidden="true"></i>';
 
@@ -54,11 +81,14 @@ export class FlowView {
   private screen: HTMLElement | null = null;
   private ticks = new Set<() => void>();
   private offModel: (() => void) | null = null;
+  private offSettlement?: () => void;
   private queue: Banner[] = [];
   private bannerBusy = false;
   private holdExt = false;
   private holdCount = false;
   private cards: CardView[] = [];
+  private build: BuildRail | null = null;
+  private endChoice: (() => void) | null = null;
   private status!: HTMLElement;
   private tickerEl: HTMLElement | null = null;
   private tickerRound = 0;
@@ -73,13 +103,25 @@ export class FlowView {
     this.title = document.getElementById('bf-setup');
     window.setInterval(() => { for (const f of this.ticks) f(); }, 100);
     document.addEventListener('click', (ev) => {
-      if (this.popover && !(ev.target as HTMLElement).closest('.bf-slot, .bf-pop')) this.closePop();
+      if (this.popover && !(ev.target as HTMLElement).closest('.bf-slot, .bf-pill, .bf-pop')) this.closePop();
+    });
+    document.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') this.closePop();
     });
     this.paintChip();
     this.ticks.add(() => this.paintChip());
     // PvP: the same screens name a person, not the bot. One rewrite pass over new text keeps the bot copy in one place.
-    new MutationObserver(() => { if (this.model?.pvp) pvpWords(this.root); }).observe(this.root, { childList: true, subtree: true, characterData: true });
+    new MutationObserver(changes => {
+      if (!this.model?.pvp) return;
+      for (const change of changes) {
+        if (change.type === 'characterData') pvpWords(change.target);
+        else change.addedNodes.forEach(pvpWords);
+      }
+    }).observe(this.root, { childList: true, subtree: true, characterData: true });
   }
+
+  /** The countdown is translucent. Everything else here completely covers the playfield. */
+  get coversArena(): boolean { return !!this.screen && !this.screen.classList.contains('bf-count'); }
 
   /** PvP: the opponent line of the draft footer ("Opponent: choosing / locked"). */
   setOpp(html: string): void {
@@ -95,6 +137,7 @@ export class FlowView {
   }
 
   attach(model: FlowModel): void {
+    this.offSettlement?.();
     this.offModel?.();
     this.model = model;
     this.queue = [];
@@ -106,7 +149,7 @@ export class FlowView {
   }
 
   setHold(h2: boolean): void { this.holdExt = h2; if (!h2) this.pump(); }
-  showHud(on: boolean): void { this.hud.hidden = !on; this.chip.classList.toggle('hidden', !on && false); }
+  showHud(on: boolean): void { this.hud.hidden = !on; if (!on) this.closePop(); }
 
   // ---------- model events ----------
 
@@ -116,9 +159,16 @@ export class FlowView {
       case 'slot': this.paintHud(); break;
       case 'combat': this.paintHud(); break;
       case 'bot': this.paintHud(); break;
-      case 'banner': this.queue.push(e.banner); this.pump(); break;
+      case 'banner':
+        // The draft already has a seal and a hint ticker. Keep private reads in the HUD.
+        if (!this.screen?.matches('.bf-draft, .bf-settle')) { this.queue.push(e.banner); this.pump(); }
+        break;
       case 'hint': this.paintTicker(); break;
-      case 'chain': this.paintChip(); break;
+      case 'chain':
+        this.paintChip();
+        if (e.e.t === 'card.ready') { this.paintTicker(); this.build?.refresh(); }
+        break;
+      case 'fail': this.paintFail(); break;
     }
   }
 
@@ -130,92 +180,239 @@ export class FlowView {
     const box = this.title;
     if (!box || !this.model) return;
     const s = this.model.setup;
+    box.hidden = this.simulated && s.ready;
     document.getElementById('bf-title-ledger')!.textContent = this.simulated ? 'secret builds' : 'secrets on chain';
     document.getElementById('bf-practice')!.textContent = (this.model.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL)[this.model.ledger.kind];
+    const mode = document.querySelector<HTMLAnchorElement>('#bf-mode');
+    if (mode) {
+      mode.hidden = this.model.pvp;
+      mode.href = this.model.offline ? '/' : '/?practice=1&lat=0';
+      mode.textContent = this.model.offline ? 'BACK TO MAIN MENU' : 'SOLO PRACTICE · STARTER KITS';
+    }
+    const link = document.getElementById('guide-kits');
+    if (link) link.hidden = this.model.pvp || this.model.offline;
+    const twist = document.getElementById('guide-twist');
+    if (twist) twist.hidden = !this.model.offline;
+    if (this.model.offline) {
+      const pitch = document.querySelector('#screen-start .bf-pitch');
+      if (pitch) pitch.innerHTML = 'Pick a starter. Mix two powers. <br>Outscore your rival over six rounds.';
+      const round = document.getElementById('guide-round');
+      if (round) round.innerHTML = '<strong>Win two fights for +4 points.</strong> Add a power in rounds 3 and 5. Highest score after six rounds wins.';
+    }
+    const guide = document.getElementById('guide-weakness');
+    if (guide) guide.innerHTML = this.model.offline
+      ? '<strong>Choose a starter.</strong> A bolt boosts it for one fight. Each KO that hits your weakness costs you 2 points.'
+      : '<strong>Hide your weakness.</strong> Each matching KO gives your rival 2 points.';
+    const clockGuide = document.getElementById('guide-clock');
+    if (clockGuide) clockGuide.hidden = this.model.pvp || !this.simulated;
+    const play = document.getElementById('btn-play');
+    if (play && !this.model.pvp) play.textContent = this.simulated ? 'PLAY VS BOT' : 'PLAY ON SEPOLIA';
+    if (!this.model.started) {
+      box.innerHTML = '<li>Play starts a Sepolia session. No transactions until then.</li>';
+      return;
+    }
     const step = (done: boolean, run: boolean, txt: string) =>
       `<li class="${done ? 'ok' : run ? 'run' : ''}"${run && !done ? ' data-waiting' : ''}>${done ? '<b>✓</b>' : run ? spin() : '<b>·</b>'}<span>${txt}</span></li>`;
     box.innerHTML = [
-      step(true, false, 'Session ready'),
+      step(this.simulated || s.sent || s.created, !this.simulated && !s.sent && !s.created, this.simulated || s.sent || s.created ? 'Session ready' : 'Checking session'),
       step(s.ready || s.created, !s.created && !s.ready, s.retry ? `Retrying match setup… attempt ${s.retry + 1}` : this.simulated ? 'Dealing your cards in the local ledger' : 'Dealing your cards on chain (FHE random)'),
       step(s.ready, s.created && !s.ready, 'Your secret pools are ready'),
     ].join('');
   }
 
+  // ---------- chain failure screen ----------
+
+  /** Chain mode: a blocking failure (no gas, failed tx, burner locked by another tab) covers the screen with Retry and
+   *  Play practice instead. It closes on its own when a retry is accepted (model.chainFail = null). */
+  private paintFail(): void {
+    const f = this.model?.chainFail ?? null;
+    this.paintChip();
+    let el = this.root.querySelector<HTMLElement>('.bf-fail');
+    if (!f) { el?.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'bf-fail'; el.setAttribute('role', 'alertdialog'); this.root.append(el); }
+    const head = f.reason === 'funding' ? 'NO SEPOLIA GAS FOR THIS SESSION' : f.reason === 'locked' ? 'THIS MATCH IS OPEN IN ANOTHER TAB' : 'THE CHAIN STOPPED ANSWERING';
+    const why = f.reason === 'funding'
+      ? 'This browser needs Sepolia ETH. Check your invite or retry when the sponsor is available. Any confirmed transactions stay on chain.'
+      : f.reason === 'locked'
+        ? 'Another tab is using this game account. Close that tab, then press Retry.'
+        : f.label === 'session' ? 'The match has not started. Retry the connection or play locally.'
+        : `The step "${esc(f.label)}" could not be confirmed. The game is paused.`;
+    el.innerHTML = `<div class="bf-fail-in"><h2>${head}</h2><p>${why}</p><p class="bf-fail-err"><small>${esc(f.error.slice(0, 180))}</small></p>
+      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry">RETRY</button><a class="btn alt" data-a="practice" href="${esc(practiceUrl(location.href))}">PLAY PRACTICE INSTEAD</a></div>
+      <p class="bf-practice">Practice runs on a local simulated ledger. Nothing goes on chain.</p></div>`;
+    el.querySelector('[data-a="retry"]')!.addEventListener('click', () => {
+      this.host.sound('ui_click');
+      if (!this.model.retryChain()) location.reload();
+    });
+  }
+
   // ---------- chain chip ----------
 
   private paintChip(): void {
-    if (!this.model) { this.chip.textContent = ''; return; }
-    const jobs = this.model.ledger.jobs();
-    const err = this.model.chainErr;
+    if (!this.model || !this.model.started) { this.chip.hidden = true; return; }
+    this.chip.hidden = false;
     const c = this.chip;
-    let cls = 'bf-chip';
-    let html: string;
-    if (err && jobs.length) { cls += ' err'; html = `${spin()}<span>${esc(err)}</span>`; }
-    else if (jobs.length) {
-      const j = jobs.reduce((a, b) => (a.startedAt <= b.startedAt ? a : b));
-      const label = JOB_TXT[j.label] ?? j.label;
-      const extra = jobs.length > 1 ? ` (+${jobs.length - 1})` : '';
-      cls += ' busy';
-      html = `${spin()}<span>${label}: ${(this.simulated ? LOCAL_STAGE : STAGE_TXT)[j.stage]} · ${(nowS() - j.startedAt).toFixed(1)} s${extra}</span>`;
-    } else html = '<b>✓</b><span>' + (this.simulated ? (this.model.pvp ? 'simulated ledger (PvP practice)' : 'local practice ledger') : 'chain: all sealed') + '</span>';
-    if (this.simulated && jobs.length) html = html.replace('<span>', '<span>Local ledger · ');
-    if (c.dataset.k !== html || c.className !== cls) { c.className = cls; c.innerHTML = html; c.dataset.k = html; }
-    if (jobs.length) c.setAttribute('data-waiting', ''); else c.removeAttribute('data-waiting');
+    const m = this.model;
+    const tx = m.ledger.txs?.at(-1);
+    const busy = !this.simulated && !m.verified && !m.chainFail && tx?.status === 'submitted';
+    let text = this.simulated ? (m.pvp ? 'PvP practice' : 'Practice') : 'Sepolia';
+    if (!this.simulated && !m.verified) {
+      if (m.chainFail) text = 'Sepolia · Paused';
+      else if (tx) text = `${txName(tx)} · ${TX_STATE[tx.status]}`;
+      else if (m.ledger.jobs().length) text = 'Preparing deal';
+    }
+    if (c.dataset.k === text) return;
+    c.dataset.k = text;
+    c.className = `bf-chip${busy ? ' busy' : ''}`;
+    c.toggleAttribute('data-waiting', busy);
+    c.innerHTML = `${busy ? spin() : ''}<span>${esc(text)}</span>`;
   }
 
   // ---------- HUD (Secret Build slots, Combat Build) ----------
 
+  private equipment: {
+    button: HTMLButtonElement; timeBar: HTMLElement; id: StarterId;
+    boosted: boolean; loan: WeaponId | null; remaining: number;
+  }[] = [];
+
+  /** A combat pickup changes just one socket, never the card buttons or their focus. */
+  updateEquipment(players: readonly Player[], me: 0 | 1): void {
+    if (this.hud.hidden) return;
+    for (let i = 0; i < this.equipment.length; i++) {
+      const slot = this.equipment[i];
+      const p = players[i === 0 ? me : 1 - me];
+      const boosted = !!p.boosted;
+      const loan = p.usingStarter ? null : p.weapon;
+      if (boosted !== slot.boosted || loan !== slot.loan) {
+        slot.boosted = boosted;
+        slot.loan = loan;
+        const b = slot.button;
+        b.toggleAttribute('data-boosted', boosted);
+        b.toggleAttribute('data-borrowing', !!loan);
+        const owner = i === 0 ? 'Your' : 'Rival’s';
+        b.setAttribute('aria-label', owner + ' starter · ' + starterName(slot.id) +
+          (boosted ? ' · Boosted' : '') + (loan ? ' · Holding ' + WEAPONS[loan].name : ''));
+        if (b.getAttribute('aria-expanded') === 'true') this.describeStarter(b);
+      }
+      // A 40px gauge has no more than 40 distinct steps. Avoid a style rewrite every frame.
+      const remaining = loan ? Math.ceil(40 * (p.loanT ?? 0) / LOAN_SECONDS) : 0;
+      if (remaining !== slot.remaining) {
+        slot.remaining = remaining;
+        slot.timeBar.style.transform = `scaleX(${remaining / 40})`;
+      }
+    }
+  }
+
   private paintHud(): void {
     const m = this.model;
     if (!m) return;
+    this.closePop();
     const kinds: SecretKind[] = ['vulnerability', 'mission', 'intrigue'];
-    const lab: Record<SecretKind, string> = { vulnerability: 'Vuln', mission: 'Mission', intrigue: 'Intrigue' };
-    const mine = kinds.map((k) => {
+    const card = (id: string, cls: string, seat: 0 | 1) => {
+      const c = CARD_BY_ID[id];
+      const name = esc(cardName(c));
+      const role = seat ? 'Rival' : isSecretCategory(c.category) ? 'Private' : 'Yours';
+      const power = m.offline && POWER[id];
+      const family = power ? ` data-family="${power.family}"` : '';
+      return `<button type="button" class="${cls} cat-${c.category}" data-kind="${c.category}" data-card="${id}" data-seat="${seat}"${family}
+        aria-label="${role} · ${m.offline ? practiceLabel[c.category] : NAMES[c.category]} · ${name}" aria-expanded="false">${cardIcon(id)}<b>${name}</b></button>`;
+    };
+    const mine = kinds.map(k => {
       const s = m.slots[k];
-      let txt = '—';
-      let st = s.state as string;
-      if (s.state === 'sealed') { const sec = Math.max(0, Math.floor(nowS() - s.since)); txt = `sealed ${spin()} <small>${s.note}${sec >= 2 ? ` · ${sec}s` : ''}</small>`; }
-      else if (s.state === 'burned') txt = `burned ${spin()} <small>new one dealing</small>`;
-      else if (s.state === 'known') txt = esc(CARD_BY_ID[s.card as string].name);
-      else if (s.state === 'none') txt = '— (burned)';
-      return `<button class="bf-slot ${st}" data-kind="${k}" ${s.state === 'sealed' || s.state === 'burned' ? 'data-waiting' : ''} ${s.state === 'known' ? '' : 'tabindex="-1"'}><em>${lab[k]}</em><span>${txt}</span></button>`;
+      if (s.state === 'known' && s.card) return card(s.card, 'bf-slot known', 0);
+      if (s.state === 'unavailable') return '<span class="bf-slot unavailable">Reveal unavailable</span>';
+      if (s.state === 'empty') return '';
+      return `<span class="bf-slot sealed" data-kind="${k}" data-waiting role="status">
+        ${spin()}<span>${esc(s.note)}<small></small></span></span>`;
     }).join('');
-    const combat = (seat: 0 | 1) => m.combat(seat).map((c) => `<span class="bf-pill ${c.bad ? 'bad' : 'good'}" title="${esc(CARD_BY_ID[c.id].text)}">${esc(CARD_BY_ID[c.id].name)}</span>`).join('') || '<span class="bf-none">none yet</span>';
-    // The bot's secret slots always read the same sealed text, whatever it holds.
-    const botSlots = kinds.map((k) => `<span class="bf-slot sealed bot"><em>${lab[k]}</em><span>sealed</span></span>`).join('');
+    const hand = (seat: 0 | 1) => {
+      const id = m.match?.starters?.[seat];
+      const label = seat ? 'Rival’s' : 'Your';
+      const active = m.combat(seat);
+      const powers = active.filter(c => !c.bad).map(c => card(c.id, 'bf-pill good', seat));
+      if (id) while (powers.length < 2) powers.push('<span class="bf-vacant" aria-hidden="true"></span>');
+      const curse = active.filter(c => c.bad).map(c => card(c.id, 'bf-pill bad', seat));
+      const starter = id ? `<button type="button" class="bf-pill bf-loadout" data-seat="${seat}" data-starter="${id}"
+        aria-label="${label} starter · ${starterName(id)}" aria-expanded="false">${starterIcon(id)}
+        <span class="bf-charge" aria-hidden="true"></span><span class="bf-loan" aria-hidden="true"><i></i></span></button>` : '';
+      return `${starter}<div class="bf-pills" role="group" aria-label="${label} public cards">${powers.join('')}${curse.join('')}</div>`;
+    };
+    // A single sealed stack does not depend on the number or IDs of the rival's private cards.
     this.hud.innerHTML = `
-      <div class="bf-hud-me">
-        <div class="bf-hud-h">SECRET BUILD <i>🔒 only you</i></div>
-        <div class="bf-slots">${mine}</div>
-        <div class="bf-hud-h">COMBAT BUILD <i>public</i></div>
-        <div class="bf-pills">${combat(0)}</div>
+      <div class="bf-hud-me" role="group" aria-label="Your build">
+        ${hand(0)}<div class="bf-slots" role="group" aria-label="Your secret cards">${mine}</div>
       </div>
-      <div class="bf-hud-bot">
-        <div class="bf-hud-h">BOT ${m.botStyle ? `<i>style: ${m.botStyle}</i>` : ''}</div>
-        <div class="bf-slots">${botSlots}</div>
-        <div class="bf-pills">${combat(1)}</div>
+      <div class="bf-hud-bot" role="group" aria-label="Rival’s build">
+        ${hand(1)}<div class="bf-slots" role="img" aria-label="Rival's secret build is sealed">
+          <span class="bf-slot sealed bot" aria-hidden="true">${lockIcon()}</span>
+        </div>
       </div>`;
-    this.hud.querySelectorAll<HTMLButtonElement>('.bf-slot.known').forEach((b) => b.addEventListener('click', () => this.openPop(b)));
+    this.equipment = Array.from(this.hud.querySelectorAll<HTMLButtonElement>('.bf-loadout'), button => ({
+      button, timeBar: button.querySelector<HTMLElement>('.bf-loan i')!, id: button.dataset.starter as StarterId,
+      boosted: false, loan: null, remaining: 0,
+    }));
+    this.hud.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.addEventListener('click', () => this.openPop(b)));
     this.ticks.delete(this.slotTick);
-    if (kinds.some((k) => m.slots[k].state === 'sealed')) this.ticks.add(this.slotTick);
+    if (kinds.some(k => m.slots[k].state === 'sealed')) this.ticks.add(this.slotTick);
   }
+
+  // Update the elapsed text only. Rebuilding the whole HUD steals keyboard focus and closes open details.
   private slotTick = (): void => {
-    if (Math.floor(nowS() * 2) % 10 === 0) this.paintHud();
+    this.hud.querySelectorAll<HTMLElement>('.bf-hud-me .sealed').forEach(el => {
+      const slot = this.model.slots[el.dataset.kind as SecretKind];
+      const sec = Math.floor(nowS() - slot.since);
+      const small = el.querySelector('small')!;
+      const time = sec >= 2 ? ` · ${sec}s` : '';
+      if (small.textContent !== time) small.textContent = time;
+    });
   };
 
+  private describeStarter(btn: HTMLElement): void {
+    if (!this.popover) return;
+    const slot = this.equipment[Number(btn.dataset.seat)];
+    if (!slot) return;
+    const name = starterName(slot.id);
+    const [base, charged] = STARTER_PROFILES[slot.id];
+    this.popover.querySelector('strong')!.textContent = name + (slot.boosted ? ' · Boosted' : '');
+    this.popover.querySelector('p')!.textContent = slot.loan
+      ? `${WEAPONS[slot.loan].name} is active. ${name} returns when the gold timer or the charges run out.`
+      : slot.boosted ? `${charged.damage} base damage until this fight ends. Resets to ${base.damage} next fight.`
+        : `Grab a mint bolt for ${base.damage} → ${charged.damage} base damage this fight.`;
+  }
+
   private openPop(btn: HTMLElement): void {
+    const wasOpen = btn.getAttribute('aria-expanded') === 'true';
     this.closePop();
-    const k = btn.dataset.kind as SecretKind;
-    const id = this.model.slots[k].card;
-    if (!id) return;
-    const pop = h('div', 'bf-pop');
-    const cv = new CardView({ id, category: k, ledgerKind: this.model.ledger.kind });
-    cv.el.disabled = true;
-    pop.append(cv.el, h('div', 'bf-pop-note', '🔒 ONLY YOU'));
+    if (wasOpen) return;
+    const c = CARD_BY_ID[btn.dataset.card!];
+    const starter = btn.dataset.starter as StarterId | undefined;
+    if (!c && !starter) return;
+    const rival = btn.dataset.seat === '1';
+    const role = rival ? 'Rival' : c && isSecretCategory(c.category) ? 'Only you' : 'Your build';
+    const pop = h('div', `bf-pop bf-history cat-${c?.category ?? 'starter'}${rival ? ' rival' : ''}`);
+    pop.setAttribute('role', 'status');
+    if (btn.dataset.family) pop.dataset.family = btn.dataset.family;
+    const rule = c ? cardRule(cardText(c, this.model.offline, !rival && c.category === 'curse', this.model.match?.starters?.[rival ? 1 : 0]), this.model.ledger.kind) : '';
+    const split = rule.indexOf(' · ');
+    const effect = split > 0 ? `<em>${esc(rule.slice(0, split))}</em> ` : '';
+    pop.innerHTML = `<span>${starter ? starterIcon(starter) : cardIcon(c.id)}</span><div>
+      <small>${role} · ${c ? (this.model.offline ? practiceLabel[c.category] : NAMES[c.category]) : 'Starter'}</small>
+      <strong>${c ? esc(cardName(c)) : ''}</strong><p>${effect}${esc(split > 0 ? rule.slice(split + 3) : rule)}</p></div>
+      <button type="button" aria-label="Close card details">×</button>`;
+    pop.querySelector('button')!.onclick = () => { this.closePop(); btn.focus({preventScroll:true}); };
+    btn.setAttribute('aria-expanded', 'true');
     this.hud.append(pop);
     this.popover = pop;
+    if (starter) this.describeStarter(btn);
+    this.host.sound('card_tick');
   }
-  private closePop(): void { this.popover?.remove(); this.popover = null; }
+
+  private closePop(): void {
+    if (!this.popover) return;
+    this.hud.querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded','false');
+    this.popover.remove();
+    this.popover = null;
+  }
 
   // ---------- banners ----------
 
@@ -240,24 +437,53 @@ export class FlowView {
   // ---------- draft ----------
 
   private mount(cls: string): HTMLElement {
+    this.closePop();
     this.closeScreen();
     const s = h('section', `bf-screen ${cls}`);
+    if (s.matches('.bf-draft, .bf-settle')) {
+      this.queue.length = 0;
+      this.bannerBox.replaceChildren();
+    }
     this.root.append(s);
     this.screen = s;
     return s;
   }
-  closeScreen(): void { this.screen?.remove(); this.screen = null; this.tickerEl = null; this.tickerRound = 0; this.ticks.delete(this.tickerTick); this.ticks.delete(this.dealTick); }
+  closeScreen(): void {
+    this.offSettlement?.();
+    this.endChoice?.();
+    this.endChoice = null;
+    this.build?.dispose();
+    this.build = null;
+    this.screen?.remove(); this.screen = null; this.tickerEl = null; this.tickerRound = 0; this.ticks.delete(this.tickerTick); this.ticks.delete(this.dealTick); }
+
+  async pickKit() {
+    const draft = kitDraft(this.mount('bf-kits'), this.host, this.model.seed);
+    this.endChoice = draft.dispose;
+    return draft.done;
+  }
+
+  async shuffle(): Promise<void> {
+    const s = this.mount('bf-shuffle');
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const actions = touch ? [['Left stick', 'Move'], ['Up', 'Jump'], ['Down', 'Crouch'], ['Right stick', 'Aim + attack'], ['Shield', 'Block / skill']]
+      : [['A D', 'Move'], ['Space', 'Jump'], ['S', 'Crouch'], ['Click', 'Attack'], ['Shift', 'Block / skill']];
+    s.innerHTML = `<div class="bf-shuffle-art" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="--i:${i};--side:${i % 2 ? 1 : -1}">${cardBack()}</i>`).join('')}</div>
+      <h2>SHUFFLING THE DECK</h2><p>${this.simulated ? 'Local shuffle · Practice' : 'Sepolia · Waiting for the encrypted deal'}</p>
+      <div class="bf-controls">${actions.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>`;
+    this.host.sound('card_shuffle');
+    await sleep(this.host.autoplay ? 900 : this.model.onboarding ? 2300 : 1350);
+  }
 
   /** DEALING: card backs shimmer while the setup is not ready; the timer is hidden (FLOW.md 4.2). */
   async dealing(cat: CardCategory, round: number, ready: Promise<unknown>, worldName: string): Promise<void> {
     const n = DRAFT[cat].shown;
     const s = this.mount('bf-draft dealing');
-    s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div><h2>${NAMES[cat]}</h2><p class="bf-next">NEXT: ${esc(worldName)}</p></header>
+    s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div><h2>${this.model.offline ? practiceLabel[cat] : NAMES[cat]}</h2><p class="bf-next">NEXT: ${esc(worldName)}</p></header>
       <div class="bf-cards"></div>
       <p class="bf-deal" data-waiting>${spin()}<span>${this.simulated ? 'Dealing locally…' : 'Dealing from the on-chain shuffle…'} <b id="bf-deal-t">0.0</b> s · the timer starts when the cards land</span></p>
       <p class="bf-deal-slow" hidden>${this.simulated ? 'The local ledger is taking longer than usual.' : 'The chain is slow right now. Cards land as soon as the deal opens.'}</p>`;
     const row = s.querySelector('.bf-cards') as HTMLElement;
-    for (let i = 0; i < n; i++) { const c = new CardView({ id: null, category: cat, sealed: true }); c.el.disabled = true; c.el.classList.add('shimmer'); row.append(c.el); }
+    for (let i = 0; i < n; i++) { const c = new CardView({ id: null, category: cat, sealed: true, ledgerKind: this.model.ledger.kind }); c.el.disabled = true; c.el.classList.add('shimmer'); row.append(c.el); }
     const t0 = nowS();
     this.dealTick = () => {
       const t = nowS() - t0;
@@ -275,47 +501,97 @@ export class FlowView {
   choose(o: { cat: CardCategory; round: number; ids: string[]; secs: number; worldName: string; onboard: string[] }): Promise<DraftChoice> {
     const { cat, round } = o;
     const secret = isSecretCategory(cat);
-    const ban = cat === 'vulnerability' || cat === 'curse';
-    const s = this.mount(`bf-draft ${secret ? 'secret' : 'combat'}${ban ? ' bf-ban' : ''}`);
+    const s = this.mount(`bf-draft ${secret ? 'secret' : 'combat'}`);
     this.closePop();
+    s.dataset.category = cat;
+    s.dataset.hand = String(o.ids.length);
+    const practice = this.model.offline;
+    const kit = this.model.match?.starters?.[0];
+    if (practice) s.classList.add('practice-hand');
+    const title = practice ? (cat==='vulnerability' && round===4 ? 'NEW WEAKNESS'
+      : cat==='mission' && round===5 ? 'NEW MISSION' : PRACTICE_TITLE[cat]) : NAMES[cat];
+    const rule = cat === 'vulnerability' && practice
+      ? (round===4 ? 'Replaces your first weakness. Past penalties stay.' : `Lose ${SCORING.vulnHit} points each time it happens.`)
+      : cat==='curse' && practice ? 'Give them one debuff for the rest of the match.'
+      : cat==='upgrade' && kit ? `${starterName(kit)} · ${FOCUS[kit]}. Mix in any power.`
+      : round === 4 && secret ? 'Replace your weakness for rounds 4–6. Past points stay.'
+      : round === 5 && secret ? `New goal for rounds 5–6. Both missions share the ${SCORING.missionCap}-KO limit.` : RULES[cat];
     s.innerHTML = `
+      <div class="bf-stage-tag"><b>ROUND ${round} / ${SCORING.rounds}</b><span>${esc(o.worldName)}</span></div>
       <header class="bf-head">
-        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div>
-        <h2>${NAMES[cat]}</h2>
-        <p class="bf-rule">${this.simulated && cat === 'vulnerability' ? 'Ban 1 of 3. The local ledger randomly gives you one of the other two.' : RULES[cat]}</p>
-        <p class="bf-next">NEXT: ${esc(o.worldName)}</p>
-        ${o.onboard.map((l) => { const m = /^(New layer — [^:]+:)\s*(.*)$/.exec(l); return `<p class="bf-onboard">${m ? `<span class="bf-ob-pre">${esc(m[1])} </span>${esc(m[2])}` : esc(l)}</p>`; }).join('')}
+        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? lockIcon() + ' SECRET BUILD' : 'PUBLIC BUILD'}</div>
+        <h2>${title}</h2>
+        <p class="bf-rule"><span class="bf-caption">${rule}</span></p>
       </header>
-      <div class="bf-body"><aside class="bf-ticker" aria-label="Hints from the last fight"></aside><div class="bf-cards" role="group" aria-label="Choose a card"></div></div>
+      <div class="bf-body">
+        <div class="bf-side">
+          <div class="bf-draw-pile" aria-hidden="true"><i>${cardBack()}</i><i>${cardBack()}</i><i>${cardBack()}</i></div>
+          <aside class="bf-ticker" aria-label="Hints from the last fight"></aside>
+        </div>
+        <div class="bf-cards" role="group" aria-label="Choose a card"></div>
+      </div>
       <footer class="bf-foot">
-        <div class="bf-opp" id="bf-opp"></div>
-        <div class="bf-timer" role="timer"><i></i><b>--</b></div>
-        <div class="bf-act"><button class="btn bf-lock" type="button">${ban ? 'BAN' : 'LOCK IN'}</button></div>
+        <nav class="bf-build-path" aria-label="Your build"></nav>
+        <div class="bf-commit">
+          ${practice ? `<button class="bf-roll" type="button" aria-label="Pick a random card" title="Pick a random card">${diceIcon}</button>` : ''}
+          <div class="bf-timer" role="timer"><i></i><b>${o.secs}</b></div>
+          <div class="bf-act"><button class="btn bf-lock" type="button">LOCK IN</button></div>
+        </div>
       </footer>
-      <p class="bf-status" role="status" aria-live="polite"></p>`;
+      <div class="bf-meta">
+        <div class="bf-opp" id="bf-opp"${practice ? ' hidden' : ''}></div>
+        <p class="bf-status" role="status" aria-live="polite"></p>
+      </div>`;
+    this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, round, cat, key => this.host.sound(key));
     this.status = s.querySelector('.bf-status') as HTMLElement;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.status.textContent = touch ? 'Tap a card, then lock in.' : `Pick with 1–${o.ids.length} · Enter to lock in`;
     this.tickerEl = s.querySelector('.bf-ticker') as HTMLElement;
     // Narrow portrait CSS shows the hints as one line; a tap (or Enter) opens the full panel.
     const tk = this.tickerEl;
     tk.tabIndex = 0;
+    tk.setAttribute('role', 'button');
     tk.setAttribute('aria-expanded', 'false');
     const toggleHints = () => { const open = tk.classList.toggle('open'); tk.setAttribute('aria-expanded', String(open)); };
     tk.addEventListener('click', toggleHints);
+    s.addEventListener('pointerdown', e => { if (tk.classList.contains('open') && !tk.contains(e.target as Node)) toggleHints(); });
     tk.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleHints(); } });
     this.tickerRound = round - 1;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     const opp = s.querySelector('#bf-opp') as HTMLElement;
     const btn = s.querySelector('.bf-lock') as HTMLButtonElement;
+    const roll = s.querySelector<HTMLButtonElement>('.bf-roll');
     const bar = s.querySelector('.bf-timer i') as HTMLElement;
     const num = s.querySelector('.bf-timer b') as HTMLElement;
-    opp.innerHTML = this.model.pvp ? `Opponent: choosing<span class="bf-dots"></span>` : secret ? (this.simulated ? 'Bot: sealed in the local ledger 🔒' : 'Bot: sealed on chain at match start 🔒') : `Bot: choosing<span class="bf-dots"></span>`;
-    this.cards = o.ids.map((id, i) => new CardView({ id, category: cat, hotkey: i + 1, ledgerKind: this.model.ledger.kind }));
+    opp.innerHTML = this.model.pvp ? 'Opponent choosing<span class="bf-dots"></span>'
+      : secret ? lockIcon() + (this.simulated ? 'Bot pick sealed locally' : 'Bot pick sealed on chain') : 'Bot choosing<span class="bf-dots"></span>';
+    const targetKit = cat==='curse' ? this.model.match?.starters?.[1] : kit;
+    this.cards = o.ids.map((id, i) => new CardView({
+      id, category:cat, hotkey:i+1, offline:practice, kit:targetKit, ledgerKind:this.model.ledger.kind,
+    }));
     this.cards.forEach((c, i) => {
-      c.el.style.setProperty('--d', `${i * 70}ms`);
+      c.el.style.setProperty('--d', `${i * DEAL_STAGGER}ms`);
+      c.el.style.setProperty('--fan', String(i - (o.ids.length - 1) / 2));
+      c.el.style.setProperty('--edge', String(Math.abs(i - (o.ids.length - 1) / 2)));
       c.el.classList.add('deal');
       row.append(c.el);
     });
-    this.host.sound('card_hover');
+    const caption = s.querySelector<HTMLElement>('.bf-rule')!;
+    const forecast = h('span','bf-forecast');
+    if (!secret) {
+      forecast.setAttribute('aria-live','polite');
+      caption.append(forecast);
+    }
+    const showPreview = (i: number) => {
+      if (secret) return;
+      const value = i < 0 ? null : forecastPick(o.ids[i], this.model.match);
+      caption.classList.toggle('predicting', !!value);
+      if (!value) { forecast.replaceChildren(); return; }
+      const { target, label, from, to } = value;
+      forecast.innerHTML = `<b>${target}</b> ${label} <i>${from}</i> <strong>→ ${to}</strong>`;
+    };
+    this.host.sound('card_deal');
+    this.dealFromPile(s);
     this.paintTicker();
     this.ticks.add(this.tickerTick);
     if (this.model.visibleHints) this.model.visibleHints.add(round - 1);
@@ -323,29 +599,46 @@ export class FlowView {
     return new Promise<DraftChoice>((resolve) => {
       let sel = -1;
       let done = false;
-      const t0 = nowS();
+      const t0 = this.model.playClock();
       const select = (i: number) => {
-        if (done) return;
+        if (done || this.model.chainFail || i === sel) return;
         sel = i;
+        this.build?.preview(o.ids[i]);
+        showPreview(i);
+        s.classList.add('has-pick');
         this.cards.forEach((c, j) => c.setState(j === i ? 'picked' : 'idle'));
         this.host.sound('card_hover');
         btn.classList.add('ready');
-        this.status.textContent = ban ? `Ban ${CARD_BY_ID[o.ids[i]].name}? Press BAN, Enter or double-click.` : `${CARD_BY_ID[o.ids[i]].name} selected. Press LOCK IN, Enter or double-click.`;
+        const selected = cardName(CARD_BY_ID[o.ids[i]]);
+        this.status.textContent = cat === 'curse' ? `Give ${selected} to your rival`
+          : `${selected} · ${touch ? 'Tap Lock In to confirm' : 'Enter to lock in'}`;
       };
-      const finish = (auto: boolean) => {
-        if (done) return;
+      const finish = (auto: boolean, random = false) => {
+        if (done || this.model.chainFail) return;
         done = true;
         window.removeEventListener('keydown', onKey);
         this.ticks.delete(timer);
         this.cards.forEach((c) => { c.el.disabled = true; });
         btn.disabled = true;
-        if (auto) this.status.textContent = 'auto-picked at time-out';
-        if (!secret) opp.innerHTML = 'Bot: locked 🔒';
+        if (roll) roll.disabled = true;
+        if (auto) this.status.textContent = random ? 'Random pick' : 'Locked in your pick';
+        this.build?.close();
+        s.classList.add('locked');
+        if (s.querySelector('.cv:hover')) showPreview(sel);
+        if (!secret && !this.model.pvp) opp.innerHTML = lockIcon() + 'Bot locked in';
+        if (secret) {
+          this.cards.forEach((card, i) => { if (i !== sel) card.el.classList.add('dim'); });
+          this.cards[sel].el.classList.add('lock-stamp');
+          this.cards[sel].setSealed(true);
+          this.say(`${practice ? practiceLabel[cat] : NAMES[cat]} locked in.`);
+        } else {
+          this.say(`${cardName(CARD_BY_ID[o.ids[sel]])} locked in.`);
+        }
         this.host.sound('card_pick');
         resolve({ slot: sel, auto });
       };
       const lock = () => {
-        if (done) return;
+        if (done || this.model.chainFail) return;
         if (sel < 0) {
           this.status.textContent = 'Select a card first (tap it, or press 1–' + o.ids.length + ').';
           row.classList.remove('nudge'); void row.offsetWidth; row.classList.add('nudge');
@@ -354,41 +647,130 @@ export class FlowView {
         finish(false);
       };
       const onKey = (ev: KeyboardEvent) => {
-        if (ev.repeat && ev.key === 'Enter') return;
+        if (this.model.chainFail || ev.repeat && ev.key === 'Enter' || ev.ctrlKey || ev.altKey || ev.metaKey || this.root.querySelector('.bf-fail')) return;
+        if (ev.key === 'Escape' && tk.classList.contains('open')) { toggleHints(); return; }
         const n = Number(ev.key);
-        if (n >= 1 && n <= o.ids.length) { select(n - 1); ev.preventDefault(); }
-        else if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') { select(sel < 0 ? 0 : (sel + 1) % o.ids.length); ev.preventDefault(); }
-        else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') { select(sel < 0 ? o.ids.length - 1 : (sel + o.ids.length - 1) % o.ids.length); ev.preventDefault(); }
-        else if (ev.key === 'Enter' && !(ev.target instanceof HTMLButtonElement && ev.target !== btn && !ev.target.classList.contains('cv'))) { lock(); ev.preventDefault(); }
+        const keyPick = (i: number) => {
+          s.classList.add('using-keys');
+          select(i);
+          this.cards[i].el.focus({preventScroll:true});
+        };
+        if (n >= 1 && n <= o.ids.length) { keyPick(n - 1); ev.preventDefault(); }
+        else if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)) {
+          keyPick(nextCard(this.cards.map(c=>c.el),sel,ev.key));
+          ev.preventDefault();
+        }
+        else if (ev.key === 'Enter') {
+          const idx = this.cards.findIndex(c => c.el === ev.target);
+          if (idx >= 0 && sel !== idx) keyPick(idx);
+          else if (idx >= 0 || ev.target === btn || !(ev.target instanceof HTMLButtonElement)) lock();
+          else return;
+          ev.preventDefault();
+        }
       };
       window.addEventListener('keydown', onKey);
+      let hoveredAt = -Infinity;
       this.cards.forEach((c, i) => {
+        c.el.addEventListener('pointerenter', e => {
+          if (done || e.pointerType !== 'mouse' || i === sel || !matchMedia('(hover:hover) and (pointer:fine)').matches) return;
+          if (nowS() - t0 > .35) showPreview(i);
+          const t = performance.now();
+          if (t - hoveredAt > 70 && nowS() - t0 > .35) { this.host.sound('card_tick'); hoveredAt = t; }
+        });
+        c.el.addEventListener('pointerleave', e => { if (!done && e.pointerType === 'mouse' && i !== sel) showPreview(sel); });
+        c.el.addEventListener('pointerdown', () => s.classList.remove('using-keys'));
         c.el.addEventListener('click', () => select(i));
         c.el.addEventListener('dblclick', () => { select(i); lock(); });
       });
       btn.addEventListener('click', lock);
+      if (roll) {
+        // A die only changes the current selection. Neither the deal nor any bot roll is rerun.
+        const draw = seededRng(this.model.seed, 130 + 2*round + Number(secret));
+        roll.addEventListener('click',()=>{
+          if (done) return;
+          const n = o.ids.length;
+          select(sel<0 ? Math.floor(draw()*n) : (sel+1+Math.floor(draw()*(n-1)))%n);
+          if (!touch) this.cards[sel].el.focus({preventScroll:true});
+        });
+      }
       let started = false;
       let hurried = false;
-      let lastTick = -1;
-      const dealMs = 70 * o.ids.length + 450;
+      let lastTick = o.secs;
+      const dealMs = DEAL_STAGGER * (o.ids.length - 1) + DEAL_DURATION;
       const timer = () => {
-        if (!started) { if ((nowS() - t0) * 1000 < dealMs) return; started = true; }
-        const t = nowS() - t0 - dealMs / 1000;
+        if (this.model.chainFail) return;
+        if (!started) { if ((this.model.playClock() - t0) * 1000 < dealMs) return; started = true; }
+        const t = this.model.playClock() - t0 - dealMs / 1000;
         const left = Math.max(0, o.secs - t);
-        bar.style.width = `${(left / o.secs) * 100}%`;
-        num.textContent = String(Math.ceil(left));
-        if (left <= 4 && !hurried) { hurried = true; s.classList.add('hurry'); }
-        if (left <= 3 && Math.ceil(left) !== lastTick) { lastTick = Math.ceil(left); this.host.sound('ui_click'); }
-        if (left <= 0) {
-          if (sel < 0) { select(Math.floor(Math.random() * o.ids.length)); }
-          finish(true);
+        bar.style.transform = `scaleX(${left / o.secs})`;
+        const seconds = Math.ceil(left);
+        if (seconds !== lastTick) {
+          lastTick = seconds;
+          num.textContent = String(seconds);
+          if (seconds <= 3 && seconds > 0) this.host.sound('ui_click');
         }
+        if (left <= 4 && !hurried) { hurried = true; s.classList.add('hurry'); }
+        if (left <= 0) {
+          const random = sel < 0;
+          if (random) select(Math.floor(Math.random() * o.ids.length));
+          finish(true, random);
+        }
+      };
+      this.endChoice = () => {
+        done = true;
+        window.removeEventListener('keydown', onKey);
+        this.ticks.delete(timer);
       };
       this.ticks.add(timer);
       timer();
       if (this.host.autoplay) {
         window.setTimeout(() => { select(Math.floor(Math.random() * o.ids.length)); window.setTimeout(lock, 250); }, dealMs + 300);
       }
+    });
+  }
+
+  private dealFromPile(s: HTMLElement): void {
+    if (document.documentElement.classList.contains('bf-calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const pile = s.querySelector('.bf-draw-pile')!;
+    const origin = pile.getBoundingClientRect();
+    // Measure the whole hand before drawing. A flying back is decorative and carries no game data.
+    const cards = this.cards.map(({ el }) => ({ el, rect: el.getBoundingClientRect() }));
+    cards.forEach(({ el, rect }, i) => {
+      // Only the artwork moves. A press and release during the deal must hit the same slot.
+      const front = el.querySelector<HTMLElement>('.cv-flip')!;
+      const sheet = h('span', 'bf-deal-sheet');
+      front.replaceWith(sheet);
+      sheet.append(front);
+      const delay = i * DEAL_STAGGER;
+      const dx = origin.left + origin.width / 2 - rect.left - rect.width / 2;
+      const dy = origin.top + origin.height / 2 - rect.top - rect.height / 2;
+      const turn = origin.width ? 96 : 0;
+      const edge = `translate(${dx * .44}px, ${dy * .44 - 16}px) rotate(-6deg) scale(.065, .76)`;
+      let hideFace: Animation | undefined;
+      if (turn) {
+        const back = h('i', 'bf-flying-back', cardBack());
+        sheet.append(back);
+        // Exchange the two faces edge-on. The seal on the true back is reserved for locking.
+        hideFace = front.animate([{opacity:0}, {opacity:0}], {delay, duration:turn, fill:'backwards', id:'deal-face'});
+        back.animate([{opacity:1}, {opacity:1}], {delay, duration:turn, fill:'backwards'});
+      }
+      // On compact screens we fan the hand in place, avoiding a sweep across the phone.
+      const frames: Keyframe[] = turn ? [
+        {transform:`translate(${dx}px, ${dy}px) rotate(-4deg) scale(${Math.min(origin.width / rect.width, origin.height / rect.height)})`, opacity:0, easing:'ease-out'},
+        {transform:edge, opacity:1, offset:turn / DEAL_DURATION, easing:'cubic-bezier(.22,.86,.24,1)'},
+        {transform:'none', opacity:1},
+      ] : [{transform:'translateY(18px) scale(.92)',opacity:0,easing:'cubic-bezier(.18,.84,.24,1)'},{transform:'none',opacity:1}];
+      const deal = sheet.animate(frames, {duration:DEAL_DURATION, delay, fill:'backwards'});
+      const stop = () => { deal.cancel(); cleanup(); };
+      const cleanup = () => {
+        el.removeEventListener('pointerdown', stop);
+        el.removeEventListener('focus', stop);
+        hideFace?.cancel();
+        sheet.replaceWith(front);
+      };
+      deal.onfinish = cleanup;
+      el.addEventListener('pointerdown', stop);
+      el.addEventListener('focus', stop);
     });
   }
 
@@ -408,99 +790,60 @@ export class FlowView {
     if (!el || !m) return;
     const r = this.tickerRound;
     if (r < 1) {
-      el.innerHTML = '<h3>HINTS</h3><p class="bf-tk-note">No fight yet. After each fight, your private hints show here.</p><p class="bf-tk-legend">' + SECRET_HELP + '</p>';
+      el.innerHTML = '<h3>WEAKNESS</h3><p class="bf-tk-note">Pick a KO you can avoid.</p><p class="bf-tk-legend">' + SECRET_HELP + '</p>';
       return;
     }
     const row = m.hints.get(r);
     const loc = m.localRows(r);
     const lines: string[] = [];
-    if (!row || row.state === 'none') lines.push(`<p class="bf-tk-row">No kills by you in fight ${r}: no Vulnerability hints.</p>`);
+    if (m.pvp) lines.push('<p class="bf-tk-row dim">Rival weakness hidden</p>');
+    else if (row?.state === 'unavailable') lines.push('<p class="bf-tk-row dim">Rival hints unavailable</p>');
+    else if (!row || row.state === 'none') lines.push('<p class="bf-tk-row">No KOs by you</p>');
     else if (row.state === 'pending') {
-      lines.push(`<p class="bf-tk-row" data-waiting>Your kills on the bot's Vulnerability: ${Array.from({ length: row.kills }, () => '<i class="bf-dot wait"></i>').join('')} <span class="bf-wait">${this.simulated ? 'opening hints…' : 'decrypting…'} <span data-elapsed>${(nowS() - row.since).toFixed(1)} s</span></span> ${spin()}</p>`);
+      lines.push(`<p class="bf-tk-row" data-waiting>Rival weakness ${Array.from({ length: row.kills }, () => '<i class="bf-dot wait"></i>').join('')} <span class="bf-wait">${this.simulated ? 'checking…' : 'decrypting…'} <span data-elapsed>${(nowS() - row.since).toFixed(1)} s</span></span> ${spin()}</p>`);
     } else {
       const credited = row.recs.filter((rec) => !rec.selfOut && rec.killer === 0);
       const facts = (i: number) => Object.entries(FACT_BIT).filter(([, bit]) => ((credited[i]?.mask ?? 0) & (1 << bit)) !== 0).map(([id]) => FACT_LABELS[id as keyof typeof FACT_BIT]).join(', ');
-      lines.push(`<p class="bf-tk-row flash">Your kills on the bot's Vulnerability: ${row.bits.map((b, i) => `<i title="${esc(facts(i))}" class="bf-dot ${b ? 'hit' : 'miss'}" aria-label="${b ? 'hit' : 'miss'}">${b ? '●' : '○'}</i>`).join('')}</p>`);
+      lines.push(`<p class="bf-tk-row flash">Rival weakness ${row.bits.map((b, i) => `<i title="${esc(facts(i))}" class="bf-dot ${b ? 'hit' : 'miss'}" aria-label="${b ? 'hit' : 'miss'}">${b ? '●' : '○'}</i>`).join('')}</p>`);
     }
-    const sealed = (txt: string) => `<p class="bf-tk-row dim">${txt}: still sealed, shows once it opens</p>`;
-    lines.push(loc.vuln === null ? sealed('Bot hits on your Vulnerability') : `<p class="bf-tk-row">Bot hit your Vulnerability ×${loc.vuln}</p>`);
-    if (r >= 2) lines.push(loc.mission === null ? sealed('Your Mission') : `<p class="bf-tk-row">Mission +${loc.mission} (${loc.missionTotal}/${loc.cap})</p>`);
-    const t = m.totalHits();
-    lines.push(`<p class="bf-tk-foot">So far: ${t.dots} ● of ${t.kills} kills</p>`);
-    if (m.onboarding && r === 1) lines.push('<p class="bf-tk-legend">● = this kill hit their Vulnerability. ○ = it did not. Only you see this.</p>');
-    el.innerHTML = `<h3>HINTS · FIGHT ${r}</h3>${lines.join('')}`;
+    const sealed = (txt: string) => `<p class="bf-tk-row dim">${txt} · sealed</p>`;
+    if (loc.vuln === null) lines.push(sealed('Your weakness'));
+    else {
+      const impact = m.offline ? `${signed(-loc.vuln * SCORING.vulnHit)} pts` : `×${loc.vuln}`;
+      lines.push(`<p class="bf-tk-row">Your weakness <b${m.offline && loc.vuln ? ' class="bf-loss"' : ''}>${impact}</b></p>`);
+    }
+    if (r >= 2) lines.push(loc.mission === null || loc.missionTotal === null ? sealed('Your mission')
+      : `<p class="bf-tk-row">Mission <b>${loc.missionTotal}/${loc.cap} KOs</b></p>`);
+    if (!m.pvp && m.onboarding && row?.state === 'ready') lines.push('<p class="bf-tk-legend">● Hit their weakness<br>○ No match</p>');
+    el.innerHTML = `<h3>ROUND ${r} · HINTS</h3>${lines.join('')}`;
   }
 
   // ---------- resolve beats ----------
 
   say(t: string): void { if (this.status) this.status.textContent = t; }
 
-  async beatBan(opts: { slot: number; secret: boolean; curse?: [string, string]; ids: string[] }): Promise<void> {
-    const { slot } = opts;
-    const c = this.cards;
-    c[slot].setState('banned');
-    const bannedName = CARD_BY_ID[opts.ids[slot]].name;
-    this.say(opts.secret ? `Banned: ${bannedName} (only you saw it)` : `Banned: ${bannedName}`);
-    this.host.sound('hit_wall');
-    await sleep(700);
-    const left = c.filter((_, i) => i !== slot);
-    if (opts.secret) {
-      left.forEach((x) => x.setSealed(true));
-      this.screen?.classList.add('shuffle');
-      this.say(this.simulated ? 'The local ledger flips a coin between the other two…' : 'The contract flips a fair coin between the other two…');
-      await sleep(1100);
-      this.screen?.classList.remove('shuffle');
-      // Which back stays is arbitrary: the result is sealed and not known to this page yet.
-      const keep = Math.floor(Math.random() * left.length);
-      left.forEach((x, i) => { if (i !== keep) x.el.classList.add('gone'); });
-      left[keep].setCaption('SEALED · opens during the fight');
-      this.say('SEALED · opens during the fight');
-      await sleep(600);
-    } else if (opts.curse) {
-      const mine = opts.curse[0];
-      const idxLeft = c.map((_, i) => i).filter((i) => i !== slot);
-      const target = idxLeft.find((i) => opts.ids[i] === mine) ?? idxLeft[0];
-      this.say('Rolling your Curse…');
-      const seq: number[] = [];
-      const total = 7;
-      for (let i = 0; i < total; i++) seq.push(idxLeft[(i + (idxLeft.indexOf(target) + total) % 2) % 2]);
-      seq[total - 1] = target;
-      for (let i = 0; i < total; i++) {
-        c.forEach((x, j) => { if (j !== slot) x.setState(j === seq[i] ? 'hover' : 'idle'); });
-        this.host.sound('ui_click');
-        await sleep(110 + ((380 - 110) * i) / (total - 1));
-      }
-      c.forEach((x, j) => { if (j !== slot) x.setState(j === target ? 'picked' : 'idle'); });
-      this.say(`Your Curse: ${CARD_BY_ID[mine].name} · Bot's Curse: ${CARD_BY_ID[opts.curse[1]].name}`);
-      this.host.sound('hit_body_heavy');
-      await sleep(900);
-    }
-  }
-
   async beatSecretPick(opts: { slot: number; cat: CardCategory }): Promise<void> {
     this.cards.forEach((c, i) => { if (i !== opts.slot) c.el.classList.add('dim'); });
-    this.cards[opts.slot].setSealed(true);
-    this.cards[opts.slot].setCaption(this.simulated ? 'SEALED · local burn check' : 'SEALED · burn check on chain');
-    this.say('If the bot picked the same card, it burns in public. You then get a hidden new ' + (opts.cat === 'mission' ? 'Mission.' : 'Intrigue: no, nobody gets one.'));
-    await sleep(1100);
+    const chosen = this.cards[opts.slot];
+    chosen.setSealed(true);
+    chosen.setCaption(this.simulated ? 'PRIVATE · PRACTICE' : 'PRIVATE · SEPOLIA');
+    this.say(`${this.model.offline ? practiceLabel[opts.cat] : NAMES[opts.cat]} added to your secret build.`);
+    await Promise.all([this.build?.collect(chosen.el, true), sleep(820)]);
   }
 
-  async beatUpgrade(opts: { slot: number; ids: string[]; botCard: string | null; burned: boolean }): Promise<void> {
+  async beatUpgrade(opts: { slot: number; ids: string[]; botCard: string | null; debuff: boolean }): Promise<void> {
     const c = this.cards;
-    const mine = CARD_BY_ID[opts.ids[opts.slot]].name;
-    if (opts.burned) {
-      c[opts.slot].setState('burned');
-      this.say(`${mine} burns. Nobody gets an Upgrade this round.`);
-      this.host.sound('hit_body_heavy');
-      await sleep(2200);
-      return;
-    }
+    const mine = cardName(CARD_BY_ID[opts.ids[opts.slot]]);
     c.forEach((x, i) => x.setState(i === opts.slot ? 'picked' : 'idle'));
     const bi = opts.ids.indexOf(opts.botCard as string);
-    if (bi >= 0) c[bi].el.classList.add('bot-pick');
+    if (bi >= 0) {
+      c[bi].el.classList.add('bot-pick');
+      c[bi].el.dataset.rival = this.model.pvp ? 'RIVAL' : 'BOT';
+    }
     c[opts.slot].el.classList.add('my-pick');
-    this.say(`You: ${mine} · Bot: ${opts.botCard ? CARD_BY_ID[opts.botCard].name : 'nothing'} (public, active next fight)`);
-    await sleep(1500);
+    const other = opts.botCard ? cardName(CARD_BY_ID[opts.botCard]) : 'none';
+    this.say(opts.botCard === opts.ids[opts.slot] ? `Both players get ${mine}.` : opts.debuff ? `You give ${mine} · You receive ${other}` : `You · ${mine} / ${this.model.pvp ? 'Rival' : 'Bot'} · ${other}`);
+    await Promise.all([this.build?.collect(c[opts.slot].el, false), sleep(1000)]);
   }
 
   // ---------- countdown ----------
@@ -523,39 +866,47 @@ export class FlowView {
 
   // ---------- settlement ----------
 
-  settlement(o: { wins: [number, number]; again: () => void }): void {
+  settlement(o: { wins: [number, number]; again: () => void; changeSettings?: () => void }): void {
     const m = this.model;
     const s = this.mount('bf-settle');
     const local = this.simulated;
-    const tips = local ? PRACTICE_TIPS : TIPS;
+    this.showHud(false);
+    s.classList.toggle('chain', !local);
+    s.classList.toggle('practice-result', local);
+    const calm = document.documentElement.classList.contains('bf-calm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const tips = PRACTICE_TIPS;
     const lead = o.wins[0] === o.wins[1] ? null : o.wins[0] > o.wins[1] ? 0 : 1;
-    const fightScore = `Fights ${o.wins[0]} – ${o.wins[1]}.`;
-    const stageLabels = local ? ['Report queued locally', 'Report received locally', 'Secret cards scored locally', 'Result ready']
-      : ['sent', 'mined', 'scored on encrypted data', 'KMS decrypted the winner and your rows'];
+    const fightScore = `${m.offline ? 'Rounds' : 'Fights'} ${o.wins[0]} – ${o.wins[1]}.`;
+    const stageLabels = ['Report queued locally', 'Report received locally', 'Secret cards scored locally', 'Result ready'];
     this.closePop();
     const row = (id: string, label: string, pub = false) =>
       `<tr data-row="${id}"><th>${label}</th><td data-c="${id}0" class="${pub ? 'pub' : 'cipher'}"></td><td data-c="${id}1" class="${pub ? 'pub' : 'cipher'}"></td></tr>`;
     s.innerHTML = `
       <div class="bf-settle-in">
-        <h2 id="bf-settle-title">${m.pvp && local ? 'COUNTING THE SIMULATED LEDGER' : local ? 'COUNTING THE LOCAL LEDGER' : 'COUNTING THE ENCRYPTED LEDGER'}</h2>
+        <h2 id="bf-settle-title">${m.pvp && local ? 'COUNTING THE SIMULATED LEDGER' : local ? 'COUNTING THE LOCAL LEDGER' : 'CHECKING THE SCORE'}</h2>
         <p class="bf-sub" id="bf-score-summary">${fightScore} ${lead === null ? 'Fight points are tied.' : 'Adding the secret points.'}</p>
-        <div class="bf-verdict" id="bf-verdict" hidden></div>
+        <div class="bf-verdict" id="bf-verdict" role="status" hidden></div>
+        <nav ${local ? '' : 'hidden'} class="bf-build-path" aria-label="Your final build"></nav>
         <div class="bf-settle-grid">
           <table class="bf-ledger" aria-label="Ledger">
-            <thead><tr><th></th><th>YOU</th><th>BOT <small>(disclosed after the match)</small></th></tr></thead>
-            <tbody>${row('fights', 'Fights won <small>public</small>', true)}${row('vuln', 'Hits on the other\'s Vulnerability')}${row('mission', 'Missions')}${row('intrigue', 'Intrigue')}${row('total', 'Total')}</tbody>
+            <thead><tr><th scope="col">POINTS</th><th scope="col">YOU</th><th scope="col">${m.pvp ? 'RIVAL' : 'BOT'}</th></tr></thead>
+            <tbody>${row('fights', 'Rounds won', true)}${row('vuln', m.offline ? 'Weakness loss' : 'Weakness hits')}${row('mission', 'Missions')}${row('intrigue', m.offline ? practiceLabel.intrigue : 'Intrigue')}${row('total', 'Total')}</tbody>
           </table>
-          <div class="bf-steps"><h3>${local ? 'WHAT THE LOCAL LEDGER IS DOING' : 'WHAT THE CHAIN IS DOING'}</h3><ol id="bf-steps"></ol><p class="bf-tip" id="bf-tip"></p><p class="bf-slow" id="bf-slow" hidden>${local ? 'Still waiting for the local result.' : 'Still working. Keep watching, or open the receipt meanwhile.'}</p></div>
+          <div class="bf-recap" hidden></div>
+          <div class="bf-steps" ${local ? '' : 'hidden'}><h3>WHAT THE LOCAL LEDGER IS DOING</h3><ol id="bf-steps"></ol><p class="bf-tip" id="bf-tip"></p><p class="bf-slow" id="bf-slow" hidden>Still waiting for the local result.</p></div>
         </div>
         <div class="bf-sbtns">
-          <button class="btn alt" id="bf-skip" type="button" disabled>SKIP TO RESULT</button>
-          <button class="btn alt" id="bf-receipt" type="button" ${local ? 'hidden' : ''}>RECEIPT</button>
+          <button class="btn alt" id="bf-skip" type="button" disabled ${local ? '' : 'hidden'}>SKIP TO RESULT</button>
+          <button class="btn alt" id="bf-receipt" type="button" aria-controls="bf-chain" aria-expanded="false" ${local ? 'hidden' : ''}>RECEIPT</button>
           <button class="btn" id="bf-again" type="button" hidden>${m.pvp ? 'REMATCH' : 'PLAY AGAIN'}</button>
+          ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>CHANGE SETTINGS</button>' : ''}
         </div>
-        <p class="bf-practice" id="bf-result-practice" hidden>${(m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL)[m.ledger.kind]}</p>
-        <p class="bf-verify" id="bf-verify" ${local ? '' : 'data-waiting'} hidden>${local ? 'Simulated ledger - not on chain' : spin() + '<span>verifying on chain…</span>'}</p>
-        <pre class="bf-receipt" id="bf-rec" hidden></pre>
+        <p class="bf-verify" id="bf-verify" ${local ? 'hidden' : 'data-waiting'}>${m.offline ? 'Local score · Not verified · Not on chain' : local ? 'Simulated ledger - not on chain' : spin() + '<span>Waiting for the result on Sepolia…</span>'}</p>
+        <p class="bf-practice" id="bf-result-practice" hidden>${local ? (m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL).simulated : 'Bot practice · Your browser reports fights. The contract verifies the score.'}</p>
+        <div class="bf-chainbox" id="bf-chain" hidden></div>
       </div>`;
+    if (local) this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, 6, 'intrigue', key => this.host.sound(key), true);
     const q = <T extends HTMLElement>(sel: string) => s.querySelector(sel) as T;
     const cell = (id: string) => q<HTMLElement>(`[data-c="${id}"]`);
     // Public row opens at once.
@@ -563,19 +914,15 @@ export class FlowView {
     cell('fights0').textContent = `+${o.wins[0] * roundWin} (${o.wins[0]} × ${roundWin})`;
     cell('fights1').textContent = `+${o.wins[1] * roundWin} (${o.wins[1]} × ${roundWin})`;
     cell('fights0').classList.add('open'); cell('fights1').classList.add('open');
-    // Scrambling ciphertext, changes every 120 ms.
-    const hex = () => '0x' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0') + '…';
+    // These are placeholders, not hashes or ciphertext.
     const sealedIds = ['vuln', 'mission', 'intrigue', 'total'].flatMap((k) => [`${k}0`, `${k}1`]);
-    const open = new Set<string>();
-    const scramble = () => { for (const id of sealedIds) if (!open.has(id)) cell(id).textContent = local ? 'Pending' : hex(); };
-    scramble();
-    this.ticks.add(scramble);
+    for (const id of sealedIds) cell(id).textContent = local ? 'Pending' : 'Sealed';
     // Steps.
     const stepsEl = q<HTMLOListElement>('#bf-steps');
     const st = { sent: false, mined: false, scored: false, decrypt: false, red: '' };
     const t0 = nowS();
     const paintSteps = () => {
-      const seq: [boolean, string][] = [[st.sent, stageLabels[0]], [st.mined, stageLabels[1]], [st.scored, stageLabels[2]], [dataIn, local ? 'Preparing the local result' : 'KMS decrypting the winner and your rows']];
+      const seq: [boolean, string][] = [[st.sent, stageLabels[0]], [st.mined, stageLabels[1]], [st.scored, stageLabels[2]], [dataIn, 'Preparing the local result']];
       let runIdx = seq.findIndex(([ok]) => !ok);
       stepsEl.innerHTML = seq.map(([ok, txt], i) => {
         const run = i === runIdx;
@@ -585,114 +932,248 @@ export class FlowView {
     let dataIn = false;
     let revealing = false;
 
-    let skip = false;
+    let skip = !local || calm;
     const tip = q<HTMLElement>('#bf-tip');
     let tipN = 0;
     const tipTick = () => { const k = Math.floor((nowS() - t0) / 5) % tips.length; if (k !== tipN || !tip.textContent) { tipN = k; tip.textContent = tips[k]; } };
-    tipTick();
     const slow = q<HTMLElement>('#bf-slow');
     const upd = () => {
       if (!dataIn) paintSteps();
       tipTick();
       if (!dataIn && nowS() - t0 > 90) slow.hidden = false;
     };
-    this.ticks.add(upd);
-    upd();
+    if (local) { this.ticks.add(upd); upd(); }
 
     const verdictEl = q<HTMLElement>('#bf-verdict');
     const verify = q<HTMLElement>('#bf-verify');
     const againBtn = q<HTMLButtonElement>('#bf-again');
+    const settingsBtn = s.querySelector<HTMLButtonElement>('#bf-settings');
     const skipBtn = q<HTMLButtonElement>('#bf-skip');
-    const recEl = q<HTMLElement>('#bf-rec');
+    const receipt = q<HTMLElement>('#bf-chain');
+    const receiptBtn = q<HTMLButtonElement>('#bf-receipt');
+    const updateLink = () => {
+      if (local || !m.chainMatch) return;
+      const tx = m.ledger.txs?.find(t => t.operation === 'settle' && t.status === 'confirmed');
+      const url = resultLink(m.chainMatch, tx?.hash);
+      rememberResult(url);
+      const a = receipt.querySelector<HTMLAnchorElement>('[data-public-receipt]');
+      if (a) a.href = url;
+    };
+    updateLink();
     againBtn.addEventListener('click', () => {
       this.host.sound('ui_click');
+      this.offSettlement?.();
+      if (!local) rememberResult();
       if (m.pvp) { againBtn.disabled = true; againBtn.textContent = 'WAITING FOR OPPONENT…'; againBtn.classList.add('waiting'); }
       o.again();
     });
+    settingsBtn?.addEventListener('click', () => {
+      this.host.sound('ui_click');
+      this.closeScreen();
+      o.changeSettings?.();
+    });
     skipBtn.addEventListener('click', () => { skip = true; });
-    q<HTMLElement>('#bf-receipt').addEventListener('click', () => {
-      recEl.hidden = !recEl.hidden;
-      recEl.textContent = m.ledger.log.map((l) => `${(l.at - t0).toFixed(1).padStart(7)} s  ${l.e.t}${'label' in l.e ? ' ' + (l.e as { label: string }).label : ''}${'stage' in l.e ? ' ' + (l.e as { stage: string }).stage : ''}`).join('\n');
+    if (!local) receiptBtn.addEventListener('click', () => {
+      receipt.hidden = !receipt.hidden;
+      receiptBtn.setAttribute('aria-expanded', String(!receipt.hidden));
+      if (!receipt.hidden) {
+        this.paintChainBox(receipt);
+        updateLink();
+        receiptBtn.scrollIntoView({ block: 'start' });
+      }
     });
 
-    const reveal = async () => {
-      if (revealing) return;
-      revealing = true;
-      dataIn = true;
-      skipBtn.disabled = false;
-      this.paintStepsDone(stepsEl, stageLabels);
+    const showRows = async () => {
       const L = m.settleLines;
-      const win = m.outcome as 0 | 1;
       const steps: [string, string, string][] = [];
       if (L) {
-        const S = SCORING;
-        steps.push(['vuln0', `+${L.vuln[0]}`, `${L.hitsOn[1]} hit${L.hitsOn[1] === 1 ? '' : 's'} × ${S.vulnHit}`]);
-        steps.push(['vuln1', `+${L.vuln[1]}`, `${L.hitsOn[0]} hit${L.hitsOn[0] === 1 ? '' : 's'} × ${S.vulnHit}`]);
-        steps.push(['mission0', `+${L.mission[0]}`, `${L.missionKills[0]} kill${L.missionKills[0] === 1 ? '' : 's'}`]);
-        steps.push(['mission1', `+${L.mission[1]}`, `${L.missionKills[1]} kill${L.missionKills[1] === 1 ? '' : 's'}`]);
-        steps.push(['intrigue0', `+${L.bonus[0]}`, '']);
-        steps.push(['intrigue1', `+${L.bonus[1]}`, '']);
+        // Only local settlement has raw counts. Chain rows expose final awards,
+        // which can include a cap, a multiplier or an ignored weakness hit.
+        for (const p of [0, 1]) {
+          const n = L.hitsOn[m.offline ? p : 1 - p];
+          const detail = weakSpotNote(n,L.vuln[p],L.counted?.losses[p]);
+          steps.push([`vuln${p}`, signed(L.vuln[p]), local ? detail : '']);
+        }
+        for (const p of [0, 1]) {
+          const n = L.missionKills?.[p];
+          const detail = n === undefined ? '' : missionNote(n,L.mission[p],L.counted?.missions[p]);
+          steps.push([`mission${p}`, signed(L.mission[p]), local ? detail : '']);
+        }
+        for (const p of [0, 1]) steps.push([`intrigue${p}`, signed(L.bonus[p]), '']);
       }
       for (const [id, val, sub] of steps) {
         const c = cell(id);
-        open.add(id);
         c.classList.remove('cipher');
         c.innerHTML = `${val}${sub ? ` <small>${sub}</small>` : ''}`;
         c.classList.add('open');
-        this.host.sound('ui_click');
-        if (!skip) await sleep(900);
+        c.classList.toggle('bf-loss', val.startsWith('−'));
+        c.classList.toggle('bf-gain', val.startsWith('+'));
+        if (!skip) { this.host.sound('card_tick'); await sleep(240); }
       }
       if (L) {
         for (const i of [0, 1]) {
-          open.add(`total${i}`);
           const c = cell(`total${i}`);
           c.classList.remove('cipher');
           c.textContent = String(L.total[i]);
           c.classList.add('open', 'tot');
         }
-        if (!skip) await sleep(700);
-      } else {
-        for (const id of sealedIds) { open.add(id); cell(id).classList.remove('cipher'); cell(id).textContent = '🔒 sealed'; }
+        if (!skip) await sleep(300);
       }
+    };
 
-      this.ticks.delete(scramble);
-      const youWin = win === 0;
+    const paintSummary = () => {
+      const L = m.settleLines;
+      let explanation = '';
+      if (!L && !local) {
+        explanation = m.breakdownUnavailable ? 'Score details unavailable. The result stands.' : 'Opening score details…';
+        if (m.breakdownUnavailable) for (const id of sealedIds) cell(id).textContent = '—';
+      } else if (L && !m.draw) {
+        const tied = L.total[0] === L.total[1];
+        explanation = lead === null
+          ? (tied ? 'The final fight breaks the points tie.' : 'Secret points break the fight tie.')
+          : lead !== m.outcome ? 'Secret points overturn the fight score.'
+          : tied ? 'Fight wins break the points tie.' : 'The fight lead holds after secret points.';
+      }
+      q<HTMLElement>('#bf-score-summary').textContent = [fightScore, explanation].filter(Boolean).join(' ');
+    };
+
+    const reveal = async () => {
+      if (revealing || m.outcome === null || (!local && !m.verified)) return;
+      revealing = true;
+      dataIn = true;
+      this.ticks.delete(upd);
+      if (local) {
+        skipBtn.disabled = false;
+        this.paintStepsDone(stepsEl, stageLabels);
+        await showRows();
+        if (this.screen !== s) return;
+      } else if (m.settleLines) void showRows();
+      const win = m.outcome;
+      const draw = m.draw;
+      const youWin = !draw && win === 0;
       const fightsWin = lead;
-      const totalTie = !!L && L.total[0] === L.total[1];
-      q<HTMLElement>('#bf-score-summary').textContent = fightScore + ' ' + (lead === null
-        ? (totalTie ? 'The final fight breaks the points tie.' : 'Secret points break the fight tie.')
-        : lead !== win ? 'Secret points overturn the fight score.'
-        : 'The fight lead holds after secret points.');
+      const L = m.settleLines;
+      if (!local) paintSummary();
+      else {
+        const totalTie = !!L && L.total[0] === L.total[1];
+        const decider = draw ? 'The match ended in a draw.'
+          : totalTie ? (lead === null ? 'The final round breaks the points tie.' : 'The player with more rounds wins the tie.')
+          : lead === null ? 'Secret points break the tie.'
+          : lead !== win ? 'Secret cards turned the match around.'
+          : local && !m.pvp && L ? practiceHighlight(L,win) : 'Secret points didn’t change the winner.';
+        q<HTMLElement>('#bf-score-summary').textContent = fightScore + ' ' + decider;
+        // Only the simulated ledger discloses both complete rows here. Never infer an unavailable score.
+        if (local && L) {
+          const recap = q<HTMLElement>('.bf-recap');
+          // Deductions extend left of the shared zero and earnings right. Even a
+          // negative total has a real bar and no segment needs a negative width.
+          const debit = L.vuln.map(n => Math.max(0, -n));
+          const zero = Math.max(...debit);
+          const scale = zero + Math.max(1, ...L.total.map((n, p) => n + debit[p]));
+          const bars = ([0,1] as const).map(p => {
+            const earned = L.total[p] - L.roundPts[p] + debit[p];
+            const player = p === 0 ? 'YOU' : m.pvp ? 'RIVAL' : 'BOT';
+            const loss = debit[p] ? `<em class="bf-loss">− ${debit[p]}</em>` : '';
+            return `<div class="bf-recap-row"><span>${player}</span><b>${L.roundPts[p]} <em>+ ${earned}</em> ${loss}</b>
+              <div aria-hidden="true" style="--zero:${zero / scale}">
+                <i class="debit" style="--score:${debit[p] / scale}"></i>
+                <i style="--score:${L.roundPts[p] / scale}"></i>
+                <i class="earned" style="--score:${earned / scale}"></i>
+              </div></div>`;
+          }).join('');
+          recap.innerHTML = `<h3>HOW YOU SCORED</h3>${bars}<div class="bf-key"><span>Rounds</span><span>Cards</span>${zero ? '<span class="debit">Lost</span>' : ''}</div>`;
+          recap.hidden = false;
+          q<HTMLElement>('.bf-steps').hidden = true;
+        }
+      }
       const twist = fightsWin !== null && fightsWin !== win
         ? `You ${fightsWin === 0 ? 'won' : 'lost'} the fights ${o.wins[0]}–${o.wins[1]} and ${youWin ? 'won' : 'lost'} the match.` : '';
       verdictEl.hidden = false;
-      verdictEl.className = `bf-verdict ${youWin ? 'win' : 'lose'}`;
-      verdictEl.innerHTML = `<b>${youWin ? 'YOU WIN' : 'YOU LOSE'}</b>${twist ? `<span>${twist}</span>` : ''}`;
+      verdictEl.className = `bf-verdict ${draw ? 'draw' : youWin ? 'win' : 'lose'}`;
+      verdictEl.innerHTML = draw ? '<b>DRAW</b><span>The points are tied.</span>' : `<b>${youWin ? 'YOU WIN' : 'YOU LOSE'}</b>${twist ? `<span>${twist}</span>` : ''}`;
       q<HTMLElement>('#bf-settle-title').textContent = 'MATCH RESULT';
-      this.host.sound(youWin ? 'match_win_fanfare' : 'death');
+      if (youWin && !calm) {
+        const sparks = h('span', 'bf-victory');
+        sparks.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 18; i++) {
+          const bit = h('i');
+          bit.style.setProperty('--angle', (i * 20) + 'deg');
+          bit.style.setProperty('--len', (45 + i % 5 * 9) + 'px');
+          sparks.append(bit);
+        }
+        verdictEl.append(sparks);
+      }
+      this.host.sound(youWin ? 'match_win_fanfare' : 'match_stamp');
       s.classList.add('done');
       againBtn.hidden = false;
+      if (settingsBtn) settingsBtn.hidden = false;
       skipBtn.hidden = true;
       verify.hidden = false;
-      const seeVerified = () => {
-        if (m.verified) { verify.innerHTML = '<b>✓</b><span>Verified on chain</span>'; verify.removeAttribute('data-waiting'); verify.classList.add('ok'); this.ticks.delete(seeVerified); }
-      };
-      if (!local) { this.ticks.add(seeVerified); seeVerified(); }
-      q<HTMLElement>('#bf-result-practice').hidden = false;
-      againBtn.focus({ preventScroll: true });
+      if (!local) {
+        verify.innerHTML = '<b>✓</b><span>Score verified on chain</span>';
+        verify.removeAttribute('data-waiting');
+        verify.classList.add('ok');
+      }
+      q<HTMLElement>('#bf-result-practice').hidden = m.offline;
+      if (receipt.hidden && document.activeElement !== receiptBtn) againBtn.focus({ preventScroll: true });
     };
     const poll = () => {
       for (const l of m.ledger.log) {
         if (l.e.t === 'final.sent') st.sent = true;
         else if (l.e.t === 'final.mined') st.mined = true;
         else if (l.e.t === 'job.stage' && l.e.label === 'final' && (l.e.stage === 'scoring' || l.e.stage === 'decrypting' || l.e.stage === 'done')) st.scored = true;
-        else if (l.e.t === 'decrypt.retry' && l.e.label === 'final' && !dataIn) st.red = `${local ? 'Local reveal' : 'Relayer slow'} — retrying automatically (attempt ${l.e.attempt + 1})`;
-        else if (l.e.t === 'tx.retry' && l.e.label === 'final' && !dataIn) st.red = `${local ? 'Local report' : 'Transaction dropped'} — trying again (attempt ${l.e.attempt + 1})`;
+        else if (l.e.t === 'decrypt.retry' && l.e.label === 'final' && !dataIn) st.red = `Local reveal — retrying automatically (attempt ${l.e.attempt + 1})`;
+        else if (l.e.t === 'tx.retry' && l.e.label === 'final' && !dataIn) st.red = `Local report — trying again (attempt ${l.e.attempt + 1})`;
       }
-      if (!dataIn && m.outcome !== null && (m.settleLines !== null || m.ledger.log.some((l) => l.e.t === 'breakdown.ready'))) { this.ticks.delete(poll); void reveal(); }
+      if (!dataIn && m.outcome !== null && m.ledger.log.some((l) => l.e.t === 'breakdown.ready')) { this.ticks.delete(poll); void reveal(); }
     };
-    this.ticks.add(poll);
-    poll();
+    const off = local ? null : m.on(event => {
+      if (event.t !== 'chain') return;
+      if (event.e.t === 'chain.tx' && !receipt.hidden) this.paintChainBox(receipt);
+      if (event.e.t === 'chain.tx' || event.e.t === 'settled') updateLink();
+      if (event.e.t === 'settled') void reveal();
+      if (dataIn && (event.e.t === 'breakdown.ready' || event.e.t === 'breakdown.unavailable')) {
+        paintSummary();
+        if (event.e.t === 'breakdown.ready') void showRows();
+      }
+    });
+    this.offSettlement = () => {
+      off?.();
+      this.offSettlement = undefined;
+      this.ticks.delete(upd);
+      this.ticks.delete(poll);
+    };
+    if (local) { this.ticks.add(poll); poll(); }
+    else void reveal();
+  }
+
+  /** Result screen, chain mode: match id, Etherscan links and what is public vs sealed. Claims stay inside SDK.md and
+   *  the Sol review: round wins are public, hints can point at a card, combat is browser-attested. */
+  private paintChainBox(box: HTMLElement): void {
+    const m = this.model;
+    const cm = m.chainMatch;
+
+    const a = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+    const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-4)}`;
+    if (!box.hasChildNodes()) box.innerHTML = `
+      <h3>SEPOLIA${cm ? ` · MATCH #${esc(cm.id)}` : ''}</h3>
+      <p>${cm ? `Contract ${a(`${ETHERSCAN}/address/${cm.contract}`, short(cm.contract))}` : ''}${cm?.burner ? ` · Player ${a(`${ETHERSCAN}/address/${cm.burner}`, short(cm.burner))}` : ''}</p>
+      <p>Your secret picks stay encrypted during play. The browser reports the fights. The contract checks the score.</p>
+      ${cm ? '<p><a data-public-receipt target="_blank" rel="noopener noreferrer">Check this match without a wallet ↗</a></p>' : ''}
+      <ul class="bf-txs"></ul>`;
+    const list = box.querySelector('.bf-txs')!;
+    for (const tx of m.ledger.txs ?? []) {
+      // Preserve focus and scroll position when a receipt arrives while a link is open.
+      let item = list.querySelector<HTMLElement>(`[data-hash="${tx.hash}"]`);
+      if (!item) {
+        item = h('li', '', `<b>${esc(txName(tx))}</b><span></span>${a(`${ETHERSCAN}/tx/${tx.hash}`, short(tx.hash))}`);
+        item.dataset.hash = tx.hash;
+        list.append(item);
+      }
+      if (item.dataset.status === tx.status) continue;
+      item.dataset.status = tx.status;
+      item.querySelector('span')!.textContent = TX_STATE[tx.status] + (tx.block ? ` · #${tx.block}` : '');
+    }
   }
 
   private paintStepsDone(el: HTMLElement, labels: string[]): void {
@@ -701,9 +1182,9 @@ export class FlowView {
 }
 
 /** Bot wording -> PvP wording, in place (text nodes only; idempotent). */
-function pvpWords(root: HTMLElement): void {
+function pvpWords(root: Node): void {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
+  for (let n = root.nodeType === Node.TEXT_NODE ? root : w.nextNode(); n; n = w.nextNode()) {
     const t = n.nodeValue ?? '';
     if (!/bot|Bot|BOT|local ledger|LOCAL LEDGER|locally/.test(t)) continue;
     const r = t.replace(/\blocal ledger\b/g, 'simulated ledger').replace(/\bLOCAL LEDGER\b/g, 'SIMULATED LEDGER').replace(/\blocally\b/g, 'in the simulated ledger').replace(/\bthe bot's\b/g, "your opponent's").replace(/\bThe bot's\b/g, "Your opponent's").replace(/\bthe bot\b/g, 'your opponent').replace(/\bThe bot\b/g, 'Your opponent')

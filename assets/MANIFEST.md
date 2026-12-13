@@ -1,7 +1,7 @@
 # MANIFEST
 
-Curated game assets. SFX are stereo Ogg Vorbis; particles are white/grey RGBA PNG 256px (tint with `setTint`); icons are white-on-transparent SVG (512 viewBox); fonts TTF.
-Variant naming: `name_1..N` - pick randomly and vary pitch +-10%.
+Curated game assets. Most SFX use stereo Ogg Vorbis. The five card-handling WAV samples are mono PCM at 44.1 kHz; particles are white/grey RGBA PNG 256px (tint with `setTint`); icons are white-on-transparent SVG (512 viewBox); fonts TTF.
+Variant naming: `name_1..N` - pick randomly and vary pitch +-10%. Card WAV samples use +-2.5% pitch jitter.
 
 ## SFX
 
@@ -14,6 +14,13 @@ Variant naming: `name_1..N` - pick randomly and vary pitch +-10%.
 - `sfx/card_pick_1.ogg` = card pick / confirm
 - `sfx/card_pick_2.ogg` = card pick / confirm
 - `sfx/card_pick_3.ogg` = card pick (power-up flavour, 0.5s)
+- `sfx/card_shuffle_1.wav` = BMacZero `shuffle.wav` sample (0.78s)
+- `sfx/card_shuffle_2.wav` = BMacZero `shuffleandbridge.wav` sample (1.80s)
+- `sfx/card_deal_1.wav` = BMacZero `contact2.wav`, assigned as a deal accent (0.30s)
+- `sfx/card_hover_1.wav` = BMacZero `contact1.wav`, assigned as a hover tap (0.08s)
+- `sfx/card_pick_1.wav` = BMacZero `cut.wav`, assigned as a pick accent (0.17s)
+
+The card WAV source pack labels are in `context/10-build/research/37-audio/PROVENANCE.md`. The samples were not auditioned during integration.
 - `sfx/coin_stake_1.ogg` = coin / stake deposit / payout
 - `sfx/coin_stake_2.ogg` = coin / stake deposit / payout
 - `sfx/coin_stake_3.ogg` = coin / stake deposit / payout
@@ -183,3 +190,6 @@ Variant naming: `name_1..N` - pick randomly and vary pitch +-10%.
 - `fonts/LilitaOne-Regular.ttf` = display: chunky, friendly (card names, titles) - candidate A
 - `fonts/Rubik-Variable.ttf` = UI body font, variable weight 300-900 (clean, slightly rounded)
 - `fonts/RubikMonoOne-Regular.ttf` = display: heavy monospaced caps (HUD, scores) - candidate C
+### Deck cues
+
+The 48 kHz Ogg Vorbis effects `sfx/card_tick_1.ogg`, `sfx/card_slide_1.ogg` and `sfx/card_land_1.ogg` mark pointer focus, card travel and arrival. `sfx/match_stamp_1.ogg` accompanies the final stamp on a draw or loss. All four are CC0. Sources are in LICENSES.md. These clips are from the sound-effects kit, based on Vox's sound-pass approach.

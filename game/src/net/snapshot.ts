@@ -11,6 +11,7 @@ type NoDef<T> = Omit<T, 'def'>;
 export interface WorldSnap {
   p: [NoStats<Player>, NoStats<Player>];
   b: Bullet[];
+  decoys: World['decoys'];
   nb: number;
   tm: number;
   ph: 0 | 1;
@@ -56,6 +57,7 @@ export function encodeWorld(w: World, template: MapData, crateStart: Uint8Array,
   const s: WorldSnap = {
     p: [stripStats(w.players[0]), stripStats(w.players[1])],
     b: w.bullets,
+    decoys: w.decoys,
     nb: w.nextBulletId,
     tm: w.time,
     ph: w.phase,
@@ -94,6 +96,7 @@ export function applyWorld(w: World, s: WorldSnap, template: MapData, crateStart
     if ((w.players[i].sinceFoeHit as number | null) === null) w.players[i].sinceFoeHit = Infinity;
   }
   w.bullets = s.b.map((b) => ({ ...b }));
+  w.decoys = s.decoys.map((d) => ({ ...d }));
   w.nextBulletId = s.nb;
   w.time = s.tm;
   w.phase = s.ph;

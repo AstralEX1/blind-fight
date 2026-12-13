@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { WORLD_H, WORLD_W } from '../sim/constants';
 import type { Ambient } from './kenney';
 import { ensureEmissiveTextures } from './backdrop';
+import { reduceShakeEnabled } from './camera';
 
 // World ambient particles (render only, not part of the sim): snow, embers, fireflies, dust, motes, specks, stars.
 // Two depth layers per world: a far one (small, dim, slow) behind the tiles and a near one (bigger, brighter, faster)
@@ -69,8 +70,9 @@ export class AmbientFx {
     this.nFar = Math.min(FAR_MAX, cfg.far);
     const nNear = Math.min(NEAR_MAX, cfg.near);
     this.n = this.nFar + nNear;
-    this.farLayer.visible = this.nFar > 0;
-    this.nearLayer.visible = nNear > 0;
+    const reduced = reduceShakeEnabled();
+    this.farLayer.visible = this.nFar > 0 && !reduced;
+    this.nearLayer.visible = nNear > 0 && !reduced;
     for (let i = 0; i < FAR_MAX; i++) {
       const on = i < this.nFar;
       this.farDots[i].visible = on;
@@ -121,8 +123,12 @@ export class AmbientFx {
   }
 
   update(dt: number): void {
-    this.nearLayer.y = this.farLayer.y = this.g.y;
     if (!this.n) return;
+    const reduced = reduceShakeEnabled();
+    this.farLayer.visible = this.nFar > 0 && !reduced;
+    this.nearLayer.visible = this.n > this.nFar && !reduced;
+    if (reduced) return;
+    this.nearLayer.y = this.farLayer.y = this.g.y;
     this.t += dt;
     const t = this.t;
     const kind = this.kind;

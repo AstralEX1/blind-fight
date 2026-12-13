@@ -1,4 +1,4 @@
-// Camera motion for the arena, driven by SimEvents. Arena.ts calls startBattle(), event() and update(),
+// Camera motion for the arena, driven by SimEvents. Arena.ts calls startBattle(), advance(), event() and present(),
 // then reads hitStop, timeScale, mapOffsetY. Every value carries a source tag:
 //   M = measured from reference footage, S = read from ROUNDS decompiled source, E = estimated from M/S data,
 //   D = design choice (nothing measured).
@@ -11,8 +11,10 @@
 //      read through smooth 1D gradient noise (not per-frame random), with a tiny roll only at high trauma.
 //      Single hits stay below ~1 px of noise; stacked hits and kills escalate. Neither reference game uses this layer.
 import type Phaser from 'phaser';
-import type { SimEvent } from '../sim/world';
+import type { Player, SimEvent, World } from '../sim/world';
 import { GUN, MOVE, WORLD_H, WORLD_W } from '../sim/constants';
+import { fieldsOf } from '../sim/fields';
+import type { MapData } from '../sim/map';
 import { VIEW_SCALE } from './view';
 
 /** One row of the per-event table: kick px (spring), trauma add, hit-stop s. */
@@ -69,34 +71,39 @@ export const CAM = {
   zoomMax: 0.2, // D
   zoomIn: 0.25, // D
   zoomOut: 0.3, // D
-  // --- shake margin: the view zooms in just enough to keep the shaken view inside the world ---
-  marginTau: 0.3, // D: s, the margin zoom eases out after a kick (it rises at once)
-  marginZoomMax: 1.06, // D: never zoom in more than this for shake; beyond it the offset is clipped at the world edge
+  // D: the first kick is full strength. A sustained burst has less camera travel while the hand still reacts.
+  burstRecovery: 0.2,
   // --- light follow (Alex's request 2026-12-10; NOT in ROUNDS / Stick Fight) ---
   followZoomNear: 1.08, // D
   followZoomFar: 1.0, // D
   followSpreadFar: 900, // D
   followTau: 0.45, // D
+  edgeTau: 0.09, // D: faster framing for a fighter leaving the screen
+  lookAhead: 0.15, // D: seconds of travel reserved on the leading side
   // --- map arrival: ROUNDS scrolls the scene vertically, speed rises then falls (bell-shaped) ---
   mapSlideDur: 0.3, // E: real play shows a hard cut + 130 ms fade-in (ui.cut), the short scroll stays as the arrival motion
 };
 
 const KEY = 'zama.reduceShake';
-/** Reduce-shake mode: kicks keep 25 % (the hit direction still reads), the noise and the roll are off. */
-const REDUCE_KICK = 0.25;
+// Cache the application preference and the live OS query. Render paths read these every frame.
+let userReduce: boolean | undefined;
+const systemReduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
-/** Reduce-shake toggle: localStorage 'zama.reduceShake' = '1', or URL ?shake=0 (stored), or OS reduced motion. */
 export function reduceShakeEnabled(): boolean {
-  try {
+  if (userReduce === undefined) {
     const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('shake');
-    if (q === '0' || q === '1') localStorage.setItem(KEY, q === '0' ? '1' : '0');
-    if (localStorage.getItem(KEY) === '1') return true;
-  } catch { /* storage can be blocked */ }
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (q === '0' || q === '1') setReduceShake(q === '0');
+    else {
+      try { userReduce = localStorage.getItem(KEY) === '1'; }
+      catch { userReduce = false; }
+    }
+  }
+  return userReduce === true || systemReduce?.matches === true;
 }
 
 export function setReduceShake(on: boolean): void {
-  try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  userReduce = on;
+  try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* session only */ }
 }
 
 /** Integer hash -> gradient in [-1, 1]. */
@@ -123,10 +130,42 @@ function noise1(t: number, seed: number): number {
 /** Kick scale from a shot's recoil impulse (sim GUN.recoilAir = 160 -> 1.0, grounded 56 -> 0.87, heavy weapons up to 1.6). */
 function recoilScale(recoil: number): number {
   if (!Number.isFinite(recoil)) return 1;
+  if (recoil <= 0) return 0;
   return Math.min(1.6, Math.max(0.8, 0.8 + 0.2 * (recoil / GUN.recoilAir)));
 }
 
 const fin = (v: number): boolean => Number.isFinite(v);
+const clamp = (v: number, lo: number, hi: number) => lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
+
+/** Leave room for the exit of a wrap gate before a fighter appears there. On Sinkhole the entrance
+ * is near the floor and the exit is only eight pixels above a standing fighter's head. */
+function gateBounds(map?: MapData) {
+  const frame = { left: WORLD_W, right: 0, top: WORLD_H, bottom: 0 };
+  if (!map) return frame;
+  for (const pair of fieldsOf(map)?.gates ?? []) {
+    for (const gate of [pair.a, pair.b]) {
+      if (gate.vertical) {
+        frame.left = Math.min(frame.left, gate.pos - MOVE.hw);
+        frame.right = Math.max(frame.right, gate.pos + MOVE.hw);
+      } else {
+        frame.top = Math.min(frame.top, gate.pos - MOVE.hh);
+        frame.bottom = Math.max(frame.bottom, gate.pos + MOVE.hh);
+      }
+    }
+  }
+  return frame;
+}
+
+/** Map the player midpoint to the available camera travel. Ease toward a padded frame before a body
+ * reaches an edge. A hard clamp on the padded box would cause a 30 px snap on a single gate traversal. */
+function followCenter(current: number, midpoint: number, size: number, zoom: number,
+                      lo: number, hi: number, follow: number, edge: number): number {
+  const half = size / (2 * zoom);
+  const ideal = half + (size - 2 * half) * (midpoint / size);
+  const target = clamp(ideal, Math.min(size, hi) - half, Math.max(0, lo) + half);
+  const speed = follow + (edge - follow) * Math.min(1, Math.abs(target - ideal) / 8);
+  return current + (target - current) * speed;
+}
 
 /** sqrt of the damage as a fraction of a quarter of max HP, clamped: bullet 28 -> 1.06, punch 14 -> 0.75. */
 function dmgScale(dmg: number): number {
@@ -162,17 +201,18 @@ export class CameraRig {
   private py = 0;
   private vx = 0;
   private vy = 0;
-  // margin envelope (px), rises at once, eases out
-  private mx = 0;
-  private my = 0;
+  private lastShot = [-1, -1];
   private warned = false;
+  private gateFrame = gateBounds();
 
   constructor(private cam: Phaser.Cameras.Scene2D.Camera) {}
 
   /** Start of a new battle: reset zoom, slow motion and shake, begin the map arrival. */
   startBattle(): void {
-    this.mapT = 0;
-    this.mapOffsetY = WORLD_H;
+    this.gateFrame = gateBounds(this.world()?.map);
+    this.reduce = reduceShakeEnabled();
+    this.mapT = this.reduce ? 1 : 0;
+    this.mapOffsetY = this.reduce ? 0 : WORLD_H;
     this.timeScale = 1;
     this.slowT = 0;
     this.rollT = 0;
@@ -184,8 +224,8 @@ export class CameraRig {
     this.stopBudget = CAM.hitStopBudget;
     this.trauma = 0;
     this.px = this.py = this.vx = this.vy = 0;
-    this.mx = this.my = 0;
-    this.reduce = reduceShakeEnabled();
+    this.lastShot[0] = this.lastShot[1] = -1;
+    this.focus.x = WORLD_W / 2; this.focus.y = WORLD_H / 2;
   }
 
   get sliding(): boolean {
@@ -193,21 +233,20 @@ export class CameraRig {
   }
 
   /** The scene's `world` (Arena.ts keeps it public), so Arena.ts needs no extra call. */
-  private worldPlayers(): { x: number; y: number; alive: boolean }[] {
-    const w = (this.cam.scene as unknown as { world?: { players?: { x: number; y: number; alive: boolean }[] } }).world;
-    return w?.players ?? [];
+  private world(): World | undefined {
+    return (this.cam.scene as Phaser.Scene & { world?: World }).world;
   }
 
   /** Living players' positions for the follow. */
-  private players(): { x: number; y: number }[] {
+  private players(): Player[] {
     if (this.mapT < 1) return []; // keep the arena framed while the new map scrolls in
-    return this.worldPlayers().filter((p) => p.alive && fin(p.x) && fin(p.y));
+    return (this.world()?.players ?? []).filter((p) => p.alive && fin(p.x) && fin(p.y));
   }
 
   /** Displace the camera by `amount` px along (dirx, diry) in one frame; the spring brings it back. */
   private kick(amount: number, dirx: number, diry: number): void {
     if (!(amount > 0) || !fin(amount)) return; // NaN guard: a bad event must never blank the screen
-    if (this.reduce) amount *= REDUCE_KICK;
+    if (this.reduce) return;
     if (!fin(dirx) || !fin(diry)) { dirx = 0; diry = 0; }
     const len = Math.hypot(dirx, diry);
     if (len < 1e-6) {
@@ -228,7 +267,7 @@ export class CameraRig {
   }
 
   private addTrauma(v: number): void {
-    if (!fin(v)) return;
+    if (this.reduce || !fin(v)) return;
     this.trauma = Math.min(1, this.trauma + v);
   }
 
@@ -252,9 +291,14 @@ export class CameraRig {
     if (!e) return;
     const E = CAM.ev;
     switch (e.t) {
-      case 'shot': // recoil: the camera kicks back against the aim (Vlambeer camera kick), scaled by the weapon's recoil
-        this.feel(e.p === local ? E.shotLocal : E.shotRemote, -Math.cos(e.a), -Math.sin(e.a), recoilScale(e.recoil));
+      case 'shot': {
+        const strength = recoilScale(e.recoil);
+        if (!strength) break;
+        const recovery = Math.min(1, (this.t - this.lastShot[e.p]) / CAM.burstRecovery);
+        this.lastShot[e.p] = this.t;
+        this.feel(e.p === local ? E.shotLocal : E.shotRemote, -Math.cos(e.a), -Math.sin(e.a), strength * recovery);
         break;
+      }
       case 'impact': // bullet into a wall: the view nudges along the bullet (into the surface)
         this.feel(E.wallImpact, -e.nx, -e.ny);
         break;
@@ -272,7 +316,7 @@ export class CameraRig {
         this.addTrauma(E.death.trauma);
         this.stop(E.death.stop, true);
         this.slowT = CAM.slowDur;
-        this.rollT = 1;
+        this.rollT = this.reduce ? 0 : 1;
         if (fin(e.x) && fin(e.y)) this.focus = { x: e.x, y: e.y };
         break;
       case 'block':
@@ -280,7 +324,7 @@ export class CameraRig {
         break;
       case 'blocked': {
         // bullet or fist stopped by a shield: along the incoming direction (hit point -> blocker)
-        const b = this.worldPlayers()[e.p];
+        const b = this.world()?.players?.[e.p];
         this.feel(E.blocked, b ? b.x - e.x : 0, b ? b.y - e.y : 0);
         break;
       }
@@ -303,10 +347,17 @@ export class CameraRig {
     }
   }
 
-  /** Advance by real seconds. `dying` = the round-deciding kill phase (drives the zoom). */
-  update(dt: number, dying: boolean): void {
+  /** Step old impulses and clocks before input. A new kick must not spend a frame in the spring before it is seen. */
+  advance(dt: number): void {
     dt = fin(dt) ? Math.min(0.1, Math.max(0, dt)) : 0; // NaN guard
     if (!this.sane()) this.recover();
+    this.reduce = reduceShakeEnabled();
+    if (this.reduce) {
+      this.mapT = 1; this.mapOffsetY = 0;
+      this.zoomT = this.rollT = this.trauma = 0;
+      this.px = this.py = this.vx = this.vy = 0;
+      this.fz = 1; this.fcx = WORLD_W / 2; this.fcy = WORLD_H / 2;
+    }
     this.t += dt;
     // slow motion with an ease back to normal speed
     if (this.slowT > 0) {
@@ -315,7 +366,7 @@ export class CameraRig {
       this.timeScale = this.slowT > k ? CAM.slowScale : CAM.slowScale + (1 - CAM.slowScale) * (1 - this.slowT / k);
       if (this.slowT <= 0) this.timeScale = 1;
     }
-    if (this.hitStop > 0) this.hitStop -= dt;
+    if (this.hitStop > 0) this.hitStop = Math.max(0, this.hitStop - dt);
     this.stopBudget = Math.min(CAM.hitStopBudget, this.stopBudget + CAM.hitStopBudget * dt);
     // map arrival: smoothstep, speed rises then falls (measured bell-shaped speed)
     if (this.mapT < 1) {
@@ -338,62 +389,86 @@ export class CameraRig {
     // trauma: linear decay, shake = trauma^power, read through smooth noise at real time (keeps going in hit-stop / slow-mo)
     const T = CAM.trauma;
     this.trauma = Math.max(0, this.trauma - T.decay * dt);
-    const shake = this.reduce ? 0 : Math.pow(this.trauma, T.power);
+    this.rollT = Math.max(0, this.rollT - dt / CAM.rollDur);
+  }
+
+  /** Compose the frame after sim events, so recoil, muzzle and impact are visible together. */
+  present(dt: number, dying: boolean): void {
+    if (this.reduce) {
+      this.cam.setZoom(VIEW_SCALE);
+      this.cam.centerOn(WORLD_W / 2, WORLD_H / 2);
+      this.cam.setRotation(0);
+      return;
+    }
+    dt = fin(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;
+    const T = CAM.trauma;
+    const shake = Math.pow(this.trauma, T.power);
     const nt = this.t * T.freq;
     const amp = T.maxOffset * shake;
     const nx = amp * noise1(nt, this.seed);
     const ny = amp * noise1(nt, this.seed + 1);
     // roll only after a kill (lead decision 2026-12-11: motion-sickness risk in long sessions), own linear decay
-    this.rollT = Math.max(0, this.rollT - dt / CAM.rollDur);
-    const angMax = this.reduce ? 0 : (T.maxAngleDeg * Math.PI / 180) * this.rollT * this.rollT;
+    const angMax = (T.maxAngleDeg * Math.PI / 180) * this.rollT * this.rollT;
     const ang = angMax * noise1(nt, this.seed + 2);
     const ox = this.px + nx;
     const oy = this.py + ny;
-    // margin envelope: rises with the offset at once, eases out (so the shake zoom reads as one punch, not a flicker)
-    const ka = Math.exp(-dt / CAM.marginTau);
-    this.mx = Math.max(Math.abs(this.px) + amp, this.mx * ka);
-    this.my = Math.max(Math.abs(this.py) + amp, this.my * ka);
     // kill zoom
     if (dying) this.zoomT = Math.min(1, this.zoomT + dt / CAM.zoomIn);
     else this.zoomT = Math.max(0, this.zoomT - dt / CAM.zoomOut);
     const e = this.zoomT * this.zoomT * (3 - 2 * this.zoomT);
-    // light follow: zoom in a little when the players are close, drift toward their midpoint (clamped below)
+    // Reserve room for both silhouettes, the overhead gauges and the next landing. Fit immediately on
+    // sudden separations (springs, gates). Zooming back in still uses the gentle follow time constant.
     const pl = this.players();
-    if (pl.length > 0) {
+    let left = WORLD_W, top = WORLD_H, right = 0, bottom = 0;
+    if (pl.length > 0 && !dying) {
       let mx = 0, my = 0;
-      for (const p of pl) { mx += p.x; my += p.y; }
+      let { left: aimLeft, top: aimTop, right: aimRight, bottom: aimBottom } = this.gateFrame;
+      for (const p of pl) {
+        mx += p.x; my += p.y;
+        const halfW = MOVE.hw * (p.stats?.bodyScale ?? 1) + 5;
+        const halfH = (p.hh ?? MOVE.hh) + 5;
+        left = Math.min(left, Math.max(0, p.x - halfW));
+        right = Math.max(right, Math.min(WORLD_W, p.x + halfW));
+        top = Math.min(top, Math.max(0, p.y - halfH));
+        bottom = Math.max(bottom, Math.min(WORLD_H, p.y + halfH));
+        const dx = (p.vx || 0) * CAM.lookAhead, dy = (p.vy || 0) * CAM.lookAhead;
+        aimLeft = Math.min(aimLeft, Math.max(0, p.x - 56 + Math.min(0, dx)));
+        aimRight = Math.max(aimRight, Math.min(WORLD_W, p.x + 56 + Math.max(0, dx)));
+        aimTop = Math.min(aimTop, Math.max(0, p.y - halfH - 72 + Math.min(0, dy)));
+        aimBottom = Math.max(aimBottom, Math.min(WORLD_H, p.y + halfH + 16 + Math.max(0, dy)));
+      }
       mx /= pl.length; my /= pl.length;
       const spread = pl.length > 1 ? Math.hypot(pl[0].x - pl[1].x, pl[0].y - pl[1].y) : 0;
       const k = Math.min(1, spread / CAM.followSpreadFar);
       const tz = CAM.followZoomNear + (CAM.followZoomFar - CAM.followZoomNear) * k;
       const a = 1 - Math.exp(-dt / CAM.followTau);
-      this.fz += (tz - this.fz) * a;
-      this.fcx += (mx - this.fcx) * a;
-      this.fcy += (my - this.fcy) * a;
+      const fit = Math.min(WORLD_W / Math.max(1, right - left), WORLD_H / Math.max(1, bottom - top));
+      const edge = 1 - Math.exp(-dt / CAM.edgeTau);
+      const target = Math.min(tz, WORLD_W / Math.max(1, aimRight - aimLeft), WORLD_H / Math.max(1, aimBottom - aimTop));
+      this.fz = Math.min(fit, this.fz + (target - this.fz) * (target < tz ? edge : a));
+      this.fcx = followCenter(this.fcx, mx, WORLD_W, target, aimLeft, aimRight, a, edge);
+      this.fcy = followCenter(this.fcy, my, WORLD_H, target, aimTop, aimBottom, a, edge);
     }
-    // The view must never leave the 1280x720 world (no black band at the edges), shake and roll included.
-    // A view of zoom z rotated by a has a bounding box of half size ((W cos a + H sin a) / 2z, (H cos a + W sin a) / 2z).
-    // Roll needs its zoom always (else corners show); the offset margin is capped and clipped beyond that.
+    // Recoil uses space already available inside the frame. Never zoom the whole arena each time a shot fires.
+    // A KO can roll a little; account for all four rotated corners before clamping.
     const ca = Math.cos(angMax), sa = Math.sin(angMax);
     const zRot = Math.max(ca + (WORLD_H / WORLD_W) * sa, ca + (WORLD_W / WORLD_H) * sa);
-    const zOff = Math.min(CAM.marginZoomMax, Math.max(
-      (WORLD_W * ca + WORLD_H * sa) / Math.max(1, WORLD_W - 2 * this.mx),
-      (WORLD_H * ca + WORLD_W * sa) / Math.max(1, WORLD_H - 2 * this.my),
-    ));
-    const z = Math.max(this.fz, 1 + CAM.zoomMax * e, zRot, zOff);
+    const z = Math.max(this.fz, 1 + CAM.zoomMax * e, zRot);
     if (!this.warned && Math.abs(this.cam.width - WORLD_W * VIEW_SCALE) > 1) {
       this.warned = true;
       console.warn(`camera: canvas width ${this.cam.width} != WORLD_W * VIEW_SCALE ${WORLD_W * VIEW_SCALE}`);
     }
-    this.cam.setZoom(z * VIEW_SCALE); // world stays 1280x720 units; visible world = canvas / (VIEW_SCALE z) = 1280 / z
     const c0 = Math.cos(Math.abs(ang)), s0 = Math.sin(Math.abs(ang));
     const hw = (WORLD_W * c0 + WORLD_H * s0) / (2 * z);
     const hh = (WORLD_H * c0 + WORLD_W * s0) / (2 * z);
-    const clamp = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
-    const fx = this.fcx + (this.focus.x - this.fcx) * e;
-    const fy = this.fcy + (this.focus.y - this.fcy) * e;
-    const cx = clamp(fx + ox, hw, WORLD_W - hw);
-    const cy = clamp(fy + oy, hh, WORLD_H - hh);
+    // Keep impulses out of the persistent follow state, and never crop a living body to show a kick.
+    const axis = (size: number, half: number, center: number, lo: number, hi: number, focus: number, kick: number) => {
+      const min = Math.max(half, hi - half), max = Math.min(size - half, lo + half);
+      const base = clamp(center, min, max);
+      return clamp(base + (clamp(focus, min, max) - base) * e + kick, min, max);
+    };
+    const cx = axis(WORLD_W, hw, this.fcx, left, right, this.focus.x, ox);
+    const cy = axis(WORLD_H, hh, this.fcy, top, bottom, this.focus.y, oy);
     if (!fin(z) || !fin(cx) || !fin(cy) || !fin(ang)) { // never hand the camera a NaN: it blanks the whole canvas
       this.recover();
       this.cam.setZoom(VIEW_SCALE);
@@ -401,6 +476,7 @@ export class CameraRig {
       this.cam.setRotation(0);
       return;
     }
+    this.cam.setZoom(z * VIEW_SCALE); // world stays 1280x720 units; visible world = canvas / (VIEW_SCALE z) = 1280 / z
     this.cam.centerOn(cx, cy);
     this.cam.setRotation(ang);
   }
@@ -408,14 +484,14 @@ export class CameraRig {
   /** All persistent state finite? */
   private sane(): boolean {
     return fin(this.px) && fin(this.py) && fin(this.vx) && fin(this.vy) && fin(this.trauma) && fin(this.fz) && fin(this.fcx) && fin(this.fcy)
-      && fin(this.mx) && fin(this.my) && fin(this.zoomT) && fin(this.slowT) && fin(this.rollT) && fin(this.mapT) && fin(this.mapOffsetY) && fin(this.hitStop)
+      && fin(this.zoomT) && fin(this.slowT) && fin(this.rollT) && fin(this.mapT) && fin(this.mapOffsetY) && fin(this.hitStop)
       && fin(this.timeScale) && fin(this.stopBudget) && fin(this.focus.x) && fin(this.focus.y);
   }
 
   /** Drop all motion state back to rest. */
   private recover(): void {
     this.px = this.py = this.vx = this.vy = 0;
-    this.mx = this.my = 0;
+    this.lastShot[0] = this.lastShot[1] = -1;
     this.trauma = 0;
     this.fz = 1; this.fcx = WORLD_W / 2; this.fcy = WORLD_H / 2;
     this.zoomT = 0; this.slowT = 0; this.rollT = 0; this.timeScale = 1;

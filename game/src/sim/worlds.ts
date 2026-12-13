@@ -40,18 +40,6 @@ function iceTops(rows: string[]): string[] {
   return rows.map((row, r) => [...row].map((ch, c) => (ch === '#' && (r === 0 || !SOLIDISH.has(rows[r - 1][c])) ? 'i' : ch)).join(''));
 }
 
-/** Sets single cells: [col, row, char]. Use symmetric pairs on full-width maps. */
-function put(rows: string[], cells: [number, number, string][]): string[] {
-  const out = rows.map((r) => [...r]);
-  for (const [c, r, ch] of cells) out[r][c] = ch;
-  return out.map((r) => r.join(''));
-}
-
-/** Both halves of a full-width (32 column) map: [c, r, ch] and its mirror [31 - c, r, ch]. */
-function sym(cells: [number, number, string][]): [number, number, string][] {
-  return cells.flatMap(([c, r, ch]) => [[c, r, ch], [31 - c, r, ch]] as [number, number, string][]);
-}
-
 const byName = new Map<string, MapData>();
 for (const e of KENNEY_MAPS) byName.set(e.map.name, e.map);
 for (const e of ROUNDS_MAPS) byName.set(e.map.name, e.map);
@@ -71,6 +59,28 @@ function fresh(name: string, half: string[]): { name: string; rows: string[] } {
 type Layout = { name: string; rows: string[]; props?: PropDef[]; rules?: Partial<MapRules> };
 
 // ---------- new maps (left half; mirror() builds the right half) ----------
+
+// Both hatches open onto the same corridor. One jump clears the deck from below.
+const TRAPDOOR_DERBY = fresh('Trapdoor Derby', [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '............p...',
+  '...........#####',
+  '....p...........',
+  '..####......v...',
+  '...v........v...',
+  '...A............',
+  '#######====#####',
+  '####............',
+  '####............',
+  '################',
+  '################',
+  '################',
+]);
 
 // Jungle: a solid trunk on each side with soft branches; a soft rope bridge over the middle.
 const LIANAS = fresh('Lianas', [
@@ -226,14 +236,70 @@ const STATION = fresh('Station', [
   '#######.........',
 ]);
 
-// ---------- existing maps adapted to a mechanic ----------
+// Open-edge arenas: sparse platforms over the void. Fighters can leave any screen edge and fall out.
+const RIMFALL = { ...fresh('Rimfall', [
+  '................',
+  '................',
+  '................',
+  '................',
+  '.......###......',
+  '................',
+  '...####.........',
+  '................',
+  '........####....',
+  '................',
+  '................',
+  '........########',
+  '..A.............',
+  '..######........',
+  '................',
+  '................',
+  '................',
+  '................',
+]), rules: { fallOut: true } };
 
-// Rooms: the centre pillar and the centre block are phase blocks.
-const ROOMS_P = reuse('Rooms', (r) =>
-  put(r, [
-    ...sym([[15, 4, 'r'], [15, 5, 'r'], [15, 6, 'r'], [15, 7, 'r'], [14, 13, 'n'], [15, 13, 'n'], [14, 14, 'n'], [15, 14, 'n']]),
-  ]),
-);
+const SKYCUT = { ...fresh('Skycut', [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '..........###...',
+  '................',
+  '...####.........',
+  '................',
+  '........########',
+  '................',
+  '..A.............',
+  '..######........',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+]), rules: { fallOut: true } };
+
+// The fixed cap catches drops above the green divider. Leave two rows clear above the hub and below the divider.
+const TURNSTILE = fresh('Turnstile', [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '...............#',
+  '...............n',
+  '...###.........n',
+  '..........rrrrr#',
+  '...............n',
+  '......###......n',
+  '................',
+  '...A............',
+  '################',
+  '################',
+  '################',
+]);
 
 const WORLD_DATA: { id: string; name: string; tier: number; theme: ThemeId; line: string; rules: Partial<MapRules>; maps: Layout[] }[] = [
   {
@@ -249,7 +315,7 @@ const WORLD_DATA: { id: string; name: string; tier: number; theme: ThemeId; line
     line: 'Wooden ledges: jump up through them, press Down to drop.',
     rules: {},
     // research/17: Fortress, Treehouse ~ Canopy / Lianas (removed); Sinkhole adds a gate wrap through the canopy.
-    maps: [reuse('Canopy', softThin), reuse('Ladder', softThin), LIANAS, MF.SINKHOLE],
+    maps: [reuse('Canopy', softThin), TRAPDOOR_DERBY, LIANAS, MF.SINKHOLE],
   },
   {
     id: 'frost', name: 'FROST', tier: 2, theme: 'frost',
@@ -269,13 +335,13 @@ const WORLD_DATA: { id: string; name: string; tier: number; theme: ThemeId; line
     id: 'factory', name: 'FACTORY', tier: 3, theme: 'factory',
     line: 'Conveyors carry you. Lasers blink red, then fire.',
     rules: {},
-    maps: [MP.ASSEMBLY, MP.LIFTS, MP.LASER_HALL, MP.PRESS, MP.TWIN_ROTORS],
+    maps: [MP.ASSEMBLY, MP.HIGH_FIVE, MP.LASER_HALL, MP.PRESS, MP.TWIN_ROTORS],
   },
   {
     id: 'skyfall', name: 'SKYFALL', tier: 3, theme: 'sky',
     line: 'Crates fall from the sky. Shaking blocks drop.',
     rules: {},
-    maps: [MP.HAILSTORM, MP.CRUMBLE, MP.POWDER, MP.COLLAPSE, MP.GLASS_BRIDGE],
+    maps: [MP.HAILSTORM, MP.FOOTPRINTS, MP.POWDER, MP.COLLAPSE, MP.BOOKENDS, RIMFALL, SKYCUT],
   },
   {
     id: 'castle', name: 'CASTLE KEEP', tier: 4, theme: 'castle',
@@ -288,7 +354,7 @@ const WORLD_DATA: { id: string; name: string; tier: number; theme: ThemeId; line
     line: 'Red and green blocks swap every 4 s. Gates link far walls.',
     rules: { phasePeriod: 4 }, // not in sources: chosen
     // research/17: Circuit ~ Pistons (removed); Loopback and Crossfire have teleporter gates.
-    maps: [ROOMS_P, PISTONS, RELAY, MF.LOOPBACK, MF.CROSSFIRE],
+    maps: [TURNSTILE, PISTONS, RELAY, MF.LOOPBACK, MF.CROSSFIRE],
   },
   {
     id: 'volcano', name: 'VOLCANO', tier: 4, theme: 'lava',
@@ -349,6 +415,12 @@ export function subSeed(seed: number, stream: number, n: number): number {
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
   h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
   return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** Fresh openings for solo kits. Decisions use their own streams, independent
+ * of map picks and drops. A replay of the same practice seed stays identical. */
+export function practiceBotSeed(seed: number, battle: number, seat: 0 | 1): number {
+  return subSeed(seed, 21 + seat, battle);
 }
 
 /**

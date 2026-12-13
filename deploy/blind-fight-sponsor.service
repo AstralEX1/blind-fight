@@ -1,0 +1,30 @@
+[Unit]
+Description=BLIND FIGHT Sepolia gas sponsor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=blind-fight-sponsor
+StateDirectoryMode=0700
+WorkingDirectory=/opt/blind-fight
+ExecStart=/usr/bin/node /opt/blind-fight/sponsor.cjs
+EnvironmentFile=/etc/blind-fight/sponsor.env
+Environment=SPONSOR_HOST=127.0.0.1 SPONSOR_PORT=21877 SPONSOR_TRUST_PROXY=1
+Environment=SPONSOR_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+Environment=SPONSOR_STATE_FILE=/var/lib/blind-fight-sponsor/grants.json
+Environment=SPONSOR_OPEN=1 SPONSOR_IP_REQUESTS=4
+Environment=SPONSOR_CAP_WEI=9000000000000000 SPONSOR_LOW_WEI=1000000000000000
+Environment=SPONSOR_MAX_GRANT_WEI=500000000000000 SPONSOR_FLOOR_WEI=50000000000000
+Environment=SPONSOR_ADDRESS_WEI=500000000000000 SPONSOR_ADDRESS_GRANTS=2
+Restart=on-failure
+RestartSec=10
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -6,7 +6,7 @@ import { ROUNDS_MAPS } from '../src/sim/maps-rounds';
 import { makeWorld, step } from '../src/sim/world';
 
 const ARGV: string[] = (globalThis as unknown as { process?: { argv: string[] } }).process?.argv ?? [];
-const name = ARGV[2] ?? 'Rooms';
+const name = ARGV[2] ?? 'Turnstile';
 const BASE = ARGV[3] === 'base';
 const m = BASE ? ROUNDS_MAPS.find((e) => e.map.name.toLowerCase() === name.toLowerCase())!.map : WORLDS.flatMap((w) => w.maps).find((x) => x.name.toLowerCase() === name.toLowerCase())!;
 for (let s = 0; s < 6; s++) {

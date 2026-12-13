@@ -1,7 +1,7 @@
 // PvP journey: two real browsers play a full six-round match through a lobby link (Playwright, headless).
 //   npm run test:journey:pvp
 //   A: desktop 1920x1080 creates the room. B: phone landscape 844x390 with touch joins by the invite link.
-//   Checks: six drafts in order on both, WIN on one side and LOSE on the other, no secret pick of the other seat in any
+//   Checks: eight drafts in order on both, consistent win/loss or draw on both, no secret pick of the other seat in any
 //   WebSocket frame before settlement, no console errors, a socket drop of B in round 3 that resumes, and a second run
 //   where B closes its tab in round 2 and A gets the forfeit screen. Starts its own room server and Vite on free ports
 //   and stops both at the end. Screenshots: game/test-artifacts/pvp-*.png.
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
-const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'CURSE', 'UPGRADE', 'INTRIGUE'];
+const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'VULNERABILITY', 'CURSE', 'MISSION', 'UPGRADE', 'INTRIGUE'];
 const ONLY = (process.env.PVP_RUN ?? '').split(',').filter(Boolean);
 
 let failed = 0;
@@ -44,7 +44,8 @@ async function startStack(): Promise<{ web: string; procs: ChildProcess[] }> {
   const mp = await freePort(), web = await freePort();
   let out = '';
   const srv = spawn(process.execPath, ['--import', 'tsx', join(ROOT, '../server/src/server.ts')], { cwd: join(ROOT, '../server'), env: { ...process.env, PORT: String(mp), HOST: '127.0.0.1', BATTLE_TIMEOUT_S: '30' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  const vite = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), '--port', String(web), '--strictPort', '--host', '127.0.0.1'], { cwd: ROOT, env: { ...process.env, VITE_MP_PORT: String(mp) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Offline practice intentionally disables rooms. Run the local server with all chain settings cleared.
+  const vite = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), '--port', String(web), '--strictPort', '--host', '127.0.0.1'], { cwd: ROOT, env: { ...process.env, VITE_MP_PORT: String(mp), VITE_MP_URL: '', VITE_BLINDFIGHT_ADDRESS: '', VITE_SPONSOR_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const p of [srv, vite]) { p.stdout?.on('data', (d) => { out += String(d); }); p.stderr?.on('data', (d) => { out += String(d); }); }
   await waitUp(`http://127.0.0.1:${mp}/`, srv, () => out);
   await waitUp(`http://127.0.0.1:${web}/`, vite, () => out);
@@ -61,7 +62,7 @@ const INIT = () => {
   let last = '';
   setInterval(() => {
     const sc = document.querySelector('.bf-screen');
-    const isDraft = !!sc && !sc.classList.contains('bf-settle') && !sc.classList.contains('bf-count');
+    const isDraft = !!sc?.matches('.bf-draft:not(.dealing)');
     const t = isDraft ? (sc!.querySelector('h2')?.textContent ?? '') : '';
     const cat = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'CURSE', 'INTRIGUE'].find((c) => t.toUpperCase().includes(c)) ?? '';
     const r = document.querySelector('.bf-round, [data-round]')?.textContent ?? '';
@@ -94,10 +95,25 @@ async function openSide(browser: Browser, name: 'A' | 'B'): Promise<Side> {
   const side: Side = { name, ctx, page, inFrames: [], outFrames: [], errors: [], shots: new Set() };
   page.on('console', (m) => { if (m.type() === 'error') side.errors.push(m.text()); });
   page.on('pageerror', (e) => side.errors.push('pageerror: ' + e.message));
+  let seq = 0;
+  let category = '';
   page.on('websocket', (ws) => {
     const parse = (p: string | Buffer) => { try { return JSON.parse(String(p)) as Record<string, unknown>; } catch { return null; } };
-    ws.on('framereceived', (f) => { const m = parse(f.payload); if (m && m.t !== 's' && m.t !== 'pong') side.inFrames.push({ t: Date.now(), m }); });
-    ws.on('framesent', (f) => { const m = parse(f.payload); if (m && m.t !== 'in' && m.t !== 'ping') side.outFrames.push({ t: Date.now(), m }); });
+    // R4 and R5 have a secret and a public draft each. Track the actual category and only keep test metadata.
+    ws.on('framereceived', (f) => {
+      const m = parse(f.payload);
+      if (!m) return;
+      if (m.t === 'draft') category = String(m.category);
+      if (m.t === 'drafted' || m.t === 'done' || m.t === 'reveal') {
+        side.inFrames.push({ t: ++seq, m: { t: m.t, round: m.round, category, hasPicks: m.picks !== null } });
+      }
+    });
+    ws.on('framesent', (f) => {
+      const m = parse(f.payload);
+      if (!m || (m.t !== 'lock' && m.t !== 'commit' && m.t !== 'reveal')) return;
+      const hashOnly = /^0x[0-9a-f]{64}$/.test(String(m.c)) && Object.keys(m).every(key => ['t', 'kind', 'c'].includes(key));
+      side.outFrames.push({ t: ++seq, m: { t: m.t, kind: m.kind, category, hasSlot: 'slot' in m, hashOnly } });
+    });
   });
   return side;
 }
@@ -114,7 +130,7 @@ const stateOf = (p: Page) => p.evaluate(() => {
   return {
     lobby: vis('#screen-lobby'),
     paired: document.querySelector('#screen-lobby')?.classList.contains('paired') ?? false,
-    draft: !!sc && !sc.classList.contains('bf-settle') && !sc.classList.contains('bf-count') && !sc.classList.contains('dealing'),
+    draft: !!sc?.matches('.bf-draft:not(.dealing)'),
     settle: !!sc && sc.classList.contains('bf-settle'),
     verdict: (document.querySelector('.bf-verdict b') as HTMLElement | null)?.textContent ?? '',
     over: vis('#screen-over'),
@@ -136,13 +152,12 @@ async function pair(browser: Browser, web: string): Promise<[Side, Side]> {
   await A.page.waitForSelector('#lobby-qr svg', { timeout: 5000 });
   const link = await A.page.$eval('#lobby-link', (el) => (el as HTMLInputElement).value);
   const code = await A.page.$eval('#lobby-code', (el) => el.textContent ?? '');
-  check('lobby: link, 6-letter code and QR code on the host', /lobby=[A-Z0-9]{6}/.test(link) && /^[A-Z0-9]{6}$/.test(code), `${code} ${link}`);
+  check('lobby: link, 6-letter code and QR code on the host', /lobby=[A-Z0-9]{6}/.test(link) && /^[A-Z0-9]{6}$/.test(code));
   await shot(A, 'lobby');
   const B = await openSide(browser, 'B');
   await B.page.goto(link + '&autoplay=1');
   await A.page.waitForFunction(() => document.querySelector('#screen-lobby')?.classList.contains('paired') || !!document.querySelector('.bf-screen'), null, { timeout: 20000 });
-  await shot(A, 'paired');
-  await shot(B, 'paired');
+
   const t = await A.page.$eval('#lobby-title', (el) => el.textContent ?? '').catch(() => '');
   check('lobby: both see "opponent connected" before READY', t === 'OPPONENT CONNECTED' || (await stateOf(A.page)).draft, t);
   return [A, B];
@@ -159,7 +174,7 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
     for (let i = 0; i < 2; i++) {
       const s = sides[i], x = st[i];
       if (x.draft && x.drafts.length === 1) await shot(s, 'draft');
-      if (x.draft && x.drafts.length === 4) await shot(s, 'draft-curse');
+      if (x.draft && x.drafts.length === 5) await shot(s, 'draft-curse');
       if (x.phase === 'fight' && x.round === 1) await shot(s, 'fight');
       if (x.phase === 'fight' && x.round === 5) await shot(s, 'fight-r5');
       if (x.settle && !x.verdict) await shot(s, 'settle');
@@ -185,21 +200,26 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
   for (const s of sides) await shot(s, 'result');
   st = await Promise.all(sides.map((s) => stateOf(s.page)));
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
-  for (let i = 0; i < 2; i++) check(`${sides[i].name}: six drafts in order`, JSON.stringify(st[i].drafts) === JSON.stringify(EXPECT_ORDER), st[i].drafts.join(' > '));
+  for (let i = 0; i < 2; i++) check(`${sides[i].name}: eight drafts in order`, JSON.stringify(st[i].drafts) === JSON.stringify(EXPECT_ORDER), st[i].drafts.join(' > '));
   const v = st.map((x) => x.verdict).sort().join(' / ');
-  check('full match: WIN on one side and LOSE on the other', v === 'YOU LOSE / YOU WIN', `${v} after ${mins} min`);
+  check('full match: verdicts agree on both seats', v === 'YOU LOSE / YOU WIN' || v === 'DRAW / DRAW', `${v} after ${mins} min`);
   check('reconnect in round 3: B resumed its seat and the match went on', dropped && resumed && !!st[1].verdict, `dropped ${dropped}, socket opens ${st[1].opens}, verdict on B: ${st[1].verdict}`);
 
   // Secrets: the only frames that carry a secret slot are the settlement reveals, and they come after the room's `done`.
   for (const [s, o] of [[A, B], [B, A]] as const) {
     const doneAt = s.inFrames.find((f) => f.m.t === 'done')?.t ?? Infinity;
-    const early = s.inFrames.filter((f) => f.m.t === 'reveal' && f.t < doneAt);
-    const secretDrafted = s.inFrames.filter((f) => f.m.t === 'drafted' && [1, 2, 6].includes(f.m.round as number) && f.m.picks !== null);
-    const sentSlots = o.outFrames.filter((f) => f.m.t === 'lock' && [1, 2, 6].includes(f.m.round as number) && f.m.slot !== undefined);
-    const badCommit = o.outFrames.filter((f) => f.m.t === 'commit' && !/^0x[0-9a-f]{64}$/.test(String(f.m.c)));
-    const revealsIn = s.inFrames.filter((f) => f.m.t === 'reveal').length;
-    check(`${s.name} never receives ${o.name}'s secret picks before settlement`, !early.length && !secretDrafted.length && !sentSlots.length && !badCommit.length && revealsIn === 1,
-      `early reveals ${early.length}, secret slots in drafted ${secretDrafted.length}, slots sent by ${o.name} ${sentSlots.length}, commits ${o.outFrames.filter((f) => f.m.t === 'commit').length} (hash only), reveal after done ${revealsIn}`);
+    const secret = (f: Side['inFrames'][number]) => ['mission', 'vulnerability', 'intrigue'].includes(String(f.m.category));
+    const received = s.inFrames.filter(f => f.m.t === 'drafted' && secret(f));
+    const locked = s.outFrames.filter(f => f.m.t === 'lock' && secret(f));
+    const commits = s.outFrames.filter(f => f.m.t === 'commit');
+    const kinds = [...new Set(commits.map(f => String(f.m.kind)))].sort().join(',');
+    const reveals = s.inFrames.filter(f => f.m.t === 'reveal');
+    const sent = s.outFrames.filter(f => f.m.t === 'reveal');
+    check(`${s.name} keeps all five D5 secret picks private until settlement with ${o.name}`,
+      received.length === 5 && locked.length === 5 && !received.some(f => f.m.hasPicks) && !locked.some(f => f.m.hasSlot) &&
+      commits.every(f => f.m.hashOnly) && kinds === 'intrigue,mission,mission2,vulnerability,vulnerability2' &&
+      sent.length === 1 && sent[0].t > doneAt && reveals.length === 1 && reveals[0].t > doneAt,
+      `secret drafts ${received.length}, locks ${locked.length}, commitments ${commits.length}, reveals ${reveals.length}`);
   }
   for (const s of sides) {
     const errs = [...s.errors, ...(await stateOf(s.page)).errors].filter((e) => !/WebSocket is closed|ERR_CONNECTION|websocket/i.test(e) || !dropped);

@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { FighterView } from '../render/fighter';
-import { VIEW_SCALE } from '../render/view';
 import { Look } from '../render/alien/cosmetics';
 import { skinById } from '../render/alien/skins';
 import { COLS, ROWS, TILE, WORLD_W, baseStats } from '../sim/constants';
@@ -44,7 +43,7 @@ export class BuilderScene extends Phaser.Scene {
 
   constructor() { super('builder'); }
 
-  init(data: { look: Look }): void { this.look = data.look; }
+  init(data: { look: Look }): void { this.look = data.look; this.t = 0; this.target = null; }
 
   create(): void {
     this.g = this.add.graphics();
@@ -54,7 +53,7 @@ export class BuilderScene extends Phaser.Scene {
     this.v.showHud = false;
     this.v.setLook(this.look);
     this.v.reset(this.p.x, this.p.y);
-    this.cameras.main.setBackgroundColor(0x23252f);
+    this.cameras.main.setBackgroundColor(0x171433);
     this.input.on('pointermove', (ptr: Phaser.Input.Pointer) => this.aimAt(ptr));
     this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => { this.aimAt(ptr); this.hop(); this.v.onShot(160, this.p.aim); });
     this.scale.on('resize', this.onResize);
@@ -68,21 +67,23 @@ export class BuilderScene extends Phaser.Scene {
     const cam = this.cameras.main;
     if (!r || r.w < 20 || r.h < 20) return;
     cam.setViewport(r.x, r.y, r.w, r.h);
-    cam.setZoom(Math.max(VIEW_SCALE, Math.min(r.h / 170, r.w / 190))); // r is in game pixels (1920x1080 basis)
-    cam.centerOn(CX, FEET_Y - 46);
+    cam.setZoom(Math.min(r.h / 144, r.w / 164));
+    cam.centerOn(CX, FEET_Y - 40);
   }
 
   setLook(look: Look): void {
     this.look = look;
     this.v.setLook(look);
     this.v.reset(this.p.x, this.p.y);
-    this.v.color = skinById(look.skin)?.accent ?? this.v.color;
+    const skin = skinById(look.skin);
+    this.v.color = skin?.accent ?? this.v.color;
+    this.v.dark = skin?.dark ?? this.v.dark;
   }
 
   /** A small jump with a shot-free landing squash: feedback when an item is picked. */
   hop(): void {
-    if (!this.p.grounded) return;
-    this.p.vy = -620; this.p.grounded = false; this.v.onJump();
+    if (!this.p.grounded || document.documentElement.classList.contains('bf-calm')) return;
+    this.p.vy = -320; this.p.grounded = false; this.v.onJump();
   }
 
   private aimAt(ptr: Phaser.Input.Pointer): void {
@@ -107,13 +108,33 @@ export class BuilderScene extends Phaser.Scene {
     const g = this.g;
     g.clear();
     const acc = skinById(this.look.skin)?.accent ?? 0x5cf2ff;
-    g.fillStyle(0x2d3040, 1).fillCircle(CX, FEET_Y - 44, 120);
-    g.fillStyle(acc, 0.09).fillCircle(CX, FEET_Y - 44, 96);
-    g.fillStyle(0x363a50, 1).fillCircle(CX, FEET_Y - 44, 72);
-    g.fillStyle(acc, 0.12).fillCircle(CX, FEET_Y - 44, 58);
-    g.fillStyle(0x101118, 1).fillRoundedRect(CX - 62, FEET_Y, 124, 26, { tl: 0, tr: 0, bl: 8, br: 8 });
-    g.fillStyle(0x3a3e52, 1).fillRect(CX - 62, FEET_Y, 124, 3);
-    g.fillStyle(0x000000, 0.28).fillEllipse(CX, FEET_Y + 1, 64, 7);
+    // Printed sunburst on the preview stage, tinted from the actual player's skin.
+    const cy = FEET_Y - 38;
+    const time = document.documentElement.classList.contains('bf-calm') ? 0 : this.t;
+    g.fillStyle(0x262053).fillCircle(CX, cy, 65);
+    g.fillStyle(acc, .1).fillCircle(CX, cy, 59);
+    for (let i = 0; i < 14; i++) {
+      const a = i * Math.PI / 7 + time * .055;
+      g.fillStyle(acc, .085).fillTriangle(CX, cy, CX + 60 * Math.cos(a), cy + 60 * Math.sin(a),
+        CX + 60 * Math.cos(a + .21), cy + 60 * Math.sin(a + .21));
+    }
+    g.lineStyle(.7, acc, .38).strokeCircle(CX,cy,62);
+    g.lineStyle(.45, 0xffffff, .22).strokeCircle(CX,cy,67);
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI / 4 * i - .18;
+      const r = 56 + 4 * Math.sin(time * 1.4 + i * 8);
+      const x = CX + r * Math.cos(a), y = cy + r * Math.sin(a);
+      const k = 1.2 + .45 * Math.cos(time * 2.6 + i * 3);
+      g.fillStyle(i % 2 ? acc : 0xffe875, .9);
+      g.fillTriangle(x - k, y, x, y - k * 2.3, x + k, y);
+      g.fillTriangle(x - k, y, x, y + k * 2.3, x + k, y);
+    }
+    g.fillStyle(0x0d0b24).fillRoundedRect(CX - 47, FEET_Y, 94, 13, 4);
+    g.fillStyle(0x3e336e).fillRoundedRect(CX - 45, FEET_Y + 1, 90, 9, 3);
+    g.fillStyle(acc).fillRoundedRect(CX - 47, FEET_Y, 94, 3, 1.5);
+    for (let i = 0; i < 5; i++) g.fillStyle(acc, .65).fillRect(CX - 11 + i * 5, FEET_Y + 6, 2, 1.5);
+    const shadow = Math.max(0, 1 - (FEET_Y - p.hh - p.y) / 36);
+    g.fillStyle(0x080721, .62 * shadow).fillEllipse(CX, FEET_Y + 1, 50 * shadow, 5);
     v.draw(g, p, this.t);
   }
 }

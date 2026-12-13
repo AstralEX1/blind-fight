@@ -116,14 +116,14 @@ export class NetSession {
     if (this.code && this.token) this.send({ t: 'resume', code: this.code, token: this.token });
   }
   ready(): void { this.send({ t: 'ready' }); }
-  /** Lock in the draft of `round`. `slot` only for a public draft (Upgrade, Curse ban): a secret pick never goes here. */
+  /** Lock in the draft of `round`. `slot` only for a public draft (Upgrade, Curse): a secret pick never goes here. */
   lock(round: number, slot?: number | null): void { this.send(slot === undefined ? { t: 'lock', round } : { t: 'lock', round, slot }); }
   go(round: number, curse?: [string, string]): void { this.send(curse ? { t: 'go', round, curse } : { t: 'go', round }); }
   rematch(): void { this.send({ t: 'rematch' }); }
   /** A secret pick's commitment (the hash only). */
-  commit(kind: 'vulnerability' | 'mission' | 'intrigue', c: string): void { this.send({ t: 'commit', kind, c }); }
+  commit(kind: 'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', c: string): void { this.send({ t: 'commit', kind, c }); }
   /** After round 6: my secret slots and salt for the settlement exchange. */
-  reveal(picks: Partial<Record<'vulnerability' | 'mission' | 'intrigue', number>>, salt: string): void { this.send({ t: 'reveal', picks, salt }); }
+  reveal(picks: Partial<Record<'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', number>>, salt: string): void { this.send({ t: 'reveal', picks, salt }); }
   /** After the app verified on chain that match `id` seats [seat 0 addr, seat 1 addr]: sign every verified report over it. */
   confirmBinding(id: bigint): void {
     this.boundId = id.toString();
@@ -243,7 +243,11 @@ export class NetSession {
     let steps = 0;
     // The server freezes the fight while the opponent is offline or away: freeze the prediction with it.
     const other = this.seats[(1 - this.you) as 0 | 1];
-    if (other && !other.online && this.phase === 'fight') { this.acc = 0; return { steps: 0, events: [] }; }
+    if (other && !other.online && this.phase === 'fight') {
+      this.acc = 0;
+      this.jumpLatch = false; // Discard a jump queued just before the pause, even on a zero-step frame.
+      return { steps: 0, events: [] };
+    }
     if (this.pred && (this.phase === 'fight' || this.phase === 'ending' || (this.phase === 'intro' && now >= this.fightStartAt))) {
       if (this.phase === 'intro') this.phase = 'fight';
       this.acc += dt;

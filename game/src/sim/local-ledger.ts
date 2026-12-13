@@ -1,55 +1,46 @@
 // LocalLedger: plaintext in-memory SecretLedger for bot mode, tests and the UI before the contract exists.
 // It follows CARDS.md section 5 line by line. Constants come from cards-data.json.
-import { CARD_BY_ID, SCORING, dealTable, patternMask, type CardCategory } from './carddata';
+import { SCORING, patternMask } from './carddata';
+import { DISPLAY_CARDS, FINALE_POINTS, practicePools, tableFor } from './practice-cards';
 import type { DraftReveal, FightHint, LedgerKind, Seat, SecretLedger, SeatSecrets, SettleInput, SettleLines, SettleOutcome } from './ledger';
 import { seededRng, type Pools } from './pools';
 import { unpackRecord } from './killfacts';
 
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
-const KINDS: LedgerKind[] = ['vulnerability', 'mission', 'curse', 'intrigue'];
-
 interface Locked { slot?: number }
 
 export class LocalLedger implements SecretLedger {
   private pools!: Pools;
   private rng: () => number;
-  // Rolls dealt at setup, constant work: every seat gets every roll whether or not it is used.
-  private coin: Record<'vulnerability' | 'curse', [number, number]> = { vulnerability: [0, 0], curse: [0, 0] };
-  private reserveDraw: [number, number] = [0, 0];
   private jackpot: [boolean, boolean] = [false, false];
-  private botRoll: Record<LedgerKind, [number, number]> = { vulnerability: [0, 0], mission: [0, 0], curse: [0, 0], intrigue: [0, 0] };
-  private locked: Record<LedgerKind, [Locked, Locked]> = { vulnerability: [{}, {}], mission: [{}, {}], curse: [{}, {}], intrigue: [{}, {}] };
+  private renewed = new Set<LedgerKind>();
+  private locked: Record<LedgerKind, [Locked, Locked]> = { vulnerability: [{}, {}], mission: [{}, {}], intrigue: [{}, {}] };
   private held: Record<Seat, SeatSecrets> = { 0: {}, 1: {} };
+  private resolved = new Set<number>();
   private fights: { round: number; records: number[] }[] = [];
   private hints = new Map<string, FightHint[]>();
   private dealt = false;
 
   /** `secretSeed` is the stand-in for FHE.rand: private, never shown to the match layer. */
-  constructor(secretSeed = 1) {
+  constructor(secretSeed = 1, private readonly deck: 'standard' | 'practice' = 'standard') {
     this.rng = seededRng(secretSeed, 99);
   }
 
-  async deal(pools: Pools): Promise<void> {
+  async deal(pools: Pools): Promise<Pools | void> {
     if (this.dealt) throw new Error('already dealt');
-    this.pools = pools;
+    this.pools = this.deck === 'practice' ? practicePools(pools) : pools;
     this.dealt = true;
-    const bit = () => (this.rng() < 0.5 ? 0 : 1);
-    const u = (n: number) => Math.floor(this.rng() * n);
-    this.coin.vulnerability = [bit(), bit()];
-    this.coin.curse = [bit(), bit()];
-    this.reserveDraw = [u(4), u(4)];
-    this.jackpot = [bit() === 1, bit() === 1];
-    for (const k of KINDS) this.botRoll[k] = [u(4), u(4)];
+    this.jackpot = [this.rng() < .5, this.rng() < .5];
+    if (this.deck === 'practice') return this.pools;
   }
 
   private shown(kind: LedgerKind): number[] {
-    if (kind === 'mission') return this.pools.mission.shown;
-    if (kind === 'curse') return this.pools.curse;
-    if (kind === 'vulnerability') return this.pools.vulnerability;
+    if (kind === 'mission') return this.renewed.has(kind) ? this.pools.mission2 : this.pools.mission.shown;
+    if (kind === 'vulnerability') return this.renewed.has(kind) ? this.pools.vulnerability2 : this.pools.vulnerability;
     return this.pools.intrigue;
   }
   private cardOf(kind: LedgerKind, dealIndex: number): string {
-    return dealTable(kind as CardCategory)[dealIndex].id;
+    return tableFor(this.pools, kind)[dealIndex].id;
   }
 
   async lock(seat: Seat, kind: LedgerKind, slot: number): Promise<void> {
@@ -60,40 +51,20 @@ export class LocalLedger implements SecretLedger {
   }
 
   async lockBot(seat: Seat, kind: LedgerKind): Promise<void> {
-    // Published policy: value 0-2 = slot, 3 = no preference -> slot 0. For a 4-slot pool all four values are slots.
-    const v = this.botRoll[kind][seat];
-    const n = this.shown(kind).length;
-    await this.lock(seat, kind, v < n ? v : 0);
+    await this.lock(seat, kind, Math.floor(this.rng() * this.shown(kind).length));
   }
 
-  async resolve(kind: LedgerKind, _round: number): Promise<DraftReveal> {
+  async resolve(kind: LedgerKind, round: number): Promise<DraftReveal> {
     const [a, b] = this.locked[kind];
     if (a.slot === undefined || b.slot === undefined) throw new Error(`${kind}: both seats must lock first`);
-    const shown = this.shown(kind);
-    if (kind === 'vulnerability' || kind === 'curse') {
-      // Ban 1, random 1 of the 2 left by the seat's coin.
-      const out: string[] = [];
-      for (const seat of [0, 1] as Seat[]) {
-        const left = shown.map((_, i) => i).filter((i) => i !== this.locked[kind][seat].slot);
-        const card = this.cardOf(kind, shown[left[this.coin[kind][seat]]]);
-        out.push(card);
-        if (kind === 'vulnerability') this.held[seat].vulnerability = card;
-      }
-      return kind === 'curse' ? { kind, curse: [out[0], out[1]] } : { kind };
-    }
-    if (a.slot === b.slot) {
-      const burned = { slot: a.slot, card: this.cardOf(kind, shown[a.slot]) };
-      if (kind === 'mission') {
-        // Each seat gets a hidden replacement from the reserve (the two seats may get the same card).
-        for (const seat of [0, 1] as Seat[]) this.held[seat].mission = this.cardOf('mission', this.pools.mission.reserve[this.reserveDraw[seat]]);
-      }
-      return { kind, burned };
-    }
-    for (const seat of [0, 1] as Seat[]) {
-      const card = this.cardOf(kind, shown[this.locked[kind][seat].slot as number]);
-      if (kind === 'mission') this.held[seat].mission = card;
-      else this.held[seat].intrigue = card;
-    }
+    const expected = kind === 'intrigue' ? 6 : kind === 'mission' ? (this.renewed.has(kind) ? 5 : 2) : (this.renewed.has(kind) ? 4 : 1);
+    if (round !== expected || this.resolved.has(round)) throw new Error(`unexpected ${kind} draft in round ${round}`);
+    const offered = this.shown(kind);
+    this.held[0][kind] = this.cardOf(kind, offered[a.slot]);
+    this.held[1][kind] = this.cardOf(kind, offered[b.slot]);
+    this.resolved.add(round);
+    this.renewed.add(kind);
+    this.locked[kind] = [{}, {}];
     return { kind };
   }
 
@@ -126,7 +97,7 @@ export class LocalLedger implements SecretLedger {
 
   private mask(kind: 'vulnerability' | 'mission', seat: Seat): number {
     const id = this.held[seat][kind];
-    return id ? patternMask(CARD_BY_ID[id]) : 0;
+    return id ? patternMask(DISPLAY_CARDS[id]) : 0;
   }
   private holds(seat: Seat, id: string): boolean {
     return this.held[seat].intrigue === id;
@@ -138,14 +109,21 @@ export class LocalLedger implements SecretLedger {
     const hitsOn: [number, number] = [0, 0];
     const missionKills: [number, number] = [0, 0];
     const r6Kills = [0, 0];
+    const finalKOs = [0, 0], doubleMatch = [false, false];
     let lastKiller: Seat | null = null;
     for (const f of this.fights) {
-      for (const u of f.records) {
-        const { killer, mask, selfOut } = unpackRecord(u);
+      for (const [i, u] of f.records.entries()) {
+        const { killer, selfOut } = unpackRecord(u);
         if (selfOut) continue;
         const victim = other(killer);
-        if ((this.mask('vulnerability', victim) & mask) !== 0) hitsOn[victim]++;
-        if (f.round >= 2 && (this.mask('mission', killer) & mask) !== 0) {
+        // A later draft must never rescore an earlier fight. Use the answer recorded at report time.
+        const answer = this.hints.get(`${killer}:${f.round}`)?.find((h) => h.kill === i);
+        if (f.round === S.rounds && this.deck === 'practice') {
+          finalKOs[killer]++;
+          if (answer?.missionPlus && answer.vulnHit) doubleMatch[killer] = true;
+        }
+        if (answer?.vulnHit) hitsOn[victim]++;
+        if (answer?.missionPlus) {
           missionKills[killer]++;
           if (f.round === S.rounds) r6Kills[killer]++;
         }
@@ -158,15 +136,27 @@ export class LocalLedger implements SecretLedger {
     const vuln: [number, number] = [0, 0];
     const mission: [number, number] = [0, 0];
     const bonus: [number, number] = [0, 0];
+    const counted: SettleLines['counted'] = this.deck==='practice' ? {missions:[0,0],losses:[0,0]} : undefined;
     for (const p of [0, 1] as Seat[]) {
       const q = other(p);
       const sel = (cond: boolean, a: number, b = 0) => (cond ? a : b);
-      const paidHits = hitsOn[q] - sel(this.holds(q, 'int_insurance') && hitsOn[q] > 0, 1);
-      vuln[p] = paidHits * sel(this.holds(p, 'int_bounty'), S.vulnHit + S.bountyBonus, S.vulnHit);
+      // D5 credits the attacker. Offline play charges the same amount to the
+      // victim instead. This preserves both the score margin and tie-breaks.
+      const victim = this.deck === 'practice' ? p : q;
+      const attacker = other(victim);
+      const charged = Math.max(0, hitsOn[victim] - sel(this.holds(victim, 'int_insurance'), 1));
+      const cost = charged * (S.vulnHit + sel(this.holds(attacker, 'int_bounty'), S.bountyBonus));
+      vuln[p] = this.deck === 'practice' && cost > 0 ? -cost : cost;
       const cap = sel(this.holds(q, 'int_sabotage'), S.missionCapSabotaged, S.missionCap);
       const paid = Math.min(missionKills[p], cap);
+      if (counted) {
+        counted.missions[p] = paid;
+        counted.losses[p] = charged;
+      }
       mission[p] = paid * S.missionKill * sel(this.holds(p, 'int_all_in') && r6Kills[p] > 0, 2, 1);
       bonus[p] =
+        sel(this.holds(p, 'int_double_match') && doubleMatch[p], FINALE_POINTS) +
+        sel(this.holds(p, 'int_shutout') && finalKOs[p] > 0 && finalKOs[q] === 0, FINALE_POINTS) +
         sel(this.holds(p, 'int_comeback') && input.wins[p] < input.wins[q], S.comeback) +
         sel(this.holds(p, 'int_final_blow') && lastKiller === p, S.finalBlow) +
         sel(this.holds(p, 'int_clean_sheet') && hitsOn[p] <= S.cleanSheetMaxHits, S.cleanSheet) +
@@ -180,6 +170,7 @@ export class LocalLedger implements SecretLedger {
     else if (input.wins[0] !== input.wins[1]) winner = input.wins[0] > input.wins[1] ? 0 : 1;
     else winner = input.lastRoundWinner;
     const debug: SettleLines = { total, roundPts, vuln, mission, bonus, hitsOn, missionKills };
+    if (counted) debug.counted = counted;
     return { winner, debug };
   }
 

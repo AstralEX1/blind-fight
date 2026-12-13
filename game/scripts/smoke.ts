@@ -94,7 +94,7 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   p.x = R + 3; p.y = 300; p.vx = -700; p.vy = 0; p.grounded = false;
   let ev: SimEvent | undefined;
   run(w, 3, () => [inp(), inp()], (e) => { if (e.t === 'edge') ev = e; });
-  check('edge damage fires on the left edge', !!ev && p.hp === 100 - EDGE.damage && p.alive, `hp=${p.hp}`);
+  check('edge damage fires on the left edge', !!ev && p.hp === MOVE.hp - EDGE.damage && p.alive, `hp=${p.hp}`);
   check('edge pushes the fighter back inside', p.x >= R && p.vx > 0, `x=${p.x.toFixed(1)} vx=${p.vx.toFixed(0)}`);
 
   const w2 = makeWorld(OPEN, [baseStats(), baseStats()]);
@@ -104,14 +104,14 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   b.y = 17 * 40; b.vy = 900;
   let bounce: SimEvent | undefined, dmg = false;
   run(w2, 40, (i) => [inp({ block: i === 0 }), inp()], (e) => { if (e.t === 'edgeBounce') bounce = e; if (e.t === 'edge') dmg = true; });
-    check('block before the bottom edge: no damage, launched high', !!bounce && !dmg && b.hp === 100, `hp=${b.hp} vy=${b.vy.toFixed(0)}`);
+  check('block before the bottom edge: no damage, launched high', !!bounce && !dmg && b.hp === MOVE.hp, `hp=${b.hp} vy=${b.vy.toFixed(0)}`);
 
   const w3 = makeWorld(OPEN, [baseStats(), baseStats()]);
   const c = w3.players[0];
   c.x = 22 * 40 + 20; c.y = 17 * 40; c.vy = 900; c.vx = 0; c.grounded = false;
   let bottomDmg = false;
   run(w3, 20, () => [inp(), inp()], (e) => { if (e.t === 'edge' && e.side === 'bottom') bottomDmg = true; });
-  check('falling out through the bottom hurts but does not kill', bottomDmg && c.alive && c.hp === 100 - EDGE.damage && c.y + c.hh <= WORLD_H, `hp=${c.hp}`);
+  check('falling out through the bottom hurts but does not kill', bottomDmg && c.alive && c.hp === MOVE.hp - EDGE.damage && c.y + c.hh <= WORLD_H, `hp=${c.hp}`);
 }
 
 // ---- 4. Block reflects bullets back; reflected bullet hits the shooter ----
@@ -128,8 +128,8 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
     if (e.t === 'hit' && e.p === 0 && e.by === 1) hitOnShooter = true;
   });
   check('block reflects a bullet', reflected === 1, `reflected=${reflected}`);
-  check('reflected bullet hits the shooter (owner changed)', hitOnShooter && a.hp === 100 - GUN.damage, `shooter hp=${a.hp}`);
-  check('blocker takes no damage', b.hp === 100);
+  check('reflected bullet hits the shooter (owner changed)', hitOnShooter && a.hp === MOVE.hp - GUN.damage, `shooter hp=${a.hp}`);
+  check('blocker takes no damage', b.hp === MOVE.hp);
   check('block cooldown is 4 s', Math.abs(b.blockCd - (4 - 90 * DT + 8 * DT)) < 0.05 || b.blockCd > 2, `blockCd=${b.blockCd.toFixed(2)}`);
 }
 
@@ -161,7 +161,7 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   const ev = (e: SimEvent) => { if (e.t === 'punch') punches++; if (e.t === 'punchHit') { hits++; dmg += e.dmg; } if (e.t === 'shot') bullets++; };
   run(w, 1, () => [inp({ fire: true, aim: 0 }), inp()], ev);
   run(w, 8, () => [inp({ aim: 0 }), inp()], ev);
-  check('punch: damages the foe in reach and knocks it', punches === 1 && hits === 1 && b.hp === 100 - PUNCH.damage && b.vx > 300 && b.vy < 0 && bullets === 0, `hp=${b.hp} vx=${b.vx.toFixed(0)} vy=${b.vy.toFixed(0)}`);
+  check('punch: damages the foe in reach and knocks it', punches === 1 && hits === 1 && b.hp === MOVE.hp - PUNCH.damage && b.vx > 300 && b.vy < 0 && bullets === 0, `hp=${b.hp} vx=${b.vx.toFixed(0)} vy=${b.vy.toFixed(0)}`);
   check('punch: fists far weaker than the gun', PUNCH.damage * 2 <= GUN.damage && PUNCH.knock > GUN.knock);
   // Out of reach: swing misses.
   const w2 = makeWorld(FLAT, [baseStats(), baseStats()]);
@@ -169,14 +169,14 @@ const inp = (o: Partial<PlayerInput> = {}): PlayerInput => ({ ...IDLE_INPUT, ...
   w2.players[0].x = 300; w2.players[1].x = 500; w2.players[1].y = w2.players[0].y;
   let h2 = 0;
   run(w2, 10, (i) => [inp({ fire: i === 0, aim: 0 }), inp()], (e) => { if (e.t === 'punchHit') h2++; });
-  check('punch: out of reach does nothing', h2 === 0 && w2.players[1].hp === 100);
+  check('punch: out of reach does nothing', h2 === 0 && w2.players[1].hp === MOVE.hp);
   // Block stops a punch.
   const w3 = makeWorld(FLAT, [baseStats(), baseStats()]);
   run(w3, 20, () => [inp(), inp()]);
   w3.players[0].x = 400; w3.players[1].x = 450; w3.players[1].y = w3.players[0].y;
   let h3 = 0, bl = 0;
   run(w3, 10, (i) => [inp({ fire: i === 0, aim: 0 }), inp({ block: i === 0 })], (e) => { if (e.t === 'punchHit') h3++; if (e.t === 'blocked') bl++; });
-  check('punch: a block stops it', h3 === 0 && bl === 1 && w3.players[1].hp === 100);
+  check('punch: a block stops it', h3 === 0 && bl === 1 && w3.players[1].hp === MOVE.hp);
   // Fists kill in 6-8 punches.
   const w4 = makeWorld(FLAT, [baseStats(), baseStats()]);
   run(w4, 20, () => [inp(), inp()]);

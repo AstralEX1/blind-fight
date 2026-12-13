@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
 const FAST = process.env.JOURNEY_FAST === '1';
-const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'CURSE', 'UPGRADE', 'INTRIGUE'];
+const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'VULNERABILITY', 'CURSE', 'MISSION', 'UPGRADE', 'INTRIGUE'];
 
 let failed = 0;
 function check(name: string, ok: boolean, info = ''): void {
@@ -46,6 +46,10 @@ async function startServer(): Promise<{ url: string; proc: ChildProcess }> {
   throw new Error('dev server did not start: ' + out.slice(-400));
 }
 
+interface DraftLayout {
+  clear: boolean; hints: boolean; n: number; inside: boolean; minFont: number; bars: boolean;
+}
+
 /** Injected before the page scripts: logs screens in order and measures waiting elements that have no motion. */
 const INIT = () => {
   const w = window as unknown as Record<string, unknown>;
@@ -54,16 +58,42 @@ const INIT = () => {
   let lastKey = '';
   const idle = { max: 0, since: 0 as number, where: '', observed: 0 };
   const consoleErrors: string[] = [];
-  w.__j = { log, idle, consoleErrors, t0 };
+  const layouts: Record<string, DraftLayout> = {};
+  w.__j = { log, idle, consoleErrors, t0, layouts };
   window.addEventListener('unhandledrejection', (e) => consoleErrors.push('unhandledrejection: ' + String(e.reason)));
   const visible = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
   setInterval(() => {
     const sc = document.querySelector('.bf-screen');
-    const kind = sc ? (sc.classList.contains('bf-settle') ? 'settle' : sc.classList.contains('bf-count') ? 'count' : sc.classList.contains('dealing') ? 'dealing' : 'draft') : '';
+    const kind = sc?.matches('.bf-draft:not(.dealing)') ? 'draft' : sc?.matches('.dealing') ? 'dealing'
+      : sc?.matches('.bf-shuffle') ? 'shuffle' : sc?.matches('.bf-count') ? 'count' : sc?.matches('.bf-settle') ? 'settle' : '';
     const title = sc?.querySelector('h2')?.textContent ?? '';
     const key = kind + '|' + title;
     if (kind && key !== lastKey && !(kind === 'settle' && lastKey.startsWith('settle|'))) log.push({ t: (performance.now() - t0) / 1000, kind, title });
     lastKey = kind ? key : '';
+    // A screenshot can take longer than autoplay's whole pick. Probe the live hand atomically
+    // here, after deal-in and before the chosen card starts its journey into the rail.
+    const size = `${innerWidth}x${innerHeight}`;
+    if (sc?.matches('.bf-draft[data-category="mission"]:not(.locked)') && !layouts[size]) {
+      const cards = Array.from(sc.querySelectorAll('.bf-cards .cv'));
+      if (cards.length && cards.every(c => !c.getAnimations().some(a => a.playState === 'running' && !(a instanceof CSSTransition)))) {
+        const rect = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        const body = rect('.bf-body'), foot = rect('.bf-foot'), chip = rect('.bf-chip'), head = rect('.bf-head');
+        const lock = sc.querySelector('.bf-lock')!;
+        const b = lock.getBoundingClientRect(), timer = rect('.bf-timer');
+        const panel = sc.querySelector('.bf-ticker')!;
+        const boxes = cards.map(c => c.getBoundingClientRect());
+        const fonts = Array.from(sc.querySelectorAll('.bf-cards .cv-text'), e => parseFloat(getComputedStyle(e).fontSize));
+        layouts[size] = {
+          clear: body.bottom <= foot.top && (chip.bottom <= head.top || head.right <= chip.left) &&
+            lock.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) && b.bottom <= innerHeight,
+          hints: panel.getBoundingClientRect().right < boxes[0].left &&
+            Array.from(panel.children).every(line => parseFloat(getComputedStyle(line).fontSize) >= 14),
+          n: cards.length, minFont: fonts.length === cards.length ? Math.min(...fonts) : 0,
+          inside: boxes.every(r => r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= Math.min(innerHeight, foot.top) && r.height > 0),
+          bars: b.bottom <= innerHeight && timer.bottom <= innerHeight && b.top >= 0,
+        };
+      }
+    }
     // Waiting elements must move: a running CSS animation on the element or inside it.
     const anims = document.getAnimations().filter((a) => a.playState === 'running');
     let bad = '';
@@ -99,7 +129,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   const seen = new Set<string>();
   const start = Date.now();
   try {
-  await page.goto(`${base}/?${cfg.query}`);
+  await page.goto(`${base}/?practice=1&${cfg.query}`);
   await page.waitForSelector('#screen-start:not([hidden])', { timeout: 15000 }).catch(() => undefined);
   await shot(page, cfg, 'title', seen);
   let fightMs = 0;
@@ -144,50 +174,11 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
       if (!same && statsOk) { statsOk = false; statsInfo = `round ${st.round}`; }
     }
     // Screenshots of each screen once its content has settled.
-    const key = st.cls.includes('bf-settle') ? (st.done ? 'settle-done' : 'settle-sealed') : st.cls.includes('bf-count') ? '' : st.cls.includes('dealing') ? 'dealing' : st.cls ? `draft${st.round}-${st.h2.toLowerCase()}` : '';
+    const key = st.cls.includes('bf-settle') ? (st.done ? 'settle-done' : 'settle-sealed') : st.cls.includes('bf-count') ? '' : st.cls.includes('bf-shuffle') ? 'shuffle' : st.cls.includes('dealing') ? 'dealing' : st.cls ? `draft${st.round}-${st.h2.toLowerCase()}` : '';
     if (key) {
       stable[key] = (stable[key] ?? 0) + 1;
-      const need = key.startsWith('settle') ? 4 : 8;
-      if (stable[key] === need) {
-        await shot(page, cfg, key, seen);
-        if (key.startsWith('draft2')) {
-          const layout = await page.evaluate(() => {
-            const rect = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
-            const body = rect('.bf-body');
-            const foot = rect('.bf-foot');
-            const chip = rect('.bf-chip');
-            const head = rect('.bf-head');
-            const lock = document.querySelector('.bf-lock')!;
-            const b = lock.getBoundingClientRect();
-            const clear = lock.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
-            return body.bottom <= foot.top && (chip.bottom <= head.top || head.right <= chip.left) && clear && b.bottom <= innerHeight;
-          });
-          check(`${cfg.name}: draft footer tappable and header clear`, layout);
-          if (cfg.viewport.height > cfg.viewport.width) {
-            // Narrow portrait: every card is fully inside the viewport and above the footer (no scrolling), text >= 12 px.
-            const fit = await page.evaluate(() => {
-              const foot = document.querySelector('.bf-foot')!.getBoundingClientRect();
-              const cards = [...document.querySelectorAll('.bf-cards .cv')].map((c) => c.getBoundingClientRect());
-              const inside = cards.every((r) => r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= Math.min(innerHeight, foot.top) && r.height > 0);
-              const fonts = [...document.querySelectorAll('.bf-cards .cv-text')].map((e) => parseFloat(getComputedStyle(e).fontSize));
-              const lock = document.querySelector('.bf-lock')!.getBoundingClientRect();
-              const timer = document.querySelector('.bf-timer')!.getBoundingClientRect();
-              return { n: cards.length, inside, minFont: Math.min(...fonts), bars: lock.bottom <= innerHeight && timer.bottom <= innerHeight && lock.top >= 0 };
-            });
-            check(`${cfg.name}: four cards inside the ${cfg.viewport.width}x${cfg.viewport.height} viewport without scrolling, text >= 12px, timer and LOCK IN visible`,
-              fit.n === 4 && fit.inside && fit.minFont >= 12 && fit.bars, JSON.stringify(fit));
-          }
-          if (cfg.viewport.width === 1920) {
-            const hints = await page.evaluate(() => {
-              const panel = document.querySelector('.bf-ticker')!;
-              const first = document.querySelector('.bf-cards .cv')!;
-              const clear = panel.getBoundingClientRect().right < first.getBoundingClientRect().left;
-              return clear && [...panel.children].every((line) => parseFloat(getComputedStyle(line).fontSize) >= 14);
-            });
-            check(`${cfg.name}: hints align beside cards with text at least 14px`, hints);
-          }
-        }
-      }
+      const need = key.startsWith('draft') ? 3 : key.startsWith('settle') ? 4 : 2;
+      if (stable[key] === need) await shot(page, cfg, key, seen);
     }
     if (st.phase === 'fight' && !st.cls) {
       const k = `fight-r${st.round}`;
@@ -237,8 +228,8 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   }
   const totalS = (Date.now() - start) / 1000;
   const j = await page.evaluate(() => {
-    const x = (window as unknown as { __j: { log: { t: number; kind: string; title: string }[]; idle: { max: number; where: string; observed: number }; consoleErrors: string[] } }).__j;
-    return { log: x.log, idle: x.idle, ce: x.consoleErrors, verdict: document.querySelector('.bf-verdict')?.textContent ?? '' };
+    const x = (window as unknown as { __j: { log: { t: number; kind: string; title: string }[]; idle: { max: number; where: string; observed: number }; consoleErrors: string[]; layouts: Record<string, DraftLayout> } }).__j;
+    return { log: x.log, layouts: x.layouts, idle: x.idle, ce: x.consoleErrors, verdict: document.querySelector('.bf-verdict')?.textContent ?? '' };
   });
   if (done) {
     await shot(page, cfg, 'result', seen);
@@ -254,12 +245,21 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
     check(`${cfg.name}: simulated result, no receipt`, result.local);
     if (cfg.tied) check(`${cfg.name}: 3-3 tiebreak copy`, /Fights 3 – 3\..*tie/i.test(result.score), result.score);
   }
+  const size = `${cfg.viewport.width}x${cfg.viewport.height}`;
+  const fit = j.layouts[size];
+  check(`${cfg.name}: draft footer tappable and header clear`, !!fit?.clear, fit ? '' : 'no stable hand measured');
+  if (cfg.viewport.height > cfg.viewport.width) {
+    check(`${cfg.name}: four cards inside the ${size} viewport without scrolling, text >= 12px, timer and LOCK IN visible`,
+      fit?.n === 4 && fit.inside && fit.minFont >= 12 && fit.bars, JSON.stringify(fit));
+  }
+  if (cfg.viewport.width === 1920) check(`${cfg.name}: hints align beside cards with text at least 14px`, !!fit?.hints);
+  check(`${cfg.name}: shuffle before drafting`, j.log[0]?.kind === 'shuffle');
   const order = j.log.filter((l) => l.kind === 'draft').map((l) => l.title);
   const settle = j.log.some((l) => l.kind === 'settle');
   const all = [...errors, ...j.ce];
   const r: RunResult = { name: cfg.name, ok: done, totalS, fightS: fightMs / 1000, order, verdict: j.verdict, errors: all, maxIdle: j.idle.max, idleWhere: j.idle.where, shots: seen.size };
   check(`${cfg.name}: result screen reached`, done, `${totalS.toFixed(1)} s`);
-  check(`${cfg.name}: six drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
+  check(`${cfg.name}: eight drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
   check(`${cfg.name}: verdict shown`, cfg.verdict ? j.verdict.includes('YOU ' + cfg.verdict) : /YOU (WIN|LOSE)/.test(j.verdict), j.verdict);
   check(`${cfg.name}: no console error / unhandled rejection`, all.length === 0, all.slice(0, 3).join(' | '));
   check(`${cfg.name}: no waiting state without motion > 2 s`, j.idle.max <= 2, `max ${j.idle.max.toFixed(2)} s ${j.idle.where}`);

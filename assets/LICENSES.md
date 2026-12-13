@@ -106,6 +106,15 @@ Zeromancer's `heart` icon is CC0 (game-icons marks Zeromancer and Viscious Speed
 | sfx/card_pick_1.ogg | https://kenney.nl/assets/interface-sounds | Kenney (Kenney Vleugels) | CC0 1.0 | - |
 | sfx/card_pick_2.ogg | https://kenney.nl/assets/interface-sounds | Kenney (Kenney Vleugels) | CC0 1.0 | - |
 | sfx/card_pick_3.ogg | https://kenney.nl/assets/digital-audio | Kenney (Kenney Vleugels) | CC0 1.0 | - |
+| sfx/card_tick_1.ogg | https://freesound.org/people/Squirrel_404/sounds/683048/ | Squirrel_404 | CC0 1.0 | - |
+| sfx/card_slide_1.ogg | https://freesound.org/people/qubodup/sounds/60013/ | qubodup | CC0 1.0 | - |
+| sfx/card_land_1.ogg | https://freesound.org/people/ethernel0/sounds/776016/ | ethernel0 | CC0 1.0 | - |
+| sfx/match_stamp_1.ogg | https://freesound.org/people/peoplearehappy/sounds/841274/ | peoplearehappy | CC0 1.0 | - |
+| sfx/card_shuffle_1.wav | https://opengameart.org/sites/default/files/shuffle.wav | Brian MacIntosh (BMacZero) | CC0 1.0 | - |
+| sfx/card_shuffle_2.wav | https://opengameart.org/sites/default/files/shuffleandbridge.wav | Brian MacIntosh (BMacZero) | CC0 1.0 | - |
+| sfx/card_deal_1.wav | https://opengameart.org/sites/default/files/contact2.wav | Brian MacIntosh (BMacZero) | CC0 1.0 | - |
+| sfx/card_hover_1.wav | https://opengameart.org/sites/default/files/contact1.wav | Brian MacIntosh (BMacZero) | CC0 1.0 | - |
+| sfx/card_pick_1.wav | https://opengameart.org/sites/default/files/cut.wav | Brian MacIntosh (BMacZero) | CC0 1.0 | - |
 | sfx/coin_stake_1.ogg | https://opengameart.org/content/8-bit-sound-effect-pack-vol-001 | Deva (@Shades) | CC0 1.0 | - (author asks 'please credit me as @Shades', optional; credited in game credits) |
 | sfx/coin_stake_2.ogg | https://opengameart.org/content/8-bit-sound-effect-pack-vol-001 | Deva (@Shades) | CC0 1.0 | - (author asks 'please credit me as @Shades', optional; credited in game credits) |
 | sfx/coin_stake_3.ogg | https://opengameart.org/content/8-bit-sound-effect-pack-vol-001 | Deva (@Shades) | CC0 1.0 | - (author asks 'please credit me as @Shades', optional; credited in game credits) |

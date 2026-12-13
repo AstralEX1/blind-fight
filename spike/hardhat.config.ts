@@ -16,7 +16,7 @@ import "./tasks/FHECounter";
 
 // Run 'npx hardhat vars setup' to see the list of variables that need to be set
 
-const MNEMONIC: string = vars.get("MNEMONIC", "test test test test test test test test test test test junk");
+const MNEMONIC = vars.get("MNEMONIC", "");
 
 // Spike: Sepolia credentials come from spike/.env (gitignored). Never print them.
 function readDotEnv(): Record<string, string> {
@@ -50,17 +50,11 @@ const config: HardhatUserConfig = {
   },
   networks: {
     hardhat: {
-      accounts: {
-        mnemonic: MNEMONIC,
-      },
+      ...(MNEMONIC ? { accounts: { mnemonic: MNEMONIC } } : {}),
       chainId: 31337,
     },
     anvil: {
-      accounts: {
-        mnemonic: MNEMONIC,
-        path: "m/44'/60'/0'/0/",
-        count: 10,
-      },
+      ...(MNEMONIC ? { accounts: { mnemonic: MNEMONIC, path: "m/44'/60'/0'/0/", count: 10 } } : {}),
       chainId: 31337,
       url: "http://localhost:8545",
     },

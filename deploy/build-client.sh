@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+if [ -e assets/landfall ]; then
+  echo 'Use a clean checkout to build the public client without local audio.' >&2
+  exit 1
+fi
+VITE_BLINDFIGHT_ADDRESS="$(node -p "require('./contracts/deployments/sepolia/BlindFight.json').address")"
+export VITE_BLINDFIGHT_ADDRESS
+export VITE_SPONSOR_URL=/gas
+export VITE_MP_URL=wss://play.31-77-204-20.sslip.io/v5/ws
+npm --prefix game run build

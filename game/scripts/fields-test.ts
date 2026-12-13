@@ -1,7 +1,7 @@
 // Tests for the field mechanics (research/17): teleporter gates, black holes, wind gusts.
 // Each test puts a fighter or a bullet on a world map and drives it with fixed inputs.
 // Run: npx tsx scripts/fields-test.ts
-import { DT, GUN, TILE, WORLD_W, baseStats } from '../src/sim/constants';
+import { DT, GUN, MOVE, TILE, WORLD_W, baseStats } from '../src/sim/constants';
 import { MapData } from '../src/sim/map';
 import { Bot, BOT_PRESETS } from '../src/sim/bot';
 import { FIELD, WIND, fieldsOf, hgate, setFields, windAt } from '../src/sim/fields';
@@ -60,7 +60,7 @@ function bullet(w: World, x: number, y: number, vx: number, vy: number): Bullet 
   const ev = until({ mx: -1 });
   check('gate: a fighter walking left through the side gate comes out on the right', ev.some((e) => e.t === 'gate') && p.x > WORLD_W - 2 * TILE, `x=${p.x.toFixed(0)}`);
   run(w, 10, { mx: -1 });
-  check('gate: the fighter keeps moving left on the right ledge, no edge damage', p.vx < 0 && p.grounded && p.hp === 100 && !ev.some((e) => e.t === 'edge'), `vx=${p.vx.toFixed(0)} hp=${p.hp}`);
+  check('gate: the fighter keeps moving left on the right ledge, no edge damage', p.vx < 0 && p.grounded && p.hp === p.stats.maxHp && !ev.some((e) => e.t === 'edge'), `vx=${p.vx.toFixed(0)} hp=${p.hp}`);
   // And back: walk right through the right gate.
   const ev2 = until({ mx: 1 });
   check('gate: walking back right through the same gate returns to the left ledge', ev2.some((e) => e.t === 'gate' && e.who === 0) && p.x < 2 * TILE, `x=${p.x.toFixed(0)}`);
@@ -87,7 +87,7 @@ function bullet(w: World, x: number, y: number, vx: number, vy: number): Bullet 
     if (p.y < 3 * TILE) hitTop = true;
   }
   check('gate: a fighter falling into the pit comes out of the sky gate', hitTop && ev.some((e) => e.t === 'gate' && e.who === 0));
-  check('gate: ...and lands on the centre deck without damage', p.grounded && Math.abs(p.y + p.hh - 9 * TILE) < 2 && p.hp === 100, `y=${p.y.toFixed(0)} hp=${p.hp}`);
+  check('gate: ...and lands on the centre deck without damage', p.grounded && Math.abs(p.y + p.hh - 9 * TILE) < 2 && p.hp === p.stats.maxHp, `y=${p.y.toFixed(0)} hp=${p.hp}`);
 }
 // Crossfire: floor-level door at the wall leads to the foe's high deck; the deck door leads back to the floor.
 {
@@ -111,7 +111,7 @@ function bullet(w: World, x: number, y: number, vx: number, vy: number): Bullet 
   p.y = 14 * TILE;
   p.vy = 300;
   const ev = run(w, 100);
-  check('gate: Wormhole: a fall through the bottom gate drops out of the top onto the shelf', ev.some((e) => e.t === 'gate' && e.who === 0) && p.grounded && Math.abs(p.y + p.hh - 11 * TILE) < 2 && p.hp === 100, `feet=${(p.y + p.hh).toFixed(0)} hp=${p.hp}`);
+  check('gate: Wormhole: a fall through the bottom gate drops out of the top onto the shelf', ev.some((e) => e.t === 'gate' && e.who === 0) && p.grounded && Math.abs(p.y + p.hh - 11 * TILE) < 2 && p.hp === p.stats.maxHp, `feet=${(p.y + p.hh).toFixed(0)} hp=${p.hp}`);
   const w2 = world('Wormhole');
   park(w2);
   const q = w2.players[0];
@@ -134,7 +134,7 @@ function bullet(w: World, x: number, y: number, vx: number, vy: number): Bullet 
   p.y = 44;
   p.vy = -770;
   const ev = run(w, 1);
-  check('gate: a gate near the top edge wraps a fast fighter before the edge hurts it', ev.some((e) => e.t === 'gate' && e.who === 0) && !ev.some((e) => e.t === 'edge') && p.hp === 100 && p.vy < 0, `hp=${p.hp} vy=${p.vy.toFixed(0)} y=${p.y.toFixed(0)}`);
+  check('gate: a gate near the top edge wraps a fast fighter before the edge hurts it', ev.some((e) => e.t === 'gate' && e.who === 0) && !ev.some((e) => e.t === 'edge') && p.hp === p.stats.maxHp && p.vy < 0, `hp=${p.hp} vy=${p.vy.toFixed(0)} y=${p.y.toFixed(0)}`);
 }
 // Review finding 1: on Loopback (seed 7) the first gun drop falls past the sky gate and lands; it is not lost.
 {
@@ -169,7 +169,7 @@ function bullet(w: World, x: number, y: number, vx: number, vy: number): Bullet 
   p.vx = p.vy = 0;
   const ev = run(w, 20);
   const hits = ev.filter((e) => e.t === 'hazard' && e.p === 0);
-  check('black hole: core contact hurts once and launches the fighter away', hits.length === 1 && p.hp === 100 - FIELD.wellDamage && Math.hypot(p.x - h.x, p.y - h.y) > 120, `hits=${hits.length} hp=${p.hp} d=${Math.hypot(p.x - h.x, p.y - h.y).toFixed(0)}`);
+  check('black hole: core contact hurts once and launches the fighter away', hits.length === 1 && p.hp === p.stats.maxHp - FIELD.wellDamage && Math.hypot(p.x - h.x, p.y - h.y) > 120, `hits=${hits.length} hp=${p.hp} d=${Math.hypot(p.x - h.x, p.y - h.y).toFixed(0)}`);
 }
 // Singularity: a fighter hanging in the air near the hole is pulled toward it.
 {

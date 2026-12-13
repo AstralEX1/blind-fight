@@ -68,9 +68,9 @@ export type ClientMsg =
   /** The seat finished the draft reveal and countdown. Curse round: the public Curse roll the ledger returned. */
   | { t: 'go'; round: number; curse?: [string, string] }
   /** Commitment keccak256(matchKey|kind|slot|salt) of a secret pick: the room stores it, never a slot or a card. */
-  | { t: 'commit'; kind: 'vulnerability' | 'mission' | 'intrigue'; c: string }
+  | { t: 'commit'; kind: 'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue'; c: string }
   /** After round 6 only: this seat's secret slots and salt, relayed to the other seat once both sent theirs. */
-  | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'intrigue', number>>; salt: string }
+  | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', number>>; salt: string }
   | { t: 'rematch' }
   /** Signature of the ROUND report of round `n` (EIP-712 FightReport by the seat's burner key). */
   | { t: 'sign'; n: number; sig: string; hash: string }
@@ -92,7 +92,7 @@ export type ServerMsg =
   | { t: 'draft'; round: number; category: DraftCat; shown: string[]; deadlineS: number }
   /** Who has locked in the current draft (never what). */
   | { t: 'locked'; round: number; seats: [boolean, boolean] }
-  /** Both locked. `picks`: the public slots (Upgrade, Curse ban) per seat; null for a secret draft. */
+  /** Both locked. `picks`: the public slots (Upgrade, Curse) per seat; null for a secret draft. */
   | { t: 'drafted'; round: number; picks: [number | null, number | null] | null }
   /** A battle starts. The client builds the world with makeBattleWorld(mapOf(world, map), stats, seed, n). */
   | { t: 'fight'; n: number; round: number; worldId: string; map: string; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; score: Score; introS: number; newWorld: boolean; worldN: number; /** resume only: ticks already played */ at?: number }
@@ -108,7 +108,7 @@ export type ServerMsg =
   /** The match ended without settlement: a seat left or ran out of reconnect time. */
   | { t: 'over'; winner: 0 | 1; score: Score; reason: 'forfeit' }
   /** Settlement exchange: the OTHER seat's reveal and the commitments it sent during the match. */
-  | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'intrigue', number>>; salt: string; commits: Partial<Record<'vulnerability' | 'mission' | 'intrigue', string>> }
+  | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', number>>; salt: string; commits: Partial<Record<'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', string>> }
   | { t: 'signed'; n: number; sigs: [string | null, string | null] }
   | { t: 'peer'; seat: 0 | 1; online: boolean; graceS: number }
   | { t: 'pong'; c: number; srv: number }

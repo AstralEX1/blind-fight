@@ -6,18 +6,16 @@ import type { Pools } from './pools';
 
 export type Seat = 0 | 1;
 /** Draft categories that go through the ledger. Upgrade is public and off chain (the match layer handles it). */
-export type LedgerKind = 'vulnerability' | 'mission' | 'curse' | 'intrigue';
+export type LedgerKind = 'vulnerability' | 'mission' | 'intrigue';
 
 /** What a draft round reveals to everybody. Secret results are never in here. */
 export interface DraftReveal {
-  kind: LedgerKind;
-  /** Mission or Intrigue: both seats locked the same slot. The burned card is public and held by nobody. */
-  burned?: { slot: number; card: string };
-  /** Curse only: the rolled card of each seat (public by the design: the Curse changes physics off chain). */
+  kind: LedgerKind | 'curse';
+  /** The public debuff received by each seat, selected by the other player. */
   curse?: [string, string];
 }
 
-/** The caller's own secret cards (owner-only read). A missing key = not dealt yet or burned. */
+/** The caller's own secret cards (owner-only read). A missing key = not dealt yet. */
 export interface SeatSecrets {
   vulnerability?: string;
   mission?: string;
@@ -60,13 +58,19 @@ export interface SettleLines {
   bonus: [number, number];
   hitsOn: [number, number];
   missionKills: [number, number];
+  /** Only for the local practice recap, after insurance and mission limits. */
+  counted?: { missions: [number, number]; losses: [number, number] };
 }
 
+/** On-chain score rows reveal points but not the uncapped mission kill counts. */
+export type ResultLines = Omit<SettleLines, 'missionKills'> & Partial<Pick<SettleLines, 'missionKills'>>;
+
 export interface SecretLedger {
-  /** Setup transaction: all card deals of the match (rolls, reserves, jackpots, bot values). `pools` are the public pools. */
-  deal(pools: Pools): Promise<void>;
-  /** Human or script: lock a secret pick (Mission, Intrigue) or ban (Vulnerability, Curse) as a slot of the shown pool. */
-  lock(seat: Seat, kind: LedgerKind, slot: number): Promise<void>;
+  /** Setup transaction: all card deals of the match (offers, jackpots, bot values). `pools` are the public pools. */
+  /** A chain ledger returns the pools the chain dealt from its on-chain seeds; the match then shows those, not `pools`. */
+  deal(pools: Pools): Promise<Pools | void>;
+  /** Human or script: lock the chosen private slot. */
+  lock(seat: Seat, kind: LedgerKind, slot: number, round?: number): Promise<void>;
   /** Bot seat: the contract fills the choice from its published policy over a dealt randEuint8(4). */
   lockBot(seat: Seat, kind: LedgerKind): Promise<void>;
   /** Close the draft of `kind` once both seats locked. Returns only public information. */
@@ -74,7 +78,8 @@ export interface SecretLedger {
   /** Owner-only read of the caller's secret cards. */
   secretsOf(seat: Seat): Promise<SeatSecrets>;
   /** One report per fight: the packed uint16 kill records (mask | killerSeat << 15), in order. */
-  reportFight(round: number, records: number[]): Promise<void>;
+  /** `winner`: the round winner (the contract scores round wins from it; local ledgers ignore it). */
+  reportFight(round: number, records: number[], winner?: Seat): Promise<void>;
   /** Owner-only read of the hints of one reported fight. */
   hintsOf(seat: Seat, round: number): Promise<FightHint[]>;
   /** The settlement pass. Only the winner enum comes back. */

@@ -68,6 +68,13 @@ function makeTextures(scene: Phaser.Scene): void {
   g.lineStyle(4, 0x7a5430, 1).lineBetween(20, 12, 34, 38).lineBetween(34, 38, 24, 70).lineBetween(34, 38, 60, 46).lineBetween(60, 46, 70, 30);
   g.fillStyle(0x7a5430, 1).fillCircle(56, 64, 4).fillCircle(16, 54, 3);
   g.generateTexture('p_crumble', 80, 80);
+  // The split opens to the bottom edge during the shake. The warning also reads on a still frame.
+  g.fillStyle(0xfc5821, 0.62).fillRoundedRect(4, 4, 72, 72, 4);
+  g.fillStyle(0xffed9e, 1).fillRect(6, 5, 68, 7);
+  g.lineStyle(10, 0x57211a, 1).lineBetween(20, 8, 34, 38).lineBetween(34, 38, 24, 77)
+    .lineBetween(34, 38, 60, 46).lineBetween(60, 46, 75, 25);
+  g.lineStyle(4, 0xfff3c9, 1).lineBetween(20, 8, 34, 38).lineBetween(34, 38, 24, 77);
+  g.generateTexture('p_crumble_warn', 80, 80);
   g.destroy();
 }
 
@@ -99,6 +106,18 @@ export class PropView {
     this.world = w;
     this.layer.removeAll(true);
     this.bodies.clear();
+    // Dotted lift paths sit behind the riders. A solid line would look like a platform or a beam.
+    for (const b of w.props.bodies) {
+      if (b.kind !== 'platform' || !b.path) continue;
+      const rail = this.add(this.scene.add.graphics());
+      const dx = b.path.dx * TILE, dy = b.path.dy * TILE;
+      const n = Math.max(1, Math.round(Math.hypot(dx, dy) / 18));
+      for (let i = 0; i <= n; i++) {
+        const x = b.ox + dx * i / n, y = b.oy + dy * i / n;
+        if (i === 0 || i === n) rail.lineStyle(2, 0xffbc54, 0.8).strokeCircle(x, y, 6);
+        rail.fillStyle(0xffd28d, 0.7).fillCircle(x, y, 2);
+      }
+    }
     this.saws = w.props.saws.map((s) => this.add(this.scene.add.image(s.x, s.y, 'p_saw').setDisplaySize(s.r * 2.15, s.r * 2.15)));
     this.balls = w.props.balls.map((b) => this.add(this.scene.add.image(b.x, b.y, 'p_ball').setDisplaySize(b.r * 2.2, b.r * 2.2)));
     this.crumbles.clear();
@@ -294,7 +313,7 @@ export class PropView {
         }
       }
     }
-    // Crumbling blocks: shake before the fall, hidden while gone, fade in on return.
+    // Crumbling blocks: warn and shake before the fall, then hide until the collision cell returns.
     for (const [i, img] of this.crumbles) {
       const st = w.props.crumble[i];
       const c = i % COLS;
@@ -304,7 +323,8 @@ export class PropView {
       if (!solid) continue;
       const k = st > 0 ? 1 - st / PROP.crumbleShake : 0;
       img.setPosition((c + 0.5) * TILE + (st > 0 ? Math.sin(this.t * 70) * (1 + 2.5 * k) : 0), (r + 0.5) * TILE + (st > 0 ? k * 2 : 0));
-      img.setTint(st > 0 ? 0xffd9b0 : 0xffffff);
+      const key = st > 0 ? 'p_crumble_warn' : 'p_crumble';
+      if (img.texture.key !== key) img.setTexture(key);
     }
     // Lasers (Stick Fight s04/s06/s07): dark emitter head with a bulb. Warning: thin flickering red line along the traced
     // path + the emitter charging up. Firing: pale yellow-white core inside a soft orange additive glow (stacked bands),

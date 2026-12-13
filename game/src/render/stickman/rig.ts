@@ -74,6 +74,7 @@ export interface Pt {
   g: number; // gravity while alive
 }
 
+interface Anchor { x: number; y: number; maxDrift: number; floor?: number; }
 interface Bone { a: number; b: number; len: number; }
 
 function bonesOf(d: Dims): Bone[] {
@@ -147,13 +148,13 @@ export class Rig {
   }
 
   /** Advance by dt seconds with fixed substeps. `anchor` (alive only): pelvis may not drift farther than maxDrift. */
-  step(map: MapData, dt: number, anchor?: { x: number; y: number; maxDrift: number }): void {
+  step(map: MapData, dt: number, anchor?: Anchor): void {
     const n = Math.min(8, Math.max(1, Math.round(dt / Rig.H)));
     const h = dt / n;
     for (let s = 0; s < n; s++) this.sub(map, h, anchor);
   }
 
-  private sub(map: MapData, h: number, anchor?: { x: number; y: number; maxDrift: number }): void {
+  private sub(map: MapData, h: number, anchor?: Anchor): void {
     const P = this.pts;
     const dead = this.dead;
     for (const p of P) {
@@ -164,7 +165,7 @@ export class Rig {
       p.px = p.x; p.py = p.y;
       p.x += p.vx * h; p.y += p.vy * h;
     }
-    const iter = dead ? DEAD.iter : 3;
+    const iter = dead ? DEAD.iter : anchor?.floor !== undefined ? 5 : 3;
     for (let it = 0; it < iter; it++) {
       for (const b of this.bones) {
         const a = P[b.a]; const c = P[b.b];
@@ -176,14 +177,24 @@ export class Rig {
         c.x -= dx * f * c.w; c.y -= dy * f * c.w;
       }
       if (dead) for (const p of P) collide(map, p);
+      else if (anchor?.floor !== undefined) {
+        // Plant against the supporting surface, including moving and one-way platforms.
+        P[PT.FOOT_L].y = Math.min(P[PT.FOOT_L].y, anchor.floor);
+        P[PT.FOOT_R].y = Math.min(P[PT.FOOT_R].y, anchor.floor);
+      }
     }
     if (anchor && !dead) {
       const p = P[PT.PELVIS];
       const dx = p.x - anchor.x; const dy = p.y - anchor.y;
       const d = Math.hypot(dx, dy);
       if (d > anchor.maxDrift) {
-        const f = anchor.maxDrift / d;
-        p.x = anchor.x + dx * f; p.y = anchor.y + dy * f;
+        // A correction belongs to the whole body. Moving only the pelvis stretches
+        // all three attached bones and injects a second impulse on the next tick.
+        const f = anchor.maxDrift / d - 1;
+        for (const q of P) {
+          q.x += dx * f; q.px += dx * f;
+          q.y += dy * f; q.py += dy * f;
+        }
       }
     }
     for (const p of P) {

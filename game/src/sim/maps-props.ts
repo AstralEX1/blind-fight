@@ -88,21 +88,15 @@ export const ASSEMBLY = half('Assembly', [
   '###....#########',
 ]);
 
-/** Twist: moving platforms over the void; a lift in the centre. */
-export const LIFTS = half('Lifts', [
-  E, E, E, E, E, E,
-  '..####..........',
+/** Board from either flank. The diagonal lifts leave room to run underneath at their lowest point. */
+export const HIGH_FIVE = half('High Five', [
+  E, E, E, E, E, E, E, E,
+  '..###...........',
   E, E, E, E, E,
-  '.............###',
-  '.........##..###',
-  '.A...........###',
-  '######.......###',
-  '######.......###',
-  '######.......###',
+  '...A............',
+  F, F, F,
 ], [
-  { t: 'platform', c: 3, r: 9, w: 3, path: { dx: 6, dy: 0, period: 5 } },
-], [
-  { t: 'platform', c: 14.5, r: 9, w: 3, path: { dx: 0, dy: -5, period: 4.5 } },
+  { t: 'platform', c: 5, r: 12.6, w: 4, path: { dx: 6, dy: -4, period: 6 } },
 ]);
 
 /** Twist: lasers sweep each floor; crates are cover. */
@@ -151,18 +145,28 @@ export const HAILSTORM = half('Hailstorm', [
   '..##############',
 ], [], [], { rain: { delay: 3, interval: 1.4, barrel: 0 } });
 
-/** Twist: the floor crumbles under your feet and comes back 6 s later. */
-export const CRUMBLE = half('Crumble', [
-  E, E, E, E, E, E, E, E, E,
-  '............####',
-  E, E,
-  '......uuuuu.....',
+/** Stairs over a clear courtyard. The central steps fall far enough to threaten the lower lane. */
+export const FOOTPRINTS = half('Footprints', [
+  E, E, E, E, E, E, E, E,
+  '.............uuu',
   E,
-  '.A..............',
-  '###uuuuuuuuuuuuu',
-  '###.............',
-  '###.............',
+  '.........uuu....',
+  E,
+  '.....uuu........',
+  E,
+  '..A.............',
+  F, F, F,
 ]);
+
+/** A single raised deck. Each end is one pane deep, with a clear run to the void after a breach. */
+export const BOOKENDS = half('Bookends', [
+  E, E, E, E, E, E, E, E, E, E, E,
+  '.G..............',
+  '.G....A.........',
+  '.###############',
+  '....####........',
+  E, E, E,
+], [], [], { fallOut: true });
 
 /** Twist: barrels fall with the crates. */
 export const POWDER = half('Powder', [

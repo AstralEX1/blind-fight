@@ -1,23 +1,13 @@
-// PvP ledger, SIMULATED (kind 'simulated' in every label): the stand-in for the FHEVM contract until the chain ledger
-// exists. Speaks real seats; the flow wraps it in MirrorLedger so "you" is local seat 0.
-//
-// What stays private and how (no chain yet, so no shared encrypted state):
-//  - A secret pick (Vulnerability ban, Mission, Intrigue) stays in this browser. The room server and the opponent get
-//    only a commitment keccak256(matchKey|kind|slot|salt) with the 'lock' message: never the slot, never a card id.
-//  - Everything that needs only MY pick is exact now: my Vulnerability (my ban + my coin of the public-seed deal),
-//    hints on kills against me, my Mission kills. What needs the opponent's secret pick (Mission/Intrigue burns, my
-//    kills on THEIR Vulnerability) waits for settlement.
-//  - Settlement: both clients reveal their slots and salts through the room only after round 6, check the other's
-//    commitments, and run the same LocalLedger over the same public deal, picks and kill words: both get the same
-//    winner. The room never computes or announces it.
-// The deal's coins come from the public match seed, so a technical opponent could compute my Vulnerability candidates
-// (2 of 3, not my ban). The chain ledger (FHE.rand) closes that; this file is replaced by it, one line in FlowModel.
+// PvP practice: each browser commits to five private choices. They exchange the slots and salt only after play.
+// Both browsers replay the reports against the picks that were active in each fight. The room only handles public effects.
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { LocalLedger } from '../sim/local-ledger';
 import type { DraftReveal, FightHint, LedgerKind, Seat, SecretLedger, SeatSecrets, SettleInput, SettleOutcome } from '../sim/ledger';
 import type { Pools } from '../sim/pools';
 
-export type SecretPickKind = 'vulnerability' | 'mission' | 'intrigue';
+export type SecretPickKind = LedgerKind | 'vulnerability2' | 'mission2';
+const PRIVATE_ROUNDS: Partial<Record<number, LedgerKind>> = { 1: 'vulnerability', 2: 'mission', 4: 'vulnerability', 5: 'mission', 6: 'intrigue' };
+const pickKey = (kind: LedgerKind, round: number): SecretPickKind => round === 4 ? 'vulnerability2' : round === 5 ? 'mission2' : kind;
 export interface Reveal { picks: Partial<Record<SecretPickKind, number>>; salt: string }
 
 const enc = new TextEncoder();
@@ -46,10 +36,8 @@ export class PvpLedger implements SecretLedger {
   /** Live view: my real picks, placeholder picks for the opponent (never the same slot as mine). */
   private live: LocalLedger;
   private mine: Partial<Record<SecretPickKind, number>> = {};
-  private oppCurseBan: number | null = null;
   private salt = randomSalt();
   private fights: { round: number; words: number[] }[] = [];
-  private order: LedgerKind[] = [];
   private readonly other: Seat;
 
   constructor(private seed: number, private matchKey: string, readonly me: Seat, private io: PvpLedgerIo) {
@@ -57,37 +45,25 @@ export class PvpLedger implements SecretLedger {
     this.other = (1 - me) as Seat;
   }
 
-  /** The public Curse ban of the opponent (relayed by the room). Must be set before the Curse resolves. */
-  setOpponentCurseBan(slot: number): void { this.oppCurseBan = slot; }
-
   async deal(pools: Pools): Promise<void> {
     this.pools = pools;
     await this.live.deal(pools);
   }
 
-  async lock(seat: Seat, kind: LedgerKind, slot: number): Promise<void> {
-    if (seat !== this.me) throw new Error('PvP: a client locks only its own seat');
+  async lock(seat: Seat, kind: LedgerKind, slot: number, round?: number): Promise<void> {
+    if (seat !== this.me || !round) throw new Error('PvP: missing seat or round');
     await this.live.lock(seat, kind, slot);
-    if (kind !== 'curse') {
-      this.mine[kind] = slot;
-      this.io.commit(kind, commitOf(this.matchKey, kind, slot, this.salt));
-    }
+    const key = pickKey(kind, round);
+    this.mine[key] = slot;
+    this.io.commit(key, commitOf(this.matchKey, key, slot, this.salt));
   }
   async lockBot(): Promise<void> { throw new Error('PvP has no bot seat'); }
 
   async resolve(kind: LedgerKind, round: number): Promise<DraftReveal> {
-    this.order.push(kind);
-    if (kind === 'curse') {
-      if (this.oppCurseBan === null) throw new Error('opponent Curse ban not relayed');
-      await this.live.lock(this.other, kind, this.oppCurseBan);
-      this.oppCurseBan = null;
-      return this.live.resolve(kind, round);
-    }
-    const n = kind === 'mission' ? this.pools.mission.shown.length : kind === 'vulnerability' ? this.pools.vulnerability.length : this.pools.intrigue.length;
-    const placeholder = ((this.mine[kind] ?? 0) + 1) % n;
-    await this.live.lock(this.other, kind, placeholder);
+    // Direct picks are independent. A placeholder never enters settlement or a visible opponent hint.
+    await this.live.lock(this.other, kind, 0);
     await this.live.resolve(kind, round);
-    return { kind }; // a burn needs the opponent's pick: it is settled at the end
+    return { kind };
   }
 
   async secretsOf(seat: Seat): Promise<SeatSecrets> {
@@ -107,25 +83,23 @@ export class PvpLedger implements SecretLedger {
 
   async settle(input: SettleInput): Promise<SettleOutcome> {
     const { reveal, commits } = await this.io.exchange({ picks: { ...this.mine }, salt: this.salt });
-    for (const k of ['vulnerability', 'mission', 'intrigue'] as SecretPickKind[]) {
+    for (const k of ['vulnerability', 'mission', 'vulnerability2', 'mission2', 'intrigue'] as SecretPickKind[]) {
       const slot = reveal.picks[k];
       if (slot === undefined) throw new Error(`opponent revealed no ${k}`);
       if (commits[k] !== commitOf(this.matchKey, k, slot, reveal.salt)) throw new Error(`opponent's ${k} reveal does not match the commitment`);
     }
     const full = new LocalLedger(dealSeed(this.seed));
     await full.deal(this.pools);
-    const curse = this.order.includes('curse');
-    let r = 0;
-    for (const kind of this.order) {
-      r++;
-      if (kind === 'curse') continue;
-      const k = kind as SecretPickKind;
-      await full.lock(this.me, k, this.mine[k] as number);
-      await full.lock(this.other, k, reveal.picks[k] as number);
-      await full.resolve(k, r);
+    for (const f of this.fights) {
+      const kind = PRIVATE_ROUNDS[f.round];
+      if (kind) {
+        const key = pickKey(kind, f.round);
+        await full.lock(this.me, kind, this.mine[key]!);
+        await full.lock(this.other, kind, reveal.picks[key]!);
+        await full.resolve(kind, f.round);
+      }
+      await full.reportFight(f.round, f.words);
     }
-    void curse;
-    for (const f of this.fights) await full.reportFight(f.round, f.words);
     return full.settle(input);
   }
 }

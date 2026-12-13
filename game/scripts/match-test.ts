@@ -20,6 +20,7 @@ void DT;
 
 /** Wraps a ledger and counts the owner-only reads, to prove what the match layer touches. */
 class SpyLedger implements SecretLedger {
+  readonly snapshots = new Map<number, ReturnType<LocalLedger['peekAllForTests']>>();
   secretReads = 0;
   hintReads = 0;
   constructor(readonly inner: LocalLedger) {}
@@ -28,7 +29,7 @@ class SpyLedger implements SecretLedger {
   lockBot: SecretLedger['lockBot'] = (s, k) => this.inner.lockBot(s, k);
   resolve: SecretLedger['resolve'] = (k, r) => this.inner.resolve(k, r);
   secretsOf: SecretLedger['secretsOf'] = (s) => { this.secretReads++; return this.inner.secretsOf(s); };
-  reportFight: SecretLedger['reportFight'] = (r, x) => this.inner.reportFight(r, x);
+  reportFight: SecretLedger['reportFight'] = (r, x) => { this.snapshots.set(r, this.inner.peekAllForTests()); return this.inner.reportFight(r, x); };
   hintsOf: SecretLedger['hintsOf'] = (s, r) => { this.hintReads++; return this.inner.hintsOf(s, r); };
   settle: SecretLedger['settle'] = (i) => this.inner.settle(i);
 }
@@ -40,7 +41,7 @@ async function playMatch(seed: number, view: Seat[] = []): Promise<{ m: Match; l
   const m = await Match.create({ seed, ledger, bots: [true, true], viewSeats: view });
   let battle = 0;
   while (m.phase !== 'settle') {
-    if (m.phase === 'draft') await m.draft();
+    while (m.phase === 'draft') await m.draft();
     const map = ROUNDS_MAPS[(seed + battle) % ROUNDS_MAPS.length].map;
     const stats = [m.statsOf(0), m.statsOf(1)] as const;
     const n = m.nextBattleNumber;
@@ -58,7 +59,7 @@ async function playMatch(seed: number, view: Seat[] = []): Promise<{ m: Match; l
  * Independent recomputation: reads only the public kill log, the public round results and the dealt cards, and scores
  * card by card with its own loops and constants taken straight from the JSON scoring block.
  */
-function recompute(m: Match, cards: Record<Seat, { vulnerability?: string; mission?: string; intrigue?: string }>, jackpot: [boolean, boolean]): { total: [number, number]; winner: Seat } {
+function recompute(m: Match, snapshots: SpyLedger['snapshots'], cards: Record<Seat, { vulnerability?: string; mission?: string; intrigue?: string }>, jackpot: [boolean, boolean]): { total: [number, number]; winner: Seat } {
   const bitOf = (f: FactId) => 1 << FACT_BIT[f];
   const matches = (id: string | undefined, mask: number): boolean => !!id && (CARD_BY_ID[id].pattern?.anyOf ?? []).some((f) => (mask & bitOf(f)) !== 0);
   const hitsOn = [0, 0];
@@ -68,8 +69,8 @@ function recompute(m: Match, cards: Record<Seat, { vulnerability?: string; missi
   for (const { round, record } of m.killLog) {
     if (record.selfOut) continue;
     const { killer, victim, mask } = record;
-    if (matches(cards[victim].vulnerability, mask)) hitsOn[victim]++;
-    if (round >= 2 && matches(cards[killer].mission, mask)) {
+    if (matches(snapshots.get(round)![victim].vulnerability, mask)) hitsOn[victim]++;
+    if (round >= 2 && matches(snapshots.get(round)![killer].mission, mask)) {
       mKills[killer]++;
       if (round === 6) lastRoundMissions[killer]++;
     }
@@ -114,8 +115,8 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     const p = dealPools(5);
     const same = JSON.stringify(dealPools(5)) === JSON.stringify(p);
     const up = p.upgrade.flat();
-    check('pools: from the seed, repeatable, sizes 3/4+4/4+4/3/4, 8 distinct Upgrades', same && p.vulnerability.length === 3 && p.mission.shown.length === 4 && p.mission.reserve.length === 4
-      && new Set([...p.mission.shown, ...p.mission.reserve]).size === 8 && up.length === 8 && new Set(up).size === 8 && p.curse.length === 3 && p.intrigue.length === 4 && new Set(p.intrigue).size === 4);
+    check('pools: from the seed, repeatable, sizes 3/4+4/4+4/3/4, 8 distinct Upgrades', same && p.vulnerability.length === 3 && new Set([...p.vulnerability, ...p.vulnerability2]).size === 6 && p.mission.shown.length === 4 && p.mission2.length === 4
+      && new Set([...p.mission.shown, ...p.mission2]).size === 8 && up.length === 8 && new Set(up).size === 8 && p.curse.length === 3 && p.intrigue.length === 4 && new Set(p.intrigue).size === 4);
     check('pools: another seed deals another pool', JSON.stringify(dealPools(6)) !== JSON.stringify(p));
   }
 
@@ -126,23 +127,23 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     const { m, ledger, local } = results[i];
     const seed = SEEDS[i];
     const cats = m.events.filter((e) => e.t === 'draft').map((e) => (e as { category: string }).category);
-    check(`seed ${seed}: runs to settlement over ${ROUNDS} rounds in schedule order`, m.phase === 'done' && m.roundWinners.length === ROUNDS && cats.join() === SCHEDULE.join() && m.outcome !== null,
+    check(`seed ${seed}: runs to settlement over ${ROUNDS} rounds in schedule order`, m.phase === 'done' && m.roundWinners.length === ROUNDS && cats.join() === 'vulnerability,mission,upgrade,vulnerability,curse,mission,upgrade,intrigue' && m.outcome !== null,
       `rounds ${m.wins[0]}-${m.wins[1]}, kills ${m.killLog.length}, winner seat ${m.outcome?.winner}`);
     const per = new Map<number, number>();
     for (const k of m.killLog) per.set(k.round, (per.get(k.round) ?? 0) + 1);
     check(`seed ${seed}: at most 4 kill records per round`, [...per.values()].every((n) => n <= 4), [...per.values()].join(','));
     const cards = local.peekAllForTests();
-    const re = recompute(m, cards, cards.jackpot);
+    const re = recompute(m, ledger.snapshots, cards, cards.jackpot);
     check(`seed ${seed}: settlement equals the independent recomputation`, re.winner === m.outcome!.winner && re.total[0] === m.outcome!.debug!.total[0] && re.total[1] === m.outcome!.debug!.total[1],
       `ledger ${m.outcome!.debug!.total} recompute ${re.total}`);
     check(`seed ${seed}: bot vs bot never reads a secret or a hint (the match layer stays blind)`, ledger.secretReads === 0 && ledger.hintReads === 0 && !m.events.some((e) => e.t === 'hint'));
     const held = [cards[0], cards[1]];
-    check(`seed ${seed}: every seat holds a Vulnerability; Mission from round 2; Intrigue unless burned`, held.every((h) => !!h.vulnerability && !!h.mission) && (m.events.some((e) => e.t === 'burn' && e.category === 'intrigue') || held.every((h) => !!h.intrigue)));
+    check(`seed ${seed}: every seat keeps all three private effects`, held.every(h => !!h.vulnerability && !!h.mission && !!h.intrigue));
     check(`seed ${seed}: each seat plays with exactly its public Upgrades and Curse`, m.curse[0] !== null && m.curse[1] !== null
       && ([0, 1] as Seat[]).every((x) => JSON.stringify(m.statsOf(x)) === JSON.stringify(buildStats([...m.upgrades[x], m.curse[x]!])))
       && JSON.stringify(m.statsOf(0)) !== JSON.stringify(buildStats([])));
   }
-  check('some Upgrade was picked without a burn in at least one of the seeds', results.some((r) => r.m.upgrades[0].length + r.m.upgrades[1].length > 0));
+  check('both players always keep both upgrades', results.every(r => r.m.upgrades.every(u => u.length === 2)));
   check('the four seeds give different matches', new Set(results.map((r) => sig(r.m))).size === SEEDS.length);
 
   // ---- determinism --------------------------------------------------------------------------------------
@@ -162,6 +163,7 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     let bad = '';
     const idxByRound = new Map<number, number>();
     for (const h of hints) {
+      const cards = ledger.snapshots.get(h.round)!;
       const rec = m.killLog.filter((k) => k.round === h.round)[h.hint.kill].record;
       const { killer, mask } = rec;
       if (rec.selfOut) ok = false;
@@ -179,38 +181,56 @@ const sig = (m: Match): string => JSON.stringify({ ev: m.events, kills: m.killLo
     check('privacy: mySecrets works for the viewed seat and throws for the opponent', !!mine.vulnerability && threw);
   }
 
+  // Both views must agree if both battles end in simultaneous points. The room supplies
+  // the same record order to both browsers, even though their local seat numbers differ.
+  for (const first of [0, 1] as const) {
+    const m = await Match.create({ seed: 31, ledger: new LocalLedger(5), bots: [false, false] });
+    await m.draft([0, 1]);
+    const other = first === 0 ? 1 : 0;
+    for (const tick of [1, 2]) {
+      await m.recordBattle({
+        points: [1, 1],
+        records: [
+          { tick, killer: first, victim: other, selfOut: true, mask: 0, cause: 'world' },
+          { tick, killer: other, victim: first, selfOut: true, mask: 0, cause: 'world' },
+        ],
+      });
+    }
+    check(`double KO on both battles: first recorded point belongs to seat ${first}`, m.roundWinners[0] === first);
+  }
+
   // ---- draft rules --------------------------------------------------------------------------------------
   {
     const local = new LocalLedger(5);
     const m = await Match.create({ seed: 31, ledger: local, bots: [false, false], viewSeats: [0, 1] });
-    await m.draft([0, 1]); // Vulnerability: bans differ
+    await m.draft([0, 1]); // Vulnerability: direct choices
     const s = [await m.mySecrets(0), await m.mySecrets(1)];
     const shownIds = m.events.find((e) => e.t === 'draft')!.t === 'draft' ? (m.events[0] as { shown: string[] }).shown : [];
-    check('Vulnerability: seat 0 (banned slot 0) and seat 1 (banned slot 1) get a card from the pool, never the banned one',
-      shownIds.length === 3 && s[0].vulnerability !== shownIds[0] && s[1].vulnerability !== shownIds[1] && shownIds.includes(s[0].vulnerability!) && shownIds.includes(s[1].vulnerability!));
+    check('Vulnerability: each seat gets its selected card',
+      shownIds.length === 3 && s[0].vulnerability === shownIds[0] && s[1].vulnerability === shownIds[1] && shownIds.includes(s[0].vulnerability!) && shownIds.includes(s[1].vulnerability!));
     // Fight round 1 quickly: seat 0 wins two battles with no records.
     await m.recordBattle({ records: [], points: [1, 0] });
     check('round ends at 2 battle points', (await m.recordBattle({ records: [], points: [1, 0] })) === 0 && m.round === 2 && m.wins[0] === 1);
-    await m.draft([1, 1]); // Mission: same slot = public burn, hidden replacements
-    const burn = m.events.find((e) => e.t === 'burn' && e.category === 'mission');
-    const s2 = [await m.mySecrets(0), await m.mySecrets(1)];
-    const reserve = m.pools.mission.reserve;
-    void reserve;
-    check('Mission: same pick is a public BURN of that card, each seat gets a hidden replacement not equal to the burned card', !!burn && !!s2[0].mission && !!s2[1].mission
-      && s2[0].mission !== (burn as { card: string }).card && s2[1].mission !== (burn as { card: string }).card && !m.shown().includes(s2[0].mission!));
+    const goal = m.shown()[1];
+    await m.draft([1, 1]);
+    check('Mission: both seats keep the same choice', (await m.mySecrets(0)).mission === goal && (await m.mySecrets(1)).mission === goal);
     await m.recordBattle({ records: [], points: [0, 1] });
     await m.recordBattle({ records: [], points: [0, 1] });
-    await m.draft([2, 2]); // Upgrade, same slot = burn
-    check('Upgrade: same pick = burn, nobody gets it', m.upgrades[0].length === 0 && m.upgrades[1].length === 0 && m.events.some((e) => e.t === 'burn' && e.category === 'upgrade'));
+    const power = m.shown()[2];
+    await m.draft([2, 2]);
+    check('Upgrade: both seats keep the same choice', m.upgrades.every(u => u[0] === power));
     await m.recordBattle({ records: [], points: [1, 0] });
     await m.recordBattle({ records: [], points: [1, 1] }); // double kill target: first scorer takes the round
     check('double battle point on both seats: the first scorer of the round wins it', m.roundWinners[2] === 0 && m.round === 4);
-    await m.draft([0, 0]); // Curse bans
-    check('Curse: each seat gets a public Curse, applied to Stats', !!m.curse[0] && !!m.curse[1] && m.statsOf(0).maxHp > 0 && JSON.stringify(m.statsOf(0)) === JSON.stringify(buildStats([m.curse[0]!])));
+    await m.draft([0, 0]);
+    const debuffs = m.shown();
+    await m.draft([0, 1]);
+    check('Debuff targets the opponent, not the picker', m.curse[0] === debuffs[1] && m.curse[1] === debuffs[0] && JSON.stringify(m.statsOf(0)) === JSON.stringify(buildStats([power, debuffs[1]])));
     await m.recordBattle({ records: [], points: [1, 0] });
     await m.recordBattle({ records: [], points: [1, 0] });
-    await m.draft([0, 1]); // Upgrade, different picks
-    check('Upgrade: different picks give each seat its card', m.upgrades[0].length === 1 && m.upgrades[1].length === 1 && m.upgrades[0][0] !== m.upgrades[1][0]);
+    await m.draft([0, 1]); // Mission II
+    await m.draft([0, 1]); // Upgrade II
+    check('Upgrade: different picks give each seat its card', m.upgrades[0].length === 2 && m.upgrades[1].length === 2 && m.upgrades[0][1] !== m.upgrades[1][1]);
     await m.recordBattle({ records: [], points: [0, 1] });
     await m.recordBattle({ records: [], points: [0, 1] });
     await m.draft([0, 1]); // Intrigue

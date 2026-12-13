@@ -1,0 +1,15 @@
+{
+  // Browser harness: Vite resolves modules; checked with `npx tsc -p web --noEmit`.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["vite/client"],
+    "resolveJsonModule": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["./**/*.ts", "../client/**/*.ts"]
+}

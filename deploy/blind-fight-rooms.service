@@ -1,0 +1,19 @@
+[Unit]
+Description=BLIND FIGHT WebSocket rooms
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/blind-fight
+ExecStart=/usr/bin/node /opt/blind-fight/rooms.mjs
+Environment=HOST=127.0.0.1 PORT=21876 MAX_ROOMS=80
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

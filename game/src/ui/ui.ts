@@ -1,6 +1,7 @@
 import qrcode from 'qrcode-generator';
 import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
+import './trackpad-assist.css';
 
 // DOM overlay: start screen, score pips, card pick, match over, and the round-flow presentation
 // (kill dim, ROUNDS score circles, Stick Fight announcer words, FIGHT pop, map-swap fade-in). Plain DOM keeps text sharp.
@@ -35,24 +36,24 @@ const WORDS_LOSE = ['OUCH!', 'SMASHED', 'OWNED!', 'SWEET DREAMS'];
 export const ROUND_END = { dimAt: 0, dimMs: 60 }; // Arena delays the call itself (END_DIM_AT)
 
 export class Ui {
-  private stake = false;
+  private aimAssistInput!: HTMLInputElement;
   private bannerT = 0;
+  private warning = 0;
+  private worldLabel?: {n:number; name:string; color:string};
   private lastWord = '';
   private clearT = 0;
   private prevPips: string[][] = [[], []];
 
   constructor(private h: Handlers) {
+    const option = document.createElement('label');
+    option.className = 'trackpad-assist';
+    option.innerHTML = '<input id="trackpad-aim-assist" type="checkbox"><span>Trackpad aim assist<small>Helps you aim at close range</small></span>';
+    $('#screen-start .keys').before(option);
+    this.aimAssistInput = option.querySelector('input')!;
     $('#btn-play').addEventListener('click', () => {
       h.sound('ui_click');
       $('#screen-start').hidden = true;
       h.onStart();
-    });
-    $('#stake-toggle').addEventListener('click', () => {
-      this.stake = !this.stake;
-      h.sound('ui_click');
-      $('#stake-toggle').classList.toggle('on', this.stake);
-      $('#stake-toggle').setAttribute('aria-pressed', String(this.stake));
-      $('#stake-label').textContent = this.stake ? 'Stake 10' : 'No stake';
     });
     $('#btn-friend').addEventListener('click', () => {
       h.sound('ui_click');
@@ -61,12 +62,35 @@ export class Ui {
     });
     $('#btn-lobby-join').addEventListener('click', () => {
       const typed = ($('#lobby-code-in') as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (!$('#lobby-code-row').hidden && typed.length !== 6) { this.lobbyStatus('Type the 6-letter room code.', false); return; }
+      if (!$('#lobby-code-row').hidden && typed.length !== 6) { this.lobbyStatus('Enter all 6 characters.', false); return; }
       h.sound('ui_click');
       ($('#btn-lobby-join') as HTMLButtonElement).disabled = true;
       h.onLobbyJoin?.($('#lobby-code-row').hidden ? undefined : typed);
     });
-    $('#lobby-code-in').addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') ($('#btn-lobby-join') as HTMLButtonElement).click(); });
+    const code = $<HTMLInputElement>('#lobby-code-in');
+    const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    code.addEventListener('input', () => {
+      code.value = cleanCode(code.value);
+      if (code.value.length === 6 && !$<HTMLButtonElement>('#btn-lobby-join').disabled) this.lobbyStatus('', false);
+    });
+    code.addEventListener('paste', event => {
+      const text = event.clipboardData?.getData('text')?.trim();
+      if (!text) return;
+      const invitation = text.match(/[?&]lobby=([A-Z0-9]{6})(?:&|#|$)/i);
+      if (invitation || cleanCode(text).length === 6) {
+        event.preventDefault();
+        code.value = cleanCode(invitation?.[1] ?? text);
+        code.dispatchEvent(new Event('input'));
+      }
+    });
+    code.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      $('#btn-lobby-join').click();
+    });
+    $('#screen-lobby').addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.repeat) $('#btn-lobby-cancel').click();
+    });
     $('#btn-join-code').addEventListener('click', () => { h.sound('ui_click'); this.showLobbyCode(); });
     $('#btn-lobby-ready').addEventListener('click', () => {
       h.sound('ui_click');
@@ -80,9 +104,19 @@ export class Ui {
     });
     $('#btn-lobby-copy').addEventListener('click', () => {
       const el = $('#lobby-link') as HTMLInputElement;
-      const done = () => { $('#btn-lobby-copy').textContent = 'COPIED'; setTimeout(() => { $('#btn-lobby-copy').textContent = 'COPY'; }, 1500); };
-      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(el.value).then(done, () => { el.select(); document.execCommand('copy'); done(); });
-      else { el.select(); document.execCommand('copy'); done(); }
+      if (!el.value) return;
+      const copy = $('#btn-lobby-copy');
+      const done = () => {
+        copy.textContent = 'COPIED';
+        setTimeout(() => { copy.textContent = 'COPY'; }, 1500);
+      };
+      const fallback = () => {
+        el.select();
+        try { if (document.execCommand('copy')) { done(); return; } } catch { /* Manual copy remains available. */ }
+        this.lobbyStatus('Link selected. Copy it to invite a friend.', false);
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(el.value).then(done, fallback);
+      else fallback();
       h.sound('ui_click');
     });
     $('#btn-lobby-share').addEventListener('click', () => {
@@ -101,8 +135,12 @@ export class Ui {
     return ($('#difficulty') as unknown as HTMLSelectElement).value as Difficulty;
   }
 
-  showStart(): void {
+  aimAssistEnabled(): boolean { return this.aimAssistInput.checked; }
+
+  showStart(focusAimAssist = false): void {
     $('#screen-start').hidden = false;
+    $('#hud').hidden = true;
+    if (focusAimAssist) this.aimAssistInput.focus({ preventScroll: true });
   }
 
   // ---------- PvP lobby ----------
@@ -119,11 +157,12 @@ export class Ui {
   showLobbyHost(link: string, status: string, code = ''): void {
     this.lobbyReset();
     $('#lobby-title').textContent = 'PLAY VS FRIEND';
-    $('#lobby-sub').textContent = 'Open the link on another device, scan the QR code with a phone, or type the code there.';
+    $('#lobby-sub').textContent = 'Share your link, QR or room code with a friend.';
     $('#lobby-invite').hidden = false;
     $('#lobby-link-row').hidden = false;
     $('#lobby-code').textContent = code || '······';
     ($('#lobby-link') as HTMLInputElement).value = link;
+    $<HTMLButtonElement>('#btn-lobby-copy').disabled = !link;
     $('#btn-lobby-share').hidden = !link || typeof navigator.share !== 'function';
     $('#lobby-qr').innerHTML = link ? qrSvg(link) : '<i class="lobby-qr-wait"></i>';
     this.lobbyStatus(status, true);
@@ -133,7 +172,7 @@ export class Ui {
   showLobbyCode(): void {
     this.lobbyReset();
     $('#lobby-title').textContent = 'JOIN BY CODE';
-    $('#lobby-sub').textContent = 'Type the 6-letter code shown on your friend\'s screen.';
+    $('#lobby-sub').textContent = 'Enter the 6 characters on your friend\'s screen.';
     $('#lobby-code-row').hidden = false;
     const b = $('#btn-lobby-join') as HTMLButtonElement;
     b.hidden = false;
@@ -147,13 +186,15 @@ export class Ui {
     this.lobbyReset();
     $('#screen-lobby').classList.add('paired');
     $('#lobby-title').textContent = 'OPPONENT CONNECTED';
-    $('#lobby-sub').textContent = '6 rounds · a card draft before each fight · secret cards score at the end';
+    $('#lobby-sub').textContent = 'Six rounds. Build your deck and score with secret cards.';
     $('#lobby-seats').hidden = false;
     for (const i of [0, 1] as const) {
       const el = $(`#lobby-seat-${i}`);
       const seat = i === 0 ? me : ((1 - me) as 0 | 1);
       el.classList.toggle('ready', ready[seat]);
-      el.querySelector('span')!.textContent = i === 0 ? 'YOU' : names[seat] || 'OPPONENT';
+      const label = el.querySelector('span')!;
+      label.textContent = i === 0 ? 'YOU' : names[seat] || 'OPPONENT';
+      label.title = label.textContent;
       el.querySelector('em')!.textContent = ready[seat] ? 'ready ✓' : i === 0 ? 'press READY' : 'getting ready…';
     }
     const b = $('#btn-lobby-ready') as HTMLButtonElement;
@@ -197,6 +238,7 @@ export class Ui {
   netStatus(text: string, warn = false): void {
     const el = $('#net-status');
     el.hidden = !text;
+    el.classList.toggle('ping', /^\d+ ms$/.test(text));
     el.textContent = text;
     el.classList.toggle('warn', warn);
   }
@@ -207,10 +249,24 @@ export class Ui {
     b.textContent = text || 'REMATCH';
   }
 
+  /** The left score and the adjacent build always belong to the local seat, including a guest. */
+  setTeams(me: number, online: boolean, colors: readonly {css: string}[]): void {
+    for (const p of [0, 1]) {
+      const el = $(`#score-${p}`);
+      el.dataset.player = p === me ? 'YOU' : online ? 'RIVAL' : 'BOT';
+      el.style.order = p === me ? '0' : '1';
+      el.style.setProperty('--pc', colors[p].css);
+      el.dataset.side = p === me ? 'own' : 'rival';
+      document.documentElement.style.setProperty(p === me ? '--hud-own' : '--hud-rival', colors[p].css);
+    }
+  }
+
   setScore(rounds: number[], battle: number[], rules: { battlesPerRound: number; roundsToWin: number }): void {
     for (const p of [0, 1]) {
       const el = $(`#score-${p}`);
       el.innerHTML = '';
+      el.dataset.points = String(rounds[p]);
+      el.setAttribute('aria-label', `${el.dataset.player} · ${rounds[p]} rounds · ${battle[p]} of ${rules.battlesPerRound} wins this round`);
       const states: string[] = [];
       for (let i = 0; i < rules.roundsToWin; i++) {
         const st = i < rounds[p] ? 'won' : i === rounds[p] && battle[p] > 0 ? 'half' : '';
@@ -237,14 +293,41 @@ export class Ui {
     void el.offsetWidth; // restart the CSS animation
     el.classList.add('show');
     clearTimeout(this.bannerT);
-    this.bannerT = window.setTimeout(() => { el.hidden = true; }, 2600);
+    this.bannerT = window.setTimeout(() => { el.hidden = true; }, 1550);
   }
 
   /** Small world label in the HUD (top centre). */
   setWorld(n: number, name: string, color: string): void {
+    this.worldLabel = {n,name,color};
+    this.warning = 0;
     const el = $('#world-chip');
-    el.textContent = `${n} · ${name}`;
+    el.classList.remove('closing');
+    const label = $('#world-name');
+    label.setAttribute('role', 'status');
+    label.setAttribute('aria-label', `World ${n} · ${name}`);
+    const world = document.createElement('span');
+    world.textContent = ' · ' + name;
+    label.replaceChildren(String(n), world);
     el.style.setProperty('--wc', color);
+  }
+
+  /** Reuse the world label for the final seconds. The local clock also stops on pause. */
+  closingSeconds(left: number): void {
+    const seconds = left > 0 && left <= 10 ? Math.ceil(left) : 0;
+    if (this.warning === seconds) return;
+    this.warning = seconds;
+    $('#world-chip').classList.toggle('closing', seconds > 0);
+    if (!seconds && this.worldLabel) {
+      const {n,name,color}=this.worldLabel;
+      this.setWorld(n,name,color);
+      return;
+    }
+    const label = $('#world-name');
+    const rule = document.createElement('span');
+    rule.textContent = ' · MOST HP';
+    label.setAttribute('aria-label', `${seconds} seconds left. Most HP wins.`);
+    label.replaceChildren(`${seconds}s`,rule);
+    if (seconds > 0 && seconds <= 3) this.h.sound('card_tick');
   }
 
   /** ROUNDS picked-card chips: two-letter code per picked card, one row per player. */
@@ -307,6 +390,8 @@ export class Ui {
 
   /** A short FIGHT! pop at the end of the intro (Stick Fight countdown word, research/14c S2). */
   fight(): void {
+    clearTimeout(this.bannerT);
+    $('#world-banner').hidden = true;
     restart($('#fight-pop .ann-word'), 'go');
   }
 

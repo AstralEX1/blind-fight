@@ -99,14 +99,15 @@ export function preloadKenney(scene: Phaser.Scene): void {
 export function makeMechTextures(scene: Phaser.Scene): void {
   if (scene.textures.exists('m_plank')) return;
   const g = scene.make.graphics({}, false);
-  // Soft platform: a wooden plank with a top highlight, two nails and short brackets under it.
+  // A painted down chevron sits inside each drop-through plank, below the fighter's feet.
   g.clear();
   g.fillStyle(0x3d2610, 1).fillRoundedRect(0, 0, 80, 30, 6);
   g.fillStyle(0x9a6531, 1).fillRoundedRect(3, 3, 74, 22, 4);
   g.fillStyle(0xc68a4a, 1).fillRect(6, 5, 68, 5);
   g.fillStyle(0x6e4420, 1).fillRect(6, 18, 68, 4);
   g.fillStyle(0x3d2610, 1).fillCircle(14, 14, 2.5).fillCircle(66, 14, 2.5);
-  g.lineStyle(2, 0x6e4420, 0.9).lineBetween(28, 9, 44, 11).lineBetween(50, 16, 60, 15);
+  g.lineStyle(10, 0x472b18, 1).lineBetween(26, 8, 40, 20).lineBetween(40, 20, 54, 8);
+  g.lineStyle(6, 0xfff2a8, 1).lineBetween(26, 8, 40, 20).lineBetween(40, 20, 54, 8);
   g.generateTexture('m_plank', 80, 30);
   // Ice cap: white-cyan glaze over the top of a tile with icicles under it.
   g.clear();
@@ -116,15 +117,25 @@ export function makeMechTextures(scene: Phaser.Scene): void {
   g.fillTriangle(10, 12, 20, 12, 15, 30).fillTriangle(34, 12, 42, 12, 38, 24).fillTriangle(56, 12, 68, 12, 62, 34);
   g.fillStyle(0xffffff, 0.35).fillRect(0, 14, 80, 66);
   g.generateTexture('m_ice', 80, 80);
-  // Glass: pale translucent pane, with a frosted rim and two diagonal reflections. Not in sources: chosen.
+  // Each pane has its own fracture. The whole drawing vanishes with that one collision cell.
   g.clear();
-  g.fillStyle(0x8cdeec, 0.53).fillRoundedRect(1, 1, 78, 78, 6);
-  g.lineStyle(2, 0xd3fcff, 0.85).strokeRoundedRect(2, 2, 76, 76, 5);
+  g.fillStyle(0x69d5ed, 0.68).fillRoundedRect(1, 1, 78, 78, 6);
+  g.lineStyle(5, 0xd3fcff, 0.95).strokeRoundedRect(3, 3, 74, 74, 5);
   g.fillStyle(0xe8fdff, 0.9).fillRoundedRect(2, 2, 76, 7, 3);
   g.fillStyle(0x23788f, 0.64).fillRect(5, 69, 70, 6);
-  g.lineStyle(5, 0xf1ffff, 0.52).lineBetween(13, 51, 46, 18);
-  g.lineStyle(2, 0xf1ffff, 0.59).lineBetween(32, 51, 58, 25);
+  g.lineStyle(6, 0xf1ffff, 0.52).lineBetween(11, 37, 33, 15);
+  for (const [width, color] of [[8, 0x135470], [3, 0xf1ffff]]) {
+    g.lineStyle(width, color, 1).lineBetween(56, 6, 34, 36).lineBetween(34, 36, 48, 44)
+      .lineBetween(48, 44, 25, 74).lineBetween(48, 44, 61, 38).lineBetween(61, 38, 75, 47);
+  }
   g.generateTexture('m_glass', 80, 80);
+  // An open phase cell has corners but no face. Colour is not the only collision cue.
+  g.clear();
+  g.lineStyle(6, 0xffffff, 1);
+  for (const x of [7, 73]) for (const y of [7, 73]) {
+    g.lineBetween(x, y, x < 40 ? 26 : 54, y).lineBetween(x, y, x, y < 40 ? 26 : 54);
+  }
+  g.generateTexture('m_phase_open', 80, 80);
   // Spring: base plate and a zigzag coil (the pad is the Kenney buttonFloor frame, animated on launch).
   g.clear();
   g.fillStyle(0x2d3142, 1).fillRoundedRect(4, 62, 72, 18, 4);
@@ -265,8 +276,8 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
   const kindAt = (c: number, r: number) => (r >= 0 && r < ROWS && c >= 0 && c < COLS ? map.kind[r * COLS + c] : K.EMPTY);
   const standOn = (c: number, r: number) => r + 1 < ROWS && (map.solid[(r + 1) * COLS + c] === 1 || kindAt(c, r + 1) === K.SOFT);
 
-  // Bottom fluid under open floor columns: it marks the damaging bottom edge.
-  for (let c = 0; c < COLS; c++) {
+  // A fall-out map has no lower boundary to bounce off. Leave the void open.
+  for (let c = 0; !map.rules.fallOut && c < COLS; c++) {
     if (solid(c, ROWS - 1)) continue;
     const wave = scene.add.image(c * TILE - 0.5, WORLD_H - 16, ATLAS.other, `${skin.fluid}_top.png`).setOrigin(0).setDisplaySize(TILE + 1, TILE);
     layer.add(wave);
@@ -298,8 +309,7 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
         layer.add(gem);
         const gl = addGlow(gem.x, gem.y, 34, GEM_COL[skin.gem] ?? 0xffffff, 0.5, 0.35, 2 + hash(c, r), 1, 1);
         gems.push({ img: gem, glow: gl, y: gem.y, dur: 1.1 + hash(c, r) * 0.4, ph: hash(c, r, 2) * 6.28 });
-      } else if (skin.plant && onGround && kindAt(c, r + 1) !== K.SOFT && kindAt(c, r + 1) !== K.CRATE && kindAt(c, r + 1) !== K.SPRING
-        && kindAt(c, r + 1) !== K.GLASS
+      } else if (skin.plant && fixed.solid[(r + 1) * COLS + c]
         && (k === 'p' || (k === '.' && hash(c, r, salt) < 0.16 && !nearSpawn(c, r, map, spawnCols)))) {
         const n = 1 + Math.floor(hash(c, r, salt + 7) * 6);
         const plant = scene.add.image(x + TILE / 2 + (hash(c, r, 3) - 0.5) * 10, y + TILE + 3, ATLAS.other, `${skin.plant}_${n}.png`);
@@ -325,6 +335,19 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
     }
   }
 
+  // Inset caps mark the ends of permanent ledges. Never bake a mark onto a disappearing tile.
+  const edges = scene.add.graphics();
+  layer.add(edges);
+  for (let r = 1; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (!solid(c, r) || solid(c, r - 1)) continue;
+    for (const dir of [-1, 1]) {
+      if (solid(c + dir, r) || kindAt(c + dir, r) === K.SOFT) continue;
+      const x = (c + (dir > 0 ? 1 : 0)) * TILE - dir * 4, y = r * TILE + 4;
+      edges.lineStyle(5, 0x192032, 0.65).lineBetween(x - dir * 12, y, x, y).lineBetween(x, y, x, y + 9);
+      edges.lineStyle(2.5, 0xfff8db, 1).lineBetween(x - dir * 12, y, x, y).lineBetween(x, y, x, y + 9);
+    }
+  }
+
   // Mechanic cells.
   const dyn: { i: number; k: number; img: Phaser.GameObjects.Image; state: number; glow?: Phaser.GameObjects.Image }[] = [];
   const springs: { x: number; y: number; pad: Phaser.GameObjects.Image; t: number; glow: Phaser.GameObjects.Image }[] = [];
@@ -339,7 +362,7 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
         const plank = scene.add.image(x - (l ? 1 : 0), y - 1, 'm_plank').setOrigin(0).setDisplaySize(TILE + (l ? 1 : 0) + (rr ? 1 : 0), 15);
         layer.add(plank);
       } else if (k === K.GLASS) {
-        const img = scene.add.image(x, y, 'm_glass').setOrigin(0).setDisplaySize(TILE, TILE);
+        const img = scene.add.image(x, y, 'm_glass').setOrigin(0).setDisplaySize(TILE, TILE).setFlipX(c >= COLS / 2);
         layer.add(img);
         dyn.push({ i: r * COLS + c, k, img, state: -1 });
       } else if (k === K.CRATE || k === K.PHASE_R || k === K.PHASE_G) {
@@ -410,14 +433,18 @@ export function buildMapLayer(scene: Phaser.Scene, layer: Phaser.GameObjects.Con
           }
           continue;
         }
-        // Phase blocks: solid = full; off = faint ghost; blink before the swap, and while a block waits for a
-        // fighter to leave it (it turns solid only when nobody stands in it).
-        let a = on ? 1 : 0.22;
-        if (warn) a = on ? (blink ? 1 : 0.5) : blink ? 0.55 : 0.22;
-        const want = (d.k === K.PHASE_R) === (w.phase === 0);
-        if (want && !on) a = blink ? 0.6 : 0.25;
+        // Use actual occupancy, not just the timer: a closing cell waits for its fighter to leave.
+        const red = d.k === K.PHASE_R;
+        if (d.state !== w.map.solid[d.i]) {
+          d.state = w.map.solid[d.i];
+          if (on) d.img.setTexture(ATLAS.other, red ? 'blockRed.png' : 'blockGreen.png').clearTint();
+          else d.img.setTexture('m_phase_open').setTint(red ? 0xff8b81 : 0x76ffa1);
+          d.img.setDisplaySize(TILE, TILE);
+        }
+        const waiting = !on && red === (w.phase === 0);
+        const a = on ? (warn && blink ? 0.65 : 1) : ((warn || waiting) && blink ? 1 : 0.45);
         d.img.setAlpha(a);
-        if (d.glow) d.glow.alpha = a * 0.3;
+        if (d.glow) d.glow.alpha = a * (on ? 0.3 : 0.12);
       }
       for (const s of springs) {
         s.t = Math.max(0, s.t - realDt);

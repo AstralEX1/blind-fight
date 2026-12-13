@@ -4,6 +4,7 @@ import { K, kindAt, lineOfSight, solidAt } from './map';
 import { bfs, cellFeet, cellX, jumpRows, landing, standable } from './nav';
 import { GunItem, PlayerInput, World } from './world';
 import { PUNCH } from './constants';
+import { activeStarter, canCollect } from './starters';
 import { fieldSteer } from './fields';
 import { dangerAt } from './props';
 
@@ -89,7 +90,7 @@ export class Bot {
     const [near, far] = weapon?.range ?? [0, 45]; // not in sources: chosen
     if (Math.abs(dx) > far) mx = Math.sign(dx);
     else if (Math.abs(dx) < near) mx = -Math.sign(dx) || this.strafe;
-    else mx = me.weapon === 'sword' ? 0 : this.strafe * 0.8;
+    else mx = weapon?.projectile === null ? 0 : this.strafe * 0.8;
     if (me.reloadT > 0) mx = -Math.sign(dx) || mx; // back off while reloading
     // Stay away from the screen edges (they hurt).
     if (me.x < 90 && mx < 0) mx = 1;
@@ -101,20 +102,24 @@ export class Bot {
     let nav = false;
     let wpUp = false; // the next path cell is above our feet
     this.hiddenT = lineOfSight(w.map, me.x, me.y, foe.x, foe.y) ? 0 : this.hiddenT + dt;
-    // Unarmed: go for the nearest gun item (fists lose to a gun); without one, walk up to the foe and punch.
+    // Practice bots contest the first charge with any kit. Only detour for nearby
+    // temporary gear, especially once the starter is powered.
     let gun: GunItem | null = null;
-    if (!me.weapon || me.weapon === 'pistol') {
+    if (me.stats.starter || !me.weapon || me.weapon === 'pistol') {
       let best = Infinity;
       for (const g of w.guns) {
-        if (me.weapon === 'pistol' && g.kind === 'pistol') continue;
+        if (!canCollect(me, g)) continue;
         if ((this.skipGun.get(g.id) ?? -1) > w.time) continue;
         const d = Math.hypot(g.x - me.x, g.y - me.y);
-        if (d < best) { best = d; gun = g; }
+        if (me.stats.starter && g.kind !== 'boost' && d > (me.boosted ? 170 : 320)) continue;
+        const cost = g.kind === 'boost' ? d * 0.35 : d;
+        if (cost < best) { best = cost; gun = g; }
       }
     }
-    const punchReach = (weapon?.reach ?? PUNCH.reach) + PUNCH.radius + MOVE.hw + 10;
+    const punchReach = (activeStarter(me)?.reach ?? weapon?.reach ?? PUNCH.reach) + PUNCH.radius + MOVE.hw + 10;
     const inFists = !me.weapon && foe.alive && dist < punchReach + 14;
-    const goGun = !!gun && !(inFists && !foe.weapon);
+    const atMelee = me.stats.starter && (!weapon || weapon.projectile === null) && foe.alive && dist < punchReach;
+    const goGun = !!gun && !atMelee && !(inFists && !foe.weapon);
     if (goGun && gun) {
       this.pathT -= dt;
       const mc = Math.floor(me.x / TILE);
@@ -254,7 +259,7 @@ export class Bot {
       this.err = (this.r() * 2 - 1) * this.skill.aimError;
       this.errT = 0.25 + this.r() * 0.3;
     }
-    if (!weapon || me.weapon === 'sword') {
+    if (!weapon || weapon.projectile === null) {
       out.aim = Math.atan2(foe.y - (me.y - 20), foe.x - me.x) + this.err; // not in sources: chosen (apply the difficulty aim error to melee too)
       const los0 = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
       this.seenT = los0 ? this.seenT + dt : 0;

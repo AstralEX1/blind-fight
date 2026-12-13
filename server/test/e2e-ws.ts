@@ -139,9 +139,9 @@ async function main() {
     for (const p of players) p.s.drainReplay();
     await sleep(600); // the last round's signatures are in flight
     const secs = (performance.now() - t0) / 1000;
-    const order = '1:vulnerability,2:mission,3:upgrade,4:curse,5:upgrade,6:intrigue';
+    const order = '1:vulnerability,2:mission,3:upgrade,4:vulnerability,4:curse,5:mission,5:upgrade,6:intrigue';
     ok('a full 6-round match through the lobby ends without a winner from the room', !!a.done && !!b2.done && !a.frames.some((f) => /"t":"(done|round)".*"matchWinner"/.test(f)), `${secs.toFixed(1)} s, wins ${JSON.stringify(a.done)}`);
-    ok('six drafts in the fixed order on both clients', a.drafts.slice(0, 6).join() === order && b2.drafts.slice(-6).join() === order.split(',').slice(-b2.drafts.slice(-6).length).join(), `A ${a.drafts.join()} | B ${b2.drafts.join()}`);
+    ok('eight drafts in order, including the reconnect suffix', a.drafts.join() === order && b2.drafts.length >= 7 && b2.drafts.join() === order.split(',').slice(-b2.drafts.length).join(), `A ${a.drafts.join()} | B ${b2.drafts.join()}`);
     ok('six round reports, each with at most 4 kill words', a.rounds.length === 6 && a.s.mine.length === 6 && a.s.mine.every((r) => r.kills.length <= 4), `rounds ${a.rounds.join()}, signed here ${a.s.mine.length}`);
     const bad = players.reduce((n, p) => n + p.s.verifiedBad, 0);
     ok('every battle report replays identically on both clients', bad === 0, `ok ${players.map((p) => p.s.verifiedOk).join('/')} bad ${bad} ${JSON.stringify(players.map((p) => p.s.badInfo.map((x) => x.n + ':' + x.why)))}`);

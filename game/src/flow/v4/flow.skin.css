@@ -45,21 +45,6 @@
 .bf-fact svg { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: #ff9f1c; color: #1d1f29; }
 @keyframes bf-fact-in { from { opacity: 0; transform: translateY(12px) scale(.6); } }
 
-/* HUD card slots: one dark plate per slot, category edge on the left, icon + name */
-.bf-hud-me, .bf-hud-bot { background: rgba(21, 22, 29, .82); border-radius: 12px; box-shadow: 0 4px 0 rgba(0, 0, 0, .35); }
-.bf-hud-h { font: 900 10px/1 'Nunito', sans-serif; letter-spacing: .14em; }
-.bf-slot { --c: #3a3e52; position: relative; gap: 7px; min-height: 30px; padding: 3px 8px 3px 4px; border: 0; border-radius: 8px; background: #22262f;
-  box-shadow: inset 4px 0 0 var(--c); font: 800 12px/1.15 'Nunito', sans-serif; color: #fff; }
-.bf-slot .bf-ic { width: 22px; height: 22px; flex: none; padding: 2px; margin-left: 4px; border-radius: 6px; background: var(--c); color: #fff; }
-.bf-slot.cat-vulnerability { --c: #e5484d; } .bf-slot.cat-mission { --c: #2fb36b; } .bf-slot.cat-upgrade { --c: #2f8fe6; }
-.bf-slot.cat-curse { --c: #717784; } .bf-slot.cat-intrigue { --c: #f0b429; } .bf-slot.cat-intrigue .bf-ic { color: #2a2110; }
-.bf-slot em { width: auto; font: 900 9px/1 'Nunito', sans-serif; letter-spacing: .1em; color: #9ea3b8; }
-.bf-slot b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 900; }
-.bf-slot.sealed { --c: #6a4fc4; background: #22262f; animation: none; }
-.bf-slot.sealed .bf-ic { background: #6a4fc4; }
-.bf-slot.burned { --c: #ff8a1f; color: #ffb36b; }
-.bf-slot.burned::after { content: 'BURNED'; margin-left: auto; padding: 2px 6px; border-radius: 5px; background: #ff8a1f; color: #1d1f29; font: 400 10px/1.2 'Titan One', sans-serif; }
-
 /* banners: private = purple card plate with a lock, public = white plate with orange edge */
 .bf-banner { position:relative; padding:14px 18px; display:flex; flex-direction:column; gap:5px; border-radius: 14px; animation: bf-banner-in .5s cubic-bezier(.2, 1.4, .4, 1) both; }
 .bf-banner b { font-family: 'Titan One', sans-serif; font-weight: 400; letter-spacing: .02em; }
@@ -89,7 +74,5 @@
 @media (prefers-reduced-motion: reduce) { .bf-fact, .bf-banner, .bf-banner.hit { animation: none; } .bf-pts.on { transition: none; } }
 
 /* Flow components in the project use their base font clamp; V4 normalises key copy. */
-.bf-hud .bf-slot { font-size:12px; }
-.bf-hud .bf-hud-h { color:#d4d7e5; }
 .bf-screen .bf-lock:hover { filter:brightness(1.08); transform:translateY(-2px); }
 .bf-screen .bf-lock:focus-visible, .rp:focus-visible { outline:3px solid #ffd24a; outline-offset:3px; }

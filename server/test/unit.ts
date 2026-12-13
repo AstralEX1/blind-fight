@@ -152,11 +152,14 @@ await (async () => {
   const slots: [number, number][] = [[0, 1], [2, 2], [1, 3], [0, 2], [3, 3], [1, 1]];
   let secretsOnWire = false;
   for (let r = 0; r < 6; r++) {
-    const cat = M[0].category, [a, b] = slots[r];
-    if (cat === 'curse') { L[0].setOpponentCurseBan(b); L[1].setOpponentCurseBan(a); }
-    await M[0].draft(cat === 'upgrade' ? [a, b] : [a, undefined]);
-    await M[1].draft(cat === 'upgrade' ? [b, a] : [b, undefined]);
-    await ref.draft([a, b]);
+    while (ref.phase === 'draft') {
+      const cat = M[0].category;
+      const [a, b] = cat === 'curse' ? [0, 2] : r === 4 && cat === 'upgrade' ? [3, 3] : slots[r];
+      const isPublic = cat === 'upgrade' || cat === 'curse';
+      await M[0].draft(isPublic ? [a, b] : [a, undefined]);
+      await M[1].draft(isPublic ? [b, a] : [b, undefined]);
+      await ref.draft([a, b]);
+    }
     for (const c of Object.values(commits[0]).concat(Object.values(commits[1]))) if (!/^0x[0-9a-f]{64}$/.test(c)) secretsOnWire = true;
     // seat 0 wins round r with one kill on seat 1 (mask from the fact table), seat 1 mirrored
     const rec = { tick: 10, killer: (r % 2) as 0 | 1, victim: (1 - (r % 2)) as 0 | 1, selfOut: false, mask: 0b11 << (r % 4), cause: 'shot' as never };
@@ -167,7 +170,7 @@ await (async () => {
       await M[1].recordBattle({ records: [{ ...rec, killer: rec.victim, victim: rec.killer }], points: [pts[1], pts[0]] });
     }
   }
-  ok('PvP: commitments only (no slot, no card id) leave a client', !secretsOnWire && Object.keys(commits[0]).length === 3);
+  ok('PvP: commitments only (no slot, no card id) leave a client', !secretsOnWire && Object.keys(commits[0]).join() === 'vulnerability,mission,vulnerability2,mission2,intrigue');
   ok('PvP commitment binds the slot', commitOf(key, 'mission', 2, 'aa') !== commitOf(key, 'mission', 3, 'aa'));
   const [o0, o1, oref] = await Promise.all([M[0].settle(), M[1].settle(), ref.settle()]);
   ok('PvP: both clients settle the same winner as one shared ledger', o0.winner === oref.winner && o1.winner === (1 - oref.winner), `ref ${oref.winner}, A sees ${o0.winner}, B sees ${o1.winner}`);

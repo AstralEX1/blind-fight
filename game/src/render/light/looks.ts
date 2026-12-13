@@ -53,7 +53,7 @@ export const LOOKS: Record<ThemeId, Look> = {
     shaft: [0x9c8cff, 0x6ac8ff, 0.075, 5], shadow: 0x363560, grade: { sat: 0.08, gain: [1.0, 0.99, 1.05] }, gem: 0x6ab4ff,
   },
   factory: {
-    ambient: 0xece2d6, corner: 0x7a6a8a, dim: [0x140a04, 0.14], spot: [0xffc070, 0.22, 0.5, 0.35],
+    ambient: 0xece2d6, corner: 0x7b6b8c, dim: [0x140a04, 0.14], spot: [0xffc070, 0.22, 0.5, 0.35],
     shaft: [0xffc070, 0xffe0a0, 0.09, 6], shadow: 0x44384a, grade: { sat: 0.1, gain: [1.04, 1.0, 0.96] }, gem: 0xffb838,
   },
   castle: {
@@ -61,8 +61,8 @@ export const LOOKS: Record<ThemeId, Look> = {
     shaft: [0xc8d4ff, 0xffc070, 0.08, 5], shadow: 0x383f66, grade: { sat: 0.06, gain: [0.98, 1.0, 1.05] }, gem: 0xa8c4ff,
   },
   sky: {
-    ambient: 0xf2e8e4, corner: 0x9a7ca8, dim: [0x2a1030, 0.08], spot: [0xffd8a8, 0.24, 0.35, 0.55],
-    shaft: [0xffd8a8, 0xffffff, 0.09, 6], shadow: 0x5a4462, grade: { sat: 0.12, gain: [1.04, 1.0, 0.98] }, gem: 0xffd84a,
+    ambient: 0xf2e8e4, corner: 0x9a7ca8, dim: [0x2a1030, 0.15], spot: [0xffd8a8, 0.16, 0.34, 0.43],
+    shaft: [0xffd8a8, 0xffffff, 0.06, 6], shadow: 0x5a4462, grade: { sat: 0.1, gain: [1.04, 1.0, 0.98] }, gem: 0xffd84a,
   },
 };
 

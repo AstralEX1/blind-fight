@@ -3,18 +3,22 @@ import { LIVE_BATTLE_TIMEOUT_S } from '../match-config';
 import { makeBattleWorld } from '../sim/fight-runner';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
-import { drawPickups } from '../render/pickups';
+import { BOOST_COLOR, drawPickups } from '../render/pickups';
 import { drawSpecialProjectiles, WEAPON_ART } from '../render/weapons';
+import { drawSkills } from '../render/skills';
 import { skinById, skinsFromUrl } from '../render/alien/skins';
 import { Look, botLookFor, loadStoredLook, randomLook } from '../render/alien/cosmetics';
 import { initBuilder } from '../ui/builder';
 import { Fx } from '../render/fx';
-import { CameraRig } from '../render/camera';
+import { CameraRig, reduceShakeEnabled } from '../render/camera';
+import { contactEvents } from '../render/contacts';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
 import { Flow } from '../flow/flow';
-import { COLS, DT, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
-import { K, MapData, tileSolid } from '../sim/map';
-import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, subSeed, worldOfMap } from '../sim/worlds';
+import { chainConfig } from '../chain/config';
+import { COLS, DT, MOVE, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
+import { K, MapData, kindAt, tileSolid } from '../sim/map';
+import { toyFlight } from '../sim/toys';
+import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, practiceBotSeed, subSeed, worldOfMap } from '../sim/worlds';
 import { MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
 import { PropView } from '../render/props';
 import { FieldView } from '../render/fields';
@@ -22,6 +26,10 @@ import { AmbientFx } from '../render/ambient';
 import { warmBackdropStep } from '../render/backdrop';
 import { Lighting } from '../render/light';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
+import { initTitle } from '../ui/title';
+import { initLibrary } from '../ui/library';
+import { PracticePause } from '../ui/pause';
+import { canApplyTrackpadAssist } from '../sim/aim-assist';
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 import { CARDS, type Card } from '../sim/cards';
@@ -67,6 +75,7 @@ const FLAT_THEME: Record<ThemeId, { bg: number; ground: number; accent: number }
 // Dev URL switches: ?skin=flat draws flat-colour tiles; ?map=a,b plays only those maps; ?world=frost,orbit plays
 // only those worlds (world ids in sim/worlds.ts).
 const PARAMS = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+const OFFLINE = PARAMS.has('practice');
 const FLAT = PARAMS.get('skin') === 'flat';
 const ONLY = (PARAMS.get('map') ?? '').toLowerCase().split(',').filter(Boolean);
 const ONLY_WORLDS = (PARAMS.get('world') ?? '').toLowerCase().split(',').filter(Boolean);
@@ -76,16 +85,19 @@ const FILTERED: WorldDef[] = WORLDS.filter((w) => !ONLY_WORLDS.length || ONLY_WO
 const PLAY_WORLDS = FILTERED.length ? FILTERED : WORLDS;
 const ALL_MAPS = WORLDS.flatMap((w) => w.maps);
 /** Dev flags: ?autoplay=1 the human fighter is bot-controlled and drafts pick by themselves; ?speed=N runs the sim N times faster. */
-const AUTOPLAY = PARAMS.get('autoplay') === '1';
-const SPEED = Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1));
+// A URL must never start a Sepolia session or drive a player's real match.
+const PRACTICE = !chainConfig(PARAMS.toString());
+const AUTOPLAY = PRACTICE && PARAMS.get('autoplay') === '1';
+const SPEED = PRACTICE ? Math.min(8, Math.max(1, Number(PARAMS.get('speed') ?? 1) || 1)) : 1;
 const PORTRAIT_FIGHT = matchMedia('(max-width: 760px) and (orientation: portrait)');
 const DEV_FIGHT_RESULT = import.meta.env.DEV && AUTOPLAY ? PARAMS.get('journeyResult') : null;
 /** Real seconds after the kill before the ROUNDS dim + score circles (the explosion reads first). D: chosen by eye. */
 const END_DIM_AT = 0.45;
-// Shot sound per weapon (render/audio.ts maps each to the Landfall clip or a CC0 fallback).
+// Shot sound per weapon (render/audio.ts maps each to a licensed clip).
 const SHOT_SFX: Record<WeaponId, string> = {
   pistol: 'shot_light', shotgun: 'shot_shotgun', sniper: 'shot_sniper', uzi: 'shot_rifle', minigun: 'shot_minigun',
-  rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing',
+  rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing', arcLance: 'sword_swing',
+  mitt: 'spring', jelly: 'land', loop: 'dash', puff: 'double_jump', hopstar: 'spring',
 };
 // Extra sound of a hazard hit by source (on top of the body hit).
 const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
@@ -117,6 +129,7 @@ export class Arena extends Phaser.Scene {
   private flow!: Flow;
   private bot0: Bot | null = null;
   private holdBanners = false;
+  private aimAssist = false;
   private views!: [FighterView, FighterView];
   private fx!: Fx;
   private camRig!: CameraRig;
@@ -138,6 +151,7 @@ export class Arena extends Phaser.Scene {
 
   private acc = 0;
   private phase: Phase = 'intro';
+  private practicePause!: PracticePause;
   private phaseT = 0;
   private rotate = document.getElementById('rotate')!;
   private battle = [0, 0];
@@ -176,6 +190,16 @@ export class Arena extends Phaser.Scene {
     preloadSfx(this);
     this.load.start();
     this.audio = new Audio(this);
+    const music = document.querySelector<HTMLButtonElement>('#bf-music')!;
+    const toggleMusic = () => {
+      const on = this.audio.toggleMusic();
+      music.setAttribute('aria-pressed', String(on));
+      music.textContent = on ? '♫ ON' : '♫ OFF';
+      try { localStorage.setItem('bf.music', on ? 'on' : 'off'); } catch { /* optional */ }
+    };
+    try { if (localStorage.getItem('bf.music') === 'off') toggleMusic(); } catch { /* optional */ }
+    music.onclick = toggleMusic;
+    initTitle(this.audio);
     this.input2 = new LocalInput(this);
     this.fx = new Fx(() => this.world.map); // live map (crates break, phase blocks switch)
     this.bgLayer = this.add.container();
@@ -194,13 +218,22 @@ export class Arena extends Phaser.Scene {
     this.fx.mount(this, this.gMap, this.g); // decals above the tiles, particles above the fighters
     this.fx.muzzleOf = (p, weapon) => this.views[p].muzzle(weapon);
     this.fx.colorOf = (p) => PALETTE.p[p].main; // bullets, flashes and the shield bubble use the player colour
-    this.fx.bodyOf = (p) => this.world.players[p]; // the shield bubble follows the fighter while blockT > 0
+    this.fx.bodyOf = (p) => this.shown(p); // track the same corrected pose as the fighter
     // Lightmap, shadows, shafts, grade and shock (render/light.ts); sits between the tiles and the fighters.
     this.light = new Lighting(this, { bg: this.gBg, map: this.mapLayer, fighters: this.g });
     this.fx.onLight = (x, y, r, c, i, life) => this.light.light(x, y, r, c, i, life);
-    this.fx.onShock = (x, y, s) => { this.light.shock(x, y, s); this.light.pulse(s); };
+    this.fx.onShock = (x, y, s) => {
+      if (reduceShakeEnabled()) return;
+      this.light.shock(x, y, s);
+      this.light.pulse(s);
+    };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
     this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY }, location.search);
+    initLibrary(() => ({offline:this.flow.model.offline, kind:this.flow.model.ledger.kind}),
+      key => this.audio.play(key, {volume:.25}));
+    this.practicePause = new PracticePause(this.flow, () => this.stopInput(),
+      key => this.audio.play(key, { volume:.25 }));
+    this.events.once('shutdown', () => this.practicePause.dispose());
     // Read-only probe for the journey test (scripts/journey.ts): round, phase, and the Stats the live fighter really has.
     (window as unknown as { __bf: unknown }).__bf = {
       round: () => this.flow.round,
@@ -239,12 +272,18 @@ export class Arena extends Phaser.Scene {
     initBuilder(this, { getLook: () => this.look, setLook: (l) => { this.look = l; this.applyLooks(); }, sound: (n) => this.audio.play(n, { volume: 0.35 }) });
     this.drawMap();
     this.phase = 'over';
-    // An invite link (?lobby=CODE) opens the join screen instead of the start screen.
-    const invite = (PARAMS.get('lobby') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    // Practice takes precedence over a stale invite or a PvP autoplay URL.
+    if (OFFLINE) {
+      for (const button of document.querySelectorAll<HTMLButtonElement>('#btn-friend, #btn-join-code, #btn-lobby-join')) {
+        button.hidden = true;
+        button.disabled = true;
+      }
+    }
+    const invite = OFFLINE ? '' : (PARAMS.get('lobby') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (invite) { this.lobbyCode = invite; this.ui.showLobbyGuest(''); }
     else this.ui.showStart();
     // ?autoplay=1 (tests): the bot match starts by itself; with &pvp=host it opens a PvP room instead.
-    if (AUTOPLAY && !invite) window.setTimeout(() => (document.getElementById(PARAMS.get('pvp') === 'host' ? 'btn-friend' : 'btn-play') as HTMLButtonElement).click(), 400);
+    if (AUTOPLAY && !invite) window.setTimeout(() => (document.getElementById(!OFFLINE && PARAMS.get('pvp') === 'host' ? 'btn-friend' : 'btn-play') as HTMLButtonElement).click(), 400);
     if (AUTOPLAY && invite) window.setTimeout(() => (document.getElementById('btn-lobby-join') as HTMLButtonElement)?.click(), 600);
     // Dev hook for map previews and screenshots: __showArena('Meadow') swaps the arena behind the start screen.
     if (import.meta.env.DEV) {
@@ -282,7 +321,10 @@ export class Arena extends Phaser.Scene {
   // ---------- match flow ----------
 
   private startMatch(): void {
+    this.audio.startMusic();
+    this.aimAssist = this.ui.aimAssistEnabled() && !AUTOPLAY;
     this.applyLooks(true); // a new random bot look every match
+    this.ui.setTeams(this.me, false, PALETTE.p);
     this.flow.newMatch();
     this.stats = [baseStats(), baseStats()];
     this.battle = [0, 0];
@@ -332,8 +374,11 @@ export class Arena extends Phaser.Scene {
     this.battleN = this.flow.nextBattleNumber;
     this.map = this.randomMap();
     this.world = makeBattleWorld(this.map, [cloneStats(this.stats[0]), cloneStats(this.stats[1])], subSeed(this.matchSeed, 3, this.battleN), this.battleN);
-    this.bot = new Bot(1, 1000 + this.battleN, BOT_PRESETS[this.ui.difficulty()]);
-    this.bot0 = AUTOPLAY ? new Bot(0, 2000 + this.battleN, BOT_PRESETS.normal) : null;
+    const kits = !!this.stats[0].starter;
+    const rival = kits ? practiceBotSeed(this.matchSeed,this.battleN,1) : 1000 + this.battleN;
+    const auto = kits ? practiceBotSeed(this.matchSeed,this.battleN,0) : 2000 + this.battleN;
+    this.bot = new Bot(1, rival, BOT_PRESETS[this.ui.difficulty()]);
+    this.bot0 = AUTOPLAY ? new Bot(0, auto, BOT_PRESETS.normal) : null;
     this.fx.clear();
     this.pendingEnd = null;
     this.views[0].reset(this.world.players[0].x, this.world.players[0].y);
@@ -378,7 +423,7 @@ export class Arena extends Phaser.Scene {
       if (this.flow.phase === 'settle') {
         this.phase = 'over';
         this.ui.clearEnd(220);
-        this.flow.settlement(() => this.startMatch());
+        this.flow.settlement(() => this.startMatch(), () => this.ui.showStart(true));
         return;
       }
       // Next world (research/13), then the draft of the next round.
@@ -440,6 +485,7 @@ export class Arena extends Phaser.Scene {
 
   /** Create a lobby (code '') or join one (invite link or typed code). */
   private netOpen(code: string): void {
+    if (OFFLINE) return;
     this.netClose(false);
     const host = !code;
     if (host) this.ui.showLobbyHost('', 'Connecting to the game server…');
@@ -572,7 +618,8 @@ export class Arena extends Phaser.Scene {
     });
     // The ledger behind the SecretLedger interface: the chain ledger replaces `this.pvpLedger` here, one line.
     const ledger = new MirrorLedger(this.pvpLedger, me);
-    const pvpLedger = this.pvpLedger;
+    this.audio.startMusic();
+    this.ui.setTeams(me, true, PALETTE.p);
     this.flow.newPvpMatch(seed, ledger, {
       lock: (round, cat, slot) => new Promise((resolve) => {
         const pub = cat === 'upgrade' || cat === 'curse';
@@ -580,8 +627,7 @@ export class Arena extends Phaser.Scene {
         if (this.lockEarly?.round === round) { const o = this.lockEarly.opp; this.lockEarly = null; resolve(o); return; }
         this.lockWait = { round, resolve };
       }),
-      curseBan: (slot) => pvpLedger.setOpponentCurseBan(slot),
-      go: (round, curse) => s.go(round, curse ? flipPair(curse, me) : undefined),
+      go: (round) => s.go(round),
       oppLocked: () => this.oppLock,
     });
     this.ui.hideLobby();
@@ -642,8 +688,14 @@ export class Arena extends Phaser.Scene {
     this.flow.view.showHud(false);
     this.rounds = [...score.rounds];
     this.ui.setScore(this.rounds, [0, 0], RULES);
-    this.audio.play('match_win_fanfare', { volume: 0.4, jitter: 0 });
-    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, winner === this.me ? 'Your opponent left the match. You win by forfeit — no settlement, nothing is scored.' : 'You left the match: forfeit.');
+    // Sol review P2-3: a seat that leaves (or never signs) ends the match without an outcome. The screen names no
+    // winner: the secret cards are never settled, so nobody can say who would have won.
+    this.audio.play('ui_click', { volume: 0.4, jitter: 0 });
+    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, winner === this.me ? 'Your opponent left the match (forfeit). The match is aborted: no settlement, no winner, nothing is scored.' : 'You left the match (forfeit). The match is aborted: no winner, nothing is scored.');
+    const title = document.getElementById('over-title');
+    if (title) title.textContent = 'MATCH ABORTED';
+    document.querySelectorAll('#screen-over .confetti').forEach((n) => n.remove());
+    document.getElementById('screen-over')?.classList.remove('lose');
     this.ui.netStatus('');
     this.peerAwayUntil = 0;
     this.netShownRtt = -1;
@@ -719,6 +771,11 @@ export class Arena extends Phaser.Scene {
     if (!el.classList.contains('warn')) this.ui.netStatus(`${r} ms`);
   }
 
+  private stopInput(): void {
+    this.input2.setMode('off');
+    this.lastInput = IDLE_INPUT;
+  }
+
   // ---------- loop ----------
 
   update(_t: number, deltaMs: number): void {
@@ -726,7 +783,9 @@ export class Arena extends Phaser.Scene {
     const inBattle = this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
     const rotate = inBattle && PORTRAIT_FIGHT.matches;
     this.rotate.hidden = !rotate;
-    if (rotate) return;
+    const canPause = this.phase === 'fight' && !this.net && !AUTOPLAY && !this.bot0 &&
+      !this.flow.model.pvp && this.flow.model.ledger.kind === 'simulated';
+    if (this.practicePause.update(canPause) || rotate || this.flow.model.chainFail) { this.stopInput(); return; }
     this.phaseT += realDt;
 
     // Idle moments (menu, card pick): build the backdrop textures of the worlds one part per 50 ms, so a round start never has to.
@@ -736,7 +795,7 @@ export class Arena extends Phaser.Scene {
     }
 
     // Camera rig: slow motion, hit-stop, map arrival, shake and kill zoom (src/render/camera.ts).
-    this.camRig.update(realDt, this.phase === 'dying');
+    this.camRig.advance(realDt);
 
     if (this.phase === 'intro') {
       if (this.phaseT > this.introLen) {
@@ -747,8 +806,10 @@ export class Arena extends Phaser.Scene {
       }
     }
 
+    // A disconnected peer freezes prediction. Do not replay clicks made while waiting for them.
+    this.input2.setMode(!inBattle || this.peerAwayUntil ? 'off' : this.phase === 'fight' ? 'fight' : 'ready');
     const p0 = this.world.players[this.me];
-    let inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y) : IDLE_INPUT;
+    let inp = this.phase === 'fight' || this.phase === 'dying' ? this.input2.read(p0.x, p0.y, p0.aim) : IDLE_INPUT;
     // DEV ?autoplay=1 (PvP tests): the local fighter is driven by the sim bot reading the predicted world.
     if (AUTOPLAY && this.net && this.phase === 'fight') {
       if (!this.autoBot || this.autoSeat !== this.me) { this.autoBot = new Bot(this.me, 7 + this.me, BOT_PRESETS.hard); this.autoSeat = this.me; }
@@ -773,6 +834,7 @@ export class Arena extends Phaser.Scene {
       // Online: the session runs the predicted world on real time (hit-stop and slow motion stay visual only, the
       // server never pauses). Own movement and shots come from local prediction in this same frame.
       const r = this.net.session.frame(performance.now(), inp);
+      if (r.steps) this.input2.consume();
       const pred = this.net.session.pred;
       if (pred && pred.world !== this.world && this.phase !== 'over' && this.phase !== 'pick') this.world = pred.world;
       if (r.events.length) this.handleEvents(r.events);
@@ -782,17 +844,31 @@ export class Arena extends Phaser.Scene {
       // sim frozen (hit-stop)
     } else if ((this.phase === 'fight' || this.phase === 'dying') && !DEV_FIGHT_RESULT) {
       this.acc += realDt * this.camRig.timeScale * SPEED;
-      let jp = inp.jumpPressed;
       while (this.acc >= DT) {
         this.acc -= DT;
-        const i0 = this.bot0 ? this.bot0.think(this.world, DT) : { ...inp, jumpPressed: jp };
-        jp = false;
+        const i0 = this.bot0 ? this.bot0.think(this.world, DT) : inp;
         const i1 = this.bot.think(this.world, DT);
-        const events = step(this.world, [i0, i1]);
+        const events = step(this.world, [i0, i1], {
+          aimAssistPlayer: canApplyTrackpadAssist(this.aimAssist, this.input2.isTouchAimActive) ? 0 : undefined,
+        });
+        this.input2.consume();
+        if (this.acc >= DT && !this.bot0) inp = this.input2.read(p0.x, p0.y, p0.aim);
         this.handleEvents(events);
       }
     }
 
+    // Keep the input gate, warmup, network and match clocks alive under opaque DOM screens.
+    // Skip submitting an invisible world and its lighting every frame. Terrain preview tools can hide the title.
+    const onTitle = this.phase === 'over' && document.getElementById('screen-start');
+    const onLobby = this.phase === 'over' && document.getElementById('screen-lobby');
+    const covered = (this.phase === 'draft' || this.phase === 'over') &&
+      (this.flow.view.coversArena || (onLobby && !onLobby.hidden) ||
+        (onTitle && !onTitle.hidden && getComputedStyle(onTitle).visibility === 'visible' && onTitle.getClientRects().length > 0));
+    const showArena = !covered;
+    if (this.sys.settings.visible !== showArena) this.scene.setVisible(showArena);
+    if (covered) return;
+
+    this.camRig.present(realDt, this.phase === 'dying');
     const simDt = this.camRig.hitStop > 0 ? 0 : realDt * this.camRig.timeScale;
     this.fx.update(simDt);
     this.views[0].update(this.shown(0), this.world.map, simDt);
@@ -811,7 +887,10 @@ export class Arena extends Phaser.Scene {
       this.world.players[forcedWinner === 0 ? 1 : 0].hp = 0;
       this.timeoutBattle();
     }
-    if (!this.net && this.phase === 'fight' && this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
+    if (!this.net && this.phase === 'fight') {
+      this.ui.closingSeconds(LIVE_BATTLE_TIMEOUT_S - this.phaseT);
+      if (this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
+    }
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;
@@ -846,13 +925,19 @@ export class Arena extends Phaser.Scene {
   // ---------- events → juice ----------
 
   private handleEvents(events: SimEvent[]): void {
-    for (const e of events) {
-      this.camRig.event(e); // shake, hit-stop, slow motion, kill zoom focus
+    for (const e of contactEvents(events)) {
+      this.camRig.event(e, this.me); // local and remote impulses follow the actual PvP seat
       switch (e.t) {
         case 'shot': {
           const view = this.views[e.p];
-          const m = view.muzzle(e.weapon);
-          this.fx.shot(e.p, m.x, m.y, e.a, e.recoil, e.weapon);
+          const kind = WEAPONS[e.weapon].projectile;
+          if (kind && toyFlight(kind)) {
+            this.fx.toys.release(kind, e, this.shown(e.p));
+            if (kind === 'hopstar' || kind === 'puff') view.onJump();
+          } else {
+            const m = view.muzzle(e.weapon);
+            this.fx.shot(e.p, m.x, m.y, e.a, e.recoil, e.weapon);
+          }
           view.onShot(e.recoil, e.a, e.weapon);
           const auto = WEAPONS[e.weapon].auto;
           this.audio.play(SHOT_SFX[e.weapon], { volume: auto ? 0.16 : e.weapon === 'pistol' ? 0.32 : 0.42 });
@@ -869,7 +954,7 @@ export class Arena extends Phaser.Scene {
         case 'hit': {
           const victim = PALETTE.p[e.p];
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
-          this.fx.hit(e.x, e.y, e.vx, e.vy, victim.main); // victim-colour blood that sticks, streaks, star, ring
+          this.fx.hit(e, victim.main);
           this.audio.play('hit_body', { volume: 0.5 });
           if (e.p === this.me) this.ui.hurtFlash();
           if (e.p === this.me && navigator.vibrate) navigator.vibrate(30);
@@ -909,9 +994,22 @@ export class Arena extends Phaser.Scene {
           this.fx.block(e.p, e.x, e.y); // shield bubble pop (the bubble follows the body while blockT > 0)
           this.audio.play('block', { volume: 0.35 });
           break;
+        case 'ability': {
+          const from = e.kind === 'teleport' ? events.find(v => v.t === 'block' && v.p === e.p) : undefined;
+          this.fx.ability(e, from?.t === 'block' ? from : undefined);
+          if (e.kind === 'teleport') this.views[e.p].reset(e.x, e.y);
+          break;
+        }
+        case 'revive':
+          this.fx.revive(e);
+          break;
         case 'blocked':
           this.fx.blocked(e.p, e.x, e.y); // white rays on the bubble + star + light
           this.audio.play('parry', { volume: 0.3 });
+          break;
+        case 'decoyHit':
+          this.fx.ring(e.x, e.y, 0xffffff, 34, 0.22);
+          this.fx.glow(e.x, e.y, PALETTE.p[e.owner].main, 46, 0.24);
           break;
         case 'edge':
           this.fx.edge(e.x, e.y, PALETTE.p[e.p].main);
@@ -926,18 +1024,27 @@ export class Arena extends Phaser.Scene {
         // Fists and gun drops (render hooks; sound and particles for these events are added by the fx owners).
         case 'punch':
           this.views[e.p].onPunch(e.dir);
+          if (e.weapon === 'mitt') {
+            this.fx.toys.mitt(e.x, e.y, e.dir, this.views[e.p].muzzle('mitt'));
+            this.audio.play(SHOT_SFX.mitt, { volume: 0.34, pitch: 1.25 });
+            break;
+          }
           this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main, e.weapon === 'sword');
           this.audio.play(e.weapon === 'sword' ? 'sword_swing' : 'swing', { volume: e.weapon === 'sword' ? 0.35 : 0.22 });
           break;
         case 'punchHit':
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
-          this.fx.punchHit(e.x, e.y, e.vx, e.vy, PALETTE.p[e.p].main); // shockwave ring, star, streaks, specks
+          this.fx.punchHit(e, PALETTE.p[e.p].main);
           this.audio.play(this.world.players[e.by].weapon === 'sword' ? 'sword_hit' : 'punch_hit', { volume: 0.5 });
           if (e.p === this.me) this.ui.hurtFlash();
           break;
+        case 'boost':
+          this.fx.boost(e);
+          this.audio.play('pickup', { volume: 0.4, pitch: 1.4, jitter: 0 });
+          break;
         case 'pickup':
           this.views[e.p].onPickup(e.weapon);
-          this.fx.pickup(e.x, e.y, WEAPON_ART[e.weapon].color);
+          this.fx.pickup(e);
           this.audio.play(e.weapon === 'sword' ? 'sword_draw' : 'pickup', { volume: 0.35 });
           break;
         case 'throw':
@@ -948,10 +1055,10 @@ export class Arena extends Phaser.Scene {
           this.audio.play('parry', { volume: 0.35, pitch: 1.2 });
           break;
         case 'gunSpawn':
-          this.fx.gunSpawn(e.x, e.y);
+          this.fx.gunSpawn(e.x, e.y, this.world.guns.some(g => g.id === e.id && g.kind === 'boost'));
           break;
         case 'gunExpire':
-          this.fx.gunExpire(e.x, e.y, WEAPON_ART[e.weapon].color);
+          this.fx.gunExpire(e.x, e.y, e.weapon === 'boost' ? BOOST_COLOR : WEAPON_ART[e.weapon].color);
           break;
         case 'reload':
           if (e.p === this.me) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });
@@ -976,12 +1083,18 @@ export class Arena extends Phaser.Scene {
           }
           break;
         }
-        case 'spring':
-          this.mapView.spring(e.x, e.y);
+        case 'spring': {
+          // A bubble or a jelly launch must not compress an unrelated map spring.
+          const row = Math.round(e.y / TILE);
+          const left = Math.floor((e.x - MOVE.hw) / TILE), right = Math.floor((e.x + MOVE.hw) / TILE);
+          if (kindAt(this.map, left, row) === K.SPRING || kindAt(this.map, right, row) === K.SPRING) {
+            this.mapView.spring(e.x, e.y);
+          }
           this.fx.ring(e.x, e.y, 0xffffff, 30, 0.2);
           this.audio.play('double_jump', { volume: 0.3, pitch: 0.7 });
           this.views[e.p].onJump();
           break;
+        }
         case 'hazard':
           this.fx.hazard(e.x, e.y, PALETTE.p[e.p].main, e.blocked);
           this.audio.play(e.blocked ? 'block' : 'hit_body_heavy', { volume: 0.45 });
@@ -1115,11 +1228,14 @@ export class Arena extends Phaser.Scene {
 
     const lead = this.rounds[0] === this.rounds[1] ? -1 : this.rounds[0] > this.rounds[1] ? 0 : 1;
     drawPickups(g, this.world, this.phaseT);
-    drawSpecialProjectiles(g, this.world.bullets);
-    for (const p of this.world.players) this.views[p.id].draw(g, this.shown(p.id as 0 | 1), this.phaseT, p.id === lead);
+    const shots = this.world.bullets;
+    drawSpecialProjectiles(g, shots);
+    this.flow.view.updateEquipment(this.world.players, this.me);
+    FighterView.drawPair(g, this.views, this.shown(0), this.shown(1), this.phaseT, lead, this.me, shots);
+    drawSkills(g, this.world, [PALETTE.p[0].main, PALETTE.p[1].main], this.world.time);
 
     // Particles, decals, bullet tracers and muzzle flashes: pooled atlas images (render/fx.ts).
-    this.fx.render(this.world.bullets, off);
+    this.fx.render(shots, off);
     this.gTop.clear();
     void this.lastInput;
   }

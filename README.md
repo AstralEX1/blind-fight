@@ -1,0 +1,45 @@
+# BLIND FIGHT
+
+[Play the current release](https://play.31-77-204-20.sslip.io/) · [Read match 1](https://play.31-77-204-20.sslip.io/?receipt=1&contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) · [D5 on Sepolia](https://sepolia.etherscan.io/address/0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B)
+
+One client serves the game and public receipts. The primary branch is `AstralEX1/blind-fight` on `main`. The earlier mirror receives no releases.
+
+## What runs where
+
+- **Play on Sepolia** starts a six-round bot match after an explicit click. The browser runs combat, reports its outcomes and signs with a local game account. Zama FHEVM handles private picks and encrypted scoring on Sepolia (chain ID 11155111, ruleset 5). The reports are browser-supplied. The contract does not independently simulate the fight.
+- **Play vs friend** connects two devices to the room server. Each seat commits its secret choices and reveals them at settlement. The game uses simulated scoring in this mode. It sends no Sepolia transactions.
+- **[Solo practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** runs the starter kits and local simulation without a wallet or room. All three modes share the same client build.
+- **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
+
+See [the game guide](game/README.md) for controls, builds and lobby setup, [the contract guide](contracts/README.md) for the deployment, and [asset licenses](assets/LICENSES.md) for attribution.
+
+## Build and check
+
+Use Node.js 22 and npm. Run these commands at the repository root. Install Playwright Chromium for browser tests.
+
+```sh
+npm --prefix contracts ci
+npm --prefix game ci
+npm --prefix server ci
+(cd game && npx playwright install chromium)
+(cd contracts && GAME_ROOT=../game npm test && npm run typecheck:client)
+(cd game && npm run typecheck && npm run test:chain && node scripts/chain-parity-test.cjs)
+(cd game && npm run test:match && npm run test:builds && npm run test:build-ui)
+(cd server && npm run typecheck && npm test)
+npm --prefix game run test:journey:pvp
+./deploy/build-client.sh
+./deploy/build-services.sh ./server/dist
+```
+
+For local play run `npm --prefix game run dev` with no chain settings. The production script reads the public address from the deployment manifest. It builds the static files in `game/dist`. The service build emits `rooms.mjs` and `sponsor.cjs`. Keep signing material and private environment settings out of the checkout and the client.
+
+## Production handoff
+
+The December 13 release serves a single entry point from `/var/www/blind-fight-v5`. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Existing connections using the previous room path can finish their sessions.
+
+- The [room service](deploy/blind-fight-rooms.service) accepts the site's `/v5/ws` traffic on loopback port 21876. The public `/health` endpoint returns `ok`.
+- The [gas sponsor](deploy/blind-fight-sponsor.service) accepts same-origin requests via `POST /gas/fund` on loopback port 21877. It uses a separate Sepolia account with a 0.009 ETH aggregate grant cap. State persists in `/var/lib/blind-fight-sponsor`. Preserve this directory across releases.
+- Check service status with `systemctl is-active blind-fight-rooms blind-fight-sponsor`. Service logs stay in the systemd journal. Browser checks write local diagnostics under `game/test-artifacts`. Keep these out of Git.
+- For subsequent releases, compare the static checksums, verify sponsor balance and remaining allowance locally on the server, then test a room and a receipt from a clean browser. Retain a working nginx route until those checks pass. Never refill a sponsor automatically.
+
+The deployed bot match is a testnet demo. Public testnet services can delay encryption, funding and settlement. Keep the original tab open until the verdict appears. A receipt can verify a completed game, but cannot resume an unfinished one.

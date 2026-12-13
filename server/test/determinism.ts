@@ -29,6 +29,7 @@ for (const [mi, map] of maps.entries()) {
   const ca = crateStartOf(a);
   for (let k = 0; k < TICKS; k++) {
     const ins = botInputs(a, bots);
+    if (!ins.every(input => Number.isFinite(input.aim))) throw new Error(`${map.name}@${k}: non-finite bot aim`);
     rec.push([{ ...ins[0] }, { ...ins[1] }]);
     const t0 = performance.now();
     step(a, ins);
@@ -62,7 +63,17 @@ for (const [mi, map] of maps.entries()) {
       applyWorld(c, wire, map, cc);
       restores++;
     }
-    if (rdiv < 0 && worldHash(c, map, cc) !== hashesA[k]) rdiv = k;
+    if (rdiv < 0 && worldHash(c, map, cc) !== hashesA[k]) {
+      rdiv = k;
+      const expected = encodeWorld(src, map, cs, true), actual = encodeWorld(c, map, cc, true);
+      const diff = (a: unknown, b: unknown, path: string): void => {
+        if (a === b) return;
+        if (a && b && typeof a === 'object' && typeof b === 'object') {
+          for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) diff(Reflect.get(a, key), Reflect.get(b, key), `${path}.${key}`);
+        } else console.error(`${path}: expected ${a}, restored ${b}`);
+      };
+      diff(expected, actual, `${map.name}@${k}`);
+    }
   }
   const ok = div < 0 && rdiv < 0;
   if (!ok) bad++;
