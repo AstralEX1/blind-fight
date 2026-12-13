@@ -102,7 +102,7 @@ export class FlowModel {
     // The one line FLOW.md promised: a bot match on Sepolia when the build has a contract address, else practice.
     const cfg = pvp ? null : chainConfig(search);
     this.ledger = cfg ? new ChainLedger(cfg) : new SimulatedChainLedger(
-      pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0, this.offline ? 'practice' : 'standard'), simOptionsFromUrl(search));
+      pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0, this.offline ? 'practice' : 'standard'), simOptionsFromUrl(pvp ? '' : search));
     this.off = this.ledger.on((e) => this.onChain(e));
     // The chain ledger waits here until the player starts a match.
     this.matchReady = Match.create({ seed: this.seed, ledger: this.ledger, bots: pvp ? [false, false] : [false, true], remote: pvp ? [1] : [] }).then((m) => { this.match = m; return m; });

@@ -11,6 +11,11 @@ export const practiceLabel: Record<CardCategory,string> = {
   vulnerability:'Weakness', mission:'Mission', upgrade:'Power', curse:'Debuff', intrigue:'Twist',
 };
 
+// Use the catalog names on every screen. Protocol category IDs never change.
+export function categoryLabel(category: CardCategory, offline: boolean): string {
+  return category === 'curse' && !offline ? 'Curse' : practiceLabel[category];
+}
+
 const byId: Record<string, {name: string; rule: string}> = COPY;
 
 export function cardLabel(c: {id: string; name: string}): string {
@@ -29,6 +34,44 @@ export function cardCopy(c: {id: string; text: string}, offline: boolean): strin
   return rule;
 }
 
+// The hand already shows the amount and recipient under the rule. Keep the full
+// wording in the library, the build history and the screen reader description.
+const shortRules: Record<string,string> = {
+  mis_skeet: 'KO an airborne rival.',
+  mis_dive_bomb: 'Get a KO while airborne.',
+  mis_brawler: 'Get a melee or close-range KO.',
+  mis_ring_out: 'KO with melee, a blast or a hazard.',
+  mis_daredevil: 'KO from midair or with a hazard.',
+  mis_bouncer: 'KO by long shot, ricochet or hazard.',
+  mis_extremes: 'KO up close or with a long shot.',
+  mis_clean_cut: 'KO by ricochet or while missing ≤35 HP.',
+  int_final_blow: 'Land the last KO.',
+  int_sabotage: 'Limit your rival’s mission KOs.',
+  int_double_match: 'Match your mission and their weakness in one round 6 KO.',
+  int_shutout: 'Get a KO in round 6 and allow none.',
+};
+const shortClassic: Record<string,string> = {
+  upg_leech: 'Heal from damage dealt.',
+  upg_blink: 'Block to blink forward.',
+  upg_mirror: 'Block to reflect shots.',
+  upg_railgun: 'Shots fly straight. Deal 10% less damage.',
+  upg_buckshot: 'Fire a fan. Deal 35% less damage.',
+  upg_huge: 'Grow 30% bigger. Move 10% slower.',
+  upg_haymaker: 'Melee hits deal more damage.',
+  upg_knockout: 'Knock rivals farther back.',
+  upg_quick_shield: 'Block for 0.3s immunity. Half speed for 0.75s.',
+  upg_overcharge: 'Block to refill ammo and leave a 1-hit decoy.',
+  cur_small_mag: 'Smaller magazines. Minimum 1 shot.',
+  cur_rusty_shield: 'Block recharges slower.',
+};
+
+export function handRule(c: {id:string; text:string}, offline: boolean, effect?: Face): string {
+  // Both variants name the recipient on the badge. Repeating “They score if”
+  // ahead of every weakness would hide the differences between the choices.
+  if (c.id.startsWith('vul_')) return cardCopy(c, true);
+  return effect?.rule ?? shortRules[c.id] ?? (!offline ? shortClassic[c.id] : undefined) ?? cardCopy(c, offline);
+}
+
 type Face = {badge: string; rule: string};
 const pct = (mul: number) => Math.round(Math.abs(mul-1)*100)+'%';
 
@@ -40,25 +83,25 @@ export function practiceFace(id: string, kit?: StarterId): Face | undefined {
   const stat = practiceStats(kit,[id]);
   const close = kit==='sword' || kit==='fists';
   if (kit==='fists') {
-    if (id==='upg_big_mag') return {badge:'+'+(stat.maxHp-MOVE.hp)+' max HP',rule:'Most pickups also hold 2 extra charges.'};
-    if (id==='upg_quick_reload') return {badge:'−'+pct(stat.blockCdMul)+' block wait',rule:'Block sooner. Fists never need to reload.'};
-    if (id==='upg_overcharge') return {badge:e.badge,rule:'Block to leave a decoy that takes one hit.'};
-    if (id==='cur_small_mag') return {badge:'−'+Math.abs(stat.maxHp-MOVE.hp)+' max HP',rule:'Your rival also gets smaller magazines.'};
-    if (id==='cur_slow_hands') return {badge:'+'+pct(stat.blockCdMul)+' block wait',rule:'Your rival waits longer between blocks.'};
+    if (id==='upg_big_mag') return {badge:'+'+(stat.maxHp-MOVE.hp)+' max HP',rule:'Most pickups hold 2 extra charges.'};
+    if (id==='upg_quick_reload') return {badge:'−'+pct(stat.blockCdMul)+' block wait',rule:'Block sooner. Fists need no reload.'};
+    if (id==='upg_overcharge') return {badge:e.badge,rule:'Block to leave a one-hit decoy.'};
+    if (id==='cur_small_mag') return {badge:'−'+Math.abs(stat.maxHp-MOVE.hp)+' max HP',rule:'Rival magazines shrink.'};
+    if (id==='cur_slow_hands') return {badge:'+'+pct(stat.blockCdMul)+' block wait',rule:'Rival blocks less often.'};
   }
   if (kit==='sword' && id==='upg_big_mag')
-    return {badge:'+'+(stat.ammo-GUN.ammo)+' swings',rule:'Swing more before reloading. Gain '+(stat.maxHp-MOVE.hp)+' max HP.'};
+    return {badge:'+'+(stat.ammo-GUN.ammo)+' swings',rule:'Longer combos. Gain '+(stat.maxHp-MOVE.hp)+' max HP.'};
   if (close) {
     if (id==='upg_buckshot') return {badge:'+'+pct(stat.damageMul*stat.meleeDmgMul)+' melee',rule:'Guns add '+stat.extraShots+' shots at '+Math.round(stat.damageMul*100)+'% damage per shot.'};
-    if (id==='upg_ricochet') return {badge:'+'+pct(stat.speedMul)+' speed',rule:'When armed, bounce shots off walls twice.'};
+    if (id==='upg_ricochet') return {badge:'+'+pct(stat.speedMul)+' speed',rule:'Shots bounce off walls twice.'};
     if (id==='upg_freeze') return {badge:'+'+(stat.maxHp-MOVE.hp)+' max HP',rule:'Bullet hits slow rivals by '+pct(stat.slowMul)+' for '+stat.slowTime+'s.'};
-    if (id==='upg_burn') return {badge:'+'+pct(stat.meleeDmgMul)+' melee',rule:'Bullets burn for '+stat.burnDps+' damage per second for '+stat.burnTime+'s.'};
+    if (id==='upg_burn') return {badge:'+'+pct(stat.meleeDmgMul)+' melee',rule:'Shots burn for '+stat.burnDps+' DMG/s for '+stat.burnTime+'s.'};
     if (id==='upg_railgun') return {badge:'+'+pct(stat.meleeDmgMul)+' melee',rule:'Shots fly straight and '+pct(stat.bulletSpeedMul)+' faster.'};
     if (id==='cur_kickback') return {badge:'+'+pct(stat.knockTakenMul)+' push',rule:'You push rivals farther. Their shots recoil more.'};
   } else {
-    if (id==='upg_haymaker') return {badge:'+'+pct(stat.damageMul)+' shot damage',rule:'Shots hit harder. Melee deals '+pct(stat.meleeDmgMul*stat.damageMul)+' more damage.'};
+    if (id==='upg_haymaker') return {badge:'+'+pct(stat.damageMul)+' shot damage',rule:'Melee deals '+pct(stat.meleeDmgMul*stat.damageMul)+' more damage.'};
     if (id==='upg_boom') return {badge:'Up to '+stat.explodeDmg+' blast DMG',rule:'Bullets burst on impact. Melee hits deal '+pct(stat.meleeDmgMul)+' more.'};
-    if (id==='upg_homing') return {badge:'Homing shots',rule:'Bullets curve toward your rival as they fly.'};
+    if (id==='upg_homing') return {badge:'Homing shots',rule:'Shots curve. Gain '+pct(stat.meleeReachMul??1)+' melee reach.'};
   }
   return e;
 }
@@ -74,7 +117,7 @@ export function revealRule(c: {id: string; text: string}, offline: boolean): str
   if (c.id === 'int_all_in') return `×2 mission points · ${rule}`;
   if (c.id.startsWith('vul_')) {
     const amount = offline ? `−${SCORING.vulnHit} pts` : `+${SCORING.vulnHit} rival pts`;
-    return `${amount} · ${rule}`;
+    return `${amount} · ${cardCopy(c, true)}`;
   }
   const points = c.id.startsWith('mis_') ? SCORING.missionKill : intrigueRewards[c.id];
   return points ? `+${points} pts · ${rule}` : rule;

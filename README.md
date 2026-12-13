@@ -7,8 +7,11 @@ One client serves the game and public receipts. The primary branch is `AstralEX1
 ## What runs where
 
 - **Play on Sepolia** starts a six-round bot match after an explicit click. The browser runs combat, reports its outcomes and signs with a local game account. Zama FHEVM handles private picks and encrypted scoring on Sepolia (chain ID 11155111, ruleset 5). The reports are browser-supplied. The contract does not independently simulate the fight.
-- **Play vs friend** connects two devices to the room server. Each seat commits its secret choices and reveals them at settlement. The game uses simulated scoring in this mode. It sends no Sepolia transactions.
-- **[Solo practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** runs the starter kits and local simulation without a wallet or room. All three modes share the same client build.
+- **Ranked 1v1** finds another eligible player. **Invite friend** supports links, codes and QR codes. Each seat commits private choices, then opens them after round six. The room replays its own reports and checks the commitments before awarding cups. These modes use simulated card scoring and send no Sepolia transactions.
+- **League & Clans** shows public standings, profiles, clan rosters, recent results and season prizes. Rooms default to free play. Optional credits have no cash value. Both players must agree before the room reserves credits. See [the league guide](server/LEAGUE.md) for rules, local play and persistence.
+- **[Solo practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** runs the starter kits and local simulation without a wallet or room. The same client serves every mode.
+- **Collection** groups Cards, Chests and Customize. Open **Menu → Docs** for scoring, arenas and controls. The tile next to Play opens difficulty, Ranked and private rooms. [Your collection](game/CHESTS.md) stays in this browser.
+- **[Duel 10](https://play.31-77-204-20.sslip.io/?duel=10)** is a read-only Sepolia example. The optional Duel Arena and Mission Cup contracts are disabled for live play in this build.
 - **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
 
 ### While Sepolia confirms a match
@@ -21,7 +24,7 @@ See [the game guide](game/README.md) for controls, builds and lobby setup, [the 
 
 ## Build and check
 
-Use Node.js 22 and npm. Run these commands at the repository root. Install Playwright Chromium for browser tests.
+Use Node.js 22.13 or newer and npm. The room server uses the built-in SQLite driver. Run these commands at the repository root. Install Playwright Chromium for browser tests.
 
 ```sh
 npm --prefix contracts ci
@@ -33,6 +36,10 @@ npm --prefix server ci
 (cd game && npm run test:latency && npm run test:chain:browser)
 (cd game && npm run test:match && npm run test:builds && npm run test:build-ui)
 (cd server && npm run typecheck && npm test)
+npm --prefix game run test:league
+npm --prefix game run test:home
+npm --prefix game run test:docs
+npm --prefix game run test:loot
 npm --prefix game run test:journey:pvp
 ./deploy/build-client.sh
 ./deploy/build-services.sh ./server/dist
@@ -44,7 +51,7 @@ For local play run `npm --prefix game run dev` with no chain settings. The produ
 
 The December 13 release serves a single entry point from the `/var/www/blind-fight-speed` symlink. The build emits gzip copies alongside the original files. Upload both to a new release directory, verify their checksums and switch the symlink atomically. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Keep previous hashed assets available so players with an open tab can finish their matches. The encryption worker has a short cache lifetime and must remain compatible with open tabs.
 
-- The [room service](deploy/blind-fight-rooms.service) accepts the site's `/v5/ws` traffic on loopback port 21876. The public `/health` endpoint returns `ok`.
+- The [room service](deploy/blind-fight-rooms.service) accepts the site's `/v5/ws` traffic on loopback port 21876. The public `/health` endpoint returns `ok`. The league build needs the updated systemd unit and a persistent `/var/lib/blind-fight-rooms` directory. Keep it across upgrades.
 - The [gas sponsor](deploy/blind-fight-sponsor.service) accepts same-origin requests via `POST /gas/fund` on loopback port 21877. It uses a separate Sepolia account with a 0.009 ETH aggregate grant cap. State persists in `/var/lib/blind-fight-sponsor`. Preserve this directory across releases.
 - Check service status with `systemctl is-active blind-fight-rooms blind-fight-sponsor`. Service logs stay in the systemd journal. Browser checks write local diagnostics under `game/test-artifacts`. Keep these out of Git.
 - For subsequent releases, compare the static checksums, verify sponsor balance and remaining allowance locally on the server, then test a room and a receipt from a clean browser. Retain a working nginx route until those checks pass. Never refill a sponsor automatically.

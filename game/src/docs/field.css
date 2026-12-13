@@ -1,0 +1,41 @@
+.bf-atlas summary small {
+  font: 800 .79em/1.3 Nunito, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--bf-passive);
+}
+
+.bf-atlas .bf-atlas-maps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bf-atlas .bf-atlas-maps li {
+  display: grid;
+  grid-template-columns: clamp(78px, 22%, 124px) 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.bf-atlas-maps li + li { border-top: 1px dashed #24213d33; }
+.bf-atlas-maps b { font-weight: 1000; }
+.bf-atlas-maps svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #24213d;
+  border-radius: 6px;
+  box-shadow: 0 2px 0 #15132e;
+}
+
+.bf-atlas-maps .atlas-wall { color: #a5a6c1; }
+.bf-atlas-maps .atlas-spawn { color: white; stroke: #24213d; stroke-width: .24; }
+.bf-atlas-maps .atlas-passive { color: var(--bf-passive-light); }
+.bf-atlas-maps .atlas-power { color: var(--bf-power-light); }
+.bf-atlas-maps .atlas-cost { color: var(--bf-cost-light); }
+.bf-atlas-maps .atlas-score { color: var(--bf-score-light); }
+.bf-atlas-maps .atlas-gain { color: var(--bf-gain-light); }

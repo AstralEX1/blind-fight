@@ -1,5 +1,6 @@
 // Wire protocol between the browser client and the authoritative PvP game server (server/src).
 // Transport: one WebSocket per player, JSON text frames. Sim: game/src/sim, unchanged, 60 Hz on both sides.
+import type { LeagueRequest, LeagueReply } from '../league/types';
 import type { Stats } from '../sim/constants';
 import type { PlayerInput, SimEvent } from '../sim/world';
 import type { WorldSnap } from './snapshot';
@@ -50,6 +51,8 @@ function wrapAngle(a: number): number {
 
 // ---------- client -> server ----------
 export type ClientMsg =
+  | LeagueRequest
+  | { t: 'queue'; look?: unknown; addr?: string }
   /** Create a lobby. `name` is the fighter's display name, `look` an opaque cosmetic blob (visual only). */
   | { t: 'create'; name: string; look?: unknown; addr?: string }
   /** Join a lobby by code (from the invite link). */
@@ -58,8 +61,8 @@ export type ClientMsg =
   | { t: 'resume'; code: string; token: string }
   /** Inputs for ticks s, s+1, ... (client tick numbers, see `Hello.k0`). */
   | { t: 'in'; n: number; s: number; i: WireInput[] }
-  /** Lobby: this seat is ready; the match starts when both are. */
-  | { t: 'ready' }
+  /** Echo the current lobby pairing when ready. A nonzero choice requires the same rival. */
+  | { t: 'ready'; choice?: number; pairing?: number }
   /**
    * Draft of `round`: the seat locked in. `slot` only for the public drafts (Upgrade: slot or null = skip; Curse: the
    * ban). A secret draft sends NO value: the pick goes to the ledger only (on chain: the encrypted lockPick tx).
@@ -71,7 +74,8 @@ export type ClientMsg =
   | { t: 'commit'; kind: 'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue'; c: string }
   /** After round 6 only: this seat's secret slots and salt, relayed to the other seat once both sent theirs. */
   | { t: 'reveal'; picks: Partial<Record<'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', number>>; salt: string }
-  | { t: 'rematch' }
+  /** Optional outfit selected from the previous match's chest rewards. */
+  | { t: 'rematch'; look?: unknown }
   /** Signature of the ROUND report of round `n` (EIP-712 FightReport by the seat's burner key). */
   | { t: 'sign'; n: number; sig: string; hash: string }
   | { t: 'ping'; c: number }
@@ -80,11 +84,12 @@ export type ClientMsg =
   | { t: 'leave' };
 
 // ---------- server -> client ----------
-export interface SeatInfo { name: string; look?: unknown; addr?: string; online: boolean; ready?: boolean }
+export interface SeatInfo { name: string; look?: unknown; addr?: string; league?: { cups: number; clan: string | null; unranked?: 'limit' | 'friendly'; confirmed?: number }; online: boolean; ready?: boolean; choice?: number }
 export type DraftCat = 'vulnerability' | 'mission' | 'upgrade' | 'curse' | 'intrigue';
 
 export type ServerMsg =
-  | { t: 'lobby'; code: string; seat: 0 | 1; token: string; seats: [SeatInfo | null, SeatInfo | null]; state: LobbyState }
+  | LeagueReply
+  | { t: 'lobby'; code: string; seat: 0 | 1; token: string; pairing?: number; seats: [SeatInfo | null, SeatInfo | null]; state: LobbyState }
   | { t: 'err'; code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg'; text: string }
   /** A new match: `key` names it on the ledger, `seed` deals the public pools and the world/map track (both clients and the server agree). */
   | { t: 'match'; key: string; seed: number; matchN: number }

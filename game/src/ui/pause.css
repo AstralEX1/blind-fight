@@ -28,7 +28,7 @@ body #world-chip:has(#pause-fight:not([hidden])) {
   left:50%; top:50%; bottom:auto; transform:translate(-50%,-50%); width:min(470px,100%);
   box-shadow:0 6px var(--bf-ink),0 0 32px #0f0c2599; animation:none;
 }
-#practice-pause p.pause-hint { margin:0; font-size:14px; color:#c6bfe7; }
+#practice-pause .pause-docs { padding:5px 10px; font:900 14px/1 var(--bf-sans); color:var(--bf-sky); text-decoration:underline; text-underline-offset:3px; }
 #practice-pause .pause-settings { display:flex; justify-content:center; flex-wrap:wrap; gap:9px; }
 #practice-pause [data-setting] {
   border-radius:10px; border:1px solid #8178ad; background:#181633; color:#c4bede; padding:8px 14px; min-height:40px;
@@ -53,7 +53,7 @@ body #world-chip:has(#pause-fight:not([hidden])) {
   #pause-round { grid-area:round; justify-self:start; font-size:11px; }
   #practice-pause h2 { grid-area:title; font-size:24px; }
   #practice-pause .bf-build-path { grid-area:build; gap:10px; }
-  #practice-pause p.pause-hint { grid-area:hint; font-size:12px; }
+  #practice-pause .pause-docs { grid-area:hint; font-size:12px; }
   #practice-pause .bf-build-label { display:none; }
   #practice-pause .bf-pocket-name { font-size:10px; }
   #practice-pause .pause-settings { grid-area:settings; justify-self:start; gap:7px; }

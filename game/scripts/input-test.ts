@@ -135,11 +135,13 @@ async function desktop(page: Page): Promise<void> {
     a.input2.setMode('off');
     return input.aim === Math.PI && !input.fire;
   }));
+  await page.locator('#choose-mode').click();
   await page.locator('#btn-join-code').click();
   const code = page.locator('#lobby-code-in');
   await code.pressSequentially('wasdfe');
   check('All movement and block letters work in a lobby code', (await code.inputValue()).toUpperCase() === 'WASDFE');
   await page.locator('#btn-lobby-cancel').click();
+  await page.locator('#open-options').click();
   const opt = page.locator('#trackpad-aim-assist');
   const old = await opt.isChecked();
   await opt.press('Space');
@@ -147,6 +149,7 @@ async function desktop(page: Page): Promise<void> {
   const canvas = page.locator('#game canvas');
   const cursor = () => canvas.evaluate((el) => getComputedStyle(el).cursor);
   check('No aiming cursor in menus', !(await cursor()).includes('crosshair'));
+  await page.keyboard.press('Escape');
   await enterFight(page);
   check('Aiming cursor on the live canvas only', (await cursor()).includes('crosshair'));
   const current = await cursor();

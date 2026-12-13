@@ -1,11 +1,12 @@
 import type { CardCategory } from '../sim/carddata';
 import { DISPLAY_CARDS } from '../sim/practice-cards';
 import { cardRule } from '../match-config';
-import { cardIcon, cardName, cardText, isSecretCategory, lockIcon } from './cardview';
+import { cardIcon, cardMarkup, cardName, cardText, isSecretCategory, lockIcon } from './cardview';
 import type { FlowModel } from './model';
 import { starterIcon, starterName } from './starter-art';
 import { starterDetail } from './kit-draft';
 import { POWER, FOCUS } from '../sim/builds';
+import { categoryLabel } from './card-copy';
 
 // One route, eight decisions. Only a resolved, local card or a public pick may name a history slot.
 // A curse in the history is the one we sent, whereas the combat HUD shows the one we received.
@@ -47,7 +48,7 @@ export class BuildRail {
       : steps.findIndex(([r,c]) => r === round && c === kind);
     const starter = model.match?.starters?.[0];
     this.offset = Number(!!starter);
-    nav.innerHTML = `<div class="bf-build-label">YOUR BUILD <b>${this.progress()}</b></div><div class="bf-rail"></div>`;
+    nav.innerHTML = `<div class="bf-build-label">BUILD <b>${this.progress()}</b></div><div class="bf-rail"></div>`;
     const rail = nav.querySelector('.bf-rail')!;
     if (starter) {
       rail.classList.add('has-starter');
@@ -58,13 +59,14 @@ export class BuildRail {
       slot.className = 'bf-pocket bf-starting';
       const name = starterName(starter);
       slot.setAttribute('aria-label', 'Starter · ' + name);
-      slot.title = name;
+      slot.setAttribute('aria-expanded','false');
       slot.innerHTML = `<span class="bf-pocket-art">${starterIcon(starter)}</span><span class="bf-pocket-name">${name}</span>`;
       slot.addEventListener('click',()=>this.showDetail(slot,'starter',starterIcon(starter),FOCUS[starter]+' · Starter',name,starterDetail(starter)));
       rail.append(slot);
     }
     const next = kind === 'fight' ? -1 : this.current;
-    this.slots = steps.map(([r, cat, label], i) => {
+    this.slots = steps.map(([r, cat, name], i) => {
+      const label = cat === 'curse' ? categoryLabel(cat, model.offline) : name;
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `bf-pocket cat-${cat} ${i < this.current ? 'held' : i === next ? 'current' : 'later'}`;
@@ -103,7 +105,8 @@ export class BuildRail {
       b.disabled = !c || i === this.current;
       const name = c ? cardName(c) : 'Sealed';
       const status = expired ? 'Replaced' : cat === 'curse' ? 'Sent to rival' : label;
-      b.title = `${status} · ${name}`;
+      if (b.disabled) b.removeAttribute('aria-expanded');
+      else b.setAttribute('aria-expanded',String(b === this.anchor));
       b.setAttribute('aria-label', `Round ${round}. ${status}. ${name}`);
       b.querySelector('.bf-pocket-art')!.innerHTML = c ? cardIcon(c.id) : lockIcon();
       b.querySelector('.bf-pocket-name')!.textContent = name;
@@ -129,10 +132,10 @@ export class BuildRail {
     const tag = b.classList.contains('retired') ? 'Replaced' : c.category === 'curse' ? 'Sent to rival'
       : isSecretCategory(c.category) ? 'Only you' : role ?? 'Public';
     this.showDetail(b,c.category,cardIcon(c.id),`R${steps[i][0]} · ${tag}`,cardName(c),
-      cardRule(cardText(c,this.model.offline,false,this.model.match?.starters?.[c.category==='curse'?1:0]),this.model.ledger.kind));
+      cardRule(cardText(c,this.model.offline,false,this.model.match?.starters?.[c.category==='curse'?1:0]),this.model.ledger.kind),c.id);
   }
 
-  private showDetail(b: HTMLButtonElement, kind: string, icon: string, tag: string, name: string, rule: string): void {
+  private showDetail(b: HTMLButtonElement, kind: CardCategory | 'starter', icon: string, tag: string, name: string, rule: string, id?: string): void {
     if (this.anchor === b) { this.close(); return; }
     this.close();
     this.anchor = b;
@@ -143,7 +146,7 @@ export class BuildRail {
     detail.innerHTML = `<span>${icon}</span><div><small></small><strong></strong><p></p></div><button type="button" aria-label="Close card details">×</button>`;
     detail.querySelector('small')!.textContent = tag;
     detail.querySelector('strong')!.textContent = name;
-    detail.querySelector('p')!.textContent = rule;
+    detail.querySelector('p')!.innerHTML = cardMarkup(rule, kind, id);
     detail.querySelector('button')!.addEventListener('click', () => { this.close(); b.focus({preventScroll:true}); });
     this.nav.append(detail);
     this.detail = detail;

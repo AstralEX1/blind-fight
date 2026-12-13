@@ -7,7 +7,7 @@ import { DISPLAY_CARDS as CARD_BY_ID } from '../sim/practice-cards';
 import './cardview.css';
 import './v4/fonts.css';
 import './v4/cardview.skin.css';
-import { cardCopy, cardLabel, intrigueRewards, practiceFace, practiceLabel, revealRule } from './card-copy';
+import { cardCopy, cardLabel, handRule, intrigueRewards, practiceFace, categoryLabel, revealRule } from './card-copy';
 import { POWER } from '../sim/builds';
 import type { StarterId } from '../sim/starters';
 import { practiceArt } from './v4/practice-art';
@@ -23,9 +23,9 @@ export const cardName = cardLabel;
 const received: Record<string,string> = {
   cur_glass_bones: 'You start each fight with less health.',
   cur_lead_boots: 'You jump lower and lose 4 max HP.',
-  cur_slow_hands: 'Reloading takes longer. Your block cooldown is 12% longer.',
+  cur_slow_hands: 'Your block cooldown is 12% longer.',
   cur_kickback: 'You recoil more and take 20% more push.',
-  cur_small_mag: 'Smaller magazines. You also lose 6 max HP.',
+  cur_small_mag: 'You also lose 6 max HP.',
   cur_rusty_shield: 'Your block takes longer to recharge.',
   cur_sluggish: 'You move slower.',
   cur_featherweight: 'Hits push you farther.',
@@ -33,8 +33,19 @@ const received: Record<string,string> = {
 
 /** Popovers and build history include the amount that has its own line on a full card. */
 export function cardText(c: { id:string; text:string }, offline = false, onMe = false, kit?: StarterId): string {
-  const effect = offline && practiceFace(c.id, onMe ? undefined : kit);
-  if (effect) return [effect.badge, onMe ? received[c.id] ?? effect.rule : effect.rule].join(' · ');
+  const effect = offline && practiceFace(c.id, kit);
+  if (effect) {
+    let rule = onMe ? received[c.id] ?? effect.rule : effect.rule;
+    if (onMe && kit === 'fists') {
+      if (c.id === 'cur_small_mag') rule = 'Less ammo on larger pickups.';
+      if (c.id === 'cur_slow_hands') rule = 'Fists need no reload.';
+    }
+    if (onMe && (kit === 'sword' || kit === 'fists') && c.id === 'cur_kickback') {
+      rule = 'Hits push you farther. Shots have more recoil.';
+    }
+    return effect.badge + ' · ' + rule;
+  }
+  if (!offline && (c.id === 'upg_boom' || c.id === 'upg_shockwave')) return CLASSIC_BADGE[c.id] + ' · ' + cardCopy(c, false);
   return revealRule(c, offline);
 }
 
@@ -57,22 +68,56 @@ const CLASSIC_BADGE: Record<string,string> = {
   cur_sluggish:'−30% speed', cur_featherweight:'×2 push',
 };
 
-interface Award { num:string; kind:string; unit?:string }
+interface Award { num:string; unit?:string }
 function sticker(c: { id:string; category:CardCategory }, offline:boolean, badge?:string): Award | null {
-  if (c.category === 'vulnerability') return {num:(offline ? '−' : '+') + SCORING.vulnHit, kind:'bad', unit:offline ? 'pts' : 'rival pts'};
-  if (c.category === 'mission') return {num:'+' + SCORING.missionKill, kind:'good', unit:'pts'};
+  if (c.category === 'vulnerability') return {num:(offline ? '−' : '+') + SCORING.vulnHit, unit:offline ? 'pts' : 'rival pts'};
+  if (c.category === 'mission') return {num:'+' + SCORING.missionKill, unit:'pts'};
   if (c.category === 'intrigue') {
-    if (c.id === 'int_bounty') return offline ? {num:'−' + SCORING.bountyBonus,kind:'bad',unit:'rival pts'}
-      : {num:'+' + SCORING.bountyBonus,kind:'good',unit:'pts'};
-    if (c.id === 'int_insurance') return {num:'1',kind:'good',unit:'save'};
-    if (c.id === 'int_all_in') return {num:'×2',kind:'good',unit:'mission'};
-    if (c.id === 'int_sabotage') return {num:String(SCORING.missionCapSabotaged),kind:'bad',unit:'KO limit'};
-    if (intrigueRewards[c.id]) return { num:'+' + intrigueRewards[c.id],kind:'good',unit:'pts' };
+    if (c.id === 'int_bounty') return offline ? {num:'−' + SCORING.bountyBonus,unit:'rival pts'}
+      : {num:'+' + SCORING.bountyBonus,unit:'pts'};
+    if (c.id === 'int_insurance') return {num:'1',unit:'save'};
+    if (c.id === 'int_all_in') return {num:'×2',unit:'mission'};
+    if (c.id === 'int_sabotage') return {num:String(SCORING.missionCapSabotaged),unit:'KO limit'};
+    if (intrigueRewards[c.id]) return { num:'+' + intrigueRewards[c.id],unit:'pts' };
   }
   const num = badge ?? CLASSIC_BADGE[c.id];
-  return num ? {num,kind:c.category==='curse'?'bad':'power'} : null;
+  return num ? {num} : null;
 }
-const hl = (text: string): string => esc(text).replace(/(\+\d+|\d+%|\b\d+\s+seconds?\b)/g, '<em>$1</em>');
+
+type Tone = 'gain' | 'cost' | 'passive' | 'power' | 'score';
+function awardTone(category: CardCategory, id: string, amount: string): Tone {
+  if (category === 'curse' || category === 'vulnerability' || id === 'int_sabotage' || (id === 'int_bounty' && amount.startsWith('−'))) return 'cost';
+  if (category !== 'upgrade') return 'score';
+  // These passive effects change a hit. Other signed amounts improve the owner's stats.
+  if ((id === 'upg_freeze' && amount.includes('speed')) || (id === 'upg_boom' && amount.includes('blast'))) return 'passive';
+  if (/^[+−]/.test(amount)) return 'gain';
+  return CARD_BY_ID[id]?.tag === 'active' ? 'power' : 'passive';
+}
+
+// The same copy appears on cream paper in the hand and in the build inspector.
+// Only mark complete phrases, keeping who benefits and the sign explicit.
+const conditions = /\b(?:melee|blast|hazard|close[- ]range|up close|long shot|ricochet|midair|airborne|in the air|within \d+s of (?:your|their) block|missing ≤\d+ HP)\b/gi;
+const gains = /\b(?:gain \d+(?: (?:max )?HP|% melee damage)|\d+% (?:more|wider|faster|less push|melee reach)|\d+ extra (?:shots|charges)|cooldown drops by \d+%)|\+\d+%/gi;
+const penalties = /\b(?:lose \d+%? max HP|\d+% (?:less damage|slower|bigger|damage per shot)|half speed(?: for)? [\d.]+s)/gi;
+export function cardMarkup(rule: string, category: CardCategory | 'starter', id = ''): string {
+  const mark = (tone: Tone) => (phrase: string) => `<b class="bf-${tone}">${phrase}</b>`;
+  let text = esc(rule);
+  if (category === 'starter') return text.replace(/\bbolt\b/i, mark('power')).replace(/\bto \d+\b/,mark('gain'));
+  const parts = text.split(' · ');
+  const badge = parts.length === 2 ? mark(awardTone(category,id,parts[0]))(parts[0]) + ' · ' : '';
+  if (badge) text = parts[1];
+  if (category === 'vulnerability' || category === 'mission') text = text.replace(conditions,mark('passive'));
+  if (category === 'intrigue') text = text.replace(/they get \+\d+/i,mark('cost')).replace(/round 6|final round|50%/gi,mark('score'));
+  if (category === 'curse') text = text.replace(/\d+%|\d+ max HP|twice as (?:long|much)|3× as hard|half as many/gi,mark('cost'));
+  if (category === 'upgrade') {
+    text = text.replace(gains,mark('gain')).replace(penalties,mark('cost'));
+    if (id === 'upg_leech') text = text.replace(/heal for \d+%/i,mark('gain'));
+    if (id === 'upg_double_jump') text = text.replace(/once more/i,mark('gain'));
+    if (id === 'upg_ricochet') text = text.replace(/twice/i,mark('gain'));
+    if (CARD_BY_ID[id]?.tag === 'active') text = text.replace(/\bblock\b|up to \d+ tiles/gi,mark('power'));
+  }
+  return badge + text;
+}
 
 export type CardState = 'idle' | 'hover' | 'picked' | 'revealing';
 
@@ -92,9 +137,6 @@ export interface CardViewOpts {
   mini?: boolean;
 }
 
-const CAT_LABEL: Record<CardCategory, string> = {
-  vulnerability: 'VULNERABILITY', mission: 'MISSION', upgrade: 'UPGRADE', curse: 'CURSE', intrigue: 'INTRIGUE',
-};
 const SECRET: Record<CardCategory, boolean> = { vulnerability: true, mission: true, intrigue: true, upgrade: false, curse: false };
 export const isSecretCategory = (c: CardCategory): boolean => SECRET[c];
 
@@ -144,16 +186,20 @@ export class CardView {
     const effect = offline ? practiceFace(c.id,this.opts.kit) : undefined;
     const st = sticker(c,offline,effect?.badge);
     const power = offline ? POWER[c.id] : undefined;
-    const rule = cardRule(effect?.rule ?? cardCopy(c,offline), this.opts.ledgerKind ?? 'simulated');
+    const text = this.opts.hotkey ? handRule(c,offline,effect) : effect?.rule ?? cardCopy(c, offline || this.category === 'vulnerability');
+    const rule = cardRule(text, this.opts.ledgerKind ?? 'simulated');
     const name = cardName(c);
-    const type = power?.family ?? (offline ? practiceLabel[this.category] : c.tag && this.opts.hotkey ? c.tag.toUpperCase() : CAT_LABEL[this.category]);
+    const type = power?.family ?? c.tag?.toUpperCase() ?? categoryLabel(this.category, offline);
+    const trigger = power && c.tag ? `<span class="cv-trigger">${c.tag}</span>` : '';
+    if (c.tag) this.el.dataset.trigger = c.tag;
+    else delete this.el.dataset.trigger;
     const emblem = SECRET[this.category] ? `<span class="cv-lock" aria-hidden="true">${lockIcon()}</span>` : '';
-    const award = st ? `<span class="cv-award ${st.kind}"><span class="cv-num">${esc(st.num)}</span>${st.unit ? `<small>${st.unit}</small>` : ''}</span>` : '';
+    const award = st ? `<span class="cv-award bf-${awardTone(c.category,c.id,st.num)}"><span class="cv-num">${esc(st.num)}</span>${st.unit ? `<small>${st.unit}</small>` : ''}</span>` : '';
     this.front.innerHTML = `
-      <span class="cv-top"><span class="cv-key"></span><span class="cv-cat">${esc(type)}</span>${emblem}</span>
+      <span class="cv-top"><span class="cv-key"></span><span class="cv-cat">${esc(type)}</span>${trigger}${emblem}</span>
       <span class="cv-win">${cardIcon(c.id)}</span>
       <span class="cv-name" style="--n:${name.length}">${esc(name)}</span>
-      <span class="cv-text"><span class="cv-rule">${hl(rule)}</span></span>
+      <span class="cv-text"><span class="cv-rule">${cardMarkup(rule,c.category,c.id)}</span></span>
       ${award}`;
     if (power) this.el.dataset.family = power.family;
     else delete this.el.dataset.family;
@@ -164,11 +210,11 @@ export class CardView {
     this.el.classList.toggle('is-sealed', this._sealed);
     this.front.setAttribute('aria-hidden', String(this._sealed));
     this.el.querySelector('.cv-back')!.setAttribute('aria-hidden', String(!this._sealed));
-    const type = this.opts.offline ? practiceLabel[this.category] : CAT_LABEL[this.category];
+    const type = categoryLabel(this.category, !!this.opts.offline);
     if (this._sealed || !this._id) this.el.setAttribute('aria-label', `Sealed ${type} card`);
     else {
       const row = CARD_BY_ID[this._id];
-      if (row) this.el.setAttribute('aria-label', `${type}: ${cardName(row)}. ${cardRule(cardText(row, !!this.opts.offline, false, this.opts.kit), this.opts.ledgerKind ?? 'simulated')}`);
+      if (row) this.el.setAttribute('aria-label', `${type}${row.tag ? ' · ' + row.tag : ''}: ${cardName(row)}. ${cardRule(cardText(row, !!this.opts.offline, false, this.opts.kit), this.opts.ledgerKind ?? 'simulated')}`);
     }
   }
 

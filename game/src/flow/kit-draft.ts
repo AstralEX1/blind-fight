@@ -15,7 +15,7 @@ export const diceIcon = '<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"
 const bolt = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 1 3 14h8l-2 9 12-14h-8z"/></svg>';
 export function starterDetail(id: StarterId): string {
   const [base,charged] = STARTER_PROFILES[id];
-  return `${traits[id]} A bolt raises damage from ${base.damage} to ${charged.damage} for this fight. Pickups last up to ${LOAN_SECONDS}s.`;
+  return `${traits[id]} A bolt boosts damage from ${base.damage} to ${charged.damage} for one fight. Pickups last up to ${LOAN_SECONDS}s.`;
 }
 
 /** Use the rendered grid so vertical arrows also work after rotation. */
@@ -37,7 +37,7 @@ export function kitDraft(screen: HTMLElement, host: ViewHost, seed: number) {
   const fallback = Math.floor(random()*STARTERS.length);
   const touch = matchMedia('(pointer:coarse)').matches;
   screen.innerHTML = `
-    <header><h2>Pick your starter</h2><p>Start every fight with it. Mix in any power.</p></header>
+    <header><h2>Pick your starter</h2></header>
     <div class="bf-kit-row" role="group" aria-label="Choose your starting gear">
     ${STARTERS.map((id,i)=>{
       const [base,boost] = STARTER_PROFILES[id];
@@ -50,9 +50,9 @@ export function kitDraft(screen: HTMLElement, host: ViewHost, seed: number) {
       </button>`;
     }).join('')}
     </div>
-    <div class="bf-kit-note">${bolt}<span>Grab a bolt to power up for one fight. Other gear lasts up to ${LOAN_SECONDS}s.</span></div>
+    <div class="bf-kit-note">${bolt}<span>Keep your starter · <b>Bolts</b> boost it for one fight</span></div>
     <div class="bf-kit-actions">
-      <button class="bf-kit-roll" type="button" aria-label="Choose a random starter">${diceIcon}Random</button>
+      <button class="bf-kit-roll" type="button" aria-label="Choose a random starter" data-bf-tip="Preview a random starter. Lock in to confirm.">${diceIcon}Random</button>
       <button type="button" class="btn bf-kit-lock" disabled>Lock in</button>
     </div>`;
   const cards = [...screen.querySelectorAll<HTMLButtonElement>('.bf-kit')];

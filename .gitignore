@@ -14,3 +14,6 @@ game/test-artifacts/
 practice/dist/
 practice/test-artifacts/
 server/dist/
+
+# Private local league database and SQLite journals
+league.sqlite*

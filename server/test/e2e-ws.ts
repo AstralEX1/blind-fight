@@ -12,6 +12,7 @@ import { DT } from '../../game/src/sim/constants';
 import { IDLE_INPUT, type PlayerInput } from '../../game/src/sim/world';
 import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
 import { NetSession } from '../../game/src/net/session';
+import { commitOf, secretKey } from '../../game/src/net/pvp-ledger';
 import { addressOf, fromHex } from '../../game/src/net/sign';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,8 @@ class Client {
   curse: [string, string] | null = null;
   constructor(url: string, keyByte: string, seed: number) {
     const key = fromHex(keyByte.repeat(32));
+    // Deterministic slot-zero picks let a replacement test client reopen the guest's pre-drop choice.
+    const salt = 'test-' + seed;
     this.ws = new WebSocket(url);
     this.open = new Promise((r) => this.ws.on('open', () => r()));
     this.s = new NetSession((m: ClientMsg) => { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }, {
@@ -47,20 +50,28 @@ class Client {
       lobby: (_c, _seat, seats) => { if (seats[0] && seats[1] && !seats[this.s.you]?.ready) this.s.ready(); },
       draft: (round, cat, shown) => {
         if (this.drafts.at(-1) !== `${round}:${cat}`) this.drafts.push(`${round}:${cat}`);
+        const kind = secretKey(round);
+        if (kind && cat !== 'upgrade' && cat !== 'curse') this.s.commit(kind, commitOf(this.s.matchKey, kind, 0, salt));
         if (cat === 'curse') this.curse = [shown[1], shown[1]];
         setTimeout(() => this.s.lock(round, cat === 'upgrade' || cat === 'curse' ? 0 : undefined), 150);
       },
       drafted: (round) => setTimeout(() => this.s.go(round, this.curse ?? undefined), 150),
       round: (r) => this.rounds.push(r),
-      done: (w) => { this.done = w; },
+      done: (w) => {
+        this.done = w;
+        this.s.reveal({ vulnerability: 0, mission: 0, vulnerability2: 0, mission2: 0, intrigue: 0 }, salt);
+      },
       rematch: () => undefined,
       error: (c, t) => this.errors.push(`${c}: ${t}`),
       signed: (n, sigs) => this.signed.push({ n, sigs }),
       peer: (seat, online) => this.peers.push({ seat, online, at: performance.now() }),
       over: (winner, _score, reason) => this.overs.push(`${winner}:${reason}`),
     }, { key, addr: addressOf(key) });
-    this.ws.on('message', (d) => this.frames.push(d.toString().slice(0, 400)));
-    this.ws.on('message', (d) => this.s.handle(JSON.parse(d.toString()) as ServerMsg, performance.now()));
+    this.ws.on('message', (d) => {
+      const msg = JSON.parse(d.toString()) as ServerMsg;
+      if (msg.t === 'drafted' || msg.t === 'done' || msg.t === 'round') this.frames.push(d.toString().slice(0, 400));
+      this.s.handle(msg, performance.now());
+    });
   }
   frame(): void {
     let inp: PlayerInput = { ...IDLE_INPUT };
@@ -75,7 +86,7 @@ class Client {
 
 async function main() {
   const port = await freePort();
-  const srv = spawn(process.execPath, ['--import', 'tsx', path.join(here, '../src/server.ts')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', BATTLE_TIMEOUT_S: '12' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = spawn(process.execPath, ['--import', 'tsx', path.join(here, '../src/server.ts')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', BATTLE_TIMEOUT_S: '12', LEAGUE_DB: ':memory:' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let srvOut = '';
   srv.stdout.on('data', (d) => { srvOut += d; });
   srv.stderr.on('data', (d) => { srvOut += d; });

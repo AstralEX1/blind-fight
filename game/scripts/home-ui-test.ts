@@ -1,0 +1,109 @@
+// Real title navigation, both ledgers. No Play click, writes or non-local requests.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { createServer, preview } from 'vite';
+
+const production = process.argv.includes('--preview');
+const out = production ? 'test-artifacts/home-release' : 'test-artifacts/home';
+await mkdir(out, {recursive:true});
+const vite = production
+  ? await preview({envDir:false,preview:{host:'127.0.0.1',port:0}})
+  : await createServer({
+  envDir:false, cacheDir:out+'/vite',
+  define:{'import.meta.env.VITE_BLINDFIGHT_ADDRESS':JSON.stringify('0x'+'1'.repeat(40))},
+  server:{host:'127.0.0.1',port:0,watch:null,hmr:false},
+});
+if ('listen' in vite) await vite.listen();
+const origin = vite.resolvedUrls!.local[0];
+const browser = await chromium.launch({args:process.platform === 'darwin' ? ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist'] : []});
+const sizes = [[1366,768],[390,844],[320,568],[568,320],[667,375],[844,390],[768,1024],[1280,720],[1920,1080],[600,750]];
+try {
+  for (const practice of [false,true]) {
+    const p = await browser.newPage({viewport:{width:1366,height:768},hasTouch:true,reducedMotion:'reduce'});
+    const issues: string[] = [];
+    p.on('pageerror',e=>issues.push(e.name));
+    await p.routeWebSocket('**', ws => {
+      const socket = new URL(ws.url());
+      // Vite may open a same-origin development socket even with hot updates off.
+      if (!production && socket.host === new URL(origin).host && socket.pathname === '/') ws.connectToServer();
+      else { issues.push('Unexpected game WebSocket'); void ws.close(); }
+    });
+    await p.route('**/*', route=>{
+      if (route.request().method()==='GET' && route.request().url().startsWith(origin)) return route.continue();
+      issues.push('Unexpected external request or write');
+      return route.abort();
+    });
+    const shot = (label:string) => p.screenshot({path:out+'/'+(practice?'practice':'standard')+'-'+label+'.png'});
+    await p.goto(origin+(practice?'?practice=1&lat=0&nolf':'?nolf'));
+    await p.locator('#btn-play').waitFor({timeout:60000});
+    await p.evaluate(()=>document.fonts.ready);
+    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?4:5);
+    assert.equal(await p.locator('#btn-league').isVisible(),!practice);
+    assert.equal((await p.locator('#btn-play').innerText()).replace(/\s+/g,' '),practice?'PLAY':'PLAY ON SEPOLIA');
+    const inspect = async (label:string) => {
+      const bad = await p.evaluate(() => {
+        const screen = document.querySelector('.home-sheet[open]') ?? document.querySelector('#screen-start')!;
+        const problems: string[] = [];
+        const logo = document.querySelector('#screen-start .logo')!.getBoundingClientRect();
+        if (Math.abs(logo.left + logo.width/2 - innerWidth/2) > 1 || logo.left < 0 || logo.right > innerWidth ||
+            logo.top < 0 || logo.bottom > innerHeight) problems.push('logo clipped or off-center');
+        if (screen.scrollWidth > screen.clientWidth+2) problems.push('horizontal scroll');
+        if (screen.scrollHeight > screen.clientHeight+2) problems.push('vertical scroll');
+        for (const el of screen.querySelectorAll<HTMLElement>('button,select,a,.trackpad-assist')) {
+          if (!el.getClientRects().length) continue;
+          const r = el.getBoundingClientRect();
+          if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1 ||
+              !el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)) ||
+              el.scrollWidth > el.clientWidth+2) problems.push(el.id||el.className);
+        }
+        return problems;
+      });
+      if (bad.length) issues.push(label+' '+bad.join(', '));
+    };
+    for (const [width,height] of sizes) {
+      await p.setViewportSize({width,height});
+      await shot(String(width));
+      await inspect(String(width));
+      if (practice && width !== 390) continue;
+      for (const id of ['home-modes','home-collection','home-options']) {
+        const trigger=p.locator('[aria-controls="'+id+'"]');
+        await trigger.tap();
+        const sheet=p.locator('#'+id+'[open]');
+        await sheet.waitFor();
+        if ([390,568,1366,320].includes(width)) await shot(id+'-'+width);
+        await inspect(width+' '+id);
+        await sheet.locator('[data-dismiss]').tap();
+        await sheet.waitFor({state:'hidden'});
+      }
+    }
+    await p.locator('#choose-mode').click();
+    assert.equal(await p.locator('#choose-ranked').isVisible(),!practice);
+    assert.equal(await p.locator('#btn-friend').isVisible(),!practice);
+    if (!practice) {
+      await p.locator('#choose-ranked').click();
+      assert.ok(await p.locator('#btn-ranked').isVisible());
+      assert.ok(await p.locator('#btn-play').isHidden());
+      await shot('ranked');
+      await p.locator('#choose-mode').click();
+    }
+    await p.locator('#difficulty').selectOption('hard');
+    assert.equal(await p.locator('#mode-detail').innerText(),'Hard');
+    assert.ok(await p.locator('#btn-play').isVisible());
+    await p.locator('#open-collection').press('Enter');
+    await p.keyboard.press('Escape');
+    assert.ok(await p.locator('#open-collection').evaluate(el=>el===document.activeElement));
+    await p.locator('#open-options').tap();
+    await p.locator('#bf-guide').tap();
+    await p.locator('#guide[open]').waitFor();
+    assert.equal(await p.locator('.home-sheet[open]').count(),0);
+    await p.keyboard.press('Escape');
+    await p.locator('#open-collection').tap();
+    await p.locator('#btn-chests').tap();
+    await p.locator('#loot-panel[open]').waitFor();
+    await p.keyboard.press('Escape');
+    assert.deepEqual(issues,[], 'Home failures: ' + issues.join(' / '));
+    await p.close();
+    console.log('PASS', practice?'practice':'standard', sizes.length, 'viewports');
+  }
+} finally { await browser.close(); await vite.close(); }

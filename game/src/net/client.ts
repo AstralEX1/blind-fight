@@ -4,6 +4,9 @@ import type { ClientMsg, ServerMsg } from './protocol';
 import { NetSession, type SessionHooks } from './session';
 import { addressOf, fromHex, hex, newBurner } from './sign';
 
+import { proof } from '../league/identity';
+import type { LeagueAction, Standings } from '../league/types';
+
 const KEY_STORE = 'bf.burner';
 
 /**
@@ -11,8 +14,9 @@ const KEY_STORE = 'bf.burner';
  * The game server can also serve the built game, so the production page and the socket share one origin.
  */
 export function serverUrl(): string {
-  const q = new URLSearchParams(location.search).get('mp');
-  if (q) return q;
+  return new URLSearchParams(location.search).get('mp') || leagueUrl();
+}
+export function leagueUrl(): string {
   const env = import.meta.env.VITE_MP_URL as string | undefined;
   if (env) return env;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -31,11 +35,36 @@ function burner(): { key: Uint8Array; addr: string } {
   return { key, addr: addressOf(key) };
 }
 
+// Only the configured game server gets a profile. An invite cannot redirect identity proofs via ?mp.
+export function leagueRequest(action: LeagueAction): Promise<Standings> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(leagueUrl());
+    const timeout = window.setTimeout(() => fail('The league is taking too long. Try again.'), 8000);
+    const close = () => { window.clearTimeout(timeout); ws.onclose = null; ws.close(); };
+    const fail = (message: string) => { close(); reject(new Error(message)); };
+    ws.onclose = () => fail('League offline. Check your connection and try again.');
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'identify' }));
+    ws.onmessage = event => {
+      try {
+        const reply = JSON.parse(event.data) as ServerMsg;
+        if (reply.t === 'challenge') {
+          ws.send(JSON.stringify(proof(reply.nonce)));
+          ws.send(JSON.stringify({ t: 'league', action }));
+        } else if (reply.t === 'league') { close(); resolve(reply.board); }
+        else if (reply.t === 'league-error') fail(reply.message);
+      } catch { fail('Could not load the leaderboard.'); }
+    };
+  });
+}
+
 export class NetClient {
   session: NetSession;
   private ws: WebSocket | null = null;
   private queue: ClientMsg[] = [];
   private closed = false;
+  private ready = false;
+  // Keep the initial request until a lobby acknowledges it. A dropped first response has no resume token.
+  private joining?: Extract<ClientMsg, { t: 'create' | 'join' | 'queue' }>;
   private retries = 0;
   onState: (s: 'connecting' | 'open' | 'lost' | 'failed') => void = () => {};
 
@@ -45,22 +74,37 @@ export class NetClient {
   }
 
   private connect(): void {
+    if (this.closed) return;
     this.onState('connecting');
     const ws = new WebSocket(this.url);
     this.ws = ws;
-    ws.onopen = () => {
-      this.retries = 0;
+    this.ready = false;
+    const flush = () => {
+      if (this.closed || ws !== this.ws || ws.readyState !== WebSocket.OPEN || this.ready) return;
+      this.ready = true;
       this.opens++;
       this.onState('open');
-      // A dropped socket rejoins its seat; the first connection flushes create/join.
       if (this.session.token) this.session.resume();
+      else if (this.joining) ws.send(JSON.stringify(this.joining));
       const q = this.queue;
       this.queue = [];
       for (const m of q) if (m.t !== 'in') ws.send(JSON.stringify(m));
     };
+    ws.onopen = () => {
+      if (this.session.token || this.url !== leagueUrl()) return flush();
+      ws.send(JSON.stringify({ t: 'identify' }));
+      // Older room servers still support unranked invite play.
+      window.setTimeout(flush, 3000);
+    };
     ws.onmessage = (e) => {
       let m: ServerMsg;
       try { m = JSON.parse(e.data as string); } catch { return; }
+      if (m.t === 'challenge' && this.url === leagueUrl() && !this.ready) {
+        try { ws.send(JSON.stringify(proof(m.nonce))); } catch { /* unranked */ }
+        flush();
+        return;
+      }
+      if (m.t === 'lobby' || m.t === 'err') { this.joining = undefined; this.retries = 0; }
       this.session.handle(m, performance.now());
     };
     ws.onclose = () => {
@@ -75,12 +119,17 @@ export class NetClient {
   opens = 0;
 
   send(m: ClientMsg): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+    if (m.t === 'create' || m.t === 'join' || m.t === 'queue') {
+      this.joining = m;
+      if (!this.ready) return;
+    }
+    if (this.ready && this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
     else if (m.t !== 'in' && m.t !== 'ping') this.queue.push(m);
   }
 
   close(): void {
     this.closed = true;
+    this.joining = undefined;
     this.ws?.close();
   }
 }
@@ -91,6 +140,9 @@ export function inviteLink(code: string): string {
   u.searchParams.set('lobby', code);
   u.searchParams.delete('pvp'); // test-only switches of the host page
   u.searchParams.delete('autoplay');
+  u.searchParams.delete('lat');
+  u.searchParams.delete('fail');
+  u.searchParams.delete('invite');
   u.hash = '';
   return u.toString();
 }

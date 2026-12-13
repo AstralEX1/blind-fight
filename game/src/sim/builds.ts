@@ -45,7 +45,7 @@ export const POWER: Readonly<Record<string, Power>> = {
 
   upg_huge: {family:'Tank', badge:'+14 max HP', rule:'Take 20% less push. Move 5% slower.',add:{maxHp:14},mul:{knockTakenMul:.8,speedMul:.95}},
   upg_quick_shield: {family:'Tank', badge:'−30% block wait', rule:'Block more often and ignore damage for 0.3s.',mul:{blockCdMul:.7},add:{blockInvuln:.3}},
-  upg_mirror: {family:'Tank', badge:'×2 reflection', rule:'Block to return shots at double damage. Gain 5 HP.',mul:{reflectDmgMul:2},add:{maxHp:5}},
+  upg_mirror: {family:'Tank', badge:'×2 reflection', rule:'Gain 5 max HP. Block to return shots.',mul:{reflectDmgMul:2},add:{maxHp:5}},
   upg_phoenix: {family:'Tank', badge:'+1 life', rule:'Lose 30 max HP. Revive once at 25% HP.',add:{maxHp:-30,revive:1,reviveHp:.25,reviveInvuln:.15}},
 };
 

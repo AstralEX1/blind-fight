@@ -1,3 +1,4 @@
+import { finishById } from '../../loot/finishes';
 import { SKINS, Skin, skinById } from './skins';
 
 // Cosmetics: strictly visual. A Look = a skin (body) + one item per slot (hat, eyes-wear, mouth-wear, outfit, back, hands)
@@ -8,6 +9,10 @@ export type Slot = 'hat' | 'face' | 'mouth' | 'body' | 'back' | 'hands';
 export const SLOTS: Slot[] = ['hat', 'face', 'mouth', 'body', 'back', 'hands'];
 
 export interface Look {
+  /** Set by the league profile or room. Deliberately ignored by validLook and randomLook. */
+  solarCrown?: boolean;
+  /** Universal visual finish, separate from the simulation and seasonal outfit. */
+  finish?: string;
   skin: string; hat: string; face: string; mouth: string; body: string; back: string; hands: string;
   /** Swatch index (TINTS) per slot; 0 = the item's own colours. */
   tint: Record<Slot, number>;
@@ -115,7 +120,7 @@ export function validLook(o: unknown): Look | null {
   const tint = noTints();
   for (const s of SLOTS) { const t = (l.tint as Partial<Record<Slot, number>> | undefined)?.[s]; if (typeof t === 'number' && t >= 0 && t < TINTS.length) tint[s] = t | 0; }
   return {
-    skin: l.skin as string, hat: l.hat, face: l.face, back: l.back,
+    skin: l.skin as string, finish: finishById(l.finish)?.id ?? 'none', hat: l.hat, face: l.face, back: l.back,
     mouth: pickOr(MOUTHS, l.mouth), body: pickOr(BODIES, l.body), hands: pickOr(HANDS, l.hands), tint,
   };
 }
@@ -148,19 +153,21 @@ const hueGap = (a: number, b: number): number => { const d = Math.abs(a - b) % 3
  * and a colour theme (all tinted items share one swatch that does not blend into the body, or all keep their own colours).
  * `skinPool` limits the body (the bot must differ from the player).
  */
-export function randomLook(rnd: () => number = Math.random, skinPool: Skin[] = SKINS): Look {
+export function randomLook(rnd: () => number = Math.random, skinPool: Skin[] = SKINS, allowed?: (slot: Slot, id: string) => boolean): Look {
   const skin = pick(skinPool, rnd);
   const look: Look = { skin: skin.id, hat: 'none', face: 'none', mouth: 'none', body: 'none', back: 'none', hands: 'none', tint: noTints() };
 
   // How many slots to fill, and which: the hat is the most visible, so it comes first.
   const n = 2 + Math.floor(rnd() * 3); // 2..4
   const order: Slot[] = ['hat', ...(['face', 'body', 'back', 'mouth', 'hands'] as Slot[]).sort(() => rnd() - 0.5)];
-  const slots = (rnd() < 0.88 ? order : order.slice(1)).slice(0, n);
+  const slots = (rnd() < 0.88 ? order : order.slice(1))
+    .filter(s => !allowed || ITEMS[s].some(it => it.id !== 'none' && allowed(s, it.id))).slice(0, n);
 
   let loud = false; let bigHead = false;
   for (const s of slots) {
+    const choices = ITEMS[s].slice(1).filter(it => !allowed || allowed(s, it.id));
     for (let tries = 0; tries < 6; tries++) {
-      const it = pick(ITEMS[s].slice(1), rnd);
+      const it = pick(choices, rnd);
       if (it.loud && loud) continue;
       if (it.big && bigHead && (s === 'hat' || s === 'face' || s === 'mouth')) continue;
       if (it.loud) loud = true;

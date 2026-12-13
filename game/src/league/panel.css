@@ -1,0 +1,229 @@
+/* Match the title's painted buttons. Keep the leaderboard and its controls usable at phone height. */
+.lg-cup, .lg-shield { width: 1.45em; height: 1.45em; flex: none; vertical-align: middle; }
+#bf-league {
+  --pad:clamp(12px,2.25vw,23px); --dim:#bdb9e2; --line:#a59aea33; --slot:#322e62;
+  width:min(670px,95vw); max-width:none; max-height:93dvh; padding:0;
+  background:linear-gradient(155deg,#34275e,#211c47 48%,#181737);
+  color:var(--bf-paper); border:2px solid #8b7aca; border-radius:24px; overflow:hidden;
+  box-shadow:0 7px #100c29,0 24px 100px #06051ccc; font:850 15px/1.3 var(--bf-sans);
+  touch-action:pan-y; overscroll-behavior:contain;
+}
+#bf-league[open] { display:flex; flex-direction:column; }
+#bf-league::backdrop { background:#080624d4; }
+#bf-league :is(h2,h3,h4,p,ol,dl,dd,form) { margin:0; padding:0; text-align:left; }
+#bf-league :is(h2,h3,h4) { font:400 23px/1.15 var(--bf-display); letter-spacing:0; overflow-wrap:anywhere; }
+#bf-league h2 { font-size:clamp(23px,4.3vw,32px); color:var(--bf-yellow); text-shadow:0 3px #1b123b; }
+#bf-league h3 { font-size:clamp(20px,3vw,26px); }
+#bf-league h4 { font:950 13px/1.3 var(--bf-sans); color:var(--bf-sky); }
+#bf-league small { display:block; font:800 13px/1.25 var(--bf-sans); color:var(--dim); }
+#bf-league button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px; min-width:0;
+  color:#fff9e9; background:#443879; border:1px solid #7565ad; border-radius:12px;
+  padding:9px 14px; font:950 15px/1.15 var(--bf-sans); cursor:pointer; touch-action:manipulation;
+}
+#bf-league .lg-tool { padding:0; flex:none; width:40px; color:var(--dim); background:#1d183b75; border-color:var(--line); }
+#bf-league .lg-close { color:white; background:#191639; }
+#bf-league .lg-apply, #bf-league .lg-on { color:var(--bf-sky); border-color:var(--bf-sky); }
+#bf-league .lg-quiet { background:#1812386e; font-size:14px; padding-inline:13px; }
+#bf-league .lg-danger { background:#ae2549; border-color:#ff5b7b; }
+#bf-league .lg-primary { font:400 17px/1.15 var(--bf-display); color:#241631; background:#ffda4c; border-color:#fff49a; box-shadow:0 3px #db832a,0 6px #160f33; padding:12px 18px; flex:none; }
+#bf-league .lg-primary:active { box-shadow:0 1px #db832a; }
+#bf-league button:active { transform:translateY(2px); }
+#bf-league :is(button,summary,input):focus-visible { outline:3px solid #9aeaff; outline-offset:1px; }
+#bf-league button svg { pointer-events:none; }
+#bf-league svg { display:block; flex:none; }
+#bf-league .lg-icon { width:20px; height:20px; }
+#bf-league .lg-icon:last-child:not(:only-child) { width:16px; opacity:.65; }
+#bf-league :is(header,footer,.lg-time,.lg-summary,.lg-name,.lg-line,.lg-hero,.lg-section,.lg-earned,.lg-confirm,.lg-gift,form) {
+  display:flex; gap:10px; align-items:center;
+}
+#bf-league :is(header,footer) { flex:none; padding:14px var(--pad); }
+#bf-league header {
+  background:radial-gradient(#c4b9ff21 1px,transparent 1.6px) 0 0/7px 7px,linear-gradient(102deg,#533ba3,#372967);
+  border-bottom:1px solid var(--line);
+}
+#bf-league header > .lg-cup { width:42px; height:42px; transform:rotate(-10deg); }
+#bf-league .lg-time { gap:5px; margin-left:auto; color:#ebe4ff; font-size:14px; white-space:nowrap; }
+#bf-league .lg-time .lg-icon { width:16px; }
+#bf-league .lg-main { display:flex; gap:12px; flex-direction:column; min-height:0; padding:14px var(--pad); }
+#bf-league nav { display:grid; gap:7px; grid-template-columns:repeat(3,minmax(0,1fr)) auto; }
+#bf-league nav [data-tab] { background:#14112e85; color:#bcb7e4; border-color:var(--line); font:400 clamp(14px,2.5vw,18px)/1.1 var(--bf-display); padding:10px 3px; }
+#bf-league nav [aria-pressed=true] { color:white; background:#7553de; border-color:#b39aff; box-shadow:inset 0 -3px #5539bc; }
+#bf-league input { background:#12102e; color:var(--bf-paper); font:800 16px/1.2 var(--bf-sans); border:1px solid #756ca9; border-radius:12px; padding:10px 12px; min-width:0; width:100%; user-select:text; touch-action:manipulation; }
+#bf-league input::placeholder { color:#aca6ce; }
+#bf-league .lg-scroll { position:relative; min-height:0; max-height:min(64dvh,555px); margin:-4px; padding:4px; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; scrollbar-width:thin; scrollbar-color:#6b6099 transparent; }
+#bf-league .lg-scroll:focus { outline:none; }
+#bf-league .lg-scroll > * + * { margin-top:12px; }
+#bf-league[aria-busy=true] header { border-bottom-color:var(--bf-sky); }
+#bf-league .lg-shortcut, #bf-league .lg-invite { background:#4f4687; color:#e9fbff; width:100%; flex:none; }
+#bf-league .lg-invite { margin-top:10px; background:#231e4d; color:var(--bf-sky); border:1px dashed #817dc4; }
+#bf-league .lg-shortcut .lg-shield { height:26px; width:24px; }
+#bf-league ol { display:grid; list-style:none; gap:7px; grid-template-columns:minmax(0,1fr); }
+#bf-league :is(.lg-row,.lg-member,.lg-self) {
+  display:flex; gap:12px; background:var(--slot); width:100%; max-width:100%; align-items:center; justify-content:flex-start;
+  padding:8px 14px; text-align:left; border:1px solid var(--line); border-radius:14px; min-height:60px;
+}
+#bf-league .lg-you { background:linear-gradient(110deg,#224774,#343774); border-color:var(--bf-sky); }
+#bf-league .lg-rank { display:inline-block; min-width:36px; font:400 16px/1 var(--bf-display); color:var(--dim); }
+#bf-league [data-rank="1"] { color:#ffda50; }
+#bf-league [data-rank="2"] { color:#d9eaff; }
+#bf-league [data-rank="3"] { color:#ffb36e; }
+#bf-league .lg-picture { position:relative; flex:none; }
+#bf-league .lg-queued { position:absolute; width:14px; height:14px; border-radius:50%; right:-2px; bottom:-1px; background:#63ffad; border:3px solid #181538; }
+#bf-league .lg-avatar { width:44px; height:44px; }
+#bf-league :is(.lg-member,.lg-row) > .lg-shield { width:44px; height:44px; }
+#bf-league .lg-person { flex:1; min-width:0; display:grid; gap:2px; font:400 18px/1.12 var(--bf-display); }
+#bf-league .lg-person b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:400; }
+#bf-league .lg-person small { display:flex; align-items:center; gap:5px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+#bf-league .lg-person small svg { width:17px; height:17px; }
+#bf-league .lg-score { font:400 20px/1 var(--bf-display); color:var(--bf-score-light,#ffda57); display:inline-flex; gap:4px; align-items:center; }
+#bf-league .lg-score .lg-cup { width:1.32em; height:1.32em; }
+#bf-league .lg-row .solar-crown, #bf-league .lg-awarded svg { width:30px; height:32px; }
+#bf-league .lg-empty { text-align:center; padding:26px 12px; color:var(--dim); }
+#bf-league footer { justify-content:space-between; background:#16132f; gap:14px; border-top:1px solid var(--line); }
+#bf-league .lg-self { background:none; border:0; padding:0; min-height:44px; width:auto; max-width:65%; flex:0 1 auto; }
+#bf-league .lg-self .lg-rank { min-width:0; margin-right:6px; font-size:14px; }
+#bf-league .lg-self .lg-score { font-size:15px; }
+#bf-league .lg-count { background:#21163b; color:#a6ffdb; padding:4px 7px; border-radius:9px; font-size:13px; }
+#bf-league .lg-hero { padding:17px; border-radius:17px; border:1px solid #9c86ee80; gap:18px;
+  background:repeating-linear-gradient(-60deg,#fff0 0 25px,#ffffff06 25px 44px),linear-gradient(110deg,#54399c,#342c6b); }
+#bf-league .lg-hero :is(.lg-avatar,.lg-shield) { height:90px; width:90px; }
+#bf-league .lg-hero > div { flex:1; min-width:0; }
+#bf-league .lg-hero .lg-queued { width:20px; height:20px; }
+#bf-league .lg-name h3 { min-width:0; }
+#bf-league .lg-name .lg-tool { margin-left:auto; }
+#bf-league .lg-summary { gap:9px; margin:6px 0; flex-wrap:wrap; }
+#bf-league .lg-summary .lg-rank { min-width:auto; font-size:20px; }
+#bf-league .lg-summary .lg-score { font-size:22px; }
+#bf-league .lg-meter { width:100%; height:9px; background:#1b1437; border-radius:12px; overflow:hidden; }
+#bf-league .lg-meter i { display:block; height:100%; border-radius:12px; background:linear-gradient(#ffec74,#ffb339); }
+#bf-league .lg-tier { display:flex; justify-content:space-between; margin-top:5px; color:#fff; }
+#bf-league .lg-tier span { color:var(--dim); }
+#bf-league .lg-section { text-transform:uppercase; letter-spacing:.07em; margin:18px 0 8px; min-height:20px; }
+#bf-league .lg-section span { display:flex; align-items:center; letter-spacing:0; text-transform:none; gap:6px; color:var(--dim); }
+#bf-league .lg-section .lg-score { font-size:15px; }
+#bf-league :is(.lg-line,.lg-section) { justify-content:space-between; }
+#bf-league .lg-record { display:grid; grid-template-columns:repeat(4,1fr); background:#15133888; border:1px solid var(--line); border-radius:13px; padding:12px 0; }
+#bf-league .lg-record div { display:flex; flex-direction:column-reverse; align-items:center; gap:3px; }
+#bf-league .lg-record div + div { border-left:1px solid var(--line); }
+#bf-league .lg-record dt { font-size:13px; color:var(--dim); }
+#bf-league .lg-record dd { font:400 23px/1 var(--bf-display); }
+#bf-league .lg-banners { display:flex; flex-wrap:wrap; gap:6px; }
+#bf-league .lg-banners span { display:flex; align-items:center; gap:5px; font-size:13px; padding:5px 12px; background:#413675; border-radius:12px; }
+#bf-league .lg-banners svg { width:24px; }
+#bf-league .lg-earned, #bf-league .lg-confirm { padding:12px; border-radius:14px; background:var(--slot); flex-wrap:wrap; }
+#bf-league .lg-earned > svg { width:54px; height:50px; }
+#bf-league .lg-earned div, #bf-league .lg-confirm p { flex:1; min-width:94px; }
+#bf-league .lg-line { padding:7px 0; border-bottom:1px solid var(--line); }
+#bf-league .lg-recent .win, .lg-gain { color:var(--bf-gain-light,#72f3bd); }
+#bf-league .lg-recent .loss, .lg-cost { color:var(--bf-cost-light,#dab1ff); }
+#bf-league .lg-device { font-size:12px; text-align:center; }
+#bf-league .lg-rewards { display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+#bf-league .lg-rewards article { display:flex; align-items:center; gap:14px; padding:17px; min-width:0; border-radius:17px; background:linear-gradient(135deg,#64419b,#372861); border:1px solid #a689f489; }
+#bf-league .lg-rewards article:first-child { border-color:#ffdc758c; background:linear-gradient(125deg,#975232,#602e61); }
+#bf-league .lg-rewards article > svg { height:70px; width:70px; filter:drop-shadow(0 4px #110b2466); }
+#bf-league .lg-rewards h3, #bf-league .lg-gift h3 { color:#ffe381; font-size:20px; }
+#bf-league .lg-rewards small { color:var(--bf-paper); margin-bottom:3px; }
+#bf-league .lg-rewards button { margin-block:8px 4px; min-height:36px; padding:8px 14px; font-size:16px; }
+#bf-league .lg-rules p { margin:4px 0 15px; color:#d0caeb; }
+#bf-league .lg-rules h4 { margin-top:16px; }
+#bf-league .lg-rules .lg-shortcut { margin-top:12px; }
+#bf-league .lg-rules .lg-line { color:var(--bf-paper); }
+#bf-league details { font-size:14px; color:var(--dim); }
+#bf-league summary { color:var(--bf-sky); padding:10px 0; cursor:pointer; }
+#bf-league details > * + * { margin-bottom:7px; }
+#bf-league .lg-gift { background:#352b61; border-radius:16px; padding:14px; border:1px solid var(--line); }
+#bf-league .lg-gift svg { height:50px; width:50px; }
+#bf-league .lg-gift > div { min-width:0; flex:1; }
+#bf-league .lg-gift :is(h4,p,small) { letter-spacing:0; margin-top:6px; }
+#bf-league .lg-gift h4 { color:var(--dim); }
+#bf-league .lg-gift summary { padding:5px 0 0; }
+#bf-league .lg-gift form { flex-wrap:wrap; margin-top:10px; }
+#bf-league .lg-gift input { min-width:86px; flex:1; }
+#bf-league .lg-load { display:grid; min-height:212px; place-items:center; padding:18px; }
+#bf-league .lg-load .lg-close { justify-self:end; }
+#bf-league [role=status]:not(:empty) { padding:12px var(--pad); background:#41203d; color:#ffd0d4; }
+#league-extension:empty, .bf-settle:not(.done) :is(#league-shift,#league-home), .cup-shift[hidden] { display:none !important; }
+.cup-shift { color:var(--bf-score-light,#ffda57); font:900 clamp(14px,2.25vh,20px)/1.25 var(--bf-sans); margin:0; text-align:center; }
+.cup-shift strong { font:400 1em/1 var(--bf-display); }
+.cup-shift svg { margin-right:5px; }
+#screen-lobby .lg-seat { color:var(--bf-score-light,#ffda57); font:900 13px/1.1 var(--bf-sans); max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+body:has(#screen-lobby:not([hidden])) .bf-chip { display:none; }
+@media (hover:hover) {
+  #bf-league button:hover { filter:brightness(1.17); }
+  #bf-league .lg-row:hover { border-color:#9399eb; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #bf-league[open] { animation:lg-enter 160ms var(--bf-out) both; }
+  @keyframes lg-enter { from { transform:translateY(9px) scale(.985); opacity:0; } }
+}
+@media (max-width:570px), (max-height:540px) {
+  #bf-league { --pad:12px; border-radius:18px; font-size:14px; }
+  #bf-league :is(header,footer) { padding-block:10px; gap:7px; }
+  #bf-league header > .lg-cup { width:32px; height:32px; }
+  #bf-league .lg-time { font-size:13px; gap:4px; }
+  #bf-league .lg-tool { min-height:38px; width:38px; }
+  #bf-league .lg-main { gap:9px; padding-block:11px; }
+  #bf-league nav { gap:5px; }
+  #bf-league nav [data-tab] { min-height:38px; }
+  #bf-league .lg-scroll { max-height:66dvh; }
+  #bf-league :is(.lg-row,.lg-member,.lg-self) { gap:7px; }
+  #bf-league :is(.lg-row,.lg-member) { min-height:54px; padding:7px 8px; }
+  #bf-league :is(.lg-row,.lg-member,.lg-self) > .lg-icon { display:none; }
+  #bf-league :is(.lg-avatar,.lg-member > .lg-shield,.lg-row > .lg-shield) { width:37px; height:37px; }
+  #bf-league .lg-row .solar-crown, #bf-league .lg-awarded svg { width:24px; height:26px; }
+  #bf-league .lg-rank { min-width:28px; font-size:14px; }
+  #bf-league .lg-person { font-size:15px; }
+  #bf-league small { font-size:12px; }
+  #bf-league .lg-score { font-size:17px; gap:2px; }
+  #bf-league .lg-profile .lg-tier { flex-wrap:wrap; gap:4px; }
+  #bf-league .lg-hero { padding:12px; gap:10px; }
+  #bf-league .lg-hero :is(.lg-avatar,.lg-shield) { width:64px; height:64px; }
+  #bf-league .lg-hero .lg-score { font-size:18px; }
+  #bf-league .lg-record dt { font-size:12px; }
+  #bf-league .lg-record dd { font-size:20px; }
+  #bf-league .lg-rewards { gap:6px; }
+  #bf-league .lg-rewards article { flex-direction:column; text-align:center; gap:8px; padding:11px 5px; }
+  #bf-league .lg-rewards article > svg { height:56px; width:56px; }
+  #bf-league .lg-rewards article h3 { font-size:16px; text-align:center; }
+  #bf-league .lg-primary { font-size:15px; padding:11px 13px; }
+  #bf-league .lg-gift { padding:12px; }
+  #bf-league .lg-gift > svg { width:38px; height:44px; }
+}
+@media (max-width:445px) {
+  #bf-league .lg-time span { display:none; }
+  #bf-league .lg-gift form { display:grid; grid-template-columns:minmax(0,1fr); }
+  #bf-league .lg-gift input { box-sizing:border-box; }
+  #bf-league .lg-hero.lg-clan { flex-wrap:wrap; }
+  #bf-league .lg-clan > div { min-width:110px; }
+}
+@media (max-width:355px) {
+  #bf-league { --pad:9px; }
+  #bf-league nav [data-tab] { font-size:12px; }
+  #bf-league .lg-hero .lg-avatar { width:50px; height:50px; }
+  #bf-league .lg-rank { min-width:23px; }
+  #bf-league .lg-primary { font-size:13px; padding-inline:10px; }
+  #bf-league .lg-self .lg-avatar { display:none; }
+  #bf-league .lg-rewards article h3 { font-size:14px; }
+  #bf-league .lg-profile .lg-tier { font-size:11px; }
+  #bf-league .lg-record dt { font-size:11px; }
+}
+@media (max-height:540px) and (orientation:landscape) {
+  #bf-league { width:min(680px,95vw); max-height:96dvh; }
+  #bf-league .lg-main { padding-block:7px; gap:6px; }
+  #bf-league :is(header,footer) { padding-block:6px; }
+  #bf-league h2 { font-size:22px; }
+  #bf-league :is(.lg-tool,.lg-self,.lg-shortcut,nav [data-tab]) { min-height:34px; padding-block:5px; }
+  #bf-league .lg-avatar { height:33px; width:33px; }
+  #bf-league .lg-primary { padding-block:8px; min-height:34px; }
+  #bf-league .lg-rewards article { flex-direction:row; text-align:left; padding:9px; }
+  #bf-league .lg-rewards article h3 { text-align:left; }
+  #bf-league .lg-load { min-height:164px; }
+  #screen-lobby .lg-seat { font-size:11px; }
+}
+#bf-league header h2 { white-space:nowrap; }
+@media (max-width:360px) {
+  #bf-league header h2 { font-size:20px; }
+  #bf-league header:has([data-action=back]) .lg-time { visibility:hidden; width:0; }
+  #bf-league .lg-name h3 { font-size:17px; }
+}

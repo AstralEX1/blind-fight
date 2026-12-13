@@ -44,6 +44,7 @@ try {
       console.log(label,'local practice bundle loaded');
       await p.locator('#btn-play').waitFor();
       assert.match(await p.locator('#bf-practice').innerText(), /not verified/i);
+      await press(p.locator('#open-collection'));
       await press(p.locator('#open-library'));
       await p.locator('#card-library[open]').waitFor();
       const example=p.locator('.library-idea');
@@ -120,11 +121,24 @@ try {
           await press(p.locator('#btn-jump'));
         } else await p.keyboard.press('Space', {delay:90});
         await shot(`round-${rounds[i]}`);
+        if (i === 0) {
+          // First scored fight on a clean device. Opening the reward must resume this match.
+          const chest = p.locator('#loot-panel[open]');
+          await chest.waitFor({ timeout: 120000 });
+          await shot('welcome');
+          await press(chest.locator('footer [data-do=open]'));
+          await chest.locator('.loot-card').first().waitFor();
+          assert.equal(await chest.locator('.loot-card').count(), 6);
+          await shot('reward');
+          await press(chest.locator('footer [data-do=close]'));
+          await chest.waitFor({ state: 'hidden' });
+        }
       }
       await p.locator('.bf-settle.done #bf-again').waitFor({timeout:120000});
       if (touch) await p.setViewportSize(viewport);
       assert.ok(await p.locator('#bf-result-practice').isHidden());
       assert.match(await p.locator('#bf-verify').innerText(), /not verified.*not on chain/i);
+      assert.ok(await p.locator('#loot-results').isVisible(), 'Match rewards remain available alongside the rematch');
       const button = await p.locator('#bf-again').boundingBox();
       assert.ok(button && button.y >= 0 && button.y+button.height<=p.viewportSize()!.height+1,'Replay must be visible without scrolling');
       assert.ok(await p.locator('#bf-receipt').isHidden());

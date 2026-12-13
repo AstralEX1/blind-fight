@@ -6,6 +6,7 @@ import { WORLD_H, WORLD_W } from './sim/constants';
 import { VIEW_SCALE } from './render/view';
 import './style.css';
 import './ui/title.css';
+import './economy/arena';
 import { installFastFill } from './render/fastfill';
 
 installFastFill();

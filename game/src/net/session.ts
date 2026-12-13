@@ -7,6 +7,7 @@ import { step } from '../sim/world';
 import { battlePoints, makeBattleWorld } from '../sim/fight-runner';
 import type { KillRecord } from '../sim/killfacts';
 import { mapOf } from './pvp';
+import { secretKey } from './pvp-ledger';
 import { Predictor } from './predictor';
 import { INPUT_BATCH, unpackInput } from './protocol';
 import type { ClientMsg, DraftCat, Score, SeatInfo, ServerMsg, WireInput } from './protocol';
@@ -31,6 +32,7 @@ interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], Wir
 const provKey = (w: WireInput): string => `${w[0]},${w[1] & ~2},${w[2]}`;
 
 export interface SessionHooks {
+  cups?(award: Extract<ServerMsg, { t: 'cups' }>): void;
   lobby?(code: string, seat: 0 | 1, seats: [SeatInfo | null, SeatInfo | null]): void;
   /** A new match starts (also resent on resume). */
   match?(key: string, seed: number, matchN: number): void;
@@ -59,10 +61,16 @@ export class NetSession {
   token = '';
   you: 0 | 1 = 0;
   seats: [SeatInfo | null, SeatInfo | null] = [null, null];
+  private pairing?: number;
   fight: FightInfo | null = null;
   pred: Predictor | null = null;
   score: Score = { rounds: [0, 0], battle: [0, 0] };
   matchKey = '';
+  private pendingLock: Extract<ClientMsg, { t: 'lock' }> | null = null;
+  private lastCommit: Extract<ClientMsg, { t: 'commit' }> | null = null;
+  private drafted = new Set<string>();
+  /** In-memory only, until the peer's opening arrives or the match closes. */
+  private pendingReveal: Extract<ClientMsg, { t: 'reveal' }> | null = null;
   /** RTT estimate (ms), EWMA of ping/pong. */
   rtt = 0;
   rttSamples: number[] = [];
@@ -104,6 +112,10 @@ export class NetSession {
     public domain = { chainId: 11155111, contract: '0x0000000000000000000000000000000000000000' },
   ) {}
 
+  queue(look?: unknown): void {
+    this.send({ t: 'queue', look, addr: this.signer?.addr });
+    this.phase = 'lobby';
+  }
   create(name: string, look?: unknown): void {
     this.send({ t: 'create', name, look, addr: this.signer?.addr });
     this.phase = 'lobby';
@@ -115,15 +127,25 @@ export class NetSession {
   resume(): void {
     if (this.code && this.token) this.send({ t: 'resume', code: this.code, token: this.token });
   }
-  ready(): void { this.send({ t: 'ready' }); }
+  ready(choice?: number): void { this.send({ t: 'ready', choice, pairing: this.pairing }); }
   /** Lock in the draft of `round`. `slot` only for a public draft (Upgrade, Curse): a secret pick never goes here. */
-  lock(round: number, slot?: number | null): void { this.send(slot === undefined ? { t: 'lock', round } : { t: 'lock', round, slot }); }
+  lock(round: number, slot?: number | null): void {
+    this.pendingLock = slot === undefined ? { t: 'lock', round } : { t: 'lock', round, slot };
+    this.send(this.pendingLock);
+  }
   go(round: number, curse?: [string, string]): void { this.send(curse ? { t: 'go', round, curse } : { t: 'go', round }); }
-  rematch(): void { this.send({ t: 'rematch' }); }
+  rematch(look?: unknown): void { this.send({ t: 'rematch', look }); }
   /** A secret pick's commitment (the hash only). */
-  commit(kind: 'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', c: string): void { this.send({ t: 'commit', kind, c }); }
+  commit(kind: Extract<ClientMsg, { t: 'commit' }>['kind'], c: string): void {
+    this.lastCommit = { t: 'commit', kind, c };
+    this.send(this.lastCommit);
+  }
   /** After round 6: my secret slots and salt for the settlement exchange. */
-  reveal(picks: Partial<Record<'vulnerability' | 'mission' | 'vulnerability2' | 'mission2' | 'intrigue', number>>, salt: string): void { this.send({ t: 'reveal', picks, salt }); }
+  reveal(picks: Extract<ClientMsg, { t: 'reveal' }>['picks'], salt: string): void {
+    if (this.phase === 'over') return;
+    this.pendingReveal = { t: 'reveal', picks: { ...picks }, salt };
+    if (this.phase === 'done') this.send(this.pendingReveal);
+  }
   /** After the app verified on chain that match `id` seats [seat 0 addr, seat 1 addr]: sign every verified report over it. */
   confirmBinding(id: bigint): void {
     this.boundId = id.toString();
@@ -136,14 +158,20 @@ export class NetSession {
 
   handle(m: ServerMsg, now: number): void {
     switch (m.t) {
+      case 'cups': this.hooks.cups?.(m); break;
       case 'lobby':
         this.code = m.code; this.token = m.token; this.you = m.seat; this.seats = m.seats;
+        this.pairing = m.pairing;
         if (this.phase === 'idle' || this.phase === 'lobby') this.phase = 'lobby';
         this.hooks.lobby?.(m.code, m.seat, m.seats);
         break;
       case 'match':
         if (m.key !== this.matchKey) {
           this.matchKey = m.key;
+          this.pendingLock = null;
+          this.lastCommit = null;
+          this.drafted.clear();
+          this.pendingReveal = null;
           this.mine = []; this.battles.clear(); this.checked.clear(); this.pendingRounds = []; this.replay = null; this.replayQ = [];
           this.boundId = ''; boundIds.delete(this.code);
           this.fight = null; this.pred = null;
@@ -152,9 +180,28 @@ export class NetSession {
         this.phase = 'draft';
         this.hooks.match?.(m.key, m.seed, m.matchN);
         break;
-      case 'draft': this.phase = 'draft'; this.hooks.draft?.(m.round, m.category, m.shown, m.deadlineS); break;
+      case 'draft': {
+        this.phase = 'draft';
+        // On reconnect retry a lost lock only in its own subdraft. A skipped upgrade has an explicit null slot.
+        const pending = this.pendingLock, pub = m.category === 'upgrade' || m.category === 'curse';
+        if (pending?.round === m.round && (pending.slot !== undefined) === pub) this.send(pending);
+        this.hooks.draft?.(m.round, m.category, m.shown, m.deadlineS);
+        break;
+      }
       case 'locked': this.hooks.locked?.(m.round, m.seats); break;
-      case 'drafted': this.hooks.drafted?.(m.round, m.picks); break;
+      case 'drafted': {
+        // Rounds 4/5 have two independent acknowledgements. Never let a duplicated private reply
+        // resolve the UI's pending public choice, even if the return commitment was lost.
+        const id = m.round + (m.picks === null ? ':secret' : ':public');
+        if (this.drafted.has(id)) {
+          if (!m.picks && this.lastCommit && this.lastCommit.kind === secretKey(m.round)) this.send(this.lastCommit);
+          break;
+        }
+        this.drafted.add(id);
+        this.pendingLock = null;
+        this.hooks.drafted?.(m.round, m.picks);
+        break;
+      }
       case 'fight': {
         const map = mapOf(m.worldId, m.map);
         if (!map) { this.phase = 'error'; this.hooks.error?.('bad-map', `unknown map ${m.map}`); return; }
@@ -190,7 +237,7 @@ export class NetSession {
         break;
       }
       case 'end': {
-        if (this.checked.has(m.n)) break; // a resent end (after a resume)
+        if (this.checked.has(m.n) || !this.fight || m.n < this.fight.n) break; // already booked or before joining
         this.checked.add(m.n);
         this.score = m.score;
         if (this.phase === 'fight' || this.phase === 'intro') this.phase = 'ending';
@@ -209,11 +256,16 @@ export class NetSession {
         this.trySignRounds();
         this.hooks.round?.(m.round, m.winner, m.wins);
         break;
-      case 'done': this.phase = 'done'; this.hooks.done?.(m.wins); break;
-      case 'over': this.phase = 'over'; this.score = m.score; this.hooks.over?.(m.winner, m.score, m.reason); break;
+      case 'done':
+        this.phase = 'done';
+        // A resumed room repeats done. Re-send an unacknowledged opening even if the old socket accepted it.
+        if (this.pendingReveal) this.send(this.pendingReveal);
+        this.hooks.done?.(m.wins);
+        break;
+      case 'over': this.pendingReveal = null; this.phase = 'over'; this.score = m.score; this.hooks.over?.(m.winner, m.score, m.reason); break;
       case 'peer': if (this.seats[m.seat]) this.seats[m.seat]!.online = m.online; this.hooks.peer?.(m.seat, m.online, m.graceS); break;
       case 'rematch': this.hooks.rematch?.(m.seats); break;
-      case 'reveal': this.hooks.reveal?.(m); break;
+      case 'reveal': this.pendingReveal = null; this.hooks.reveal?.(m); break;
       case 'signed': this.hooks.signed?.(m.n, m.sigs); break;
       case 'bound':
         // The server only announces the id. The app checks on chain that match `id` has exactly these two seat

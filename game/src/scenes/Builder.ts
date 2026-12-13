@@ -80,6 +80,11 @@ export class BuilderScene extends Phaser.Scene {
     this.v.dark = skin?.dark ?? this.v.dark;
   }
 
+  /** Preview only. No weapon or inventory state is ever passed into the match. */
+  showFinish(enabled: boolean): void {
+    this.p.weapon = enabled ? 'rocket' : null;
+  }
+
   /** A small jump with a shot-free landing squash: feedback when an item is picked. */
   hop(): void {
     if (!this.p.grounded || document.documentElement.classList.contains('bf-calm')) return;

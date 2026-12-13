@@ -47,8 +47,8 @@ export class Ui {
   constructor(private h: Handlers) {
     const option = document.createElement('label');
     option.className = 'trackpad-assist';
-    option.innerHTML = '<input id="trackpad-aim-assist" type="checkbox"><span>Trackpad aim assist<small>Helps you aim at close range</small></span>';
-    $('#screen-start .keys').before(option);
+    option.innerHTML = '<input id="trackpad-aim-assist" type="checkbox" data-bf-tip="Helps track nearby rivals when aiming with a mouse or trackpad."><span>Aim assist</span>';
+    $('#screen-start .title-options').append(option);
     this.aimAssistInput = option.querySelector('input')!;
     $('#btn-play').addEventListener('click', () => {
       h.sound('ui_click');
@@ -113,7 +113,7 @@ export class Ui {
       const fallback = () => {
         el.select();
         try { if (document.execCommand('copy')) { done(); return; } } catch { /* Manual copy remains available. */ }
-        this.lobbyStatus('Link selected. Copy it to invite a friend.', false);
+        this.lobbyStatus('Link selected. Copy to share.', false);
       };
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(el.value).then(done, fallback);
       else fallback();
@@ -140,7 +140,7 @@ export class Ui {
   showStart(focusAimAssist = false): void {
     $('#screen-start').hidden = false;
     $('#hud').hidden = true;
-    if (focusAimAssist) this.aimAssistInput.focus({ preventScroll: true });
+    if (focusAimAssist) $('#open-options').focus({ preventScroll: true });
   }
 
   // ---------- PvP lobby ----------
@@ -157,7 +157,7 @@ export class Ui {
   showLobbyHost(link: string, status: string, code = ''): void {
     this.lobbyReset();
     $('#lobby-title').textContent = 'PLAY VS FRIEND';
-    $('#lobby-sub').textContent = 'Share your link, QR or room code with a friend.';
+    $('#lobby-sub').textContent = 'Share a link or room code.';
     $('#lobby-invite').hidden = false;
     $('#lobby-link-row').hidden = false;
     $('#lobby-code').textContent = code || '······';
@@ -172,7 +172,7 @@ export class Ui {
   showLobbyCode(): void {
     this.lobbyReset();
     $('#lobby-title').textContent = 'JOIN BY CODE';
-    $('#lobby-sub').textContent = 'Enter the 6 characters on your friend\'s screen.';
+    $('#lobby-sub').textContent = 'Type or paste your friend’s code.';
     $('#lobby-code-row').hidden = false;
     const b = $('#btn-lobby-join') as HTMLButtonElement;
     b.hidden = false;
@@ -186,7 +186,7 @@ export class Ui {
     this.lobbyReset();
     $('#screen-lobby').classList.add('paired');
     $('#lobby-title').textContent = 'OPPONENT CONNECTED';
-    $('#lobby-sub').textContent = 'Six rounds. Build your deck and score with secret cards.';
+    $('#lobby-sub').textContent = '';
     $('#lobby-seats').hidden = false;
     for (const i of [0, 1] as const) {
       const el = $(`#lobby-seat-${i}`);
@@ -195,12 +195,12 @@ export class Ui {
       const label = el.querySelector('span')!;
       label.textContent = i === 0 ? 'YOU' : names[seat] || 'OPPONENT';
       label.title = label.textContent;
-      el.querySelector('em')!.textContent = ready[seat] ? 'ready ✓' : i === 0 ? 'press READY' : 'getting ready…';
+      el.querySelector('em')!.textContent = ready[seat] ? 'ready ✓' : 'not ready';
     }
     const b = $('#btn-lobby-ready') as HTMLButtonElement;
     b.hidden = ready[me];
     b.disabled = false;
-    this.lobbyStatus(ready[me] ? (ready[1 - me] ? 'Starting the match…' : 'Waiting for your opponent to press READY…') : '', ready[me]);
+    this.lobbyStatus(ready[me] ? (ready[1 - me] ? 'Starting the match…' : 'Waiting for your rival…') : '', ready[me]);
   }
 
   /** A full-screen waiting state on the lobby screen (rematch, opponent left), with motion. */
@@ -215,7 +215,7 @@ export class Ui {
   showLobbyGuest(host: string): void {
     this.lobbyReset();
     $('#lobby-title').textContent = host ? `${host.toUpperCase()} WANTS TO FIGHT` : 'YOU ARE INVITED';
-    $('#lobby-sub').textContent = '1v1 · 6 rounds · a card draft before each fight';
+    $('#lobby-sub').textContent = '6 rounds · Highest score wins';
     const b = $('#btn-lobby-join') as HTMLButtonElement;
     b.hidden = false;
     b.disabled = false;

@@ -61,6 +61,11 @@
 .bf-screen.bf-draft .bf-tag.pub { color:#fff6dc; background:#793e27; }
 .bf-screen.bf-draft .bf-head h2 { color:var(--bf-paper); font:400 clamp(33px,min(4vw,6.5vh),64px)/1 var(--bf-display); letter-spacing:-.02em; text-shadow:0 .09em #0a0920; transform:skewX(-5deg); }
 .bf-screen.bf-draft .bf-rule { color:#dedcf8; font:800 clamp(14px,1.25vw,19px)/1.32 var(--bf-sans); text-wrap:balance; }
+.bf-draft :is(.bf-rule,.bf-ticker) {
+  --bf-gain:var(--bf-gain-light); --bf-passive:var(--bf-passive-light);
+  --bf-cost:var(--bf-cost-light); --bf-score:var(--bf-score-light); --bf-power:var(--bf-power-light);
+}
+.bf-draft .bf-ticker .bf-dot.hit { color:var(--bf-gain-light); }
 /* Leave the rule in flow. A tactical preview must never push the hand out from under the cursor. */
 .bf-rule { position:relative; }
 .bf-rule.predicting .bf-caption { visibility:hidden; }
@@ -69,10 +74,9 @@
   display:flex; align-items:center; justify-content:center; gap:.36em; white-space:nowrap;
   position:absolute; inset:0; color:var(--bf-paper); font-weight:900; font-variant-numeric:tabular-nums;
 }
-.bf-forecast b { color:var(--bf-sky); text-transform:uppercase; font:400 .9em/1 var(--bf-display); letter-spacing:.03em; margin-right:.22em; }
-.bf-draft[data-category="curse"] .bf-forecast b { color:#eea8ff; }
+.bf-forecast b { color:var(--bf-passive-light); text-transform:uppercase; font:400 .9em/1 var(--bf-display); letter-spacing:.03em; margin-right:.22em; }
+.bf-draft[data-category="curse"] .bf-forecast b { color:var(--bf-cost-light); }
 .bf-forecast i { color:#c2c0e4; font-style:normal; margin-left:.3em; }
-.bf-forecast strong { color:var(--bf-yellow); font-weight:1000; }
 @media (prefers-reduced-motion:no-preference) {
   :root:not(.bf-calm) .bf-forecast strong { animation:bf-number-in 155ms var(--bf-out) both; }
 }
@@ -91,7 +95,9 @@
 .bf-draft .bf-ticker p { color:#e5e3fa; margin:0; font:800 clamp(13px,1.06vw,17px)/1.35 var(--bf-sans); }
 .bf-draft .bf-ticker :is(.bf-tk-legend,.bf-tk-foot) { color:#c1b6ff; }
 .bf-draft .bf-ticker .bf-tk-row.dim { color:#b6b3ce; }
-.bf-draft .bf-ticker:focus-visible { outline:3px solid var(--bf-sky); }
+.bf-draft .bf-ticker button:focus-visible { outline:2px solid var(--bf-sky); outline-offset:1px; }
+.bf-draft .bf-ticker .bf-hint-toggle { display:none; }
+.bf-draft .bf-ticker button.bf-dot { min-width:24px; min-height:24px; margin:0; padding:0; border-radius:50%; }
 .bf-screen.bf-draft:not(.dealing) .bf-cards {
   display:flex; align-items:center; justify-content:center; gap:var(--hand-gap); position:relative; height:100%; width:100%;
   padding:0; min-width:0; min-height:0; overflow:visible; flex-wrap:nowrap; container-type:size;
@@ -107,6 +113,18 @@
 .bf-screen.bf-draft .bf-cards .cv.dim { opacity:.29; filter:none; }
 .bf-draft .bf-cards .cv.deal .cv-flip { transition:transform 260ms var(--bf-travel); }
 .bf-draft .bf-cards .cv .cv-cap { display:none; }
+/* Non-power hands already name the category above the row. Put the key on the
+   illustration itself so each face leads with art and its unique condition. */
+.bf-draft:not(.dealing) .cv:not([data-trigger]) .cv-front .cv-top {
+  position:absolute; inset:7cqi 7cqi auto; z-index:1; pointer-events:none;
+}
+.bf-draft .cv:not([data-trigger]) .cv-top .cv-cat { visibility:hidden; }
+.bf-draft .cv .cv-front .cv-lock { visibility:hidden; }
+.bf-draft .cv:not([data-trigger]) .cv-top .cv-key { box-shadow:0 .16em #171431,0 0 0 1.5px #171431; }
+.bf-draft .cv:not([data-trigger]) .cv-art { width:min(78cqh,62cqw); height:min(78cqh,62cqw); }
+@media (pointer:coarse) {
+  .bf-draft .cv-key { visibility:hidden; }
+}
 .bf-draft .cv.bot-pick::before { content:attr(data-rival); z-index:6; }
 .bf-draft .cv.my-pick::after { z-index:6; }
 .bf-screen.bf-draft .cv :is(.cv-front,.cv-back)::after { animation:none; }
@@ -242,7 +260,9 @@
   .bf-draft .bf-side { display:contents; }
   .bf-screen.bf-draft .bf-side .bf-ticker { display:block; cursor:pointer; position:fixed; top:max(6px,env(safe-area-inset-top)); left:calc(112px + env(safe-area-inset-left)); z-index:7; width:auto; padding:4px 7px; border:1px solid #8075bf; border-radius:8px; box-shadow:none; }
   .bf-draft .bf-side .bf-ticker:not(.open)>:not(h3) { display:none; }
-  .bf-screen.bf-draft .bf-side .bf-ticker h3 { margin:0; font:1000 10px/1.2 var(--bf-sans); letter-spacing:0; }
+  .bf-screen.bf-draft .bf-side .bf-ticker h3 { position:relative; margin:0; font:1000 10px/1.2 var(--bf-sans); letter-spacing:0; }
+  .bf-draft .bf-ticker .bf-hint-toggle { position:absolute; inset:-6px -7px; display:block; border-radius:7px; }
+  .bf-draft .bf-ticker.open button.bf-dot { min-width:32px; min-height:32px; }
   .bf-draft .bf-ticker:not(.open) h3 { font-size:0 !important; gap:0; }
   .bf-draft .bf-ticker:not(.open) h3::after { content:'HINTS +'; font:1000 10px/1.2 var(--bf-sans); }
   .bf-screen.bf-draft .bf-side .bf-ticker.open { left:10px; top:35px; background:#191638; width:min(305px,90vw); padding:14px; display:grid; grid-template-columns:1fr; gap:6px; box-shadow:0 12px 32px #07051fa6; }

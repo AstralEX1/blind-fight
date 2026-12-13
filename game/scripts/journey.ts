@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
 const FAST = process.env.JOURNEY_FAST === '1';
-const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'VULNERABILITY', 'CURSE', 'MISSION', 'UPGRADE', 'INTRIGUE'];
+const EXPECT_ORDER = ['WEAKNESS', 'MISSION', 'POWER', 'NEW WEAKNESS', 'CURSE', 'NEW MISSION', 'POWER', 'TWIST'];
 
 let failed = 0;
 function check(name: string, ok: boolean, info = ''): void {

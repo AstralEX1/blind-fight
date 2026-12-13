@@ -70,4 +70,25 @@
 .bf-draft.shuffle .cv.is-sealed:not(.gone) { animation: bf-shuf .55s ease-in-out infinite alternate; }
 @keyframes bf-shuf { from { transform: translateX(-70%) rotate(-5deg); } to { transform: translateX(70%) rotate(5deg); } }
 .cv-top > span { white-space: nowrap; }
+
+/* The frame identifies a family. Ink on the table always identifies an effect. */
+.cv[data-trigger="passive"] { --trigger:var(--bf-passive-light); }
+.cv[data-trigger="active"] { --trigger:var(--bf-power-light); }
+.cv[data-trigger] .cv-front .cv-top { gap:.5em; letter-spacing:.055em; }
+.cv[data-trigger] .cv-top .cv-cat { color:var(--trigger); }
+.cv[data-family] .cv-top .cv-cat { color:var(--bf-paper); }
+.cv[data-family] .cv-trigger { color:var(--trigger); }
+.cv-trigger::before { content:'·'; color:#b2aace; margin-right:.5em; }
+.cv .cv-award.bf-score { color:var(--bf-score-light); }
+.cv .cv-award.bf-cost { color:var(--bf-cost-light); }
+.cv .cv-award.bf-gain { color:var(--bf-gain-light); }
+.cv .cv-award.bf-passive { color:var(--bf-passive-light); }
+.cv .cv-award.bf-power { color:var(--bf-power-light); }
+.cv-starter .cv-award.power { color:var(--bf-paper); }
+.cv-starter .cv-num .bf-gain { color:var(--bf-gain-light); font-weight:inherit; }
+.cv .cv-rule b { font-weight:1000; }
+@container (max-width:170px) {
+  .cv[data-trigger] .cv-front .cv-top { letter-spacing:0; gap:.3em; font-size:9px; }
+  .cv-trigger::before { margin-right:.3em; }
+}
 @media (max-width: 760px) { .cv-top { letter-spacing: .02em; font-size: 9px; } .cv-lock { font-size: 0; } .cv-lock::first-letter { font-size: 11px; } .cv-lock::after { content: 'YOU'; font-size: 9px; } }

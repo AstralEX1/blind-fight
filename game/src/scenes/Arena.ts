@@ -8,7 +8,13 @@ import { BOOST_COLOR, drawPickups } from '../render/pickups';
 import { drawSpecialProjectiles, WEAPON_ART } from '../render/weapons';
 import { drawSkills } from '../render/skills';
 import { skinById, skinsFromUrl } from '../render/alien/skins';
-import { Look, botLookFor, loadStoredLook, randomLook } from '../render/alien/cosmetics';
+import { Look, botLookFor, loadStoredLook } from '../render/alien/cosmetics';
+import { starterLook, wearable } from '../loot/catalog';
+import { wardrobe } from '../loot/store';
+import { BattleDrops } from '../loot/battles';
+import { dealSeal, onSecretHit } from '../loot/fhe';
+import { GUARANTEE } from '../loot/rewards';
+import type { LootPanel } from '../loot/panel';
 import { initBuilder } from '../ui/builder';
 import { Fx } from '../render/fx';
 import { CameraRig, reduceShakeEnabled } from '../render/camera';
@@ -27,7 +33,11 @@ import { AmbientFx } from '../render/ambient';
 import { warmBackdropStep } from '../render/backdrop';
 import { Lighting } from '../render/light';
 import { IDLE_INPUT, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
+import { initLeague, showCupResult, showLeagueLobby } from '../league/panel';
+import { seasonLook } from '../league/skin';
 import { initTitle } from '../ui/title';
+import { initDocs } from '../docs';
+import { socialDocs } from '../docs/social';
 import { initLibrary } from '../ui/library';
 import { PracticePause } from '../ui/pause';
 import { canApplyTrackpadAssist } from '../sim/aim-assist';
@@ -143,6 +153,8 @@ export class Arena extends Phaser.Scene {
   private bot!: Bot;
   private ui!: Ui;
   private look!: Look;
+  private loot!: LootPanel;
+  private drops = new BattleDrops();
   private botLook: Look | null = null;
   private urlPair: ReturnType<typeof skinsFromUrl>['pair'] | null = null;
 
@@ -199,7 +211,6 @@ export class Arena extends Phaser.Scene {
     const toggleMusic = () => {
       const on = this.audio.toggleMusic();
       music.setAttribute('aria-pressed', String(on));
-      music.textContent = on ? '♫ ON' : '♫ OFF';
       try { localStorage.setItem('bf.music', on ? 'on' : 'off'); } catch { /* optional */ }
     };
     try { if (localStorage.getItem('bf.music') === 'off') toggleMusic(); } catch { /* optional */ }
@@ -234,8 +245,9 @@ export class Arena extends Phaser.Scene {
     };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
     this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY, replay: round => this.showReplay(round) }, location.search);
-    initLibrary(() => ({offline:this.flow.model.offline, kind:this.flow.model.ledger.kind}),
-      key => this.audio.play(key, {volume:.25}));
+    const catalog = () => ({offline:this.flow.model.offline, kind:this.flow.model.ledger.kind});
+    initLibrary(catalog, key => this.audio.play(key, {volume:.25}));
+    initDocs(catalog, () => this.audio.play('ui_click', {volume:.22}), socialDocs);
     this.practicePause = new PracticePause(this.flow, () => this.stopInput(),
       key => this.audio.play(key, { volume:.25 }));
     this.events.once('shutdown', () => this.practicePause.dispose());
@@ -253,7 +265,11 @@ export class Arena extends Phaser.Scene {
       onRematch: () => (this.net ? this.netRematch() : this.startMatch()),
       onFriend: () => this.netOpen(''),
       onLobbyJoin: (code) => this.netJoin(code),
-      onLobbyReady: () => this.net?.session.ready(),
+      onLobbyReady: () => {
+        const detail: { choice?: number } = {};
+        window.dispatchEvent(new CustomEvent('bf:league-ready', { detail }));
+        this.net?.session.ready(detail.choice);
+      },
       onLobbyCancel: () => this.netClose(true),
       sound: (n) => this.audio.play(n, { volume: 0.35 }),
     });
@@ -269,12 +285,17 @@ export class Arena extends Phaser.Scene {
       new FighterView(PALETTE.p[0].main, PALETTE.p[0].dark, this.world.players[0].x, this.world.players[0].y, looks.pair[0]),
       new FighterView(PALETTE.p[1].main, PALETTE.p[1].dark, this.world.players[1].x, this.world.players[1].y, looks.pair[1]),
     ];
-    // Character look (hat, face, back; visual only, ui/builder.ts). Never opened the builder: a random look every load.
-    this.look = loadStoredLook() ?? randomLook();
+    // Ignore locked items in looks saved before wardrobe progression was added.
+    this.look = wearable(loadStoredLook() ?? starterLook('squib'), wardrobe.read().owned);
     if (looks.custom && looks.pair[0]) this.look = { ...this.look, skin: looks.pair[0].id };
     this.urlPair = looks.custom ? looks.pair : null;
     this.applyLooks(true);
-    initBuilder(this, { getLook: () => this.look, setLook: (l) => { this.look = l; this.applyLooks(); }, sound: (n) => this.audio.play(n, { volume: 0.35 }) });
+    if (!OFFLINE) {
+      const dispose = initLeague(() => this.netOpen('', true), () => this.applyLooks(),
+        () => this.netClose(true), () => this.audio.play('ui_click', { volume: .24 }));
+      this.events.once('shutdown', dispose);
+    }
+    this.loot = initBuilder(this, { getLook: () => this.look, setLook: (l) => { this.look = l; this.applyLooks(); }, sound: (n) => this.audio.play(n, { volume: 0.35 }) });
     this.drawMap();
     this.phase = 'over';
     // Practice takes precedence over a stale invite or a PvP autoplay URL.
@@ -319,7 +340,7 @@ export class Arena extends Phaser.Scene {
       if (!sk) return;
       PALETTE.p[i] = { main: sk.accent, dark: sk.dark, name: i === this.me ? 'YOU' : sk.name.toUpperCase(), css: sk.css };
       this.views[i].color = sk.accent; this.views[i].dark = sk.dark;
-      this.views[i].setLook(l);
+      this.views[i].setLook(i === 0 ? seasonLook(l) : l);
     });
   }
 
@@ -333,6 +354,12 @@ export class Arena extends Phaser.Scene {
     this.highlights.clear();
     this.replay = null;
     this.flow.newMatch();
+    const model = this.flow.model;
+    if (!AUTOPLAY) onSecretHit(model.ledger, seal => {
+      void wardrobe.grant(seal).then(chest => {
+        if (model === this.flow.model) this.loot.earned(chest);
+      }).catch(() => { /* Never interrupt a match for a cosmetic storage error. */ });
+    });
     this.stats = [baseStats(), baseStats()];
     this.battle = [0, 0];
     this.rounds = [0, 0];
@@ -507,13 +534,32 @@ export class Arena extends Phaser.Scene {
     this.ui.setWorld(this.worldN, this.cur.name, THEMES[this.cur.theme].css);
   }
 
+  /** A solo player can open the first prize between fights. Network play never waits on the wardrobe. */
+  private async grantChest(n: number, points: [number, number]): Promise<void> {
+    const model = this.flow.model;
+    try {
+      const chest = await this.drops.record(model, n, points, AUTOPLAY, dealSeal(model.ledger));
+      if (!chest || model !== this.flow.model || this.phase === 'over') return;
+      if ((chest.id === GUARANTEE || chest.seal?.source === 'deal') && !model.pvp) {
+        this.stopInput();
+        this.ui.clearEnd(0);
+        await this.loot.welcome(chest);
+      } else this.loot.earned(chest);
+    } catch { /* A cosmetic failure must never strand a match. */ }
+  }
+
   private endBattle(winner: 0 | 1, draw = false): void {
     const w = this.world;
     const points: [number, number] = draw ? [0, 0] : !w.players[0].alive && !w.players[1].alive ? [1, 1] : winner === 0 ? [1, 0] : [0, 1];
     this.audio.play('round_win', { volume: 0.4, jitter: 0 });
     this.phase = 'between';
     const round = this.flow.round;
+    const model = this.flow.model;
+    const n = this.battleN;
     void this.flow.battle({ records: [...w.kills], points }).then(async (roundWinner) => {
+      if (model !== this.flow.model) return;
+      await this.grantChest(n, points);
+      if (model !== this.flow.model) return;
       this.battle[0] += points[0];
       this.battle[1] += points[1];
       if (roundWinner === null) {
@@ -529,6 +575,7 @@ export class Arena extends Phaser.Scene {
         this.phase = 'over';
         this.ui.clearEnd(220);
         this.flow.settlement(() => this.startMatch(), () => this.ui.showStart(true));
+        this.loot.settlement();
         return;
       }
       // Next world (research/13), then the draft of the next round.
@@ -578,22 +625,27 @@ export class Arena extends Phaser.Scene {
     const looks: [Look, Look] = [this.netLooks[0] ?? this.look, this.netLooks[1] ?? this.look];
     looks[this.me] = this.look;
     // Same skin on both sides would make the fighters indistinguishable: the guest gets a recoloured copy.
-    if (looks[0].skin === looks[1].skin) looks[1 - this.me] = botLookFor(this.look);
+    if (looks[0].skin === looks[1].skin) {
+      const rival = this.me === 0 ? 1 : 0;
+      looks[rival] = { ...looks[rival], skin: botLookFor(this.look).skin };
+    }
     looks.forEach((l, i) => {
       const sk = skinById(l.skin);
       if (!sk) return;
       PALETTE.p[i] = { main: sk.accent, dark: sk.dark, name: i === this.me ? 'YOU' : sk.name.toUpperCase(), css: sk.css };
       this.views[i].color = sk.accent; this.views[i].dark = sk.dark;
-      this.views[i].setLook(l);
+      this.views[i].setLook(seasonLook(l, this.netLooks[i]?.solarCrown === true));
     });
   }
 
   /** Create a lobby (code '') or join one (invite link or typed code). */
-  private netOpen(code: string): void {
+  private netOpen(code: string, ranked = false): void {
     if (OFFLINE) return;
     this.netClose(false);
     const host = !code;
-    if (host) this.ui.showLobbyHost('', 'Connecting to the game server…');
+    const search = () => this.ui.showLobbyNote('FINDING A RIVAL', 'Ranked 1v1 · Win 10 cups or lose up to 6.', 'Waiting for another fighter…', true);
+    if (ranked) search();
+    else if (host) this.ui.showLobbyHost('', 'Connecting…');
     const net = new NetClient({
       lobby: (c, seat, seats) => {
         this.me = seat;
@@ -605,9 +657,11 @@ export class Arena extends Phaser.Scene {
           if (!this.netPaired) this.audio.play('card_pick', { volume: 0.4 });
           this.netPaired = true;
           this.ui.showLobbyPaired([seats[0].name, seats[1].name], [!!seats[0].ready, !!seats[1].ready], seat);
+          showLeagueLobby(c, seat, seats);
           if (AUTOPLAY && !seats[seat]?.ready) window.setTimeout(() => (document.getElementById('btn-lobby-ready') as HTMLButtonElement)?.click(), 600);
-        } else if (host || this.netPaired) {
-          this.ui.showLobbyHost(inviteLink(c), this.netPaired ? 'Your opponent left the room. Waiting for someone to open the link…' : 'Waiting for your friend to open the link…', c);
+        } else if (ranked) { this.netPaired = false; search(); }
+        else if (host || this.netPaired) {
+          this.ui.showLobbyHost(inviteLink(c), this.netPaired ? 'Rival left. Waiting for a new player…' : 'Waiting for your friend…', c);
           this.netPaired = false;
           history.replaceState(null, '', location.pathname + location.search); // the host's own URL stays clean
         }
@@ -631,8 +685,13 @@ export class Arena extends Phaser.Scene {
         if (resume && this.fightN === f.n) { go(); return; }
         if (this.draftBusy || (this.phase === 'dying' && !resume)) this.netLater.push(go); else go();
       },
-      end: (e) => this.netLater.push(() => this.netBattleEnd(e)),
-      over: (winner, score) => this.netLater.push(() => this.netForfeit(winner, score)),
+      end: (e) => {
+        // The room already booked this fight. A subsequent forfeit can clear the animation queue.
+        void this.grantChest(e.n, e.points);
+        this.netLater.push(() => this.netBattleEnd(e));
+      },
+      over: (winner, score) => this.netForfeit(winner, score),
+      cups: ({ matchId, award }) => showCupResult(matchId, award),
       peer: (seat, online, grace) => {
         if (seat === this.me) return;
         this.netShownRtt = -1;
@@ -662,7 +721,8 @@ export class Arena extends Phaser.Scene {
     };
     this.net = net;
     this.applyNetLooks();
-    if (host) net.session.create(this.fighterName(0), this.look);
+    if (ranked) net.session.queue(this.look);
+    else if (host) net.session.create(this.fighterName(0), this.look);
     else net.session.join(code, this.fighterName(0), this.look);
     if (import.meta.env.DEV || AUTOPLAY) (window as unknown as { __net: NetClient }).__net = net;
   }
@@ -688,6 +748,8 @@ export class Arena extends Phaser.Scene {
       this.ui.hideLobby();
       this.flow.closeScreens();
       this.flow.view.showHud(false);
+      this.flow.leavePvp();
+      this.netGone = false;
       if (PARAMS.get('lobby')) history.replaceState(null, '', location.pathname);
       this.applyLooks(true);
       this.phase = 'over';
@@ -778,6 +840,7 @@ export class Arena extends Phaser.Scene {
         this.phase = 'over';
         this.ui.clearEnd(220);
         this.flow.settlement(() => this.netRematch());
+        this.loot.settlement();
         return;
       }
       void this.pvpDraft();
@@ -793,10 +856,13 @@ export class Arena extends Phaser.Scene {
     this.flow.view.showHud(false);
     this.rounds = [...score.rounds];
     this.ui.setScore(this.rounds, [0, 0], RULES);
-    // Sol review P2-3: a seat that leaves (or never signs) ends the match without an outcome. The screen names no
-    // winner: the secret cards are never settled, so nobody can say who would have won.
+    this.netLater = [];
+    this.revealWait = null;
+    this.stopInput();
+    document.getElementById('league-over')!.hidden = true;
     this.audio.play('ui_click', { volume: 0.4, jitter: 0 });
-    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me, winner === this.me ? 'Your opponent left the match (forfeit). The match is aborted: no settlement, no winner, nothing is scored.' : 'You left the match (forfeit). The match is aborted: no winner, nothing is scored.');
+    this.ui.showMatchOver(winner, this.fighterName(winner), PALETTE.p[winner].css, this.picked, this.me,
+      'Forfeit or incomplete match. No secret card scores were revealed.');
     const title = document.getElementById('over-title');
     if (title) title.textContent = 'MATCH ABORTED';
     document.querySelectorAll('#screen-over .confetti').forEach((n) => n.remove());
@@ -848,7 +914,8 @@ export class Arena extends Phaser.Scene {
   private netGone = false;
   private netRematch(): void {
     if (this.netGone) { this.netGone = false; this.netClose(true); return; }
-    this.net!.session.rematch();
+    this.loot.lockRematch();
+    this.net!.session.rematch(this.look);
     this.ui.netStatus('Rematch asked. Waiting for your opponent…');
   }
 

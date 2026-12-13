@@ -28,13 +28,15 @@ try {
       import '/src/ui/title.css';
       import '/src/flow/draft.css';
       import {initLibrary} from '/src/ui/library.ts';
+      import {initHome} from '/src/ui/home.ts';
+      initHome(()=>{});
       window.offline=true;
       document.getElementById('screen-start').hidden=false;
       initLibrary(()=>({offline:window.offline,kind:'simulated'}),()=>{});
     </script>`);
   await page.route('**/library.html',route=>route.fulfill({body:html,contentType:'text/html'}));
   await page.goto(origin+'library.html');
-  await page.waitForSelector('#open-library svg');
+  await page.waitForSelector('#open-library svg',{state:'attached'});
   await page.evaluate(()=>document.fonts.ready);
   const base=ALL_CARDS.filter(c=>c.dealIndex!==null).length;
   const expected = [
@@ -43,17 +45,17 @@ try {
     ...PRACTICE_CARDS.map(c=>c.id),
   ].sort();
   const total=expected.length;
-  const open=page.locator('#open-library');
+  const open=async()=>{await page.click('#open-collection'); await page.click('#open-library');};
   const modal=page.locator('#card-library');
   const capture=async(name:string)=>page.screenshot({path:out+'/'+name+'.png'});
   for(const [width,height] of [[1366,768],[390,844],[844,390],[320,568],[568,320],[740,360],[640,480],[824,640],[1024,768],[768,1024],[1920,1080]]) {
     await page.setViewportSize({width,height});
-    const toolbar=await page.locator('.sound-tools button').evaluateAll(items=>items.every(b=>{
+    const toolbar=await page.locator('#open-options, #open-collection, #choose-mode, #btn-play').evaluateAll(items=>items.every(b=>{
       const r=b.getBoundingClientRect();
       return r.right<=innerWidth+.5 && r.left>=-.5 && b.scrollWidth<=b.clientWidth+1;
     }));
     if(!toolbar)errors.push(width+' clipped settings');
-    await open.click();
+    await open();
     await modal.waitFor();
     assert.equal(await modal.locator('.library-count').textContent(),total+' cards');
     if(width===1366){
@@ -166,7 +168,7 @@ try {
     console.log(width,total,'cards inspected');
   }
   await page.evaluate(()=>{(window as any).offline=false;});
-  await open.click();
+  await open();
   assert.equal(await modal.locator('.library-count').textContent(),base+' cards');
   assert.equal(await modal.locator('.cat-starter').count(),0);
   assert.equal(await modal.locator('.library-idea:visible').count(),0);

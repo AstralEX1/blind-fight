@@ -1,3 +1,4 @@
+@import './ui/semantics.css';
 @font-face { font-family: 'Lilita One'; src: url('/fonts/LilitaOne-Regular.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'Rubik'; src: url('/fonts/Rubik-Variable.ttf') format('truetype'); font-weight: 300 900; font-display: swap; }
 

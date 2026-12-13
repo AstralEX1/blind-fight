@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
-const EXPECT_ORDER = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'VULNERABILITY', 'CURSE', 'MISSION', 'UPGRADE', 'INTRIGUE'];
+const EXPECT_ORDER = ['WEAKNESS', 'MISSION', 'POWER', 'NEW WEAKNESS', 'CURSE', 'NEW MISSION', 'POWER', 'TWIST'];
 const ONLY = (process.env.PVP_RUN ?? '').split(',').filter(Boolean);
 
 let failed = 0;
@@ -43,7 +43,7 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string): Promi
 async function startStack(): Promise<{ web: string; procs: ChildProcess[] }> {
   const mp = await freePort(), web = await freePort();
   let out = '';
-  const srv = spawn(process.execPath, ['--import', 'tsx', join(ROOT, '../server/src/server.ts')], { cwd: join(ROOT, '../server'), env: { ...process.env, PORT: String(mp), HOST: '127.0.0.1', BATTLE_TIMEOUT_S: '30' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = spawn(process.execPath, ['--import', 'tsx', join(ROOT, '../server/src/server.ts')], { cwd: join(ROOT, '../server'), env: { ...process.env, PORT: String(mp), HOST: '127.0.0.1', BATTLE_TIMEOUT_S: '30', LEAGUE_DB: ':memory:' }, stdio: ['ignore', 'pipe', 'pipe'] });
   // Offline practice intentionally disables rooms. Run the local server with all chain settings cleared.
   const vite = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), '--port', String(web), '--strictPort', '--host', '127.0.0.1'], { cwd: ROOT, env: { ...process.env, VITE_MP_PORT: String(mp), VITE_MP_URL: '', VITE_BLINDFIGHT_ADDRESS: '', VITE_SPONSOR_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const p of [srv, vite]) { p.stdout?.on('data', (d) => { out += String(d); }); p.stderr?.on('data', (d) => { out += String(d); }); }
@@ -63,13 +63,9 @@ const INIT = () => {
   setInterval(() => {
     const sc = document.querySelector('.bf-screen');
     const isDraft = !!sc?.matches('.bf-draft:not(.dealing)');
-    const t = isDraft ? (sc!.querySelector('h2')?.textContent ?? '') : '';
-    const cat = ['VULNERABILITY', 'MISSION', 'UPGRADE', 'CURSE', 'INTRIGUE'].find((c) => t.toUpperCase().includes(c)) ?? '';
-    const r = document.querySelector('.bf-round, [data-round]')?.textContent ?? '';
-    const key = cat ? cat + '|' + r + '|' + drafts.length : '';
+    const cat = isDraft ? (sc!.querySelector('h2')?.textContent ?? '') : '';
     if (cat && cat !== last) drafts.push(cat);
     last = cat || (sc ? last : '');
-    void key;
   }, 100);
 };
 
@@ -205,6 +201,12 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
   check('full match: verdicts agree on both seats', v === 'YOU LOSE / YOU WIN' || v === 'DRAW / DRAW', `${v} after ${mins} min`);
   check('reconnect in round 3: B resumed its seat and the match went on', dropped && resumed && !!st[1].verdict, `dropped ${dropped}, socket opens ${st[1].opens}, verdict on B: ${st[1].verdict}`);
 
+  for (const [i, s] of sides.entries()) {
+    const award = await s.page.locator('#league-shift').textContent({ timeout: 3000 });
+    const won = st[i].verdict === 'YOU WIN';
+    check(s.name + ': server cup swing agrees with the local score', !!award && award.includes(won ? '+10 cups · 10 total' : '0 cups · 0 total'), award ?? '');
+  }
+
   // Secrets: the only frames that carry a secret slot are the settlement reveals, and they come after the room's `done`.
   for (const [s, o] of [[A, B], [B, A]] as const) {
     const doneAt = s.inFrames.find((f) => f.m.t === 'done')?.t ?? Infinity;
@@ -225,6 +227,13 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
     const errs = [...s.errors, ...(await stateOf(s.page)).errors].filter((e) => !/WebSocket is closed|ERR_CONNECTION|websocket/i.test(e) || !dropped);
     check(`${s.name}: no console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   }
+  await A.page.click('#league-home');
+  await A.page.click('#btn-league');
+  await A.page.waitForSelector('#bf-league .lg-row');
+  check('server standings survive leaving the match', await A.page.locator('#bf-league .lg-row').count() === 2);
+  await A.page.click('#bf-league .lg-self');
+  await A.page.waitForSelector('.lg-recent .lg-line');
+  check('own profile shows only one result',await A.page.locator('.lg-recent .lg-line').count() === 1);
   for (const s of sides) await s.ctx.close();
 }
 
@@ -248,6 +257,7 @@ async function forfeitRun(browser: Browser, web: string): Promise<void> {
   await shot(A, 'forfeit');
   const sa = await stateOf(A.page);
   check('forfeit: B leaves in round 2, A gets the forfeit screen', left && sa.over && /forfeit/i.test(sa.overText), `${((Date.now() - t0) / 1000).toFixed(0)} s, "${sa.overText.replace(/\s+/g, ' ').slice(0, 120)}"`);
+  check('round-two forfeit grants cups once', (await A.page.locator('#league-over').textContent())?.includes('+10 cups') === true);
   const errs = [...A.errors, ...sa.errors];
   check('forfeit: A has no console errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   await A.ctx.close();

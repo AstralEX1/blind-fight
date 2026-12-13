@@ -60,6 +60,16 @@ export class Flow {
     this.view.showHud(true);
   }
 
+  /** Restore the original title after leaving PvP without activating a chain account. */
+  leavePvp(): void {
+    if (!this.model.pvp) return;
+    this.remote = null;
+    this.model.dispose();
+    this.model = new FlowModel(this.search);
+    this.used = false;
+    this.view.attach(this.model);
+  }
+
   /** Called only by Play and Rematch. */
   newMatch(): void {
     if (this.used) {
@@ -115,11 +125,11 @@ export class Flow {
     let picks: [number | null | undefined, number | null | undefined] = [choice.slot, undefined];
     const remote = this.remote;
     if (remote) {
-      this.view.setOpp(remote.oppLocked() ? 'Opponent: locked ✓' : 'Opponent: choosing<span class="bf-dots"></span>');
-      this.view.waitLine(remote.oppLocked() ? 'Locked in.' : 'Locked in. Waiting for your opponent to lock in…');
+      this.view.setOpp(remote.oppLocked() ? 'Rival locked ✓' : 'Rival choosing<span class="bf-dots"></span>');
+      this.view.waitLine(remote.oppLocked() ? 'Locked in.' : 'Waiting for your rival…');
       const opp = await remote.lock(round, category, choice.slot);
       this.view.waitLine(null);
-      this.view.setOpp('Opponent: locked ✓');
+      this.view.setOpp('Rival locked ✓');
       if (!secret) picks = [choice.slot, opp ?? null];
     }
     if (secret) model.lockSecret(category as SecretKind, round);
@@ -136,7 +146,7 @@ export class Flow {
     await this.view.countdown();
     if (remote) {
       remote.go(round);
-      this.view.waitLine('Waiting for your opponent…');
+      this.view.waitLine('Waiting for your rival…');
     }
   }
 

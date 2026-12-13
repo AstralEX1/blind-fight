@@ -8,7 +8,7 @@ import type { TxOperation, TxProgress } from '../chain/sdk/events';
 import { FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import { DISPLAY_CARDS as CARD_BY_ID } from '../sim/practice-cards';
 import type { SecretKind } from '../sim/sim-chain-ledger';
-import { POWER, FOCUS } from '../sim/builds';
+import { POWER } from '../sim/builds';
 import { WEAPONS, type WeaponId } from '../sim/constants';
 import { LOAN_SECONDS, STARTER_PROFILES, type StarterId } from '../sim/starters';
 import type { Player } from '../sim/world';
@@ -16,10 +16,10 @@ import { starterIcon, starterName } from './starter-art';
 import { BuildRail, cardBack } from './deck';
 import { kitDraft, diceIcon, nextCard } from './kit-draft';
 import { seededRng } from '../sim/pools';
-import { practiceLabel } from './card-copy';
+import { categoryLabel } from './card-copy';
 import { missionNote, practiceHighlight, weakSpotNote } from './score-note';
 import { forecastPick } from './forecast';
-import { CardView, cardName, cardIcon, cardText, lockIcon, isSecretCategory } from './cardview';
+import { CardView, cardName, cardIcon, cardText, cardMarkup, lockIcon, isSecretCategory } from './cardview';
 import type { Banner, FlowModel, ModelEvent } from './model';
 import './flow.css';
 import './v4/flow.skin.css';
@@ -31,20 +31,14 @@ import './chain-wait.css';
 
 export interface ViewHost { sound(name: string): void; autoplay: boolean; replay?: PlayHighlight }
 
-const NAMES: Record<CardCategory, string> = { vulnerability: 'VULNERABILITY', mission: 'MISSION', upgrade: 'UPGRADE', curse: 'CURSE', intrigue: 'INTRIGUE' };
-const PRACTICE_TITLE: Record<CardCategory, string> = {
-  vulnerability: 'YOUR WEAKNESS', mission: 'YOUR MISSION', upgrade: 'POWER UP',
-  curse: 'WEAKEN YOUR RIVAL', intrigue: 'FINAL TWIST',
-};
 const RULES: Record<CardCategory, string> = {
-  vulnerability: `Your rival gets +${SCORING.vulnHit} points for each KO that fits your weakness.`,
-  mission: `Earn +${SCORING.missionKill} points per matching KO. Up to ${SCORING.missionCap} KOs count.`,
-  upgrade: 'Pick a power. Both players can take the same one.',
-  curse: 'Choose a penalty for your rival.',
-  intrigue: 'Choose a secret rule for the final score.',
+  vulnerability: `Rival earns <b class="bf-cost">+${SCORING.vulnHit} pts</b> per matching KO`,
+  mission: `<b class="bf-score">+${SCORING.missionKill} pts</b> per matching KO · Max ${SCORING.missionCap} KOs`,
+  upgrade: '<b class="bf-passive">Passive</b> always on · <b class="bf-power">Active</b> on block',
+  curse: 'Penalize your rival until the match ends',
+  intrigue: 'Change the final score',
 };
-const PRACTICE_TIPS = ['Both missions share a 3-KO limit.', 'A self-out never triggers a secret card.', 'Replacing a card keeps points from earlier rounds.'];
-const SECRET_HELP = 'Self-outs never trigger cards.';
+const PRACTICE_TIPS = [`Both missions share a ${SCORING.missionCap}-KO limit.`, 'A self-out never triggers a secret card.', 'Replacing a card keeps points from earlier rounds.'];
 const FACT_LABELS: Record<keyof typeof FACT_BIT, string> = {
   MELEE: 'melee', BLAST: 'blast', WORLD: 'arena hazard', CLOSE: 'close range', LONG: 'long shot',
   VICTIM_AIR: 'rival airborne', KILLER_AIR: 'you airborne', REBOUND: 'ricochet',
@@ -203,42 +197,35 @@ export class FlowView {
     if (!box || !this.model) return;
     const s = this.model.setup;
     box.hidden = this.simulated && s.ready;
-    document.getElementById('bf-title-ledger')!.textContent = this.simulated ? 'secret builds' : 'secrets on chain';
+    const home = document.getElementById('screen-start');
+    const solo = this.model.offline ? 'PRACTICE' : 'VS BOT';
+    if (home && !this.model.pvp) {
+      home.querySelector('#choose-solo')!.textContent = solo;
+      if (!home.classList.contains('ranked-ready')) home.querySelector('#mode-name')!.textContent = solo;
+    }
     document.getElementById('bf-practice')!.textContent = (this.model.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL)[this.model.ledger.kind];
     const mode = document.querySelector<HTMLAnchorElement>('#bf-mode');
     if (mode) {
       mode.hidden = this.model.pvp;
       mode.href = this.model.offline ? '/' : '/?practice=1&lat=0';
-      mode.textContent = this.model.offline ? 'BACK TO MAIN MENU' : 'SOLO PRACTICE · STARTER KITS';
+      mode.textContent = this.model.offline ? '← MAIN MENU' : 'SOLO PRACTICE ↗';
+      mode.dataset.bfTip = this.model.offline ? 'Return to standard play' : 'Choose a starter kit and practice locally against a bot.';
     }
-    const link = document.getElementById('guide-kits');
-    if (link) link.hidden = this.model.pvp || this.model.offline;
-    const twist = document.getElementById('guide-twist');
-    if (twist) twist.hidden = !this.model.offline;
-    if (this.model.offline) {
-      const pitch = document.querySelector('#screen-start .bf-pitch');
-      if (pitch) pitch.innerHTML = 'Pick a starter. Mix two powers. <br>Outscore your rival over six rounds.';
-      const round = document.getElementById('guide-round');
-      if (round) round.innerHTML = '<strong>Win two fights for +4 points.</strong> Add a power in rounds 3 and 5. Highest score after six rounds wins.';
-    }
-    const guide = document.getElementById('guide-weakness');
-    if (guide) guide.innerHTML = this.model.offline
-      ? '<strong>Choose a starter.</strong> A bolt boosts it for one fight. Each KO that hits your weakness costs you 2 points.'
-      : '<strong>Hide your weakness.</strong> Each matching KO gives your rival 2 points.';
-    const clockGuide = document.getElementById('guide-clock');
-    if (clockGuide) clockGuide.hidden = this.model.pvp || !this.simulated;
     const play = document.getElementById('btn-play');
-    if (play && !this.model.pvp) play.textContent = this.simulated ? 'PLAY VS BOT' : 'PLAY ON SEPOLIA';
+    if (play && !this.model.pvp) {
+      play.innerHTML = this.simulated ? 'PLAY' : '<span>PLAY <small>ON SEPOLIA</small></span>';
+      play.dataset.bfTip = this.simulated ? 'Six rounds against a bot' : 'Start a match with Sepolia transactions';
+    }
     if (!this.model.started) {
-      box.innerHTML = '<li>Play starts a Sepolia session. No transactions until then.</li>';
+      box.innerHTML = '<li>Solo Play starts Sepolia transactions.</li>';
       return;
     }
     const step = (done: boolean, run: boolean, txt: string) =>
       `<li class="${done ? 'ok' : run ? 'run' : ''}"${run && !done ? ' data-waiting' : ''}>${done ? '<b>✓</b>' : run ? spin() : '<b>·</b>'}<span>${txt}</span></li>`;
     box.innerHTML = [
       step(this.simulated || s.sent || s.created, !this.simulated && !s.sent && !s.created, this.simulated || s.sent || s.created ? 'Session ready' : 'Checking session'),
-      step(s.ready || s.created, !s.created && !s.ready, s.retry ? `Retrying match setup… attempt ${s.retry + 1}` : this.simulated ? 'Dealing your cards in the local ledger' : 'Dealing your cards on chain (FHE random)'),
-      step(s.ready, s.created && !s.ready, 'Your secret pools are ready'),
+      step(s.ready || s.created, !s.created && !s.ready, s.retry ? `Retrying setup · ${s.retry + 1}` : this.simulated ? 'Dealing cards' : 'Dealing encrypted cards'),
+      step(s.ready, s.created && !s.ready, 'Cards ready'),
     ].join('');
   }
 
@@ -252,16 +239,16 @@ export class FlowView {
     let el = this.root.querySelector<HTMLElement>('.bf-fail');
     if (!f) { el?.remove(); return; }
     if (!el) { el = document.createElement('div'); el.className = 'bf-fail'; el.setAttribute('role', 'alertdialog'); this.root.append(el); }
-    const head = f.reason === 'funding' ? 'NO SEPOLIA GAS FOR THIS SESSION' : f.reason === 'locked' ? 'THIS MATCH IS OPEN IN ANOTHER TAB' : 'THE CHAIN STOPPED ANSWERING';
+    const head = f.reason === 'funding' ? 'NO SEPOLIA GAS' : f.reason === 'locked' ? 'MATCH OPEN IN ANOTHER TAB' : 'CONNECTION LOST';
     const why = f.reason === 'funding'
-      ? 'This browser needs Sepolia ETH. Check your invite or retry when the sponsor is available. Any confirmed transactions stay on chain.'
+      ? 'Check your invite or retry when sponsored gas is available. Confirmed transactions stay on chain.'
       : f.reason === 'locked'
-        ? 'Another tab is using this game account. Close that tab, then press Retry.'
+        ? 'Close the other tab and retry.'
         : f.label === 'session' ? 'The match has not started. Retry the connection or play locally.'
         : `The step "${esc(f.label)}" could not be confirmed. The game is paused.`;
     el.innerHTML = `<div class="bf-fail-in"><h2>${head}</h2><p>${why}</p><p class="bf-fail-err"><small>${esc(f.error.slice(0, 180))}</small></p>
-      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry">RETRY</button><a class="btn alt" data-a="practice" href="${esc(practiceUrl(location.href))}">PLAY PRACTICE INSTEAD</a></div>
-      <p class="bf-practice">Practice runs on a local simulated ledger. Nothing goes on chain.</p></div>`;
+      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry">RETRY</button><a class="btn alt" data-a="practice" href="${esc(practiceUrl(location.href))}">SOLO PRACTICE</a></div>
+      <p class="bf-practice">Practice runs locally.</p></div>`;
     el.querySelector('[data-a="retry"]')!.addEventListener('click', () => {
       this.host.sound('ui_click');
       if (!this.model.retryChain()) location.reload();
@@ -277,7 +264,7 @@ export class FlowView {
     const m = this.model;
     const tx = m.ledger.txs?.at(-1);
     const busy = !this.simulated && !m.verified && !m.chainFail && tx?.status === 'submitted';
-    let text = this.simulated ? (m.pvp ? 'PvP practice' : 'Practice') : 'Sepolia';
+    let text = this.simulated ? (m.pvp ? 'PvP' : 'Practice') : 'Sepolia';
     if (!this.simulated && !m.verified) {
       if (m.chainFail) text = 'Sepolia · Paused';
       else if (tx) text = `${txName(tx)} · ${TX_STATE[tx.status]}`;
@@ -337,7 +324,7 @@ export class FlowView {
       const power = m.offline && POWER[id];
       const family = power ? ` data-family="${power.family}"` : '';
       return `<button type="button" class="${cls} cat-${c.category}" data-kind="${c.category}" data-card="${id}" data-seat="${seat}"${family}
-        aria-label="${role} · ${m.offline ? practiceLabel[c.category] : NAMES[c.category]} · ${name}" aria-expanded="false">${cardIcon(id)}<b>${name}</b></button>`;
+        aria-label="${role} · ${categoryLabel(c.category, m.offline)} · ${name}" aria-expanded="false">${cardIcon(id)}<b>${name}</b></button>`;
     };
     const mine = kinds.map(k => {
       const s = m.slots[k];
@@ -396,10 +383,10 @@ export class FlowView {
     const name = starterName(slot.id);
     const [base, charged] = STARTER_PROFILES[slot.id];
     this.popover.querySelector('strong')!.textContent = name + (slot.boosted ? ' · Boosted' : '');
-    this.popover.querySelector('p')!.textContent = slot.loan
-      ? `${WEAPONS[slot.loan].name} is active. ${name} returns when the gold timer or the charges run out.`
-      : slot.boosted ? `${charged.damage} base damage until this fight ends. Resets to ${base.damage} next fight.`
-        : `Grab a mint bolt for ${base.damage} → ${charged.damage} base damage this fight.`;
+    this.popover.querySelector('p')!.innerHTML = slot.loan
+      ? `${esc(WEAPONS[slot.loan].name)} · ${esc(name)} returns when time or charges run out.`
+      : slot.boosted ? `Base damage · <b class="bf-gain">${charged.damage}</b> this fight · ${base.damage} next fight`
+        : `Base damage · ${base.damage} → <b class="bf-gain">${charged.damage}</b> with a <b class="bf-power">bolt</b>`;
   }
 
   private openPop(btn: HTMLElement): void {
@@ -415,11 +402,9 @@ export class FlowView {
     pop.setAttribute('role', 'status');
     if (btn.dataset.family) pop.dataset.family = btn.dataset.family;
     const rule = c ? cardRule(cardText(c, this.model.offline, !rival && c.category === 'curse', this.model.match?.starters?.[rival ? 1 : 0]), this.model.ledger.kind) : '';
-    const split = rule.indexOf(' · ');
-    const effect = split > 0 ? `<em>${esc(rule.slice(0, split))}</em> ` : '';
     pop.innerHTML = `<span>${starter ? starterIcon(starter) : cardIcon(c.id)}</span><div>
-      <small>${role} · ${c ? (this.model.offline ? practiceLabel[c.category] : NAMES[c.category]) : 'Starter'}</small>
-      <strong>${c ? esc(cardName(c)) : ''}</strong><p>${effect}${esc(split > 0 ? rule.slice(split + 3) : rule)}</p></div>
+      <small>${role} · ${c ? categoryLabel(c.category, this.model.offline) : 'Starter'}</small>
+      <strong>${c ? esc(cardName(c)) : ''}</strong><p>${c ? cardMarkup(rule, c.category, c.id) : ''}</p></div>
       <button type="button" aria-label="Close card details">×</button>`;
     pop.querySelector('button')!.onclick = () => { this.closePop(); btn.focus({preventScroll:true}); };
     btn.setAttribute('aria-expanded', 'true');
@@ -490,7 +475,7 @@ export class FlowView {
     const actions = touch ? [['Left stick', 'Move'], ['Up', 'Jump'], ['Down', 'Crouch'], ['Right stick', 'Aim + attack'], ['Shield', 'Block / skill']]
       : [['A D', 'Move'], ['Space', 'Jump'], ['S', 'Crouch'], ['Click', 'Attack'], ['Shift', 'Block / skill']];
     s.innerHTML = `<div class="bf-shuffle-art" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="--i:${i};--side:${i % 2 ? 1 : -1}">${cardBack()}</i>`).join('')}</div>
-      <h2>SHUFFLING THE DECK</h2><p>${this.simulated ? 'Local shuffle · Practice' : 'Sepolia · Waiting for the encrypted deal'}</p>
+      <h2>SHUFFLING</h2>${this.simulated ? '' : '<p>Sepolia · Encrypted deal</p>'}
       <div class="bf-controls">${actions.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>`;
     this.host.sound('card_shuffle');
     await sleep(this.host.autoplay ? 900 : this.model.onboarding ? 2300 : 1350);
@@ -500,10 +485,10 @@ export class FlowView {
   async dealing(cat: CardCategory, round: number, ready: Promise<unknown>, worldName: string): Promise<void> {
     const n = DRAFT[cat].shown;
     const s = this.mount('bf-draft dealing');
-    s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET BUILD' : 'COMBAT BUILD'} · ${round}/${SCORING.rounds}</div><h2>${this.model.offline ? practiceLabel[cat] : NAMES[cat]}</h2><p class="bf-next">NEXT: ${esc(worldName)}</p></header>
+    s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET' : 'PUBLIC'} · ${round}/${SCORING.rounds}</div><h2>${categoryLabel(cat, this.model.offline).toUpperCase()}</h2><p class="bf-next">${esc(worldName)}</p></header>
       <div class="bf-cards"></div>
-      <p class="bf-deal" data-waiting>${spin()}<span>${this.simulated ? 'Dealing locally…' : 'Dealing from the on-chain shuffle…'} <b id="bf-deal-t">0.0</b> s · the timer starts when the cards land</span></p>
-      <p class="bf-deal-slow" hidden>${this.simulated ? 'The local ledger is taking longer than usual.' : 'The chain is slow right now. Cards land as soon as the deal opens.'}</p>`;
+      <p class="bf-deal" data-waiting>${spin()}<span>${this.simulated ? 'Dealing…' : 'Dealing on chain…'} <b id="bf-deal-t">0.0</b>s</span></p>
+      <p class="bf-deal-slow" hidden>${this.simulated ? 'Still dealing.' : 'Waiting for Sepolia.'} Your timer hasn’t started.</p>`;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     for (let i = 0; i < n; i++) { const c = new CardView({ id: null, category: cat, sealed: true, ledgerKind: this.model.ledger.kind }); c.el.disabled = true; c.el.classList.add('shimmer'); row.append(c.el); }
     const t0 = nowS();
@@ -530,32 +515,30 @@ export class FlowView {
     const practice = this.model.offline;
     const kit = this.model.match?.starters?.[0];
     if (practice) s.classList.add('practice-hand');
-    const title = practice ? (cat==='vulnerability' && round===4 ? 'NEW WEAKNESS'
-      : cat==='mission' && round===5 ? 'NEW MISSION' : PRACTICE_TITLE[cat]) : NAMES[cat];
-    const rule = cat === 'vulnerability' && practice
-      ? (round===4 ? 'Replaces your first weakness. Past penalties stay.' : `Lose ${SCORING.vulnHit} points each time it happens.`)
-      : cat==='curse' && practice ? 'Give them one debuff for the rest of the match.'
-      : cat==='upgrade' && kit ? `${starterName(kit)} · ${FOCUS[kit]}. Mix in any power.`
-      : round === 4 && secret ? 'Replace your weakness for rounds 4–6. Past points stay.'
-      : round === 5 && secret ? `New goal for rounds 5–6. Both missions share the ${SCORING.missionCap}-KO limit.` : RULES[cat];
+    const replacement = (cat === 'vulnerability' && round === 4) || (cat === 'mission' && round === 5);
+    const title = (replacement ? 'NEW ' : '') + categoryLabel(cat, practice).toUpperCase();
+    const rule = round === 4 && secret ? 'Replaces your first weakness · Past points stay'
+      : round === 5 && secret ? `Both missions share a <b class="bf-score">${SCORING.missionCap}-KO limit</b>`
+      : cat === 'vulnerability' && practice ? `<b class="bf-cost">−${SCORING.vulnHit} pts</b> per matching KO`
+      : RULES[cat];
     s.innerHTML = `
       <div class="bf-stage-tag"><b>ROUND ${round} / ${SCORING.rounds}</b><span>${esc(o.worldName)}</span></div>
       <header class="bf-head">
-        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? lockIcon() + ' SECRET BUILD' : 'PUBLIC BUILD'}</div>
+        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? lockIcon() + ' SECRET' : 'PUBLIC'}</div>
         <h2>${title}</h2>
         <p class="bf-rule"><span class="bf-caption">${rule}</span></p>
       </header>
       <div class="bf-body">
         <div class="bf-side">
           <div class="bf-draw-pile" aria-hidden="true"><i>${cardBack()}</i><i>${cardBack()}</i><i>${cardBack()}</i></div>
-          <aside class="bf-ticker" aria-label="Hints from the last fight"></aside>
+          <aside class="bf-ticker" aria-label="${round === 1 ? 'Draft tip' : 'Hints from the last fight'}"></aside>
         </div>
         <div class="bf-cards" role="group" aria-label="Choose a card"></div>
       </div>
       <footer class="bf-foot">
         <nav class="bf-build-path" aria-label="Your build"></nav>
         <div class="bf-commit">
-          ${practice ? `<button class="bf-roll" type="button" aria-label="Pick a random card" title="Pick a random card">${diceIcon}</button>` : ''}
+          ${practice ? `<button class="bf-roll" type="button" aria-label="Pick a random card" data-bf-tip="Preview a random card. Lock in to confirm.">${diceIcon}</button>` : ''}
           <div class="bf-timer" role="timer"><i></i><b>${o.secs}</b></div>
           <div class="bf-act"><button class="btn bf-lock" type="button">LOCK IN</button></div>
         </div>
@@ -567,17 +550,18 @@ export class FlowView {
     this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, round, cat, key => this.host.sound(key));
     this.status = s.querySelector('.bf-status') as HTMLElement;
     const touch = matchMedia('(pointer: coarse)').matches;
-    this.status.textContent = touch ? 'Tap a card, then lock in.' : `Pick with 1–${o.ids.length} · Enter to lock in`;
+    this.status.textContent = touch ? 'Tap to choose' : `1–${o.ids.length} to choose · Enter to lock in`;
     this.tickerEl = s.querySelector('.bf-ticker') as HTMLElement;
-    // Narrow portrait CSS shows the hints as one line; a tap (or Enter) opens the full panel.
+    // Keep the compact panel toggle separate from the individual KO details.
     const tk = this.tickerEl;
-    tk.tabIndex = 0;
-    tk.setAttribute('role', 'button');
-    tk.setAttribute('aria-expanded', 'false');
-    const toggleHints = () => { const open = tk.classList.toggle('open'); tk.setAttribute('aria-expanded', String(open)); };
-    tk.addEventListener('click', toggleHints);
+    const toggleHints = () => {
+      const open = tk.classList.toggle('open');
+      const toggle = tk.querySelector<HTMLButtonElement>('.bf-hint-toggle')!;
+      toggle.setAttribute('aria-expanded', String(open));
+      if (!open && tk.contains(document.activeElement)) toggle.focus({preventScroll:true});
+    };
+    tk.addEventListener('click', e => { if ((e.target as Element).closest('.bf-hint-toggle')) toggleHints(); });
     s.addEventListener('pointerdown', e => { if (tk.classList.contains('open') && !tk.contains(e.target as Node)) toggleHints(); });
-    tk.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleHints(); } });
     this.tickerRound = round - 1;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     const opp = s.querySelector('#bf-opp') as HTMLElement;
@@ -585,8 +569,8 @@ export class FlowView {
     const roll = s.querySelector<HTMLButtonElement>('.bf-roll');
     const bar = s.querySelector('.bf-timer i') as HTMLElement;
     const num = s.querySelector('.bf-timer b') as HTMLElement;
-    opp.innerHTML = this.model.pvp ? 'Opponent choosing<span class="bf-dots"></span>'
-      : secret ? lockIcon() + (this.simulated ? 'Bot pick sealed locally' : 'Bot pick sealed on chain') : 'Bot choosing<span class="bf-dots"></span>';
+    opp.innerHTML = this.model.pvp ? 'Rival choosing<span class="bf-dots"></span>'
+      : secret ? lockIcon() + 'Bot pick sealed' : 'Bot choosing<span class="bf-dots"></span>';
     const targetKit = cat==='curse' ? this.model.match?.starters?.[1] : kit;
     this.cards = o.ids.map((id, i) => new CardView({
       id, category:cat, hotkey:i+1, offline:practice, kit:targetKit, ledgerKind:this.model.ledger.kind,
@@ -610,7 +594,8 @@ export class FlowView {
       caption.classList.toggle('predicting', !!value);
       if (!value) { forecast.replaceChildren(); return; }
       const { target, label, from, to } = value;
-      forecast.innerHTML = `<b>${target}</b> ${label} <i>${from}</i> <strong>→ ${to}</strong>`;
+      const cost = cat === 'curse' || o.ids[i] === 'upg_phoenix';
+      forecast.innerHTML = `<b>${target}</b> ${label} <i>${from}</i> <strong class="${cost ? 'bf-cost' : 'bf-gain'}">→ ${to}</strong>`;
     };
     this.host.sound('card_deal');
     this.dealFromPile(s);
@@ -633,7 +618,7 @@ export class FlowView {
         btn.classList.add('ready');
         const selected = cardName(CARD_BY_ID[o.ids[i]]);
         this.status.textContent = cat === 'curse' ? `Give ${selected} to your rival`
-          : `${selected} · ${touch ? 'Tap Lock In to confirm' : 'Enter to lock in'}`;
+          : `${selected} · ${touch ? 'Tap Lock In' : 'Enter to lock in'}`;
       };
       const finish = (auto: boolean, random = false) => {
         if (done || this.model.chainFail) return;
@@ -652,7 +637,7 @@ export class FlowView {
           this.cards.forEach((card, i) => { if (i !== sel) card.el.classList.add('dim'); });
           this.cards[sel].el.classList.add('lock-stamp');
           this.cards[sel].setSealed(true);
-          this.say(`${practice ? practiceLabel[cat] : NAMES[cat]} locked in.`);
+          this.say(`${categoryLabel(cat, practice)} locked in.`);
         } else {
           this.say(`${cardName(CARD_BY_ID[o.ids[sel]])} locked in.`);
         }
@@ -662,7 +647,7 @@ export class FlowView {
       const lock = () => {
         if (done || this.model.chainFail) return;
         if (sel < 0) {
-          this.status.textContent = 'Select a card first (tap it, or press 1–' + o.ids.length + ').';
+          this.status.textContent = 'Pick a card first';
           row.classList.remove('nudge'); void row.offsetWidth; row.classList.add('nudge');
           return;
         }
@@ -811,8 +796,11 @@ export class FlowView {
     const m = this.model;
     if (!el || !m) return;
     const r = this.tickerRound;
+    el.hidden = r < 1 && !m.onboarding;
+    if (el.hidden) return;
+    const title = `<h3>${r < 1 ? 'TIP' : 'ROUND ' + r}<button class="bf-hint-toggle" type="button" aria-label="Hints" aria-expanded="${el.classList.contains('open')}"></button></h3>`;
     if (r < 1) {
-      el.innerHTML = '<h3>WEAKNESS</h3><p class="bf-tk-note">Pick a KO you can avoid.</p><p class="bf-tk-legend">' + SECRET_HELP + '</p>';
+      el.innerHTML = title + '<p class="bf-tk-note">Pick the KO you can avoid.</p>';
       return;
     }
     const row = m.hints.get(r);
@@ -820,13 +808,18 @@ export class FlowView {
     const lines: string[] = [];
     if (m.pvp) lines.push('<p class="bf-tk-row dim">Rival weakness hidden</p>');
     else if (row?.state === 'unavailable') lines.push('<p class="bf-tk-row dim">Rival hints unavailable</p>');
-    else if (!row || row.state === 'none') lines.push('<p class="bf-tk-row">No KOs by you</p>');
+    else if (!row || row.state === 'none') lines.push('<p class="bf-tk-row">Your KOs <b>0</b></p>');
     else if (row.state === 'pending') {
       lines.push(`<p class="bf-tk-row" data-waiting>Rival weakness ${Array.from({ length: row.kills }, () => '<i class="bf-dot wait"></i>').join('')} <span class="bf-wait">${this.simulated ? 'checking…' : 'decrypting…'} <span data-elapsed>${(nowS() - row.since).toFixed(1)} s</span></span> ${spin()}</p>`);
     } else {
       const credited = row.recs.filter((rec) => !rec.selfOut && rec.killer === 0);
       const facts = (i: number) => Object.entries(FACT_BIT).filter(([, bit]) => ((credited[i]?.mask ?? 0) & (1 << bit)) !== 0).map(([id]) => FACT_LABELS[id as keyof typeof FACT_BIT]).join(', ');
-      lines.push(`<p class="bf-tk-row flash">Rival weakness ${row.bits.map((b, i) => `<i title="${esc(facts(i))}" class="bf-dot ${b ? 'hit' : 'miss'}" aria-label="${b ? 'hit' : 'miss'}">${b ? '●' : '○'}</i>`).join('')}</p>`);
+      const dots = row.bits.map((hit, i) => {
+        const result = hit ? 'Hit' : 'Miss';
+        const tip = esc(`${result} · ${facts(i) || 'No matching condition'}`);
+        return `<button type="button" data-tip-button data-bf-tip="${tip}" class="bf-dot ${hit ? 'hit' : 'miss'}" aria-label="KO ${i + 1} · ${tip}">${hit ? '●' : '○'}</button>`;
+      });
+      lines.push(`<p class="bf-tk-row flash">Rival weakness ${dots.join('')}</p>`);
     }
     const sealed = (txt: string) => `<p class="bf-tk-row dim">${txt} · sealed</p>`;
     if (loc.vuln === null) lines.push(sealed('Your weakness'));
@@ -835,9 +828,9 @@ export class FlowView {
       lines.push(`<p class="bf-tk-row">Your weakness <b${m.offline && loc.vuln ? ' class="bf-loss"' : ''}>${impact}</b></p>`);
     }
     if (r >= 2) lines.push(loc.mission === null || loc.missionTotal === null ? sealed('Your mission')
-      : `<p class="bf-tk-row">Mission <b>${loc.missionTotal}/${loc.cap} KOs</b></p>`);
-    if (!m.pvp && m.onboarding && row?.state === 'ready') lines.push('<p class="bf-tk-legend">● Hit their weakness<br>○ No match</p>');
-    el.innerHTML = `<h3>ROUND ${r} · HINTS</h3>${lines.join('')}`;
+      : `<p class="bf-tk-row">Mission <b class="bf-score">${loc.missionTotal}/${loc.cap} KOs</b></p>`);
+    if (!m.pvp && m.onboarding && row?.state === 'ready') lines.push('<p class="bf-tk-legend">● Hit · ○ Miss</p>');
+    el.innerHTML = title + lines.join('');
   }
 
   // ---------- resolve beats ----------
@@ -849,7 +842,7 @@ export class FlowView {
     const chosen = this.cards[opts.slot];
     chosen.setSealed(true);
     chosen.setCaption(this.simulated ? 'PRIVATE · PRACTICE' : 'PRIVATE · SEPOLIA');
-    this.say(`${this.model.offline ? practiceLabel[opts.cat] : NAMES[opts.cat]} added to your secret build.`);
+    this.say(`${categoryLabel(opts.cat, this.model.offline)} added to your secret build.`);
     await Promise.all([this.build?.collect(chosen.el, true), sleep(820)]);
   }
 
@@ -900,32 +893,34 @@ export class FlowView {
     const tips = PRACTICE_TIPS;
     const lead = o.wins[0] === o.wins[1] ? null : o.wins[0] > o.wins[1] ? 0 : 1;
     const fightScore = `${m.offline ? 'Rounds' : 'Fights'} ${o.wins[0]} – ${o.wins[1]}.`;
-    const stageLabels = ['Report queued locally', 'Report received locally', 'Secret cards scored locally', 'Result ready'];
+    const stageLabels = ['Report queued', 'Report received', 'Cards scored', 'Result ready'];
     this.closePop();
     const row = (id: string, label: string, pub = false) =>
       `<tr data-row="${id}"><th>${label}</th><td data-c="${id}0" class="${pub ? 'pub' : 'cipher'}"></td><td data-c="${id}1" class="${pub ? 'pub' : 'cipher'}"></td></tr>`;
     s.innerHTML = `
       <div class="bf-settle-in">
-        <h2 id="bf-settle-title">${m.pvp && local ? 'COUNTING THE SIMULATED LEDGER' : local ? 'COUNTING THE LOCAL LEDGER' : 'CHECKING THE SCORE'}</h2>
+        <h2 id="bf-settle-title">${local ? 'COUNTING POINTS' : 'CHECKING THE SCORE'}</h2>
         <p class="bf-sub" id="bf-score-summary">${fightScore} ${lead === null ? 'Fight points are tied.' : 'Adding the secret points.'}</p>
         <div class="bf-verdict" id="bf-verdict" role="status" hidden></div>
+        ${m.pvp ? '<p id="league-shift" class="cup-shift" role="status" hidden></p>' : ''}
         <nav ${local ? '' : 'hidden'} class="bf-build-path" aria-label="Your final build"></nav>
         <div class="bf-settle-grid">
           <table class="bf-ledger" aria-label="Ledger">
             <thead><tr><th scope="col">POINTS</th><th scope="col">YOU</th><th scope="col">${m.pvp ? 'RIVAL' : 'BOT'}</th></tr></thead>
-            <tbody>${row('fights', 'Rounds won', true)}${row('vuln', m.offline ? 'Weakness loss' : 'Weakness hits')}${row('mission', 'Missions')}${row('intrigue', m.offline ? practiceLabel.intrigue : 'Intrigue')}${row('total', 'Total')}</tbody>
+            <tbody>${row('fights', 'Rounds won', true)}${row('vuln', m.offline ? 'Weakness loss' : 'Weakness hits')}${row('mission', 'Missions')}${row('intrigue', categoryLabel('intrigue', m.offline))}${row('total', 'Total')}</tbody>
           </table>
           <div class="bf-recap" hidden></div>
-          <div class="bf-steps" ${local ? '' : 'hidden'}><h3>WHAT THE LOCAL LEDGER IS DOING</h3><ol id="bf-steps"></ol><p class="bf-tip" id="bf-tip"></p><p class="bf-slow" id="bf-slow" hidden>Still waiting for the local result.</p></div>
+          <div class="bf-steps" ${local ? '' : 'hidden'}><h3>SCORE CHECK</h3><ol id="bf-steps"></ol><p class="bf-tip" id="bf-tip"></p><p class="bf-slow" id="bf-slow" hidden>Waiting for results…</p></div>
         </div>
         <div class="bf-sbtns">
-          <button class="btn alt" id="bf-skip" type="button" disabled ${local ? '' : 'hidden'}>SKIP TO RESULT</button>
+          <button class="btn alt" id="bf-skip" type="button" disabled ${local ? '' : 'hidden'}>SKIP</button>
           <button class="btn alt" id="bf-receipt" type="button" aria-controls="bf-chain" aria-expanded="false" ${local ? 'hidden' : ''}>RECEIPT</button>
+          ${m.pvp ? '<button class="btn alt" id="league-home" type="button">MENU</button>' : ''}
           <button class="btn" id="bf-again" type="button" hidden>${m.pvp ? 'REMATCH' : 'PLAY AGAIN'}</button>
-          ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>CHANGE SETTINGS</button>' : ''}
+          ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>SETTINGS</button>' : ''}
         </div>
-        <p class="bf-verify" id="bf-verify" ${local ? 'hidden' : 'data-waiting'}>${m.offline ? 'Local score · Not verified · Not on chain' : local ? 'Simulated ledger - not on chain' : spin() + '<span>Waiting for the result on Sepolia…</span>'}</p>
-        <p class="bf-practice" id="bf-result-practice" hidden>${local ? (m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL).simulated : 'Bot practice · Your browser reports fights. The contract verifies the score.'}</p>
+        <p class="bf-verify" id="bf-verify" ${local ? 'hidden' : 'data-waiting'}>${m.offline ? 'Local score · Not verified · Not on chain' : local ? 'Simulated ledger - not on chain' : spin() + '<span>Waiting for Sepolia…</span>'}</p>
+        <p class="bf-practice" id="bf-result-practice" hidden>${local ? (m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL).simulated : 'Bot match · Your browser reported the fights.'}</p>
         <div class="bf-chainbox" id="bf-chain" hidden></div>
       </div>`;
     if (local) this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, 6, 'intrigue', key => this.host.sound(key), true);
@@ -996,7 +991,7 @@ export class FlowView {
       this.host.sound('ui_click');
       this.offSettlement?.();
       if (!local) rememberResult();
-      if (m.pvp) { againBtn.disabled = true; againBtn.textContent = 'WAITING FOR OPPONENT…'; againBtn.classList.add('waiting'); }
+      if (m.pvp) { againBtn.disabled = true; againBtn.textContent = 'WAITING…'; againBtn.classList.add('waiting'); }
       o.again();
     });
     settingsBtn?.addEventListener('click', () => {
@@ -1086,7 +1081,6 @@ export class FlowView {
       const win = m.outcome;
       const draw = m.draw;
       const youWin = !draw && win === 0;
-      const fightsWin = lead;
       const L = m.settleLines;
       if (!local) paintSummary();
       else {
@@ -1121,11 +1115,9 @@ export class FlowView {
           q<HTMLElement>('.bf-steps').hidden = true;
         }
       }
-      const twist = fightsWin !== null && fightsWin !== win
-        ? `You ${fightsWin === 0 ? 'won' : 'lost'} the fights ${o.wins[0]}–${o.wins[1]} and ${youWin ? 'won' : 'lost'} the match.` : '';
       verdictEl.hidden = false;
       verdictEl.className = `bf-verdict ${draw ? 'draw' : youWin ? 'win' : 'lose'}`;
-      verdictEl.innerHTML = draw ? '<b>DRAW</b><span>The points are tied.</span>' : `<b>${youWin ? 'YOU WIN' : 'YOU LOSE'}</b>${twist ? `<span>${twist}</span>` : ''}`;
+      verdictEl.innerHTML = `<b>${draw ? 'DRAW' : youWin ? 'YOU WIN' : 'YOU LOSE'}</b>`;
       q<HTMLElement>('#bf-settle-title').textContent = 'MATCH RESULT';
       if (youWin && !calm) {
         const sparks = h('span', 'bf-victory');
@@ -1149,7 +1141,7 @@ export class FlowView {
         verify.removeAttribute('data-waiting');
         verify.classList.add('ok');
       }
-      q<HTMLElement>('#bf-result-practice').hidden = m.offline;
+      q<HTMLElement>('#bf-result-practice').hidden = local && !m.pvp;
       if (receipt.hidden && document.activeElement !== receiptBtn) againBtn.focus({ preventScroll: true });
     };
     const poll = () => {

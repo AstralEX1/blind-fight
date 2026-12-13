@@ -1,39 +1,13 @@
-import { dealTable, SCORING, type CardCategory, type CardRow } from '../sim/carddata';
-import { DISPLAY_CARDS, PRACTICE_CARDS } from '../sim/practice-cards';
-import { DEBUFF, FOCUS, POWER, STARTERS } from '../sim/builds';
+import { DISPLAY_CARDS } from '../sim/practice-cards';
+import { FOCUS, POWER, STARTERS } from '../sim/builds';
 import { STARTER_PROFILES, type StarterId } from '../sim/starters';
+import { pagesFor, type Catalog, type Entry, type Page } from './catalog';
 import { BUILD_IDEAS } from '../flow/build-ideas';
 import { traits } from '../flow/kit-draft';
 import { starterIcon, starterName } from '../flow/starter-art';
 import { CardView, cardIcon, cardName } from '../flow/cardview';
 import { cardBack } from '../flow/deck';
 import './library.css';
-
-interface Catalog { offline: boolean; kind: 'simulated' | 'chain' }
-type Entry = CardRow | { category: 'starter'; id: StarterId; name: string };
-type Page = [Entry['category'], string, string, string, Entry[]];
-
-function pagesFor(offline: boolean): Page[] {
-  const rows = (category: CardCategory) => {
-    if (!offline) return dealTable(category);
-    if (category === 'upgrade' || category === 'curse') {
-      return Object.keys(category === 'upgrade' ? POWER : DEBUFF).map(id => DISPLAY_CARDS[id]);
-    }
-    return dealTable(category).concat(PRACTICE_CARDS.filter(c => c.category === category));
-  };
-  const weakness = offline ? `Each matching KO costs you ${SCORING.vulnHit} points.`
-    : `Your rival scores ${SCORING.vulnHit} points per matching KO.`;
-  const pages: Page[] = [
-    ['vulnerability', 'Weakness', 'Rounds 1 & 4', weakness, rows('vulnerability')],
-    ['mission', 'Mission', 'Rounds 2 & 5', `Earn ${SCORING.missionKill} points per matching KO. Both missions share a ${SCORING.missionCap}-KO limit.`, rows('mission')],
-    ['upgrade', 'Power', 'Rounds 3 & 5', offline ? 'Mix any two powers, even from different families.' : 'Stack two powers. Block to trigger active abilities.', rows('upgrade')],
-    ['curse', offline ? 'Debuff' : 'Curse', 'Round 4', 'Send one to your rival. You receive their pick.', rows('curse')],
-    ['intrigue', 'Twist', 'Round 6', 'Pick a secret rule for the final score.', rows('intrigue')],
-  ];
-  if (offline) pages.unshift(['starter', 'Starter', 'Before round 1', 'Keep your starter all match. A bolt boosts it for one fight.',
-    STARTERS.map(id => ({category:'starter',id,name:starterName(id)}))]);
-  return pages;
-}
 
 function starterFace(id: StarterId): HTMLElement {
   const face = document.createElement('div');
@@ -46,7 +20,7 @@ function starterFace(id: StarterId): HTMLElement {
     <span class="cv-win">${starterIcon(id)}</span>
     <span class="cv-name">${starterName(id)}</span>
     <span class="cv-text"><span class="cv-rule">${traits[id]}</span></span>
-    <span class="cv-award power"><span class="cv-num">${base.damage} → ${boosted.damage}</span><small>DMG</small></span>
+    <span class="cv-award power"><span class="cv-num">${base.damage} → <b class="bf-gain">${boosted.damage}</b></span><small>DMG</small></span>
   </span></span>`;
   face.querySelector('svg')!.classList.add('cv-art');
   return face;
@@ -144,6 +118,7 @@ export function initLibrary(getCatalog: () => Catalog, sound: (key: string) => v
     face.setAttribute('role','img');
     face.dataset.id = c.id;
     frame.replaceChildren(face);
+    $('.library-docs').dataset.docsCard = c.id;
     $('.library-position').textContent = `${cursor + 1} / ${cards.length}`;
     if (!reduced()) face.animate([
       {transform:`translateX(${direction * 14}px) rotate(${direction * 4}deg) scale(.95)`,opacity:.7},

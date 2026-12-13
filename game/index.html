@@ -28,7 +28,7 @@
       function retryBoot() {
         var loading = document.getElementById('bf-load');
         if (!loading) return;
-        loading.querySelector('p').textContent = 'Having trouble loading. Check your connection and try again.';
+        loading.querySelector('p').textContent = 'Couldn’t load the game. Check your connection.';
         loading.querySelector('button').hidden = false;
       }
       window.addEventListener('error', function (event) {
@@ -41,7 +41,7 @@
     <section id="bf-load" role="status">
       <strong>BLIND FIGHT</strong>
       <p>Loading…</p>
-      <button type="button" hidden onclick="location.reload()">Try again</button>
+      <button type="button" hidden onclick="location.reload()">Retry</button>
     </section>
     <div id="game"></div>
     <div id="hurt"></div>
@@ -64,14 +64,14 @@
       <div id="score"><div id="score-0" class="dots p0"></div><div id="score-1" class="dots p1"></div></div>
       <div id="chips"><div id="chips-0" class="chips p0"></div><div id="chips-1" class="chips p1"></div></div>
       <!-- Current world (research/13): number and name. -->
-      <div id="world-chip"><span id="world-name"></span><button id="pause-fight" type="button" title="Pause · Esc" aria-label="Pause practice" aria-keyshortcuts="Escape P" hidden></button></div>
+      <div id="world-chip"><span id="world-name"></span><button id="pause-fight" type="button" data-bf-tip="Pause · Esc or P" aria-label="Pause practice" aria-keyshortcuts="Escape P" hidden></button></div>
     </div>
 
     <dialog id="practice-pause" aria-labelledby="pause-title">
       <small id="pause-round"></small>
       <h2 id="pause-title">PAUSED</h2>
       <nav class="bf-build-path" aria-label="Your picks so far"></nav>
-      <p class="pause-hint">Select a card to review its effect.</p>
+      <button type="button" class="pause-docs" data-docs="controls" aria-haspopup="dialog">Controls &amp; Docs</button>
       <div class="pause-settings">
         <button type="button" data-setting="bf-music" aria-label="Music"></button>
         <button type="button" data-setting="bf-sounds" aria-label="Sound effects"></button>
@@ -88,42 +88,101 @@
 
     <section id="screen-start" class="screen" hidden aria-label="Blind Fight">
       <div class="showdown" aria-hidden="true"></div>
-      <main class="title-menu">
-        <h1 class="logo"><strong>BLIND</strong> <strong>FIGHT</strong><span id="bf-title-ledger">secret builds</span></h1>
-        <p class="sub bf-pitch">Draft a secret build. Win the brawl. <br>Highest score after six rounds wins.</p>
-        <div class="quick-play">
-          <button id="btn-play" class="btn">PLAY VS BOT</button>
-          <label class="difficulty-wrap"><select id="difficulty" class="select" aria-label="Bot difficulty"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
-        </div>
-        <div class="duel-menu">
-          <button id="btn-friend" class="btn alt2">PLAY VS FRIEND</button>
-          <button id="btn-join-code" class="btn alt2">JOIN BY CODE</button>
-        </div>
-        <div class="title-tools">
-          <button id="btn-customize" class="btn alt" aria-label="Customize your fighter (optional)">CUSTOMIZE</button>
-          <button id="bf-guide" type="button" aria-haspopup="dialog"><b aria-hidden="true">?</b> HOW TO PLAY</button>
-        </div>
-        <a id="bf-mode" href="?practice=1&amp;lat=0" hidden>SOLO PRACTICE · STARTER KITS</a>
-        <div class="keys"></div>
-        <p class="bf-practice" id="bf-practice"></p>
-        <ul id="bf-setup" class="bf-setup" aria-live="polite"></ul>
-      </main>
-      <div class="sound-tools">
-        <button type="button" id="open-library" aria-haspopup="dialog" aria-label="Card library">CARDS</button>
-        <button id="bf-music" type="button" aria-label="Music" aria-pressed="true">♫ ON</button>
-        <button type="button" id="bf-sounds" aria-pressed="true" aria-label="Sound effects">SFX ON</button>
-        <button type="button" id="bf-shake" aria-pressed="true" aria-label="Camera shake">SHAKE ON</button>
+      <h1 class="logo" aria-label="Blind Fight"><strong>BLIND</strong> <strong>FIGHT</strong></h1>
+      <div class="home-league" hidden>
+        <button id="btn-league" type="button" class="home-tile" aria-haspopup="dialog">LEAGUE</button>
       </div>
+      <button type="button" id="open-options" class="home-tile" aria-label="Menu and settings" aria-haspopup="dialog" aria-controls="home-options" data-bf-tip="Settings and Docs">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+      </button>
+      <main class="launch-bar">
+        <button type="button" id="open-collection" class="home-tile" aria-label="Collection" aria-haspopup="dialog" aria-controls="home-collection" data-bf-tip="Cards, chests and outfits">
+          <svg class="stack-icon" aria-hidden="true" viewBox="0 0 80 74" stroke="#100e29" stroke-width="3" stroke-linejoin="round">
+            <g transform="rotate(-24 40 59)">
+              <rect x="13" y="11" width="39" height="53" rx="5" fill="#70edff"/>
+              <path d="M20 19h24v34H20z" fill="#2786d1" stroke="white" stroke-width="1.6"/>
+            </g>
+            <g transform="rotate(24 40 59)">
+              <rect x="29" y="11" width="39" height="53" rx="5" fill="#ff827f"/>
+              <path d="M37 19h24v34H37z" fill="#d73474" stroke="#ffddd3" stroke-width="1.6"/>
+            </g>
+            <rect x="19" y="5" width="42" height="58" rx="5" fill="#ffe37b"/>
+            <rect x="24" y="10" width="32" height="48" rx="2.5" fill="#6941bb" stroke-width="2"/>
+            <path d="M40 13l3 7-3 4-3-4zm0 42l-3-7 3-4 3 4z" fill="#ffdc61" stroke="none"/>
+            <path d="M23 34q17-20 34 0-17 20-34 0Z" fill="#fff9eb" stroke-width="2.7"/>
+            <circle cx="40" cy="34" r="6" fill="#181031" stroke="none"/>
+            <circle cx="42" cy="32" r="2.4" fill="white" stroke="none"/>
+          </svg>
+          <span>COLLECTION</span><b class="home-badge" hidden></b>
+        </button>
+        <button type="button" id="choose-mode" class="home-tile" aria-haspopup="dialog" aria-controls="home-modes" data-bf-tip="Change mode or difficulty">
+          <svg class="bot-icon" aria-hidden="true" viewBox="0 0 60 60" stroke="#0c0e29" stroke-linejoin="round" stroke-width="3">
+            <path d="M29 15V8" stroke="#e2feff" stroke-width="4"/><circle cx="29" cy="7" r="5" fill="#ffd54c"/>
+            <rect x="2" y="25" width="56" height="18" rx="6" fill="#318fe1"/>
+            <rect x="8" y="14" width="44" height="37" rx="11" fill="#5ee7ff"/>
+            <path d="M12 25q0-7 8-7h19" fill="none" stroke="#d5ffff" stroke-linecap="round"/>
+            <rect x="14" y="24" width="32" height="18" rx="7" fill="#251e4e" stroke-width="2"/>
+            <path d="M23 31v5m14-5v5" stroke="#ffdf59" stroke-width="4" stroke-linecap="round"/>
+          </svg>
+          <svg class="rank-icon" aria-hidden="true" viewBox="0 0 60 60" stroke="#15112c" stroke-width="3" stroke-linejoin="round">
+            <path d="M30 3l22 9-3 26-19 18-19-18-3-26Z" fill="#ffd451"/><path d="M30 9l16 7-2 19-14 13-14-13-2-19Z" fill="#8a50cf"/>
+            <path d="m30 14 4 9 10 1-8 7 2 9-8-5-8 5 2-9-8-7 10-1Z" fill="#fff597" stroke-width="1.7"/>
+          </svg>
+          <span class="mode-text"><strong id="mode-name">VS BOT</strong><small id="mode-detail">Easy</small></span>
+          <svg class="mode-up" viewBox="0 0 16 16" aria-hidden="true"><path d="m2 10 6-6 6 6" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
+        </button>
+        <button id="btn-play" type="button" class="home-play" aria-describedby="bf-practice">PLAY</button>
+        <button id="btn-ranked" type="button" class="home-play" aria-label="Play ranked 1v1" hidden>PLAY</button>
+      </main>
+      <dialog class="home-sheet" id="home-modes" aria-labelledby="modes-heading">
+        <header><h2 id="modes-heading">PLAY MODE</h2><button type="button" data-dismiss aria-label="Close modes">×</button></header>
+        <div class="mode-list">
+          <div class="solo-row">
+            <button type="button" id="choose-solo" aria-pressed="true">VS BOT</button>
+            <select id="difficulty" aria-label="Bot difficulty"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
+          </div>
+          <button type="button" id="choose-ranked" aria-pressed="false" hidden>RANKED 1V1</button>
+          <div class="friend-row">
+            <button id="btn-friend" type="button">INVITE FRIEND</button>
+            <button id="btn-join-code" type="button">JOIN BY CODE</button>
+          </div>
+          <a id="bf-mode" href="?practice=1&amp;lat=0" hidden>SOLO PRACTICE ↗</a>
+        </div>
+        <div class="mode-note">
+          <p id="bf-practice"></p>
+          <ul id="bf-setup" class="bf-setup" aria-live="polite"></ul>
+        </div>
+      </dialog>
+      <dialog class="home-sheet" id="home-collection" aria-labelledby="collection-heading">
+        <header><h2 id="collection-heading">COLLECTION</h2><button type="button" data-dismiss aria-label="Close collection">×</button></header>
+        <div class="collection-choices">
+          <button type="button" id="open-library" aria-haspopup="dialog" aria-label="Card library">CARDS</button>
+          <button type="button" id="btn-customize" aria-label="Customize your fighter">CUSTOMIZE</button>
+        </div>
+      </dialog>
+      <dialog class="home-sheet" id="home-options" aria-labelledby="options-heading">
+        <header><h2 id="options-heading">MENU</h2><button type="button" data-dismiss aria-label="Close menu">×</button></header>
+        <div class="sound-tools">
+          <button id="bf-music" type="button" aria-label="Music" aria-pressed="true">Music</button>
+          <button id="bf-sounds" type="button" aria-pressed="true" aria-label="Sound effects">Sound effects</button>
+          <button id="bf-shake" type="button" aria-pressed="true" aria-label="Camera shake">Camera shake</button>
+        </div>
+        <div class="title-options"></div>
+        <button id="bf-guide" type="button" aria-haspopup="dialog" data-docs="start">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 6Q8 3 2 4v14q6-1 10 2 4-3 10-2V4q-6-1-10 2v14"/></svg> DOCS
+        </button>
+      </dialog>
       <dialog id="card-library" aria-labelledby="library-title">
         <header>
           <h2 id="library-title">CARD LIBRARY</h2>
           <span class="library-count"></span>
+          <button type="button" class="library-docs" data-docs="cards" aria-haspopup="dialog" data-bf-tip="Look up this card in Docs">DOCS</button>
           <button type="button" class="library-close" aria-label="Close library" autofocus>×</button>
         </header>
         <nav class="library-tabs" aria-label="Card categories"></nav>
         <p class="library-note"><b></b><span></span></p>
         <div class="library-idea" role="group" aria-label="Example build" hidden>
-          <button class="library-switch" type="button" title="Show another build">
+          <button class="library-switch" type="button" data-bf-tip="Show another build">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 0 1 15-6l2 2m0-5v5h-5M21 13a9 9 0 0 1-15 6l-2-2m0 5v-5h5"/></svg>
             <small></small><span></span>
           </button>
@@ -136,44 +195,34 @@
         </section>
         <div class="library-grid" role="group" aria-label="Cards in category"></div>
       </dialog>
-      <dialog id="guide" aria-labelledby="guide-title">
-        <form method="dialog">
-          <h2 id="guide-title">HOW TO PLAY</h2>
-          <div class="guide-step"><b>1</b><p id="guide-weakness"><strong>Hide your weakness.</strong> Each matching KO gives your rival 2 points.</p></div>
-          <div class="guide-step"><b>2</b><p><strong>Chase your mission.</strong> Earn 2 points per matching KO. Both missions share a limit of 3 KOs.</p></div>
-          <div class="guide-step"><b>3</b><p id="guide-round"><strong>Take the round.</strong> Each round win is worth 4 points. Public powers change the fight. Secret points can flip the result.</p></div>
-          <div class="guide-keys desktop-keys"><span><kbd>A D</kbd> Move</span><span><kbd>W / Space</kbd> Jump</span><span><kbd>S</kbd> Duck / drop</span><span><kbd>Mouse</kbd> Aim</span><span><kbd>Click</kbd> Attack</span><span><kbd>Shift / RMB</kbd> Block</span></div>
-          <div class="guide-keys touch-keys"><span>Left stick to move</span><span>Right stick to attack</span><span>Jump to climb</span><span>Block to use skills</span></div>
-          <p id="guide-clock" hidden>In solo practice, the most HP wins at time. Pause with the Ⅱ button or Esc to review your build.</p>
-          <button class="btn" autofocus>GOT IT</button>
-          <a id="guide-kits" href="?practice=1&amp;lat=0&amp;nolf" hidden>Try starter builds in solo practice ↗</a>
-          <details class="credits" id="guide-terms">
-            <summary>Which KOs count?</summary>
-            <p><strong>Close range</strong> means within one fighter’s height. For a long shot, be at least 3 tiles apart when the KO happens.</p>
-            <p><strong>Midair</strong> starts after 0.25s off the ground. Wall slides don’t count.</p>
-            <p><strong>After blocking</strong> includes the block and the next 3s. You don’t need to reflect a shot. Reflected shots count as ricochets.</p>
-            <p><strong>Hazards</strong> count if the rival took your hit in the last 3s. Hazard KOs never count as close range or long shots. Self-outs never activate a secret card.</p>
-            <p><strong>Missing HP</strong> is the gap from full health when the KO happens. At 110 max HP, missing at most 35 means 75 HP or more.</p>
-            <p id="guide-twist" hidden><strong>Mission limit</strong> applies to points. Extra matching KOs in the last round can still trigger All In or Double Match.</p>
-          </details>
+    </section>
+
+    <dialog id="guide" aria-labelledby="guide-title">
+      <header class="docs-head">
+        <h2 id="guide-title">DOCS</h2>
+        <button type="button" class="docs-close" aria-label="Close Docs" autofocus>×</button>
+      </header>
+      <nav class="docs-nav" aria-label="Docs sections"></nav>
+      <article class="docs-page" tabindex="0" aria-labelledby="docs-heading"></article>
+    </dialog>
+    <template id="docs-credits">
           <details class="credits"><summary>Art &amp; sound credits</summary>
             <p>Card icons by Lorc, Delapouite, Sbed, Skoll, Caro Asercion, John Colburn and Carl Olsen from <a href="https://game-icons.net/" target="_blank" rel="noopener">game-icons.net</a>, recoloured and cropped under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.</p>
             <p>Fonts include Titan One by Rodrigo Fuenzalida and Nunito by The Nunito Project Authors, SIL OFL 1.1. Card sounds by Brian MacIntosh, qubodup, Squirrel_404, ethernel0 and peoplearehappy. See the <a href="/LICENSES.md" target="_blank" rel="noopener">asset credits</a> for details.</p>
           </details>
-        </form>
-      </dialog>
-    </section>
+    </template>
+
 
     <section id="screen-lobby" class="screen dim" hidden aria-labelledby="lobby-title">
-      <div class="lobby-stamp"><i aria-hidden="true"></i>1V1 PRACTICE<i aria-hidden="true"></i></div>
+      <div class="lobby-stamp"><i aria-hidden="true"></i>1V1 · PVP<i aria-hidden="true"></i></div>
       <h2 id="lobby-title">PLAY VS FRIEND</h2>
-      <p id="lobby-sub" class="sub">Send a friend your link, QR or room code.</p>
+      <p id="lobby-sub" class="sub">Share a link or room code.</p>
       <div id="lobby-invite" class="lobby-invite">
         <div id="lobby-qr" class="lobby-qr" aria-label="QR code of the invite link"></div>
         <div class="lobby-code-box"><small>ROOM CODE</small><b id="lobby-code" class="lobby-code">······</b></div>
       </div>
       <div id="lobby-code-row" class="row" hidden>
-        <input id="lobby-code-in" class="lobby-link lobby-code-in" maxlength="6" enterkeyhint="go" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code" />
+        <input id="lobby-code-in" class="lobby-link lobby-code-in" maxlength="6" enterkeyhint="go" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6-CHAR CODE" aria-label="Room code" />
       </div>
       <div id="lobby-seats" class="lobby-seats" hidden>
         <div class="lobby-seat" id="lobby-seat-0"><i></i><span>YOU</span><em>waiting</em></div>
@@ -201,6 +250,7 @@
     <section id="screen-over" class="screen dim" hidden>
       <h1 id="over-title" class="big">YOU WIN</h1>
       <p id="over-cards" class="sub"></p>
+      <p id="league-over" class="cup-shift" role="status" hidden></p>
       <button id="btn-rematch" class="btn">REMATCH</button>
     </section>
 

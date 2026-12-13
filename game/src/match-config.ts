@@ -6,14 +6,14 @@ export const COMBAT_DRAFT_TIMEOUT_S = 25;
 // Wording limits (Sol review of the contracts, P2-2): a bot match is practice and browser-attested: this browser
 // reports the fights. The chain gives on-chain randomness, sealed cards and KMS-verified scoring, not a proof of combat.
 export const BOT_PRACTICE_LABEL = {
-  chain: 'Your browser reports fights. The contract deals cards and scores encrypted picks on Sepolia.',
-  simulated: 'Offline bot practice · not verified. Cards and scores stay in this browser, not on chain.',
+  chain: 'Your browser reports fights. Sepolia scores encrypted picks.',
+  simulated: 'Local score · Not verified',
 } as const;
 
 /** PvP label: until the chain ledger exists the PvP match runs on the SIMULATED ledger, and every screen says so. */
 export const PVP_LABEL = {
   chain: 'PvP - both players sign every round report - scoring runs on the encrypted ledger',
-  simulated: 'PvP practice - both players sign every round report - scoring runs on the SIMULATED ledger (nothing on chain)',
+  simulated: 'PvP · Server-checked results · No on-chain transactions',
 } as const;
 
 export function cardRule(text: string, kind: keyof typeof BOT_PRACTICE_LABEL): string {

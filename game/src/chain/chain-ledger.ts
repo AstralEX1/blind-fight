@@ -6,6 +6,7 @@ import type { DraftReveal, FightHint, LedgerKind, Seat, SeatSecrets, SettleInput
 import type { Pools } from '../sim/pools';
 import { POOL_VERSION } from '../sim/pools';
 import type { ChainEvent, ChainJob, FlowLedger, JobStage, SecretKind } from '../sim/sim-chain-ledger';
+import type { ChestDraw } from '../loot/fhe';
 import type { ChainConfig } from './config';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
 import { NonRetryable } from './sdk/queue';
@@ -72,7 +73,7 @@ function jobLabel(l: string): string {
 }
 
 /** The part of BlindFightClient this ledger drives (tests pass a fake through ChainLedgerOptions.client). */
-export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'>;
+export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw'>>;
 
 export interface ChainLedgerOptions {
   /** Test seam: build the client without the SDK modules (default: a BlindFightClient over the page's burner port). */
@@ -90,7 +91,15 @@ export class ChainLedger implements FlowLedger {
   /** Transactions of this match in send order, for receipt links. */
   readonly txs: EventMap['tx.progress'][] = [];
 
+  // Derived cosmetic indices stay out of ChainEvent and the public match log.
+  get chestDraw(): ChestDraw | undefined { return this.client?.chestDraw; }
   private client: LedgerClient | null = null;
+  private privateHit?: (draw: ChestDraw) => void;
+  onPrivateHit(fn: (draw: ChestDraw) => void): () => void {
+    this.privateHit = fn;
+    return () => { if (this.privateHit === fn) this.privateHit = undefined; };
+  }
+
   private clientP!: Promise<LedgerClient>;
   started = false;
   private listeners = new Set<(e: ChainEvent) => void>();
@@ -145,6 +154,19 @@ export class ChainLedger implements FlowLedger {
     this.burner = client.address;
     this.offAny = client.onAny((name, p) => this.onSdk(name, p));
     this.emit({ t: 'chain.startup', stage: 'encrypting' });
+    // The SDK owns detached decrypt jobs, including the last hint. Its private
+    // signal can finish after Play Again, without keeping the old UI subscribed.
+    // Each match owns its SDK. No global subscription or polling survives it.
+    const stop = client.on?.('hint.ready', ({ bits }) => {
+      if (!this.privateHit || this.client !== client) return;
+      const draw = client.chestDraw;
+      // The SDK filters these bits to this seat's credited kills only.
+      if (!draw || !bits.some(Boolean)) return;
+      const notify = this.privateHit;
+      this.privateHit = undefined;
+      stop?.();
+      notify(draw);
+    });
     client.prewarm();
     client.createMatch();
     return client;

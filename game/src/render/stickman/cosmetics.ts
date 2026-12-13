@@ -4,6 +4,7 @@ import { Pen, artFx, drawBackArt, drawBodyArt, drawFaceArt, drawHatArt, drawMout
 import { Gfx } from '../alien/gfx';
 import { SKINS, Skin } from '../alien/skins';
 import { Dims, Pt, PT } from './rig';
+import { drawSolarCrown, drawSolarMantle } from './solar-crown';
 
 interface StickmanArtView {
   color: number;
@@ -59,7 +60,8 @@ export function drawBackItem(g: Phaser.GameObjects.Graphics, view: StickmanArtVi
   const up = axis(pel, chest);
   const fx = artFx(view.cfx, view.face, view.airUp || view.dead);
   const p = pen(g, view, (pel.x + chest.x) / 2, (pel.y + chest.y) / 2, up, 'back', 0.66);
-  drawBackArt(p, item, fx);
+  if (view.look?.solarCrown) drawSolarMantle(p, fx);
+  else drawBackArt(p, item, fx);
 }
 
 export function drawOutfit(g: Phaser.GameObjects.Graphics, view: StickmanArtView): void {
@@ -129,5 +131,6 @@ export function drawHeadDetails(g: Phaser.GameObjects.Graphics, view: StickmanAr
   view.cfx.lastHat = { x: anchor.x, y: anchor.y, ux: up.x, uy: up.y, k, f: view.face };
   if (view.dead && view.cfx.piece) return;
   const hatPen = pen(g, view, anchor.x, anchor.y, up, 'hat', k);
-  drawHatArt(hatPen, hat, fx);
+  if (view.look?.solarCrown) drawSolarCrown(hatPen);
+  else drawHatArt(hatPen, hat, fx);
 }

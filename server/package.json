@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": { "node": ">=22.13.0" },
   "scripts": {
     "start": "tsx src/server.ts",
     "test": "tsx test/run-all.ts",

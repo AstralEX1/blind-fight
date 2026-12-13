@@ -78,7 +78,7 @@ try {
   await page.goto(url + '?autoplay=1&journeyResult=win&speed=8&onboard=0');
   const play = page.locator('#btn-play');
   await play.waitFor();
-  assert.equal((await play.innerText()).trim(), 'PLAY ON SEPOLIA');
+  assert.equal((await play.innerText()).trim().replace(/\s+/g,' '), 'PLAY ON SEPOLIA');
   await page.waitForTimeout(1200);
   assert.equal(sdkLoads, 0, 'Unsolicited SDK import on the title');
   assert.equal(calls.length, 0);
@@ -86,7 +86,7 @@ try {
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 680 });
     await page.evaluate(() => document.fonts.ready);
-    const fits = await page.locator('#btn-customize, #btn-play').evaluateAll(buttons => buttons.length === 2 && buttons.every(b => {
+    const fits = await page.locator('#open-collection, #choose-mode, #btn-play, #open-options, #btn-league').evaluateAll(buttons => buttons.length === 5 && buttons.every(b => {
       const box = b.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
     }));

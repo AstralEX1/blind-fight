@@ -1,17 +1,21 @@
-import Phaser from 'phaser';
-import { ITEMS, Look, SLOTS, Slot, TINTS, randomLook, saveLook } from '../render/alien/cosmetics';
-import { CanvasGfx } from '../render/alien/gfx';
+import { ITEMS, Look, SLOTS, TINTS, saveLook } from '../render/alien/cosmetics';
 import { SKINS, skinById } from '../render/alien/skins';
-import { FighterView } from '../render/fighter';
-import { PT } from '../render/stickman/rig';
-import { BuilderScene, PREVIEW_MAP, previewPlayer } from '../scenes/Builder';
+import type Phaser from 'phaser';
+import { BuilderScene } from '../scenes/Builder';
 import { VIEW_SCALE } from '../render/view';
 import { WORLD_W } from '../sim/constants';
+import { canWear, equip, GEAR, shuffleOutfit, wearable, type Gear, type GearSlot } from '../loot/catalog';
+import { RULES } from '../loot/rewards';
+import { FINISHES } from '../loot/finishes';
+import { wardrobe } from '../loot/store';
+import { drawPreview } from './gear-preview';
+import { LootPanel } from '../loot/panel';
+import { SHARD, LOCK } from '../loot/icons';
 import './builder.css';
 
 // Optional character builder (start screen CUSTOMIZE): tabs Character / Hat / Face / Back, a tile grid,
 // RANDOM and DONE. The live preview is the real fighter in BuilderScene behind the transparent stage cell.
-// Every tap equips and saves at once (localStorage via saveLook). Visual only.
+// Owned items equip immediately. Locked items preview on the builder rig only.
 
 export interface BuilderHooks {
   getLook(): Look;
@@ -20,70 +24,22 @@ export interface BuilderHooks {
   sound(name: string): void;
 }
 
-type Tab = 'skin' | Slot;
+type Tab = 'skin' | GearSlot;
+const RANDOM_HINT = 'Shuffle owned gear. Keep your weapon skin.';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'skin', label: 'SKIN' }, { id: 'hat', label: 'HAT' }, { id: 'face', label: 'EYES' }, { id: 'mouth', label: 'MOUTH' },
-  { id: 'body', label: 'OUTFIT' }, { id: 'back', label: 'BACK' }, { id: 'hands', label: 'HANDS' },
+  { id: 'body', label: 'OUTFIT' }, { id: 'back', label: 'BACK' }, { id: 'hands', label: 'HANDS' }, { id: 'finish', label: 'WEAPON' },
 ];
 
 const DICE = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="#1c1e28"/><g fill="#ffd24a"><circle cx="8" cy="8" r="1.8"/><circle cx="16" cy="8" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="8" cy="16" r="1.8"/><circle cx="16" cy="16" r="1.8"/></g></svg>';
 
-// ---- thumbnails: the same drawing code, on a 2D canvas ----------------------------------------------
-
-type Focus = 'body' | 'head' | 'face' | 'mouth' | 'torso' | 'back' | 'hands';
-// Frame the actual rig joint, so small items remain visible after changing the pose.
-function crop(v: FighterView, focus: Focus) {
-  const P = v.rig.pts;
-  const head = P[PT.HEAD], chest = P[PT.CHEST], hand = P[PT.HAND_A], hips = P[PT.PELVIS];
-  switch (focus) {
-    case 'head': return {x: head.x, y: head.y - 6, span: 37};
-    case 'face': return {x: head.x + 2, y: head.y, span: 23};
-    case 'mouth': return {x: head.x + 2, y: head.y + 2, span: 22};
-    case 'hands': return {x: hand.x, y: hand.y, span: 29};
-    case 'back': return {x: chest.x - 6, y: chest.y + 6, span: 59};
-    case 'torso': return {x: (chest.x + hips.x) / 2, y: (chest.y + hips.y) / 2, span: 37};
-    case 'body': return {x: hips.x + 3, y: hips.y - 8, span: 91};
-  }
-}
-
-let kit: { v: FighterView; p: ReturnType<typeof previewPlayer> } | null = null;
-
-function drawThumb(cv: HTMLCanvasElement, look: Look, focus: Focus): void {
-  const ctx = cv.getContext('2d');
-  if (!ctx) return;
-  if (!kit) {
-    const p = previewPlayer();
-    const v = new FighterView(0xffffff, 0x888888, p.x, p.y, skinById(look.skin) ?? null);
-    v.showHud = false;
-    kit = { v, p };
-  }
-  const { v, p } = kit;
-  // A tile shows one slot: the other slots are hidden so the item reads clearly (the body tab shows everything).
-  const only = (s: Slot, f: Focus) => (focus === f ? look[s] : 'none');
-  const shown: Look = focus === 'body' ? look : { ...look, hat: only('hat', 'head'), face: only('face', 'face'), mouth: only('mouth', 'mouth'), body: only('body', 'torso'), back: only('back', 'back'), hands: only('hands', 'hands') };
-  const skin = skinById(look.skin);
-  v.color = skin?.accent ?? 0xffffff;
-  v.dark = skin?.dark ?? 0x888888;
-  v.setLook(shown);
-  v.reset(p.x, p.y);
-  v.update(p, PREVIEW_MAP, 1 / 60); // first update snaps the rig to the standing pose
-  const f = crop(v,focus);
-  const S = cv.width;
-  const sc = S / f.span;
-  ctx.clearRect(0, 0, S, S);
-  ctx.save();
-  ctx.translate(S / 2, S / 2);
-  ctx.scale(sc, sc);
-  ctx.translate(-f.x, -f.y);
-  v.draw(new CanvasGfx(ctx) as unknown as Phaser.GameObjects.Graphics, p, 0);
-  ctx.restore();
-}
-
 // ---- the overlay ------------------------------------------------------------------------------------
 
-export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
+export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): LootPanel {
+  const loot = new LootPanel(hooks);
+  arena.events.once('shutdown', () => loot.dispose());
   const btn = document.querySelector('#btn-customize') as HTMLButtonElement | null;
-  if (!btn) return;
+  if (!btn) return loot;
 
   const root = document.createElement('section');
   root.id = 'screen-builder';
@@ -92,15 +48,19 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
   root.innerHTML = `
     <div id="bld-stage">
       <div id="bld-title">CUSTOMIZE</div>
-      <div id="bld-hint">Move to aim · Tap to jump</div>
       <div id="bld-name" role="status"></div>
     </div>
     <div id="bld-panel">
+      <div id="bld-stock">
+        <strong id="bld-count"></strong>
+        <button id="bld-chests" type="button" aria-haspopup="dialog" data-bf-tip="Open chests. Duplicates give you shards."></button>
+        <button type="button" class="loot-balance" data-tip-button data-bf-tip="Duplicates give you shards. Preview a locked item to spend them.">${SHARD}<b id="bld-shards"></b> shards</button>
+      </div>
       <div id="bld-tabs" role="tablist" aria-label="Equipment"></div>
       <div id="bld-swatches" role="radiogroup" aria-label="Colour"></div>
       <div id="bld-grid" role="listbox" aria-label="Items"></div>
       <div id="bld-bar">
-        <button id="bld-random" class="btn bld-random">${DICE}<span>RANDOM</span></button>
+        <button id="bld-random" class="btn bld-random" data-bf-tip="${RANDOM_HINT}">${DICE}<span>RANDOM</span></button>
         <button id="bld-done" class="btn bld-done">DONE</button>
       </div>
     </div>`;
@@ -115,6 +75,19 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
   let look: Look = hooks.getLook();
   let open = false;
   let sceneAdded = false;
+  let preview: Gear | null = null;
+  const random = $('#bld-random');
+
+  function tryOn(item: Gear | null): void {
+    preview = item;
+    scene()?.setLook(item ? equip(look, item) : look);
+    swEl.querySelectorAll('button').forEach(b => { b.disabled = !!item; });
+    random.innerHTML = item ? `GET · ${SHARD}<span class="bf-cost">${RULES[item.rarity].price}</span>` : DICE + '<span>RANDOM</span>';
+    random.classList.toggle('offer', !!item);
+    random.dataset.bfTip = item ? 'Preview before spending shards.' : RANDOM_HINT;
+    random.setAttribute('aria-label', item ? `How to unlock ${item.name} for ${RULES[item.rarity].price} shards` : 'Random outfit');
+    mark();
+  }
 
   TABS.forEach((t) => {
     const b = document.createElement('button');
@@ -123,7 +96,9 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
     b.addEventListener('click', () => {
       if (t.id === tab) return;
       hooks.sound('card_tick');
+      if (preview) tryOn(null);
       tab = t.id;
+      scene()?.showFinish(tab === 'finish');
       renderTabs();
       renderGrid();
       mark();
@@ -132,10 +107,13 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
     tabsEl.appendChild(b);
   });
 
-  const itemsOf = (t: Tab): { id: string; name: string }[] => (t === 'skin' ? SKINS.map((s) => ({ id: s.id, name: s.name })) : ITEMS[t]);
-  const cur = (t: Tab): string => (t === 'skin' ? look.skin : look[t]);
+  function itemsOf(t: Tab): { id: string; name: string }[] {
+    if (t === 'skin') return SKINS;
+    if (t === 'finish') return [{ id: 'none', name: 'Original' }, ...FINISHES];
+    return ITEMS[t];
+  }
+  const cur = (t: Tab): string => look[t] ?? 'none';
   const withItem = (t: Tab, id: string): Look => ({ ...look, [t]: id });
-  const focusOf = (t: Tab): Focus => ({ skin: 'body', hat: 'head', face: 'face', mouth: 'mouth', body: 'torso', back: 'back', hands: 'hands' } as Record<Tab, Focus>)[t];
 
   function renderTabs(): void {
     tabsEl.querySelectorAll<HTMLElement>('.bld-tab').forEach(b => {
@@ -149,7 +127,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
 
   /** Colour swatches for the open slot: the first dot is the item's own colours. */
   function renderSwatches(): void {
-    const slot = tab === 'skin' ? null : tab;
+    const slot = tab === 'skin' || tab === 'finish' ? null : tab;
     swEl.hidden = !slot;
     swEl.innerHTML = '';
     if (!slot) return;
@@ -159,7 +137,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
       b.className = 'bld-sw' + (on === i ? ' on' : '') + (i === 0 ? ' own' : '');
       b.setAttribute('role', 'radio'); b.setAttribute('aria-label', t.name); b.setAttribute('aria-checked', String(on === i));
       b.tabIndex = on === i ? 0 : -1;
-      b.title = t.name;
+      b.dataset.bfTip = t.name;
       if (t.css) b.style.setProperty('--c', t.css);
       b.addEventListener('click', () => {
         if (look.tint[slot] === i) return;
@@ -174,13 +152,24 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
   function renderGrid(): void {
     renderSwatches();
     grid.innerHTML = '';
-    const items = itemsOf(tab);
+    const { owned, shards, pending } = wardrobe.read();
+    $('#bld-shards').textContent = shards.toLocaleString('en-US');
+    $('#bld-chests').textContent = pending.length ? `CHESTS · ${pending.length}` : 'CHESTS';
+    const unlocked = (id: string) => tab === 'skin' || canWear(owned, tab, id);
+    const items = [...itemsOf(tab)].sort((a, b) => Number(unlocked(b.id)) - Number(unlocked(a.id)));
+    const collectible = items.filter(i => i.id !== 'none');
+    $('#bld-count').textContent = `${collectible.filter(i => unlocked(i.id)).length} / ${collectible.length} owned`;
     items.forEach((it, i) => {
       const el = document.createElement('button');
       el.className = 'bld-tile' + (cur(tab) === it.id ? ' on' : '');
       el.dataset.id = it.id;
       if (tab === 'skin') el.style.setProperty('--tone', skinById(it.id)?.css ?? 'var(--acc)');
-      el.setAttribute('role', 'option'); el.setAttribute('aria-label', it.name);
+      const gear = GEAR.get(tab + ':' + it.id);
+      const locked = !unlocked(it.id);
+      if (gear) el.dataset.tier = gear.rarity;
+      el.classList.toggle('locked', locked);
+      el.setAttribute('role', 'option');
+      el.setAttribute('aria-label', gear ? `${it.name}, ${gear.rarity}, ${locked ? 'locked' : 'owned'}` : it.name);
       el.style.animationDelay = `${Math.min(i, 14) * 18}ms`;
       const cv = document.createElement('canvas');
       cv.width = cv.height = Math.round(112 * Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
@@ -188,30 +177,45 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
       const label = document.createElement('span');
       label.textContent = it.name;
       el.appendChild(label);
-      el.addEventListener('click', () => { hooks.sound('card_land'); apply(withItem(tab, it.id)); });
+      if (locked) el.insertAdjacentHTML('beforeend', LOCK);
+      if (gear) el.dataset.bfTip = `${it.name} · ${gear.rarity}` + (locked ? ` · ${RULES[gear.rarity].price} shards` : '');
+      el.addEventListener('click', () => {
+        if (locked && gear) {
+          hooks.sound('card_tick');
+          tryOn(gear);
+          return;
+        }
+        hooks.sound('card_land');
+        apply(withItem(tab, it.id));
+      });
       grid.appendChild(el);
-      drawThumb(cv, withItem(tab, it.id), focusOf(tab));
+      drawPreview(cv, withItem(tab, it.id), tab);
     });
   }
 
   function mark(): void {
     grid.querySelectorAll<HTMLElement>('.bld-tile').forEach(el => {
       const selected = el.dataset.id === cur(tab);
+      const trying = preview?.id === el.dataset.id && preview?.slot === tab;
+      el.classList.toggle('preview', trying);
       el.classList.toggle('on', selected);
       el.setAttribute('aria-selected', String(selected));
       el.tabIndex = selected ? 0 : -1;
     });
     const sk = skinById(look.skin);
     const item = itemsOf(tab).find(i => i.id === cur(tab));
-    $('#bld-name').textContent = tab === 'skin' ? sk?.name ?? '' : [sk?.name, item?.name].filter(Boolean).join(' · ');
+    const gear = preview ?? GEAR.get(tab + ':' + item?.id);
+    $('#bld-name').textContent = gear ? `${preview ? 'Preview · ' : ''}${gear.name} · ${gear.rarity}` : sk?.name ?? '';
     root.style.setProperty('--acc', sk?.css ?? '#5cf2ff');
   }
 
   /** Applies and saves a look; `redraw` re-renders the thumbnails (the body or another item changed). */
   function apply(next: Look, hop = true): void {
-    const changed = (['skin', ...SLOTS] as Tab[]).filter((k) => next[k] !== look[k]);
-    const tinted = SLOTS.some((sl) => next.tint[sl] !== look.tint[sl]);
-    look = next;
+    if (preview) tryOn(null);
+    const allowed = wearable(next, wardrobe.read().owned);
+    const changed = (['skin', ...SLOTS, 'finish'] as Tab[]).filter((k) => allowed[k] !== look[k]);
+    const tinted = SLOTS.some((sl) => allowed.tint[sl] !== look.tint[sl]);
+    look = allowed;
     saveLook(look);
     hooks.setLook(look);
     const sc = scene();
@@ -224,7 +228,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
   }
 
   function redrawThumbs(): void {
-    grid.querySelectorAll<HTMLElement>('.bld-tile').forEach((el) => drawThumb(el.querySelector('canvas') as HTMLCanvasElement, withItem(tab, el.dataset.id as string), focusOf(tab)));
+    grid.querySelectorAll<HTMLElement>('.bld-tile').forEach((el) => drawPreview(el.querySelector('canvas') as HTMLCanvasElement, withItem(tab, el.dataset.id as string), tab));
   }
 
   const scene = (): BuilderScene | null => (open ? (arena.scene.get('builder') as BuilderScene | null) : null);
@@ -268,6 +272,7 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
 
   function close(): void {
     if (!open) return;
+    if (preview) tryOn(null);
     arena.scene.stop('builder');
     open = false;
     arena.scene.resume();
@@ -276,16 +281,17 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
     document.body.classList.remove('building');
     reflow();
     document.querySelector<HTMLElement>('#screen-start')!.hidden = false;
-    btn?.focus({preventScroll:true});
+    document.getElementById('open-collection')?.focus({preventScroll:true});
     hooks.sound('ui_click');
   }
 
   btn.addEventListener('click', show);
   $('#bld-done').addEventListener('click', close);
-  $('#bld-random').addEventListener('click', () => {
+  random.addEventListener('click', () => {
+    if (preview) { loot.inspect(preview); return; }
     hooks.sound('ui_click');
     const b = $('#bld-random'); b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin');
-    apply(randomLook(), true);
+    apply(shuffleOutfit(wardrobe.read().owned, look.finish), true);
     grid.querySelector<HTMLElement>('.on')?.scrollIntoView({block:'nearest'});
   });
   // Use native Enter/Space on each focused button. Arrow keys navigate one group at a time.
@@ -308,7 +314,21 @@ export function initBuilder(arena: Phaser.Scene, hooks: BuilderHooks): void {
   const thumb = document.createElement('canvas');
   thumb.width = thumb.height = Math.round(72 * Math.min(2, Math.max(1, window.devicePixelRatio || 1))); thumb.className = 'cust-thumb';
   btn.prepend(thumb);
-  const paintBtn = () => drawThumb(thumb, hooks.getLook(), 'head');
+  const paintBtn = () => drawPreview(thumb, hooks.getLook(), 'hat');
+  $('#bld-chests').addEventListener('click', () => loot.show());
+  loot.onClose = () => {
+    paintBtn();
+    if (!open) return;
+    const focusedId = (document.activeElement as HTMLElement | null)?.dataset.id;
+    const scroll = grid.scrollTop;
+    look = hooks.getLook();
+    tryOn(null);
+    scene()?.showFinish(tab === 'finish');
+    renderGrid(); mark();
+    if (focusedId) grid.querySelector<HTMLElement>(`[data-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
+    grid.scrollTop = scroll;
+  };
   paintBtn();
   new MutationObserver(paintBtn).observe(document.querySelector('#screen-start')!, { attributes: true, attributeFilter: ['hidden'] });
+  return loot;
 }

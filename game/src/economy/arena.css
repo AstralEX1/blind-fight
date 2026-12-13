@@ -1,0 +1,89 @@
+/* Keep the stake offer inside the existing paired-room flow. */
+#screen-lobby:not(.paired) #arena-stakes { display:none; }
+#screen-lobby.paired:has(#arena-stakes:not([hidden])) { gap:clamp(8px,1.7vh,18px); }
+#screen-lobby:has(#arena-stakes:not([hidden])) .lobby-seats { margin:4px 0 8px; }
+#arena-stakes, .arena-fund {
+  --rim:#8075c1; --slot:#352d63; --star:var(--bf-score-light,#ffda57);
+  color:#fff9eb; background:#15132fe6; border:2px solid #7063ac; border-radius:18px;
+  padding:12px 16px; font:800 14px/1.32 var(--bf-sans); box-shadow:0 5px #100d27;
+}
+#arena-stakes { width:min(100%,548px); text-align:center; }
+.arena-caption { display:flex; align-items:center; justify-content:space-between; gap:5px; font-size:12px; color:#d2cdfb; font-weight:900; }
+.arena-caption b { display:flex; gap:6px; align-items:center; color:var(--star); font:400 19px/1.15 var(--bf-display); }
+.arena-caption b::before, .arena-totals div:nth-child(2) small::before {
+  content:""; background:currentColor; width:1em; height:1em; display:inline-block;
+  clip-path:polygon(50% 0,63% 33%,100% 36%,71% 61%,80% 100%,50% 78%,19% 100%,29% 61%,0 36%,37% 33%);
+}
+.arena-caption strong { font:inherit; color:#fff9e5; }
+.arena-offer { color:#aea6e3; }
+.arena-options { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:9px 0 11px; }
+.arena-options button {
+  background:var(--slot); border:2px solid var(--rim); box-shadow:0 3px #0a0820; color:var(--bf-paper);
+  padding:6px 2px; border-radius:11px; min-height:44px; touch-action:manipulation;
+  font:400 20px/1 var(--bf-display); transition:transform .14s,background .12s;
+}
+.arena-options button.arena-offered { border-color:#91f7d8; }
+.arena-options button[aria-pressed=true] { background:var(--star); border-color:#fff1a3; color:#2b1c40; box-shadow:0 3px #c97b38; }
+.arena-options button[aria-pressed=false]:disabled { opacity:.46; cursor:default; }
+.arena-options button:enabled:hover { transform:translateY(-2px); }
+.arena-hint { font-size:12px; margin-top:3px; color:#c1b9e8; text-wrap:balance; }
+.arena-quote { color:#fff; text-wrap:balance; }
+.arena-result { display:block; color:#caf2ff; margin-top:4px; font:900 clamp(12px,1.9vh,17px)/1.15 var(--bf-sans); }
+.arena-hit { color:var(--bf-yellow); font:400 clamp(15px,2.5vh,26px)/1.1 var(--bf-display); text-shadow:0 2px #521d21; }
+@media (prefers-reduced-motion:no-preference) {
+  .arena-hit { animation:arena-pop .38s cubic-bezier(.16,1.6,.38,1) both; }
+  @keyframes arena-pop { from { transform:scale(.86); opacity:.25; } }
+}
+#bf-league .arena-fund { margin-block:13px; background:linear-gradient(145deg,#30265e,#181636); }
+.arena-totals { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; text-align:center; }
+.arena-totals small { display:flex; align-items:center; justify-content:center; gap:4px; font-size:11px; color:#cac2ed; }
+.arena-totals b { display:block; font:400 clamp(21px,3vw,32px)/1.18 var(--bf-display); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.arena-totals div:nth-child(2) :is(b,small) { color:var(--star); }
+.arena-lines { color:#dfdaf8; }
+.arena-gain { color:var(--bf-gain-light,#72f3bd); }
+.arena-cost { color:var(--bf-cost-light,#dab1ff); }
+.arena-odds { color:var(--bf-score-light,#ffda57); }
+.arena-lines:not(:empty), .arena-fund details { margin-top:8px; border-top:1px solid #675d98; padding-top:8px; }
+.arena-fund summary { cursor:pointer; color:#baddff; }
+#bf-league .arena-fund p { font-size:13px; color:#dfdaf8; margin-top:6px; }
+@media (max-width:520px) {
+  #arena-stakes, #bf-league .arena-fund { padding:10px; }
+  .arena-caption { font-size:10px; }
+  .arena-caption b { font-size:16px; }
+  .arena-quote { font-size:13px; }
+  .arena-options { gap:6px; }
+  .arena-totals small { font-size:10px; }
+}
+@media (max-height:540px) and (min-width:560px) {
+  #screen-lobby.paired:has(#arena-stakes:not([hidden])) { gap:5px; padding-block:10px; }
+  #screen-lobby:has(#arena-stakes:not([hidden])) .lobby-seats { margin:0 0 5px; }
+  #screen-lobby:has(#arena-stakes:not([hidden])) .lobby-seat { flex-direction:row; flex-wrap:wrap; column-gap:8px; justify-content:center; }
+  #screen-lobby:has(#arena-stakes:not([hidden])) .lobby-seat i { display:none; }
+  #screen-lobby:has(#arena-stakes:not([hidden])) .lobby-seat span { font-size:14px; }
+  #arena-stakes { padding:6px 11px; border-radius:13px; margin-bottom:4px; }
+  .arena-options { margin:4px 0 7px; }
+  .arena-options button { min-height:36px; font-size:17px; }
+  .arena-caption b { font-size:16px; }
+  .arena-hint { margin:0; font-size:11px; }
+  .arena-quote { font-size:13px; }
+}
+@media (prefers-reduced-motion:reduce) { .arena-options button { transition:none; } }
+.arena-result small { display:block; margin-top:3px; color:#d1cbed; font:800 clamp(10px,1.65vh,13px)/1.25 var(--bf-sans); text-wrap:balance; }
+#arena-confirmed {
+  position:fixed; z-index:42; inset:auto auto max(12px,env(safe-area-inset-bottom)) 50%;
+  transform:translateX(-50%); pointer-events:none; text-align:center; width:max-content; max-width:94vw;
+  border:2px solid #fee483; border-radius:20px; background:#191435f5; padding:6px 16px;
+  font:900 clamp(12px,1.9vh,16px)/1.3 var(--bf-sans); color:var(--bf-yellow);
+}
+.arena-cup { background:#241f4e; padding:12px; border:1px solid #58508e; border-radius:12px; margin:12px 0; }
+.arena-cup summary { color:#99e4ff; cursor:pointer; }
+.arena-cup code { display:block; font-size:11px; overflow-wrap:anywhere; color:#dad1ff; }
+#bf-league .arena-cup p { margin:8px 0; font-size:13px; }
+#bf-league .arena-cup :is(input,button,select) {
+  font:900 13px/1.25 var(--bf-sans); padding:9px; margin:3px 4px 3px 0; border:1px solid #8278cc; border-radius:8px;
+  width:auto; max-width:100%; color:#fff7d9; background:#423476;
+}
+#bf-league .arena-cup input { width:96px; background:#191432; user-select:text; }
+#bf-league .arena-cup button:disabled { opacity:.6; cursor:wait; }
+.arena-cup a { display:block; width:fit-content; font-size:13px; margin-top:6px; color:#a2dfff; }
+#bf-league .arena-demo { display:inline-block; margin:6px 0 16px; font-size:14px; font-weight:800; text-underline-offset:3px; color:#a5e5ff; }

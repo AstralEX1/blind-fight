@@ -6,7 +6,17 @@
 cd game && npm install && npm run dev
 ```
 
-For solo builds open [practice](http://localhost:5180/?practice=1&lat=0&nolf) and press PLAY VS BOT. The default simulator, room play and live ledger keep their existing deals and scoring.
+For solo builds open [practice](http://localhost:5180/?practice=1&lat=0&nolf) and press **Play**. The default simulator, room play and live ledger keep their existing deals and scoring.
+
+### The home screen
+
+Select the mode tile beside **Play** to change bot difficulty, switch to Ranked, invite a friend, enter a room code or open local practice. Choosing Ranked waits for a separate **Play** click. In the standard solo mode **Play on Sepolia** starts testnet transactions. The trophy opens League. The top-right menu contains audio, camera shake, aim assist and Docs.
+
+### Cards, Docs and your collection
+
+Open **Collection → Cards** to inspect the deck for the current mode. The Docs button on a card jumps to its rules. Close Docs to return to the same card. From the title, **Menu → Docs** also covers controls, scoring and the arena atlas.
+
+Your first scored fight in solo play introduces [chests](CHESTS.md). Open the reward now or save it for later. During an online match rewards queue without pausing play. The wardrobe and cosmetics stay in this browser. Clearing site data removes them.
 
 ### Building a fighter
 
@@ -25,6 +35,10 @@ Run in `game/` with the existing dependencies and a local Playwright Chromium br
 ```sh
 npm run typecheck
 npm run test:latency
+npm run test:home
+npm run test:docs
+npm run test:loot
+npm run test:loot:browser
 npm run test:chain
 npm run test:builds
 npm run test:build-ui

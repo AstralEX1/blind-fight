@@ -1,4 +1,5 @@
 import { Gfx } from './gfx';
+import { drawSolarCrown } from '../stickman/solar-crown';
 import { HatPiece } from './cosmetics';
 import { Skin } from './skins';
 import { ArtFx, DARK, Pen, Pt, V, WHITE, band, cone, crown, dm, rot } from './art-kit';
@@ -211,9 +212,11 @@ export function drawHatArt(p: Pen, id: string, f: ArtFx): void {
 }
 
 /** Draws a hat that came off (rigid piece). */
-export function drawHatPiece(g: Gfx, h: HatPiece, white: boolean, fx: ArtFx): void {
+export function drawHatPiece(g: Gfx, h: HatPiece, white: boolean, fx: ArtFx, solarCrown = false): void {
   const up: V = { x: Math.sin(h.a), y: -Math.cos(h.a) };
-  drawHatArt(new Pen(g, h.x, h.y, up.x, up.y, h.f, h.k, white, h.tint), h.id, fx);
+  const pen = new Pen(g, h.x, h.y, up.x, up.y, h.f, h.k, white, h.tint);
+  if (solarCrown) drawSolarCrown(pen);
+  else drawHatArt(pen, h.id, fx);
 }
 
 // ---- face items ------------------------------------------------------------------------------------

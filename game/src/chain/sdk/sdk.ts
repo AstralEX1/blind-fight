@@ -16,6 +16,7 @@ import type { Hex } from "viem";
 import {
   CARDS,
   MAX_KILLS,
+  Mode,
   SECRET_ROUNDS,
   ROUNDS,
   RULESET_VERSION,
@@ -248,6 +249,7 @@ export const MAX_GAS_BUMPS = 2;
 
 
 type Done = (m: MatchViewLite) => boolean;
+type ChestDraw = Readonly<{ legendary: number; bonus: number }>;
 
 export class BlindFightClient {
   private ev = new Emitter();
@@ -256,6 +258,7 @@ export class BlindFightClient {
   private store: KeyStore;
   private key: string;
   private saved: Saved;
+  #draw?: { matchId: string; selection: ChestDraw };
 
   private encP?: Promise<{ handles: Hex[]; proof: Hex }>;
   private warmed = false;
@@ -323,6 +326,11 @@ export class BlindFightClient {
   }
   get matchId(): string | undefined {
     return this.saved.matchId;
+  }
+  /** Owner-only bot cosmetics. Recomputed on resume, never emitted or saved with the match. */
+  get chestDraw(): ChestDraw | undefined {
+    const draw = this.#draw;
+    return draw && draw.matchId === this.matchId && this.mode === "bot" ? draw.selection : undefined;
   }
   /** This client's seat: 0 (seat A: bot match or PvP creator), 1 (PvP joiner). */
   get seat(): 0 | 1 {
@@ -553,6 +561,7 @@ export class BlindFightClient {
   /** Drop the persisted match (after Settled or Aborted, or to start a new one). */
   forget() {
     this.pendingProof = undefined;
+    this.#draw = undefined;
     this.saved = { v: RULESET_VERSION, seat: 0, hashes: {}, picks: {}, reports: {} };
     this.persist();
   }
@@ -990,11 +999,17 @@ export class BlindFightClient {
   }
 
   private startSecretDeals(initial?: Promise<MatchViewLite | undefined>) {
+    const matchId = this.matchId;
     this.detachJob("secret deals", async () => {
       const m = (await initial) ?? await this.view();
       initial = undefined; // Retry against a fresh view if a node returned unusable handles.
       const vals = await this.relay(() => this.port.userDecrypt([m.secretSeed]));
-      const pools = secretPools(Number(val(vals, m.secretSeed)));
+      const seed = Number(val(vals, m.secretSeed));
+      const pools = secretPools(seed);
+      // D5 _dealKey reads only bits 0–23. Use disjoint bits for the two cosmetic selections.
+      if (matchId && this.matchId === matchId && this.mode === "bot" && num(m.mode) === Mode.Bot) {
+        this.#draw = { matchId, selection: Object.freeze({ legendary: (seed >>> 28) & 1, bonus: seed >>> 29 }) };
+      }
       this.ev.emit("deals.secretReady", {
         vuln: pools.vulnerability.map((i) => catalogRef("vulnerability", i)),
         mission: pools.mission.map((i) => catalogRef("mission", i)),

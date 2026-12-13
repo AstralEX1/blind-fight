@@ -9,6 +9,10 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { DT } from '../../game/src/sim/constants';
 import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
 import { Room, type Conn } from './room';
+import { League } from './league';
+import { Economy } from './economy';
+import { LeagueConnection } from './league-connection';
+import { LeagueRoom } from './league-room';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -17,6 +21,11 @@ const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
 // Test only: a shorter battle timeout for browser runs (the server stays authoritative; clients read its `end`).
 const BATTLE_TIMEOUT_S = Number(process.env.BATTLE_TIMEOUT_S ?? 0);
 const rooms = new Map<string, Room>();
+const league = new League(process.env.LEAGUE_DB || 'league.sqlite', Date.now, db => new Economy(db));
+const ladder = new WeakMap<Room, LeagueRoom>();
+setInterval(() => {
+  try { league.rollover(); } catch { console.error('Season close failed. Retrying next minute.'); }
+}, 60_000).unref();
 let bytesOut = 0, bytesIn = 0, maxTickMs = 0, tickMsSum = 0, ticks = 0;
 
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.woff2': 'font/woff2' };
@@ -66,6 +75,20 @@ wss.on('connection', (ws) => {
     },
     close() { ws.close(); },
   };
+  const identity = new LeagueConnection(league, reply => {
+    if (reply.t === 'league') {
+      const waiting = new Set<number>();
+      for (const r of rooms.values()) {
+        const id = ladder.get(r)?.waitingPlayer();
+        if (id) waiting.add(id);
+      }
+      const { board } = reply;
+      board.waiting = waiting.size;
+      for (const p of [...board.players, ...board.detail?.members ?? []]) p.queued = waiting.has(p.id);
+      if (board.fighter) board.fighter.player.queued = waiting.has(board.fighter.player.id);
+    }
+    conn.send(reply);
+  });
   const fail = (code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg', text: string) => conn.send({ t: 'err', code, text });
   ws.on('message', (data) => {
     alive.set(ws, true);
@@ -80,25 +103,39 @@ wss.on('connection', (ws) => {
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
     if (m.t === 'ping') { conn.send({ t: 'pong', c: Number(m.c) || 0, srv: Date.now() }); return; }
     if (!room) {
-      if (m.t === 'create') {
-        if (rooms.size >= MAX_ROOMS) { fail('full', 'server full, try again in a minute'); return; }
-        let code = Room.newCode();
-        while (rooms.has(code)) code = Room.newCode();
-        room = new Room(code);
-        if (BATTLE_TIMEOUT_S > 0) room.battleTimeoutS = BATTLE_TIMEOUT_S;
-        rooms.set(code, room);
-        seat = room.addSeat(conn, m.name, m.look, m.addr);
-      } else if (m.t === 'join') {
-        const r = rooms.get(String(m.code).toUpperCase());
-        if (!r) { fail('no-lobby', 'This invite link has expired.'); return; }
-        const s = r.addSeat(conn, m.name, m.look, m.addr);
-        if (s === null) { fail('full', 'This fight already has two players.'); return; }
-        room = r; seat = s;
+      if (m.t === 'identify' || m.t === 'proof' || m.t === 'league') { identity.handle(m); return; }
+      if (m.t === 'create' || m.t === 'join' || m.t === 'queue') {
+        const id = identity.player;
+        if (m.t === 'queue' && !id) { fail('bad-msg', 'A league profile is required.'); return; }
+        try {
+          let r: Room | undefined;
+          if (m.t === 'join') {
+            r = rooms.get(String(m.code).toUpperCase());
+            if (!r || ladder.get(r)?.searching) { fail('no-lobby', 'This invite link has expired.'); return; }
+          } else if (m.t === 'queue') {
+            r = [...rooms.values()].find(candidate => ladder.get(candidate)!.matches(id!));
+          }
+          if (!r) {
+            if (rooms.size >= MAX_ROOMS) { fail('full', 'Server full, try again in a minute.'); return; }
+            let code = Room.newCode();
+            while (rooms.has(code)) code = Room.newCode();
+            r = new Room(code);
+            if (BATTLE_TIMEOUT_S > 0) r.battleTimeoutS = BATTLE_TIMEOUT_S;
+            const ranking = new LeagueRoom(league, r);
+            ranking.searching = m.t === 'queue';
+            ladder.set(r, ranking);
+            rooms.set(code, r);
+          }
+          const s = ladder.get(r)!.add(conn, id, m);
+          if (s === null) { fail('full', 'This fight already has two players.'); return; }
+          room = r; seat = s;
+        } catch { fail('bad-msg', 'Could not start a league room. Please try again.'); }
       } else if (m.t === 'resume') {
         const r = rooms.get(String(m.code).toUpperCase());
         const s = r?.resume(conn, String(m.token));
         if (!r || s == null) { fail('bad-token', 'Could not rejoin this fight.'); return; }
         room = r; seat = s;
+        ladder.get(r)?.receipt(s);
       }
       return;
     }
@@ -106,7 +143,10 @@ wss.on('connection', (ws) => {
   });
   ws.on('error', () => ws.terminate());
   ws.on('close', () => {
-    if (room) room.drop(conn);
+    if (room) {
+      room.drop(conn);
+      if (room.empty() && room.state() === 'waiting') rooms.delete(room.code);
+    }
   });
   // Liveness: a socket that misses two protocol pings (no FIN from a killed tab or a lost phone link) is closed.
   alive.set(ws, true);
@@ -143,7 +183,10 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, r] of rooms) {
     const idle = now - r.lastActive;
-    if ((r.state() === 'waiting' && idle > 30 * 60e3) || (r.empty() && idle > 10 * 60e3) || (r.state() === 'over' && idle > 10 * 60e3)) rooms.delete(code);
+    if (r.state() === 'waiting' && idle > 30 * 60e3) {
+      r.broadcast({ t: 'err', code: 'no-lobby', text: 'Room expired. Start another search or send a new link.' });
+      rooms.delete(code);
+    } else if ((r.empty() || r.state() === 'over') && idle > 10 * 60e3) rooms.delete(code);
   }
 }, 30e3);
 

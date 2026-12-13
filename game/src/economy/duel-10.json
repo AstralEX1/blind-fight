@@ -1,0 +1,650 @@
+{
+  "network": "Sepolia",
+  "chainId": 11155111,
+  "game": "0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B",
+  "gameHash": "0xd80eef73e9f0f49b08d78d08372f3f401dd8caa8e5d4abd1375e2e931f83a2c0",
+  "cup": "0x6f1A780d42b234163D1044c30f49b500867d123F",
+  "cupCodeHash": "0xb91605af043a6a2e7327a6b19ece5dc1422a2ce94acd89703055a2cbe44f20ef",
+  "arena": "0xD322c09EA9c95Bebf195A16EEB51e37BA26AE670",
+  "arenaCodeHash": "0x56dd64f5a3352321122df5b7e438eab3c25f3e84b4520f2ee1b8d4c6a56557b4",
+  "acl": "0xf0Ffdc93b7E186bC2f8CB3dAA75D86d1930A433D",
+  "season": "2026-12",
+  "clanIds": [
+    "0x3f6226325b3ba09162b461506e2c5421a3ce7e20d0c235281d2a21d324f82b00",
+    "0x62ef30fb020bd6d5d685a8d8116e3b25182b24642bd71c8ae2a28f67000e1eed"
+  ],
+  "ends": 1797129384,
+  "seats": [
+    "0x31491367b56E2C2ed2E25Aa0ae1cB510DcC9d8fE",
+    "0x4a7EC22fCdC6492b73250D2Fc7030B922D37190A"
+  ],
+  "matchId": 10,
+  "stake": 100,
+  "startingBalances": [
+    1094,
+    900
+  ],
+  "initialJackpot": 2,
+  "initialSeasonPool": 4,
+  "heldBalances": [
+    994,
+    800
+  ],
+  "handle": "0xf32dc5ce86c974c3b5edadf40d633818ac86025667ff0000000000aa36a70300",
+  "publicSeed": 2700986449,
+  "simulationSeed": 2700986449,
+  "outcome": 1,
+  "roll": 44183,
+  "threshold": 983,
+  "bonus": 0,
+  "jackpotCarry": 4,
+  "matchBalances": [
+    1188,
+    800
+  ],
+  "gasBudgetWei": "50000000000000000",
+  "spentWei": "21763207459430",
+  "totalMaximumWei": "178851631000000",
+  "participants": "Two CPU players and two test wallets",
+  "mapReproducible": true,
+  "reports": [
+    {
+      "round": 1,
+      "winner": 0,
+      "count": 2,
+      "killsHash": "0x283ad1fa537f2bde05287a438aa5a837917793fc3ef421ca997bcba10fcd57b1"
+    },
+    {
+      "round": 2,
+      "winner": 0,
+      "count": 2,
+      "killsHash": "0xd6513c561ffd9af91f0a959fee3acae96779846623016610bca48d257a324d56"
+    },
+    {
+      "round": 3,
+      "winner": 1,
+      "count": 3,
+      "killsHash": "0x751ebc2088e928c4c156844bf2ed80675223452cad08301291936efb664ea9f2"
+    },
+    {
+      "round": 4,
+      "winner": 0,
+      "count": 3,
+      "killsHash": "0xd935e3bbf6357f98df32a3a5f8a1da5c6014fdb7b2005e99254718e7dbc7afd2"
+    },
+    {
+      "round": 5,
+      "winner": 0,
+      "count": 3,
+      "killsHash": "0xa349c031cb8baf0232bb1d22754a05c2ff7ba37a831c1664a13b662ed57a244c"
+    },
+    {
+      "round": 6,
+      "winner": 1,
+      "count": 3,
+      "killsHash": "0x0df68c6d178272e3672195f5c2f0ec0ffe2712ee3f2f6443ca349aea6cca443d"
+    }
+  ],
+  "fights": [
+    {
+      "winner": 0,
+      "words": [
+        8,
+        36
+      ]
+    },
+    {
+      "winner": 0,
+      "words": [
+        496,
+        105
+      ]
+    },
+    {
+      "winner": 1,
+      "words": [
+        33024,
+        16384,
+        49152
+      ]
+    },
+    {
+      "winner": 0,
+      "words": [
+        32,
+        32784,
+        260
+      ]
+    },
+    {
+      "winner": 0,
+      "words": [
+        304,
+        33768,
+        100
+      ]
+    },
+    {
+      "winner": 1,
+      "words": [
+        33104,
+        809,
+        49152
+      ]
+    }
+  ],
+  "transactions": [
+    {
+      "label": "Deploy MissionCup",
+      "hash": "0x5932e45a13e59db6234da7810ccfac2b8cc6665162595e0cca3f581e3da51dc9",
+      "block": 12326012,
+      "costWei": "653757096517",
+      "gasLimit": "18634984",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Deploy DuelArena",
+      "hash": "0x3078134273e7ca0af9465e18085cd427184a761805b17932bcaf299f3c233870",
+      "block": 12326013,
+      "costWei": "885894950074",
+      "gasLimit": "23872719",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Create D5 PvP",
+      "hash": "0xb5bfe7b58755275fc3ea34cffce9c5b24e100e3780a911cad3c2284d4042ecdc",
+      "block": 12326019,
+      "costWei": "205430071325",
+      "gasLimit": "4930893",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Offer 100",
+      "hash": "0x7ba102e690b293df9cc99e1ad3c1966ecdd705b6b926010ddb02878a57dbadd7",
+      "block": 12326020,
+      "costWei": "12282029438",
+      "gasLimit": "346715",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Accept 100 and seal jackpot",
+      "hash": "0x5b6b26f9e010d29af687b0aaf1d649556b2ffd8fca325130609f13910eb4cc69",
+      "block": 12326021,
+      "costWei": "77471902145",
+      "gasLimit": "1697028",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Join D5",
+      "hash": "0xeddf71ad3b46774d7cffacccc788650cbaeb1f31fddc014e896b0790a1654ecd",
+      "block": 12326023,
+      "costWei": "338197918885",
+      "gasLimit": "6910670",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 1 lock A",
+      "hash": "0xc43f38186f0f23fd91c786c6eb88496694b8bfcfe2495fd11f98a51728c2d7aa",
+      "block": 12326024,
+      "costWei": "11728705857",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 1 lock B",
+      "hash": "0x055813a7239607bdaead49e767db540b2964075916d2d91a00acba1c148f57a1",
+      "block": 12326025,
+      "costWei": "228016286898",
+      "gasLimit": "4171008",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Publish public deals",
+      "hash": "0x337b1bcae145c44b04c6fef7be179a577928d66860fe80fbe05815d9eda2653c",
+      "block": 12326026,
+      "costWei": "35256868881",
+      "gasLimit": "682817",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Report 1",
+      "hash": "0xef1e15e3dbfcabb4fe3b6bc3c499ed635524a3ffb17d62543e1b1e2b2dc6cb1f",
+      "block": 12326027,
+      "costWei": "90267366332",
+      "gasLimit": "1511141",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 2 lock A",
+      "hash": "0x9939bd5f13b64807143c998144fc11352f2c7e249404bf53e4b35b8751204838",
+      "block": 12326028,
+      "costWei": "14498499076",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 2 lock B",
+      "hash": "0x499533f2dbe43bed9c06ed04a0b0e3a625c65fdbbcc69963710a019b04707961",
+      "block": 12326029,
+      "costWei": "281302328742",
+      "gasLimit": "4027100",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Report 2",
+      "hash": "0x632ac744b234d70822010f4781aa2f11f4608d19ac7cf3ac1779f875a7cd46cc",
+      "block": 12326030,
+      "costWei": "115132370208",
+      "gasLimit": "1775652",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Report 3",
+      "hash": "0x503f555f2dd63bac32ffd0d2589546ab92e7be044d5fb7a3fe43b9fda322feb8",
+      "block": 12326031,
+      "costWei": "112836120138",
+      "gasLimit": "1775380",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 4 lock A",
+      "hash": "0x5911c7869d515ff577401d9231732561c93f12f7a7de210d1ece15b9af4e9209",
+      "block": 12326032,
+      "costWei": "14498221082",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 4 lock B",
+      "hash": "0x5df890ca44cd9dc67b3821abe46bbae69c1d13f6e1e26d5ae7e499272820a1c0",
+      "block": 12326034,
+      "costWei": "201559505472",
+      "gasLimit": "3258421",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Report 4",
+      "hash": "0x706d10baf2103d73823b76d64b4a9bd8abb3ac8a283bbedccf39dac294f38866",
+      "block": 12326035,
+      "costWei": "180519140984",
+      "gasLimit": "2716251",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 5 lock A",
+      "hash": "0x6eb19abdd078fc408357860a5d37c1bd6a79a16600609fd0b88f49e334ebd948",
+      "block": 12326036,
+      "costWei": "16108501327",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 5 lock B",
+      "hash": "0x9776bc43dbb85ef373ce9cf9faa11287224e818ee82aa4b5e159174296072b17",
+      "block": 12326037,
+      "costWei": "243588144627",
+      "gasLimit": "3114535",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Report 5",
+      "hash": "0x7869efff7abda9b0681d72a278fe1abdef0825feb2329b276ef19e293b2c556f",
+      "block": 12326038,
+      "costWei": "126426476394",
+      "gasLimit": "1775058",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 6 lock A",
+      "hash": "0x39a3ced59bbca00b244b648606eef2cca7c916be84f9b0bb17362abf5fc22692",
+      "block": 12326039,
+      "costWei": "16510480651",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Round 6 lock B",
+      "hash": "0x4d3ee9e99a49df98fb05f3a5313a5842a3ae798236a7bd9486602a97ed92466b",
+      "block": 12326041,
+      "costWei": "280817189402",
+      "gasLimit": "3680941",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Prepare encrypted score",
+      "hash": "0x53a667e6ac0640863fad1ed5f688e962a9175361cb7a0eb571fa5738133ab7e0",
+      "block": 12326042,
+      "costWei": "663263516517",
+      "gasLimit": "7994454",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Report 6",
+      "hash": "0x982cb348a34058e80ca3cd59c6e6a0053ea740e10459d2891aa5198b337a4e57",
+      "block": 12326043,
+      "costWei": "186424145868",
+      "gasLimit": "2125061",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Finalize D5 score",
+      "hash": "0x8d4edc597c6d8b2cb71d15d61b7af94da5ca102e75e78fa327c5429bbdec194f",
+      "block": 12326044,
+      "costWei": "624272772870",
+      "gasLimit": "6303118",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Settle D5",
+      "hash": "0x9a722e309bd5cdaf99d837937f258e98b1e2d37296e4c535e552daf18e9f6eab",
+      "block": 12326045,
+      "costWei": "65159211966",
+      "gasLimit": "667659",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Resolve duel",
+      "hash": "0x980526f0e7e21dcdcaf92d059cde240bff0f10e34e692661d963e7a4a0d575fe",
+      "block": 12326046,
+      "costWei": "77410467776",
+      "gasLimit": "767134",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Prove jackpot",
+      "hash": "0xf559990de3c240bee8b2c2b748139581d1e56065b43d0514205a305607d519b0",
+      "block": 12326047,
+      "costWei": "85747229172",
+      "gasLimit": "864492",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Allow each seat its breakdown",
+      "hash": "0x6247072d0c1239b8e5a2f19a9580f35eda12fb7c7d38fdb12787b38542e6f9fb",
+      "block": 12326053,
+      "costWei": "196700857600",
+      "gasLimit": "2066070",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Grant Cup A",
+      "hash": "0x5f9f3d15ef0eb1f9a44b1cc7f6d76571ee164284892d9373dbdf882c9ef327bc",
+      "block": 12326054,
+      "costWei": "23352480576",
+      "gasLimit": "298262",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Submit hidden mission A",
+      "hash": "0x66882174a5fb2036cbf4a394dc0671cc6de8317d681b5b5f3dc656043098f1fd",
+      "block": 12326055,
+      "costWei": "137082234740",
+      "gasLimit": "1334524",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Grant Cup B",
+      "hash": "0x745594da5139ea59fa7b8cfd8e41ca9d01e5840cfa5b0c76025e4190ffdf7dc8",
+      "block": 12326056,
+      "costWei": "24135506496",
+      "gasLimit": "298262",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Match 8 / Submit hidden mission B",
+      "hash": "0xcbcc7795cc5876ce3a939c73c6ddefaf2b15e938a63de6cdb3c75d393a041d01",
+      "block": 12326057,
+      "costWei": "133436092001",
+      "gasLimit": "1334635",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Create D5 PvP",
+      "hash": "0xe60ddddc0842f8a4d74fcfef77be81c1062aae2ce7af01be74f4c16074911451",
+      "block": 12326065,
+      "costWei": "644065884674",
+      "gasLimit": "4930856",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Offer 100",
+      "hash": "0xa277414c68e419207e40d908ccba521741eb42bdbffdadc0bc317c50cd6d2e30",
+      "block": 12326066,
+      "costWei": "34334064410",
+      "gasLimit": "347964",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Accept 100 and seal jackpot",
+      "hash": "0x885cf48d788fa1df0bcd59995aa6f27d226ed27a297d3dcacf01f51c8ed175dc",
+      "block": 12326067,
+      "costWei": "111002508967",
+      "gasLimit": "885664",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Join D5",
+      "hash": "0x14d5642de38f51c19a0208de01e0f920a8637a767f332326b1b4e588d31e654c",
+      "block": 12326068,
+      "costWei": "1026367555566",
+      "gasLimit": "6910670",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 1 lock A",
+      "hash": "0x53ccbf85bedaefabe907c761e9199e3d760ad405a5a227fe84967088e8532f21",
+      "block": 12326069,
+      "costWei": "36399978372",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 1 lock B",
+      "hash": "0x6fe80f236279777540c02f3c7a8dbcc90d5b40cde5566d5e7e41b02ce331b453",
+      "block": 12326070,
+      "costWei": "729845031396",
+      "gasLimit": "4171008",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Publish public deals",
+      "hash": "0x0d8692bd21c6f68de9033ded3c12eea06a51c83e5c6a3bba093d8e44ba5a4be1",
+      "block": 12326071,
+      "costWei": "118781744403",
+      "gasLimit": "682817",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Report 1",
+      "hash": "0xb560e1377e1e615bc6b00135275b014a6701029a3eef6ccfd0c2b13b16160e66",
+      "block": 12326072,
+      "costWei": "308720605970",
+      "gasLimit": "1510491",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 2 lock A",
+      "hash": "0x3e877140ac51723766e66ef81d7b7373bd1749ce457780fbcdc862d7329b11f1",
+      "block": 12326073,
+      "costWei": "46709941850",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 2 lock B",
+      "hash": "0xa242625495e9cc500e9b0d001a564b7f2db29065f3c64263bec83fd6189c69c4",
+      "block": 12326074,
+      "costWei": "843150215440",
+      "gasLimit": "4027100",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Report 2",
+      "hash": "0x25833d1cd199cfbc29d09ec1f3aa574f97f01097e440479aeaa909acd4031cc0",
+      "block": 12326075,
+      "costWei": "383520813060",
+      "gasLimit": "1775038",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Report 3",
+      "hash": "0x3871d924149d694e2e7be4ce872c5d59f7b1cf8841606aa2b223ad42161301f8",
+      "block": 12326076,
+      "costWei": "289498299240",
+      "gasLimit": "1488911",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 4 lock A",
+      "hash": "0x8fd85351b8b36c147c2157544d643c12f6a69b3fdf0c0193b2c0a1c4fd1dd186",
+      "block": 12326077,
+      "costWei": "49155872059",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 4 lock B",
+      "hash": "0xee0bb56e3ddff642e493179c674a1c031e9a83edadb603dbdaac2799af48e716",
+      "block": 12326078,
+      "costWei": "652994182848",
+      "gasLimit": "3258421",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Report 4",
+      "hash": "0xf94c9c4a42ed09b733e405c15f6c7fa07c11a70ddb56edf7dcc771d862024245",
+      "block": 12326079,
+      "costWei": "661176891840",
+      "gasLimit": "3003643",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 5 lock A",
+      "hash": "0x649fa4ec9f6806d86a9db4b22b5920439b06c7670ff0c412aef3597eff5603a8",
+      "block": 12326080,
+      "costWei": "53331897927",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 5 lock B",
+      "hash": "0x45036f2d0023844aa4e456645bbd98facd4869d2c76ed31f999c80d690c85bf9",
+      "block": 12326081,
+      "costWei": "815914177767",
+      "gasLimit": "3114535",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Report 5",
+      "hash": "0x67ad609a0af98710221db93ef669e184dae8d0cae72ab6d545ec442031665483",
+      "block": 12326082,
+      "costWei": "746970055872",
+      "gasLimit": "3003643",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 6 lock A",
+      "hash": "0x54353f1c78917733c05a405d4579a6b6dff531a2c5b65a4b37a31728fc003389",
+      "block": 12326083,
+      "costWei": "57436062346",
+      "gasLimit": "293604",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Round 6 lock B",
+      "hash": "0xaf3ba6211ffdadc1b2e0118d1decd146f2bc33c15a9689ce003e304293079be2",
+      "block": 12326084,
+      "costWei": "891459640473",
+      "gasLimit": "3680941",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Prepare encrypted score",
+      "hash": "0x11617c6c639964656499b3c5cfcf1c147dea55b4511569ce0281026df745d3db",
+      "block": 12326085,
+      "costWei": "2155360950834",
+      "gasLimit": "7994454",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Report 6",
+      "hash": "0xf7b3a341a618524eac1530351ad3721bb7a7ecce0b7b7ccb3c34091b160ffff8",
+      "block": 12326086,
+      "costWei": "897116301312",
+      "gasLimit": "3058524",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Finalize D5 score",
+      "hash": "0x54e305d841bb2ceffdd9b64e867ec721fd553ead4bd2a1be5806d2efa0fe1d69",
+      "block": 12326087,
+      "costWei": "1997149043075",
+      "gasLimit": "6339905",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Settle D5",
+      "hash": "0x4c956ed6239bd09066d517c2a9905bbf50e44cfcee114bf47923a35e1a3c9e3b",
+      "block": 12326088,
+      "costWei": "174652644188",
+      "gasLimit": "667640",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Resolve duel",
+      "hash": "0x74801fb2e78bd52b995c584b256ce069beaa21ca762e77744b107815a746d32e",
+      "block": 12326090,
+      "costWei": "153312441312",
+      "gasLimit": "627444",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Prove jackpot",
+      "hash": "0xbfff3776ceee686bc20c1b87b991ad8f373d0239623401f978425a29746f7c88",
+      "block": 12326091,
+      "costWei": "224334112242",
+      "gasLimit": "864510",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Allow each seat its breakdown",
+      "hash": "0xf85eba70e3c6e401e17d94afd3ba3fed4bab038110e7e7bb77f2029e44621bd0",
+      "block": 12326092,
+      "costWei": "642106595520",
+      "gasLimit": "2066070",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Grant Cup A",
+      "hash": "0x9b47cc0fb3c5ae8d2d7b985373ebe5875add4e08df9da9fb16eaff45f99f2e83",
+      "block": 12326093,
+      "costWei": "67634990496",
+      "gasLimit": "298262",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Submit hidden mission A",
+      "hash": "0xdc773a397fc8344350d6bcc7f50ba63a9dc81bf2b8d84237d218ce61d0eb9584",
+      "block": 12326094,
+      "costWei": "273267154118",
+      "gasLimit": "986862",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Grant Cup B",
+      "hash": "0x5fe64648037eb5c4e0fef419f86957d37d5be7b647c0b70f70cd41c2fc2ab39d",
+      "block": 12326096,
+      "costWei": "59346182304",
+      "gasLimit": "298262",
+      "maxFeePerGas": "1000000"
+    },
+    {
+      "label": "Submit hidden mission B",
+      "hash": "0x56aa8e6ddedab1df00cff6704795a2951da55db10e1068189226b58532905e19",
+      "block": 12326097,
+      "costWei": "259006929512",
+      "gasLimit": "986972",
+      "maxFeePerGas": "1000000"
+    }
+  ]
+}

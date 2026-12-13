@@ -25,12 +25,14 @@ try {
     await page.waitForTimeout(350);
     await capture('title');
     const toggles=['#bf-music','#bf-sounds','#bf-shake'];
+    await page.locator('#open-options').click();
     for(const sel of toggles) {
       await page.locator(sel).click();
       assert.equal(await page.locator(sel).getAttribute('aria-pressed'),'false',sel);
     }
     await page.reload();
     await page.locator('#btn-play').waitFor({timeout:60000});
+    await page.locator('#open-options').click();
     for(const sel of toggles) {
       assert.equal(await page.locator(sel).getAttribute('aria-pressed'),'false',sel+' persistence');
       await page.locator(sel).click();
@@ -54,7 +56,12 @@ try {
     assert.equal(await page.locator('#guide').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await page.keyboard.press('Escape');
     await page.locator('#guide').waitFor({state:'hidden'});
+    await page.locator('#open-collection').click();
     const customize = page.locator('#btn-customize');
+    // Compare settled geometry, independent of the one-time sheet entrance.
+    await page.locator('#home-collection').evaluate(async el => {
+      await Promise.all(el.getAnimations().map(a => a.finished));
+    });
     const before = await customize.boundingBox();
     assert.ok(before);
     await page.mouse.move(before.x+before.width/2,before.y+before.height-1);
@@ -113,6 +120,8 @@ try {
     assert.ok(await page.locator('#bld-grid').evaluate(el=>el.scrollHeight>el.clientHeight), 'hat rows scroll instead of compressing');
     assert.equal(await page.locator('.bld-tile').evaluateAll(tiles=>tiles.filter(tile=>tile.querySelector('span')!.getBoundingClientRect().bottom>tile.getBoundingClientRect().bottom+1).length), 0);
     await page.keyboard.press('Escape');
+    await page.locator('#screen-builder').waitFor({state:'hidden',timeout:2500});
+    await page.locator('#open-collection').click();
     await page.locator('#btn-customize').waitFor();
     await page.locator('#btn-customize').click();
     await page.locator('.bld-tile[data-id=bolt][aria-selected="true"]').waitFor();

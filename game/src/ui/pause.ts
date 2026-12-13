@@ -31,6 +31,7 @@ export class PracticePause {
     const reduced = matchMedia('(prefers-reduced-motion:reduce)');
     reduced.addEventListener('change', () => this.syncSettings(), { signal });
     window.addEventListener('keydown', e => {
+      if (document.querySelector('#guide[open], #loot-panel[open]')) return;
       if (!this.allowed || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
       if (e.key !== 'Escape' && e.code !== 'KeyP') return;
       if (e.key === 'Escape' && document.querySelector('.bf-hud .bf-pop')) return;

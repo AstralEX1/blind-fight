@@ -50,8 +50,8 @@
 .bf-settle .bf-ledger td { background:#181533b8; color:var(--stock); padding:9px 11px; min-width:0; width:31%; }
 .bf-settle .bf-ledger td.cipher { color:#bfb6e1; font-family:inherit; }
 .bf-settle .bf-ledger td.open { animation:bf-line-open .32s var(--bf-out); }
-.bf-settle .bf-ledger td.bf-gain { color:#85edc9; }
-.bf-settle .bf-ledger td.bf-loss, .bf-tk-row .bf-loss, .bf-recap-row b em.bf-loss { color:#ff979f; }
+.bf-settle .bf-ledger td.bf-gain { color:var(--bf-gain-light); }
+.bf-settle .bf-ledger td.bf-loss, .bf-tk-row .bf-loss, .bf-recap-row b em.bf-loss { color:var(--bf-cost-light); }
 .bf-settle .bf-ledger small { font-weight:800; color:#c5c0e6; }
 .bf-settle [data-row="total"] th { color:var(--stock); font:400 clamp(15px,2.2vh,22px)/1 var(--bf-display); }
 .bf-settle .bf-ledger td.tot { font:400 clamp(20px,3vh,35px)/1 var(--bf-display); color:#14102c; background:var(--bf-sky); }
@@ -62,17 +62,17 @@
 }
 .bf-recap h3 { margin:0; font:400 16px/1 var(--bf-display); }
 .bf-recap-row { display:grid; gap:6px; grid-template-columns:auto 1fr; align-items:center; font:950 12px/1 var(--bf-sans); }
-.bf-recap-row b { justify-self:end; color:#c8b5ff; font:400 17px/1 var(--bf-display); }
+.bf-recap-row b { justify-self:end; color:var(--bf-passive-light); font:400 17px/1 var(--bf-display); }
 .bf-recap-row b em { color:var(--bf-yellow); font-style:normal; }
 .bf-recap-row div { grid-column:1/-1; display:flex; gap:0; width:100%; height:12px; border-radius:5px; overflow:hidden; background:#342e5d; }
-.bf-recap-row i { background:#b19aff; width:calc(var(--score) * 100%); transform-origin:left; animation:bf-stats .42s var(--bf-out) both; }
+.bf-recap-row i { background:var(--bf-passive-light); width:calc(var(--score) * 100%); transform-origin:left; animation:bf-stats .42s var(--bf-out) both; }
 .bf-recap-row i.earned { background:var(--bf-yellow); animation-delay:120ms; }
-.bf-recap-row i.debit { background:#ff8286; margin-left:calc((var(--zero) - var(--score)) * 100%); transform-origin:right; }
+.bf-recap-row i.debit { background:var(--bf-cost-light); margin-left:calc((var(--zero) - var(--score)) * 100%); transform-origin:right; }
 @keyframes bf-stats { from { transform:scaleX(0); } }
 .bf-key { display:flex; flex-wrap:wrap; gap:8px 14px; font:850 12px/1.1 var(--bf-sans); color:#cfccea; }
-.bf-key span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:3px; background:#b19aff; margin-right:6px; }
+.bf-key span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:3px; background:var(--bf-passive-light); margin-right:6px; }
 .bf-key span + span::before { background:var(--bf-yellow); }
-.bf-key span.debit::before { background:#ff8286; }
+.bf-key span.debit::before { background:var(--bf-cost-light); }
 .bf-settle .bf-sbtns { margin:4px 0 3px; align-items:stretch; gap:12px; }
 .bf-settle .bf-sbtns .btn {
   display:flex; justify-content:center; align-items:center; min-height:50px; padding:9px 22px; border-radius:13px; margin:0;

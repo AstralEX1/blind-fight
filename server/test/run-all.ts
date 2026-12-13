@@ -19,6 +19,12 @@ const run = (file: string, ...args: string[]) => {
 console.log(`node ${process.version}, ${new Date().toISOString()}`);
 run('determinism.ts', '--ticks=600');
 run('unit.ts');
+run('league.ts');
+run('league-socket.ts');
+run('verdict.ts');
+run('economy.ts');
+run('arena-confirmation.ts');
+run('rematch-look.ts');
 
 console.log('\n=== harness.ts (matrix, 60 s per scenario, TCP fast-retransmit model; last row = 200 ms min-RTO worst case)');
 const rows: ScenarioResult[] = [];

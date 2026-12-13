@@ -810,7 +810,7 @@ export class FighterView {
       const limp = this.dead || (this.pumpT > 0 && p.lockT > 0);
       const ang = limp ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x)
         : this.gunAng() + (p.weapon === 'sword' ? this.swordAngle() : 0);
-      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white);
+      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish);
       if (p.weapon === 'sniper' && p.alive && this.map) {
         const tip = WEAPON_ART.sniper.tip;
         drawSight(g, this.map, h.x + Math.cos(ang) * tip, h.y + Math.sin(ang) * tip, p.aim);
@@ -824,7 +824,7 @@ export class FighterView {
     // Keep faces and cosmetics readable when a long held item swings across the head.
     if (p.weapon) this.drawFace(g, col);
     if (this.dead) {
-      if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false));
+      if (this.cfx.piece) drawHatPiece(g, this.cfx.piece, false, artFx(this.cfx, this.cfx.piece.f, false), this.look?.solarCrown);
       return;
     }
     this.drawBars(g, p, leader);
