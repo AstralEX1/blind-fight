@@ -69,6 +69,16 @@ export function typedDigest(domain: Domain, primary: string, types: Types, messa
   return kec(concat(new Uint8Array([0x19, 0x01]), ds, hashStruct(primary, message, types)));
 }
 
+/** A seat proof uses a separate domain from reports. Its challenge is unique to this room and seat. */
+export function validDuelChallenge(value: unknown): value is string {
+  return typeof value === 'string' && /^0x[\da-fA-F]{64}$/.test(value);
+}
+export function duelSeatDigest(game: string, challenge: string): Uint8Array {
+  if (!validDuelChallenge(challenge)) throw new Error('Invalid duel challenge');
+  return typedDigest({ name: 'BlindFight Duel', version: '1', chainId: 11155111, verifyingContract: game },
+    'DuelSeat', { DuelSeat: [{ name: 'challenge', type: 'bytes32' }] }, { challenge });
+}
+
 // ---------- fight report ----------
 
 /** A1's struct, exactly as `BlindFight.REPORT_TYPEHASH` (feat/contracts-scaffold @ fda8769). */

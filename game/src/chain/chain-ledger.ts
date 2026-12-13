@@ -8,6 +8,7 @@ import { POOL_VERSION } from '../sim/pools';
 import type { ChainEvent, ChainJob, FlowLedger, JobStage, SecretKind } from '../sim/sim-chain-ledger';
 import type { ChestDraw } from '../loot/fhe';
 import type { ChainConfig } from './config';
+import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
 import { NonRetryable } from './sdk/queue';
 import type { BlindFightClient, CardRef, ChainPort, EventMap, EventName, JobInfo } from './sdk/sdk';
@@ -19,6 +20,8 @@ export const browserTimeouts = { receiptMs: 36_000 } as const;
 const nowS = (): number => performance.now() / 1000;
 const KIND_OF: Record<number, SecretKind> = { 1: 'vulnerability', 2: 'mission', 4: 'vulnerability', 5: 'mission', 6: 'intrigue' };
 
+// A confirmed Cup entry and the next match share a sender. Keep their nonces ordered.
+let entering: Promise<void> | null = null;
 let portP: Promise<{ port: ChainPort; sdk: typeof import('./sdk/sdk'); store: import('./sdk/burner').KeyStore }> | null = null;
 function sessionPort(cfg: ChainConfig) {
   portP ??= (async () => {
@@ -32,6 +35,19 @@ function sessionPort(cfg: ChainConfig) {
     throw error;
   });
   return portP;
+}
+
+// The SDK client is shared by the ledger and the signed-report coordinator.
+// A fresh match slot avoids inheriting an unfinished session after a reload.
+export async function newChainClient(cfg: ChainConfig, cooperativePvp = false): Promise<BlindFightClient> {
+  if (entering) await entering.catch(() => undefined);
+  const { port, sdk, store } = await sessionPort(cfg);
+  if (!port.assertCompatible) throw new Error('SDK does not support D5');
+  await port.assertCompatible();
+  if (cooperativePvp && port.sessionOwner && !await port.sessionOwner()) throw new Error('Session in use');
+  const storeKey = `${cfg.address}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return new sdk.BlindFightClient(port, { store, storeKey, cooperativePvp, timeouts: browserTimeouts,
+    funder: sponsorFunder(cfg.sponsorUrl, cfg.invite), fundingWaitMs: 180_000 });
 }
 
 /** An explicit denial is final for this click. A temporary outage can still use the SDK's retry policy. */
@@ -73,12 +89,12 @@ function jobLabel(l: string): string {
 }
 
 /** The part of BlindFightClient this ledger drives (tests pass a fake through ChainLedgerOptions.client). */
-export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw'>>;
+export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending'>>;
 
 export interface ChainLedgerOptions {
   /** Test seam: build the client without the SDK modules (default: a BlindFightClient over the page's burner port). */
   client?: () => Promise<LedgerClient>;
-
+  duel?: SealedDuel;
 }
 
 export class ChainLedger implements FlowLedger {
@@ -117,11 +133,13 @@ export class ChainLedger implements FlowLedger {
   private fundingPrompt = false;
   private settlementPending = false;
   private verified = false;
+  private disclosed = false;
   private wins: [number, number] = [0, 0];
   private lastWinner: Seat = 0;
 
   constructor(private cfg: ChainConfig, private opts: ChainLedgerOptions = {}) {
     this.contract = cfg.address;
+    if (opts.duel && !opts.client) throw new Error('Duel requires a paired client');
     if (!opts.client) hintChainAssets();
   }
 
@@ -130,6 +148,19 @@ export class ChainLedger implements FlowLedger {
     if (this.started || this.disposed) return;
     this.started = true;
     this.openSession();
+  }
+
+  async proveDuelSeat(challenge: string): Promise<Hex> {
+    if (!portP || !this.opts.duel || !/^0x[0-9a-f]{64}$/i.test(challenge)) throw new Error('Missing duel');
+    const { port } = await portP;
+    if (this.disposed || port.address !== this.burner || !port.proveDuelSeat) throw new Error('Duel account mismatch');
+    return port.proveDuelSeat(challenge as Hex);
+  }
+
+  async prepareDuel(): Promise<void> {
+    if (!this.opts.duel || this.disposed) throw new Error('Missing duel');
+    this.activate();
+    await this.clientP;
   }
 
   private openSession(): void {
@@ -148,7 +179,8 @@ export class ChainLedger implements FlowLedger {
   }
 
   private async start(): Promise<LedgerClient> {
-    const client = this.opts.client ? await this.opts.client() : await this.sdkClient();
+    const client = this.opts.client ? await this.opts.client() : await newChainClient(this.cfg);
+    if (this.opts.duel && !Object.is(this.opts.duel.client, client)) throw new Error('Duel client mismatch');
     if (this.disposed) throw new Error('disposed');
     this.client = client;
     this.burner = client.address;
@@ -168,17 +200,8 @@ export class ChainLedger implements FlowLedger {
       notify(draw);
     });
     client.prewarm();
-    client.createMatch();
+    if (!this.opts.duel) client.createMatch();
     return client;
-  }
-
-  private async sdkClient(): Promise<LedgerClient> {
-    const { port, sdk, store } = await sessionPort(this.cfg);
-    if (!port.assertCompatible) throw new Error('SDK does not support D5');
-    await port.assertCompatible();
-    // A fresh persisted slot per match: the game cannot rebuild a half-played match after a reload, so it never resumes one.
-    const storeKey = `${this.cfg.address}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    return new sdk.BlindFightClient(port, { store, storeKey, timeouts: browserTimeouts, funder: sponsorFunder(this.cfg.sponsorUrl, this.cfg.invite), fundingWaitMs: 180_000 });
   }
 
   // ---------- FlowLedger plumbing ----------
@@ -198,7 +221,10 @@ export class ChainLedger implements FlowLedger {
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    if (this.opts.duel) this.client?.cancelPending?.();
+    this.opts.duel?.dispose();
     this.offAny?.();
     this.listeners.clear();
   }
@@ -258,6 +284,12 @@ export class ChainLedger implements FlowLedger {
 
   // ---------- SDK events -> flow events ----------
 
+  // The SDK works in contract seat order. FlowModel always renders the local player first.
+  private localWinner(outcome: number): Seat {
+    if (!outcome) return this.lastWinner;
+    return outcome === (this.opts.duel?.seat ?? 0) + 1 ? 0 : 1;
+  }
+
   private onSdk<K extends EventName>(name: K, payload: EventMap[K]): void {
     const p = payload as never as Record<string, unknown>;
     switch (name) {
@@ -303,7 +335,7 @@ export class ChainLedger implements FlowLedger {
         const o = payload as EventMap['outcome.ready'];
         const draw = o.outcome === 0;
         // A draw has no winner seat; the placeholder is the round-6 winner and FlowModel shows DRAW, not this seat.
-        const winner: Seat = o.outcome === 1 ? 0 : o.outcome === 2 ? 1 : this.lastWinner;
+        const winner: Seat = this.localWinner(o.outcome);
         this.emit({ t: 'job.stage', id: 999, label: 'final', stage: 'decrypting' });
         this.emit({ t: 'outcome.ready', winner, draw });
         break;
@@ -322,12 +354,21 @@ export class ChainLedger implements FlowLedger {
         this.verified = true;
         if (this.settlementPending && !this.failed.size) this.emit({ t: 'chain.ok' });
         this.settlementPending = false;
-        const winner: Seat = s.outcome === 1 ? 0 : s.outcome === 2 ? 1 : this.lastWinner;
-        this.emit({ t: 'settled', winner, draw: s.outcome === 0 });
+        const winner: Seat = this.localWinner(s.outcome);
+        const hash = /^0x[0-9a-f]{64}$/i.test(s.hash) && !/^0x0+$/.test(s.hash) ? s.hash : undefined;
+        this.emit({ t: 'settled', winner, draw: s.outcome === 0, hash });
         this.outcome.resolve({ winner, draw: s.outcome === 0 });
         break;
       }
-      case 'breakdown.ready': this.emit({ t: 'breakdown.ready', lines: this.lines(payload as EventMap['breakdown.ready']) }); break;
+      case 'breakdown.ready': {
+        const result = payload as EventMap['breakdown.ready'];
+        if (this.opts.duel) {
+          this.disclosed = true;
+          this.emit({ t: 'breakdown.private', mine: result.mine });
+        }
+        else this.emit({ t: 'breakdown.ready', lines: this.lines(result) });
+        break;
+      }
       case 'funding.needed': {
         this.fundingPrompt = true;
         this.emit({ t: 'chain.fail', reason: 'funding', label: 'setup', error: 'This session has insufficient Sepolia ETH.' });
@@ -395,14 +436,18 @@ export class ChainLedger implements FlowLedger {
 
   /** SDK bits are one per own credited kill in kill order; FightHint.kill is the index in the reported word list. */
   private onHint(h: EventMap['hint.ready']): void {
-    const words = this.words.get(h.round) ?? [];
+    const words = this.words.get(h.round);
+    const unavailable = () => this.emit({ t: 'hint.unavailable', round: h.round });
+    if (!words || !Array.isArray(h.bits)) return unavailable();
     const hints: FightHint[] = [];
     let k = 0;
     words.forEach((w, i) => {
       const killer = (w >> KILL_WIRE.killerShift) & 1;
       const selfOut = (w & KILL_WIRE.selfOut) !== 0;
-      if (killer === 0 && !selfOut) hints.push({ kill: i, role: 'killer', vulnHit: !!h.bits[k++] });
+      if (killer === 0 && !selfOut) hints.push({ kill: i, role: 'killer', vulnHit: h.bits[k++] });
     });
+    if (k !== h.bits.length || hints.some(v => typeof v.vulnHit !== 'boolean' ||
+        (v.vulnHit && !(words[v.kill] & KILL_WIRE.facts)))) return unavailable();
     this.emit({ t: 'hint.ready', round: h.round, hints });
   }
 
@@ -419,6 +464,17 @@ export class ChainLedger implements FlowLedger {
       // paidHitsOn of a seat = paid hits on that seat's Vulnerability (scored by the other seat).
       hitsOn: [me.paidHitsOn, bot.paidHitsOn],
     };
+  }
+
+  async enterCup(cup: Hex, season: string, clanId: number): Promise<void> {
+    if (this.disposed || entering || !portP || !this.verified || !this.disclosed || !this.matchId ||
+        !this.opts.duel || this.opts.duel.client.mode !== 'pvp' || this.opts.duel.client.matchId !== this.matchId) {
+      throw new Error('A settled duel with your disclosed score is required');
+    }
+    const { port } = await portP;
+    if (this.disposed || entering || !port.enterMissionCup || port.address !== this.burner) throw new Error('Game account unavailable');
+    entering = port.enterMissionCup({ matchId: this.matchId, cup, season, clanId });
+    try { await entering; } finally { entering = null; }
   }
 
   // ---------- SecretLedger ----------
@@ -464,7 +520,8 @@ export class ChainLedger implements FlowLedger {
     const words = records.slice(0, KILL_WIRE.maxKills);
     if (records.length > words.length) console.warn(`round ${round}: ${records.length} kill words, cut to ${words.length}`);
     this.words.set(round, words);
-    c.submitReport(round, w, words);
+    if (this.opts.duel) this.opts.duel.book(round, w, words);
+    else c.submitReport(round, w, words);
     this.emit({ t: 'report.queued', round });
   }
 
@@ -476,7 +533,8 @@ export class ChainLedger implements FlowLedger {
   async settle(input: SettleInput): Promise<SettleOutcome> {
     const c = await this.clientP;
     this.lastWinner = input.lastRoundWinner;
-    c.finalize();
+    if (this.opts.duel) this.opts.duel.finish();
+    else c.finalize();
     const o = await this.outcome.promise;
     return { winner: o.winner };
   }

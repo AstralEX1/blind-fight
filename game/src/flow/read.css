@@ -1,0 +1,42 @@
+.bf-draft .bf-side .bf-ticker { cursor:pointer; }
+.bf-draft .bf-side .bf-ticker.has-read { background:#102633; border-color:#65ebce; }
+.bf-draft .bf-ticker.has-read h3 { color:#77f9d3; }
+.bf-draft .bf-ticker h3 span { margin-left:auto; }
+.bf-draft .bf-ticker.open h3 span { transform:rotate(45deg); }
+.bf-draft .bf-ticker .bf-read-title { color:#fff; font-weight:900; }
+.bf-draft .bf-ticker .bf-read-trigger { color:#87ebd3; line-height:1.45; }
+.bf-draft .bf-ticker .bf-read-trigger b, .bf-draft .bf-cards .bf-linked {
+  display:inline-flex; align-items:center; gap:.38em; color:#062427; background:#71f3ce; letter-spacing:.045em;
+  font:1000 .87em/1 var(--bf-sans); border-radius:2em; padding:.25em .58em;
+}
+.bf-draft .cv[data-link] .cv-cat { display:none; }
+.bf-draft .bf-cards .bf-linked { font-size:1em; }
+.bf-draft .bf-cards .bf-linked::before { content:''; width:.55em; height:.55em; border:2px solid currentColor; transform:rotate(45deg); }
+.bf-draft .bf-ticker:not(.open) .bf-options { display:none; }
+.bf-draft .bf-ticker .bf-options { font-size:13px; color:#c1cce5; }
+.bf-draft .bf-ticker div.bf-options { display:grid; gap:5px; margin:.2em 0; padding:.6em 0; border-block:1px solid #a8ffdf3b; }
+.bf-draft .bf-ticker div.bf-options p { font-size:14px; }
+.bf-draft .bf-ticker .bf-options s { color:#a4acba; font-weight:600; }
+.bf-draft .bf-ticker .bf-options small { display:block; color:#9afae3; font:600 12px/1.35 var(--bf-sans); }
+.bf-draft .bf-ticker.open { max-height:min(70dvh,490px); overflow:auto; overscroll-behavior:contain; }
+@media (min-width:901px) and (min-height:561px) {
+  .bf-draft .bf-side:has(.bf-ticker.open) .bf-draw-pile { display:none; }
+}
+@media (max-width:900px), (max-height:560px) {
+  .bf-draft .bf-side .bf-ticker h3 span { display:none; }
+  .bf-draft .bf-side .bf-ticker:not(.open) h3::after { content:attr(data-short); }
+  .bf-draft .bf-side .bf-ticker:not(.open)::before { content:''; position:absolute; inset:-8px -4px; }
+}
+
+.bf-draft .bf-side .bf-ticker.open.has-read > .bf-read-title { display:none; }
+
+.bf-draft .bf-ticker .bf-read-toggle {
+  position:absolute; top:0; left:0; right:0; min-height:32px; background:transparent; border:0; padding:0; cursor:pointer;
+}
+.bf-draft .bf-ticker:has(.bf-read-toggle:focus-visible) { outline:3px solid var(--bf-sky); }
+.bf-draft .bf-ticker .bf-suggest { min-height:38px; border-radius:10px; border:0; padding:6px 8px; cursor:pointer;
+  background:#71f3ce; color:#07212c; font:950 14px/1.15 var(--bf-sans); }
+.bf-draft .bf-ticker .bf-suggest span { display:block; font:750 11px/1.2 var(--bf-sans); }
+.bf-draft.locked .bf-ticker .bf-suggest, .bf-draft .bf-ticker.open:has(.bf-suggest) .bf-read-trigger { display:none; }
+.bf-draft .bf-ticker.open h3 { position:relative; }
+.bf-draft .bf-ticker.open .bf-read-toggle { top:-6px; }

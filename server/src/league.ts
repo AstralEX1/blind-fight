@@ -168,7 +168,10 @@ export class League {
       ?? { wins: 0, losses: 0, draws: 0, bestCups: 0 };
     const current = player.clanId === null ? null : this.one<{ net: number; partial: number }>(
       'SELECT net,partial FROM clan_contributions WHERE player=? AND clan=?', id, player.clanId);
+    const sealed = this.one<{ played: number; wins: number }>(`SELECT count(*) played, coalesce(sum(result='win'),0) wins
+      FROM activity WHERE player=? AND matchId GLOB 'd5:*'`, id);
     return { player, prizes: this.titles(id), career, contribution: current?.net ?? 0,
+      ...(sealed?.played ? { sealed } : {}),
       ...(current?.partial ? { contributionPartial: true } : {}) };
   }
   request(id: number, action: LeagueAction): Standings {
@@ -265,7 +268,7 @@ export class League {
     return this.capped(a.id, b.id, Math.floor(now / 86400000)) ? 'limit' : null;
   }
   release(fixture: Fixture): void { this.extension?.release?.(fixture); }
-  finish({ id, pair }: Fixture, verdict: Verdict): Awards {
+  finish({ id, pair }: Fixture, verdict: Verdict, source: 'room' | 'duel' = 'room'): Awards {
     const now = this.clock(), { season } = this.rollover(now);
     return this.transaction(() => {
       const prior = this.one<{ awards: string }>('SELECT awards FROM results WHERE id=?', id);
@@ -274,7 +277,7 @@ export class League {
       const reason = verdict.reason === 'void' || verdict.rounds < (verdict.reason === 'settled' ? 6 : 1) ||
         (verdict.reason === 'forfeit' && verdict.winner === null) ? 'void' : this.eligibility(pair, now);
       const save = (awards: Awards): Awards => {
-        const extra = this.extension?.finish?.({ id, pair }, verdict, structuredClone(awards));
+        const extra = source === 'room' && this.extension?.finish?.({ id, pair }, verdict, structuredClone(awards));
         if (extra) for (const seat of [0, 1] as const) {
           if (extra[seat].extension !== undefined) awards[seat].extension = extra[seat].extension;
         }

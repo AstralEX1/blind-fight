@@ -1,6 +1,6 @@
 // Generates the card data the contract and the client share, from cards/cards.json (A2's file, copied
 // verbatim from context/10-build/cards/cards.json). A card-data change (patterns, kill-fact bits, scoring
-// numbers, deal order, bot styles) is a pure data swap: copy the JSON, run `npm run gen:cards`, run the tests.
+// numbers, bot styles) requires regenerating and testing both tables. The D5 Intrigue order is fixed.
 // Outputs: contracts/CardTable.sol and client/cards.gen.ts. Fails on any value the contract cannot represent.
 // A new Intrigue rule (a new scoreFormula) is code, not data: the generator rejects unknown Intrigue ids.
 import crypto from "crypto";
@@ -115,6 +115,10 @@ export function packTable(j: CardsJson) {
   }
   const mission = missionCards.map((c) => maskOf(j, c) | (styles.indexOf(c.botStyle!) << 16));
   const intrigue = dealTable(j, "intrigue").map(kindOf);
+  // BlindFight derives the kind inside FHE as card + 1. Safety Net (9) remains on the bench.
+  if (intrigue.length !== 8 || intrigue.some((kind, index) => kind !== index + 1)) {
+    fail("D5 requires Intrigue kinds 1..8 in deal order. Update BlindFight scoring before changing this table.");
+  }
   dealTable(j, "upgrade");
   dealTable(j, "curse");
 

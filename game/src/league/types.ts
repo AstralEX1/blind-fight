@@ -13,6 +13,7 @@ export interface Prize { season: string; kind: 'player' | 'clan'; rank: number; 
 export interface FighterProfile {
   player: Fighter;
   prizes: Prize[];
+  sealed?: { played: number; wins: number };
   career: { wins: number; losses: number; draws: number; bestCups: number };
   /** Net change to the current clan's cups this season, including losses at the clan's own floor. */
   contribution: number;

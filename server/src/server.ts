@@ -8,8 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { DT } from '../../game/src/sim/constants';
 import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
-import { Room, type Conn } from './room';
+import { boundIds } from '../../game/src/net/sign';
+import { Room, isSealedAddress, type Conn } from './room';
 import { League } from './league';
+import { DuelCredits } from './duel-credits';
+import { duelVerifier } from './duel-verifier';
 import { Economy } from './economy';
 import { LeagueConnection } from './league-connection';
 import { LeagueRoom } from './league-room';
@@ -18,10 +21,27 @@ const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../game/dist');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
+// Only an operator-pinned Sepolia game may opt into D5. No request can select a contract or RPC.
+const SEALED_GAME_ADDRESS = process.env.SEALED_GAME_ADDRESS;
 // Test only: a shorter battle timeout for browser runs (the server stays authoritative; clients read its `end`).
 const BATTLE_TIMEOUT_S = Number(process.env.BATTLE_TIMEOUT_S ?? 0);
 const rooms = new Map<string, Room>();
-const league = new League(process.env.LEAGUE_DB || 'league.sqlite', Date.now, db => new Economy(db));
+function removeRoom(room: Room): void {
+  if (rooms.get(room.code) !== room) return;
+  rooms.delete(room.code);
+  boundIds.delete(room.code);
+}
+let credits: DuelCredits | undefined;
+const league = new League(process.env.LEAGUE_DB || 'league.sqlite', Date.now, db => {
+  const rpc = process.env.SEALED_RESULTS_RPC;
+  if (rpc && SEALED_GAME_ADDRESS && isSealedAddress(SEALED_GAME_ADDRESS)) {
+    credits = new DuelCredits(db, SEALED_GAME_ADDRESS, duelVerifier(rpc, SEALED_GAME_ADDRESS));
+  }
+  return new Economy(db);
+});
+if (credits) setInterval(() => {
+  void credits?.poll(league).catch(() => console.error('Duel receipt delayed. Retrying.'));
+}, 4_000).unref();
 const ladder = new WeakMap<Room, LeagueRoom>();
 setInterval(() => {
   try { league.rollover(); } catch { console.error('Season close failed. Retrying next minute.'); }
@@ -105,6 +125,10 @@ wss.on('connection', (ws) => {
     if (!room) {
       if (m.t === 'identify' || m.t === 'proof' || m.t === 'league') { identity.handle(m); return; }
       if (m.t === 'create' || m.t === 'join' || m.t === 'queue') {
+        if ('sealed' in m && (m.t !== 'create' || m.sealed !== true || !isSealedAddress(SEALED_GAME_ADDRESS))) {
+          fail('bad-msg', 'Sealed play is unavailable. It needs a configured D5 invitation.');
+          return;
+        }
         const id = identity.player;
         if (m.t === 'queue' && !id) { fail('bad-msg', 'A league profile is required.'); return; }
         try {
@@ -119,9 +143,9 @@ wss.on('connection', (ws) => {
             if (rooms.size >= MAX_ROOMS) { fail('full', 'Server full, try again in a minute.'); return; }
             let code = Room.newCode();
             while (rooms.has(code)) code = Room.newCode();
-            r = new Room(code);
+            r = new Room(code, m.t === 'create' && m.sealed === true ? SEALED_GAME_ADDRESS : undefined);
             if (BATTLE_TIMEOUT_S > 0) r.battleTimeoutS = BATTLE_TIMEOUT_S;
-            const ranking = new LeagueRoom(league, r);
+            const ranking = new LeagueRoom(league, r, credits);
             ranking.searching = m.t === 'queue';
             ladder.set(r, ranking);
             rooms.set(code, r);
@@ -139,13 +163,13 @@ wss.on('connection', (ws) => {
       }
       return;
     }
-    if (seat !== null && room.owns(seat, conn)) room.onMessage(seat, m);
+    if (seat !== null && rooms.get(room.code) === room && room.owns(seat, conn)) room.onMessage(seat, m);
   });
   ws.on('error', () => ws.terminate());
   ws.on('close', () => {
     if (room) {
       room.drop(conn);
-      if (room.empty() && room.state() === 'waiting') rooms.delete(room.code);
+      if (room.empty() && (room.state() === 'waiting' || (room.sealed && !room.matchN))) removeRoom(room);
     }
   });
   // Liveness: a socket that misses two protocol pings (no FIN from a killed tab or a lost phone link) is closed.
@@ -181,12 +205,12 @@ setInterval(() => {
 // Lobby cleanup: waiting lobbies live 30 min, finished or abandoned ones 10 min after the last message.
 setInterval(() => {
   const now = Date.now();
-  for (const [code, r] of rooms) {
+  for (const r of rooms.values()) {
     const idle = now - r.lastActive;
     if (r.state() === 'waiting' && idle > 30 * 60e3) {
       r.broadcast({ t: 'err', code: 'no-lobby', text: 'Room expired. Start another search or send a new link.' });
-      rooms.delete(code);
-    } else if ((r.empty() || r.state() === 'over') && idle > 10 * 60e3) rooms.delete(code);
+      removeRoom(r);
+    } else if ((r.empty() || r.state() === 'over') && idle > 10 * 60e3) removeRoom(r);
   }
 }, 30e3);
 

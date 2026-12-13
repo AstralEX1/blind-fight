@@ -8,6 +8,8 @@ StateDirectory=blind-fight-rooms
 StateDirectoryMode=0700
 Environment=LEAGUE_DB=/var/lib/blind-fight-rooms/league.sqlite
 Environment=HOST=127.0.0.1 PORT=21878 MAX_ROOMS=80
+Environment=SEALED_GAME_ADDRESS=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B
+Environment=SEALED_RESULTS_RPC=https://ethereum-sepolia-rpc.publicnode.com
 WorkingDirectory=/opt/blind-fight/league-current
 ExecStart=/opt/node-v24.22.0-linux-x64/bin/node /opt/blind-fight/league-current/rooms.mjs
 Restart=on-failure

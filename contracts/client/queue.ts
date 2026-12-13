@@ -155,7 +155,8 @@ export class JobQueue {
           this.pending.shift();
           this.after(rec, res.value);
         } else {
-          this.stalled = true;
+          // A tx.failed listener may already have queued a retry while this pump was running.
+          this.stalled = rec.info.status !== "queued";
         }
       }
     } finally {

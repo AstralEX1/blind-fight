@@ -35,8 +35,9 @@ export type ChainEvent =
   /** `draw`: the chain decrypted a draw (outcome 0); `winner` is then a placeholder and is not shown. */
   | { t: 'outcome.ready'; winner: Seat; draw?: boolean }
   | { t: 'breakdown.ready'; lines: ResultLines | null }
+  | { t: 'breakdown.private'; mine: import('../chain/sdk/events').BreakdownRows }
   | { t: 'breakdown.unavailable' }
-  | { t: 'settled'; winner: Seat; draw?: boolean }
+  | { t: 'settled'; winner: Seat; draw?: boolean; hash?: string }
   // ---- chain ledger only (the simulated ledger never emits these) ----
   /** The hint handle read as zero although this seat made credited kills: no hint is shown, never a negative one. */
   | { t: 'hint.unavailable'; round: number }
@@ -87,6 +88,7 @@ type Listener = (e: ChainEvent) => void;
 
 /** What FlowModel needs from a ledger. SimulatedChainLedger (practice) and ChainLedger (Sepolia, chain/) both fit. */
 export interface FlowLedger extends SecretLedger {
+  enterCup?(cup: `0x${string}`, season: string, clanId: number): Promise<void>;
   readonly kind: 'simulated' | 'chain';
   readonly txs?: readonly TxProgress[];
   readonly log: { at: number; e: ChainEvent }[];

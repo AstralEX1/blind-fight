@@ -150,7 +150,16 @@ export class Ui {
     $('#screen-over').hidden = true;
     $('#screen-lobby').hidden = false;
     $('#screen-lobby').classList.remove('paired');
-    for (const id of ['#lobby-invite', '#lobby-link-row', '#lobby-code-row', '#lobby-seats', '#btn-lobby-join', '#btn-lobby-ready']) $(id).hidden = true;
+    $('#btn-lobby-ready').textContent = 'READY';
+    for (const id of ['#lobby-mode', '#lobby-invite', '#lobby-link-row', '#lobby-code-row', '#lobby-seats', '#btn-lobby-join', '#btn-lobby-ready']) $(id).hidden = true;
+  }
+
+  chooseInvite(open: (sealed: boolean) => void): void {
+    this.showLobbyNote('PLAY VS FRIEND', 'FHE · Private clues on Sepolia', '', false);
+    $('#lobby-mode').hidden = false;
+    $('#btn-invite-regular').onclick = () => open(false);
+    $('#btn-invite-sealed').onclick = () => open(true);
+    $('#btn-invite-regular').focus({ preventScroll: true });
   }
 
   /** Host view: link, short code and QR code to open on another device. `link` empty = still connecting. */

@@ -12,6 +12,12 @@ Open **League & Clans** or enter a room to register a device profile. The name i
 - A win gives 10 cups, a loss costs up to 6, and a draw changes neither score. Both fighters and their starting clans score separately, with a floor of zero. Transferring clans never transfers old cups. A forfeit after at least one completed round can score if the remaining player committed the required picks. Earlier exits, two missing players or two invalid openings grant nothing. The room allows 30 seconds to reconnect or complete the final reveal.
 - **Season** shows the monthly prize rules, previous winners and the Solar Crown equip control. Each month ends at 00:00 UTC on the first day of the next month. Matches count when the room decides them. The top 10 fighters with positive cups unlock the permanent crown, mantle and bracelets. The top three active clans with positive cups earn numbered banners. Ties use more wins, then fewer losses, then the earlier registration. Monthly cups and records reset. Membership, prizes and the five recent results remain available.
 
+## Ranked FHE duels
+
+The production build enables a separate **FHE Duel** invitation on the existing D5 contract. Both seats must confirm. The normal eligibility and pair rules apply. These games never reserve credits. The server authenticates each browser profile and verifies a fresh signed challenge from the matching game account. A missing profile or ineligible pair can still play for a friendly result.
+
+After six signed reports the server stores public evidence in SQLite. It checks the D5 version, ordered players, creation after the room checkpoint, seed, six report hashes, verdict, successful receipt and canonical blocks with a successor. It retries incomplete history for up to two hours. Unverifiable results earn no cups. Each game has one stable award key even across a restart. Daily limits and the season use the time the server verifies the result, with the clan recorded at match start. The operator trusts the configured RPC and its chain view. Two confirmations can still be reorganized.
+
 ## Room credits
 
 New profiles receive 1,000 play credits. They have no cash value. Free is the default. Players can choose 50, 100 or 200 credits each. A reservation requires two eligible profiles, the same choice and confirmation from both players. A replacement opponent has to confirm again. A rematch starts free.

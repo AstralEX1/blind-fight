@@ -1,4 +1,4 @@
-// Read-only D5 bot result. No extension, burner, sponsor, relayer or transaction submission.
+// Read-only D5 result. No extension, burner, sponsor, relayer or transaction submission.
 import { createPublicClient, http, parseEventLogs, zeroAddress, type Abi, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { chainConfig, ETHERSCAN } from './config';
@@ -6,7 +6,7 @@ import abiJson from './BlindFight.abi.json';
 import './receipt.css';
 
 type MatchView = {
-  mode: number; phase: number; seatA: Hex; reportsDone: number; winsA: number; winsB: number;
+  mode: number; phase: number; seatA: Hex; seatB: Hex; reportsDone: number; winsA: number; winsB: number;
   drafted: number; scorePrepared: boolean; dealsPublished: boolean; outcome: number;
 };
 const abi = abiJson as Abi;
@@ -26,7 +26,7 @@ main.innerHTML = `
       <div><dt>Reports</dt><dd id="reports"></dd></div>
       <div><dt>Block</dt><dd id="block"></dd></div>
     </dl>
-    <p id="scope">The browser reports the fights. The contract checks the encrypted score and verifies the winner. Private score details stay off this page.</p>
+    <p id="scope">Only the result and public rounds appear here.</p>
   </section>
   <nav><button type="button">Check again</button><a id="play">Play Blind Fight</a></nav>
   <footer></footer>`;
@@ -68,18 +68,23 @@ async function check() {
     const version = await client.readContract({ ...at, functionName: 'RULESET_VERSION' });
     if (version !== 5) throw new Error('Wrong version');
     const match = await client.readContract({ ...at, functionName: 'getMatch', args: [BigInt(id)] }) as MatchView;
-    if (match.mode !== 1) {
-      status('Match unavailable', 'No bot match with this number was found on the configured contract.');
+    const duel = match.mode === 2;
+    if (!duel && match.mode !== 1) {
+      status('Match unavailable', 'Unknown match on this contract.');
       return;
     }
-    get('#match').textContent = 'BOT MATCH #' + id;
+    if (match.seatA === zeroAddress || (duel && (match.seatB === zeroAddress || match.seatA === match.seatB)) ||
+        (!duel && match.seatB !== zeroAddress)) throw new Error('Invalid seats');
+    get('#match').textContent = (duel ? 'SEALED DUEL #' : 'BOT MATCH #') + id;
+    get('#scope').textContent = duel ? 'Both players sign each round. Scores and cards stay private.'
+      : 'The browser reports the fights. The contract checks the score.';
     if (receipt) {
       const logs = parseEventLogs({ abi, logs: receipt.logs, eventName: 'MatchSettled', strict: true });
       if (receipt.transactionHash.toLowerCase() !== tx!.toLowerCase() || receipt.status !== 'success' ||
           receipt.to?.toLowerCase() !== address.toLowerCase() || match.phase !== 4 ||
           !logs.some(log => {
             const args = log.args as unknown as { id: bigint; outcome: number; winner: Hex };
-            const winner = match.outcome === 1 ? match.seatA : zeroAddress;
+            const winner = match.outcome === 1 ? match.seatA : match.outcome === 2 ? match.seatB : zeroAddress;
             return log.address.toLowerCase() === address.toLowerCase() && args.id === BigInt(id) &&
               args.outcome === match.outcome && args.winner.toLowerCase() === winner.toLowerCase();
           })) throw new Error('Settlement event mismatch');
@@ -90,14 +95,20 @@ async function check() {
       status('Pending', 'No settled winner yet. This page only reads the chain. It cannot submit missing steps.');
       return;
     }
-    if (match.reportsDone !== 6 || match.drafted !== 0b1110110 || !match.dealsPublished ||
+    if (match.winsA + match.winsB !== 6 || match.reportsDone !== 6 || match.drafted !== 0b1110110 || !match.dealsPublished ||
         !match.scorePrepared || ![0, 1, 2].includes(match.outcome)) throw new Error('Incomplete result');
     if (tx) link('Settlement transaction', '/tx/' + tx);
-    get('#wins').textContent = `Player ${match.winsA} – ${match.winsB} Bot`;
+    get('#wins').textContent = duel ? `A ${match.winsA} – ${match.winsB} B` : `Player ${match.winsA} – ${match.winsB} Bot`;
+    if (duel) {
+      const short = (s: Hex) => s.slice(0, 6) + '…' + s.slice(-4);
+      link('A · ' + short(match.seatA), '/address/' + match.seatA);
+      link('B · ' + short(match.seatB), '/address/' + match.seatB);
+    }
     get('#reports').textContent = '6 / 6';
     get('#block').textContent = '#' + blockNumber;
     get('dl').hidden = false;
-    status(['Draw', 'Player wins', 'Bot wins'][match.outcome], receipt
+    const titles = duel ? ['Draw', 'Player A wins', 'Player B wins'] : ['Draw', 'Player wins', 'Bot wins'];
+    status(titles[match.outcome], receipt
       ? 'Verified. The settlement event matches the contract result at this block.'
       : 'Settled on chain. Read directly from the contract without a transaction link.', true);
   } catch {

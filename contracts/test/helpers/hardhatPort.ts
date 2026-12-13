@@ -4,7 +4,7 @@ import { ethers, fhevm } from "hardhat";
 import type { Hex } from "viem";
 import { BlindFight } from "../../types";
 import { BlindFightClient, MinedRevert } from "../../client/sdk";
-import type { ChainPort, EventMap, EventName, TxReceipt } from "../../client/sdk";
+import type { ChainPort, EventMap, EventName, PvpEvent, TxReceipt } from "../../client/sdk";
 import { RULESET_VERSION, reportDomain, reportTypes } from "../../client/blindfight";
 import { NonRetryable } from "../../client/queue";
 import { gasWithHeadroom } from "../../client/gas";
@@ -84,6 +84,21 @@ export class HardhatPort implements ChainPort {
   async readAt<T>(block: number, fn: string, args: readonly unknown[]): Promise<T> {
     const f = (this.c as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[fn];
     return (await f(...args, { blockTag: block })) as T;
+  }
+  async matchWrite(id: bigint, event: PvpEvent, throughBlock: number, round?: number) {
+    const fragment = this.c.interface.getEvent(event);
+    if (!fragment || !fragment.inputs.some(i => i.indexed && i.name === "id")) throw new Error("missing indexed D5 event");
+    const logs = await ethers.provider.getLogs({
+      address: await this.c.getAddress(), topics: [fragment.topicHash, ethers.toBeHex(id, 32)],
+      fromBlock: Math.max(1, throughBlock - 99), toBlock: throughBlock,
+    });
+    for (const log of logs) {
+      const ev = this.c.interface.parseLog(log);
+      if (ev?.name === event && ev.args.id === id && (round === undefined || Number(ev.args.round) === round)) {
+        return { hash: log.transactionHash as Hex, block: log.blockNumber };
+      }
+    }
+    return null;
   }
   async matchesCreated(fromBlock: number) {
     const logs = await this.c.queryFilter(this.c.filters.MatchCreated(undefined, undefined, this.address), fromBlock);

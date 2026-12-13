@@ -10,6 +10,7 @@ export VITE_BLINDFIGHT_ADDRESS
 # The public D5 client includes only read-only historical tournament examples.
 export VITE_DUEL_ARENA=
 export VITE_MISSION_CUP=
+export VITE_SEALED_DUELS=1
 export VITE_SPONSOR_URL=/gas
 export VITE_MP_URL=wss://play.31-77-204-20.sslip.io/v5/ws
 npm --prefix game run build

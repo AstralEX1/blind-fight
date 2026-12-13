@@ -34,12 +34,14 @@ export function mountMissionCup(target: HTMLElement, board: Standings): void {
   card.dataset.missionCup = '';
   card.innerHTML = `${seal}<div><h3>Mission Cup</h3><h4 aria-live="polite"></h4>
     <details><summary>Zama FHE</summary><p>Best mission per fighter. Scores stay private. Wallets, match numbers and the Cup result are public.</p>
-    <small>Sepolia PvP only. Room matches and bots don’t count.</small></details></div>`;
+    <small>Sealed duels only. Classic rooms and bots don’t count.</small></details></div>`;
   target.append(card);
   const status = card.querySelector('h4')!;
   const event = pinnedEvent();
   if (!event) {
-    status.textContent = 'Event unavailable';
+    card.classList.add('lg-closed');
+    card.innerHTML = `<details><summary>${seal}Mission Cup<h4>Event unavailable</h4></summary>
+      <p>FHE ranks each clan by its members’ best mission scores. Only the winning clan or a draw is revealed.</p></details>`;
     return;
   }
   status.textContent = 'Checking Sepolia…';
@@ -48,8 +50,8 @@ export function mountMissionCup(target: HTMLElement, board: Standings): void {
   });
 }
 
-async function displayEvent(box: HTMLElement, status: HTMLElement, event: EventConfig, board: Standings) {
-  const [{ createPublicClient, createWalletClient, custom, http, parseAbi, isAddressEqual }, { sepolia }, adapter] =
+async function checkEvent(event: EventConfig) {
+  const [{ createPublicClient, http, parseAbi, isAddressEqual }, { sepolia }, adapter] =
     await Promise.all([import('viem'), import('viem/chains'), import('../chain/sdk/mission-cup')]);
   const { game, cup, season, clans, rpcUrl } = event;
   const rpc = createPublicClient({
@@ -75,6 +77,12 @@ async function displayEvent(box: HTMLElement, status: HTMLElement, event: EventC
   if (!isAddressEqual(source, game) || count !== clans.length) throw Error('Wrong deployment');
   const ids = await Promise.all(clans.map((_, i) => rpc.readContract({ ...contract, functionName: 'clanId', args: [i + 1] })));
   if (ids.some((id, i) => id !== adapter.missionClanId(season, clans[i]))) throw Error('Wrong roster');
+  return { rpc, contract, result, latest, ends, ids, adapter, sepolia };
+}
+
+async function displayEvent(box: HTMLElement, status: HTMLElement, event: EventConfig, board: Standings) {
+  const { game, cup, season, clans } = event;
+  const { rpc, contract, result, latest, ends, ids, adapter, sepolia } = await checkEvent(event);
   const name = (id: number) => board.clans.find(c => c.id === id)?.name ?? 'Clan #' + id;
   if (result !== 'pending') {
     if (result === 'draw') status.textContent = season + ' · Draw';
@@ -126,6 +134,7 @@ async function displayEvent(box: HTMLElement, status: HTMLElement, event: EventC
         return;
       }
       message.textContent = 'Checking match and roster. No transaction yet.';
+      const { createWalletClient, custom, isAddressEqual } = await import('viem');
       const [member] = await provider.request({ method: 'eth_requestAccounts' });
       const wallet = createWalletClient({ account: member, chain: sepolia, transport: custom(provider) }) as WalletClient;
       if (!member || await wallet.getChainId() !== sepolia.id) {
@@ -155,6 +164,65 @@ async function displayEvent(box: HTMLElement, status: HTMLElement, event: EventC
       message.textContent = confirmed ? 'Entry not confirmed. Check again before retrying.' : 'Could not verify this wallet’s match. Check the number and settlement.';
     } finally {
       check.disabled = input.disabled = false;
+    }
+  };
+}
+
+// In-game wallets cannot be opened through an injected EIP-1193 extension.
+// Keep the address, grant and match bound to the just-disclosed game session.
+export function offerDuelEntry(
+  target: HTMLElement,
+  match: { id: string; contract: string; burner: string },
+  submit: (cup: Address, season: string, clanId: number) => Promise<void>,
+): void {
+  const event = pinnedEvent();
+  if (!event || target.querySelector('[data-duel-entry]') || !/^0x[0-9a-f]{40}$/i.test(match.burner) ||
+      match.contract.toLowerCase() !== event.game.toLowerCase() || !/^[1-9]\d{0,77}$/.test(match.id)) return;
+  const member = match.burner as Address;
+  const id = BigInt(match.id);
+  const box = document.createElement('div');
+  box.dataset.duelEntry = '';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Mission Cup';
+  const verdict = document.createElement('span');
+  verdict.setAttribute('role','status');
+  box.append(button, verdict);
+  target.append(box);
+  let clan: number | undefined;
+  const done = (text: string) => { button.remove(); verdict.textContent = text; };
+  button.onclick = async () => {
+    if (button.disabled || !box.isConnected) return;
+    button.disabled = true;
+    try {
+      if (clan !== undefined) {
+        verdict.textContent = 'Entering on Sepolia…';
+        await submit(event.cup, event.season, clan);
+        done(`Entered · Clan #${clan}`);
+        return;
+      }
+      verdict.textContent = 'Checking roster…';
+      const { rpc, contract, result, latest, ends } = await checkEvent(event);
+      if (result !== 'pending' || latest.timestamp >= ends) return done('Cup closed');
+      const [slot, entered] = await Promise.all([
+        rpc.readContract({ ...contract, functionName:'clanOf', args:[member] }),
+        rpc.readContract({ ...contract, functionName:'contributed', args:[id, member] }),
+      ]);
+      const clanId = event.clans[slot - 1];
+      if (!clanId) return done('Outside the Cup roster');
+      if (entered) return done(`Entered · Clan #${clanId}`);
+      const [registry, handle] = await rpc.readContract({ ...contract, functionName:'entryFor', args:[id, member] });
+      const { sepolia } = await import('@zama-fhe/sdk/chains');
+      if (registry.toLowerCase() !== sepolia.aclContractAddress.toLowerCase() || /^0x0+$/.test(handle)) throw Error('Invalid grant');
+      clan = clanId;
+      button.textContent = 'Confirm entry';
+      verdict.textContent = `Clan #${clan} · Grant access to encrypted mission points. Up to two Sepolia transactions spend test ETH. Your address and match number are public.`;
+    } catch {
+      verdict.textContent = clan === undefined ? 'Check the Cup roster and match eligibility.' : 'Entry unconfirmed. Check again.';
+      clan = undefined;
+      button.textContent = 'Check Cup';
+    } finally {
+      button.disabled = false;
     }
   };
 }

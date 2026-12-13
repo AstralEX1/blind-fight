@@ -24,6 +24,8 @@
     "test:loot": "tsx --test scripts/loot-test.ts scripts/finishes-test.ts",
     "test:loot:browser": "tsx scripts/loot-browser.ts",
     "test:practice": "tsx scripts/practice-journey.ts",
+    "test:duel": "tsx scripts/read-test.ts && tsx --test scripts/net-sealed-test.ts scripts/sealed-duel-test.ts",
+    "test:duel:ui": "tsx scripts/read-ui-test.ts && tsx scripts/duel-lobby-test.ts",
     "test:league": "tsx scripts/season-skin-test.ts && tsx scripts/mission-cup-test.ts && tsx scripts/league-browser.ts",
     "test:journey:pvp": "tsx scripts/journey-pvp.ts",
     "dev:pvp": "tsx scripts/dev-pvp.ts"

@@ -54,15 +54,18 @@ export type ClientMsg =
   | LeagueRequest
   | { t: 'queue'; look?: unknown; addr?: string }
   /** Create a lobby. `name` is the fighter's display name, `look` an opaque cosmetic blob (visual only). */
-  | { t: 'create'; name: string; look?: unknown; addr?: string }
+  | { t: 'create'; name: string; look?: unknown; addr?: string; sealed?: true }
   /** Join a lobby by code (from the invite link). */
   | { t: 'join'; code: string; name: string; look?: unknown; addr?: string }
   /** Resume a seat after a dropped connection. */
   | { t: 'resume'; code: string; token: string }
   /** Inputs for ticks s, s+1, ... (client tick numbers, see `Hello.k0`). */
   | { t: 'in'; n: number; s: number; i: WireInput[] }
-  /** Echo the current lobby pairing when ready. A nonzero choice requires the same rival. */
-  | { t: 'ready'; choice?: number; pairing?: number }
+  /** Echo the current pairing. A nonzero choice requires the same rival.
+   * Sealed invites require separate SDK consent and never accept a league choice. */
+  | { t: 'ready'; choice?: number; pairing?: number; sealedAddr?: string; duelProof?: string }
+  /** Both SDKs independently obtained the same public D5 deal for this bound match. */
+  | { t: 'dealt'; id: string; seed: number }
   /**
    * Draft of `round`: the seat locked in. `slot` only for the public drafts (Upgrade: slot or null = skip; Curse: the
    * ban). A secret draft sends NO value: the pick goes to the ledger only (on chain: the encrypted lockPick tx).
@@ -89,7 +92,8 @@ export type DraftCat = 'vulnerability' | 'mission' | 'upgrade' | 'curse' | 'intr
 
 export type ServerMsg =
   | LeagueReply
-  | { t: 'lobby'; code: string; seat: 0 | 1; token: string; pairing?: number; seats: [SeatInfo | null, SeatInfo | null]; state: LobbyState }
+  /** An optional D5 seat challenge belongs only to this recipient. Never put it or its proof in SeatInfo. */
+  | { t: 'lobby'; code: string; seat: 0 | 1; token: string; pairing?: number; seats: [SeatInfo | null, SeatInfo | null]; state: LobbyState; sealed?: string; duelChallenge?: string }
   | { t: 'err'; code: 'no-lobby' | 'full' | 'bad-token' | 'bad-msg'; text: string }
   /** A new match: `key` names it on the ledger, `seed` deals the public pools and the world/map track (both clients and the server agree). */
   | { t: 'match'; key: string; seed: number; matchN: number }

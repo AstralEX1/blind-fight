@@ -3,8 +3,8 @@
 // Every element that waits for the chain carries [data-waiting] and a running CSS animation (the journey test checks it).
 import { BOT_PRACTICE_LABEL, PVP_LABEL, cardRule } from '../match-config';
 import { ETHERSCAN, practiceUrl } from '../chain/config';
+import { offerDuelEntry } from '../league/mission-cup';
 import { rememberResult, resultLink } from '../chain/receipt-link';
-import type { TxOperation, TxProgress } from '../chain/sdk/events';
 import { FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
 import { DISPLAY_CARDS as CARD_BY_ID } from '../sim/practice-cards';
 import type { SecretKind } from '../sim/sim-chain-ledger';
@@ -25,9 +25,12 @@ import './flow.css';
 import './v4/flow.skin.css';
 import './draft.css';
 import './battle.css';
+import { paintRead, readHeadline, trigger } from './read-panel';
+import './read.css';
 import './result.css';
 import { RoundRecap, type PlayHighlight, verificationStage, warmupStage } from './chain-wait';
 import './chain-wait.css';
+import { TransactionChip, txName, TX_STATE } from './transactions';
 
 export interface ViewHost { sound(name: string): void; autoplay: boolean; replay?: PlayHighlight }
 
@@ -45,14 +48,6 @@ const FACT_LABELS: Record<keyof typeof FACT_BIT, string> = {
   BLOCK: 'during or within 3s of your block', FLAWLESS: 'you had ≤35 HP missing',
 };
 const signed = (n: number) => n < 0 ? `−${-n}` : n > 0 ? `+${n}` : '0';
-const TX_NAME: Record<TxOperation, string> = {
-  createBotMatch: 'Match', createPvP: 'Match', joinPvP: 'Join', abort: 'Abort', publishPublicDeals: 'Shuffle',
-  draft: 'Pick', lockPick: 'Pick', forceLock: 'Auto-pick', report: 'Fight', prepareScore: 'Scoring',
-  finalize: 'Final score', settle: 'Result', discloseBreakdown: 'Details',
-};
-const TX_STATE = { submitted: 'Submitted', unknown: 'Receipt unknown', confirmed: 'Confirmed', failed: 'Failed' };
-const txName = (tx: TxProgress) => `${TX_NAME[tx.operation]}${tx.round ? ` R${tx.round}` : ''}`;
-
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -73,6 +68,7 @@ export class FlowView {
   private root = h('div', 'bf-root');
   private hud = h('div', 'bf-hud');
   private chip = h('div', 'bf-chip');
+  private transactions = new TransactionChip(this.chip);
   private bannerBox = h('div', 'bf-banners');
   private screen: HTMLElement | null = null;
   private ticks = new Set<() => void>();
@@ -97,6 +93,10 @@ export class FlowView {
     this.root.append(this.hud, this.chip, this.bannerBox);
     this.hud.hidden = true;
     this.chip.setAttribute('role', 'status');
+    this.chip.addEventListener('click', event => {
+      if (!(event.target as Element).closest('[data-retry-duel]') || !this.model.duelIssue) return;
+      if (!this.model.retryChain()) this.say('No retry available. Check the receipt.');
+    });
     this.title = document.getElementById('bf-setup');
     window.setInterval(() => { for (const f of this.ticks) f(); }, 100);
     document.addEventListener('click', (ev) => {
@@ -155,12 +155,14 @@ export class FlowView {
   attach(model: FlowModel): void {
     this.offSettlement?.();
     this.offModel?.();
+    this.transactions.reset();
     this.model = model;
     this.queue = [];
     this.bannerBox.innerHTML = '';
     this.bannerBusy = false;
     this.offModel = model.on((e) => this.onModel(e));
     this.paintTitle();
+    this.paintChip();
     this.paintHud();
   }
 
@@ -179,9 +181,21 @@ export class FlowView {
         // The draft already has a seal and a hint ticker. Keep private reads in the HUD.
         if (!this.screen?.matches('.bf-draft, .bf-settle')) { this.queue.push(e.banner); this.pump(); }
         break;
-      case 'hint': this.paintTicker(); break;
+      case 'hint': {
+        this.paintTicker();
+        const m = this.model;
+        const r = m.match?.round;
+        if (!this.screen && r && e.round < r && e.round >= (r < 4 ? 1 : 4) && m.hints.get(e.round)?.state === 'ready') {
+          const read = m.readFor(r);
+          if (read?.tested && read.candidates.length < 3) {
+            this.queue.push({ tone:'hint', small:true, title:'RIVAL READ', text:[readHeadline(read), trigger(read.commonMask)].filter(Boolean).join(' · ') });
+            this.pump();
+          }
+        }
+        break;
+      }
       case 'chain':
-        this.paintChip();
+        this.paintChip(e.e.t === 'chain.tx');
         if (e.e.t === 'card.ready') { this.paintTicker(); this.build?.refresh(); }
         break;
       case 'fail': this.paintFail(); break;
@@ -257,24 +271,32 @@ export class FlowView {
 
   // ---------- chain chip ----------
 
-  private paintChip(): void {
+  private paintChip(receiptChanged = false): void {
     if (!this.model || !this.model.started) { this.chip.hidden = true; return; }
     this.chip.hidden = false;
     const c = this.chip;
     const m = this.model;
-    const tx = m.ledger.txs?.at(-1);
-    const busy = !this.simulated && !m.verified && !m.chainFail && tx?.status === 'submitted';
-    let text = this.simulated ? (m.pvp ? 'PvP' : 'Practice') : 'Sepolia';
-    if (!this.simulated && !m.verified) {
-      if (m.chainFail) text = 'Sepolia · Paused';
-      else if (tx) text = `${txName(tx)} · ${TX_STATE[tx.status]}`;
-      else if (m.ledger.jobs().length) text = 'Preparing deal';
+    if (m.pvp && m.duelIssue && !m.verified) {
+      if (c.dataset.k !== 'duel-retry') {
+        this.transactions.reset();
+        c.dataset.k = 'duel-retry';
+        c.className = 'bf-chip bf-retry-chip';
+        c.removeAttribute('data-waiting');
+        c.innerHTML = '<button type="button" data-retry-duel aria-label="Retry Sepolia confirmation">Retry Sepolia</button>';
+      }
+      return;
     }
+    if (c.dataset.k === 'duel-retry') this.transactions.reset();
+    const txs = m.ledger.txs;
+    if (!this.simulated && txs?.length) {
+      if (receiptChanged || !this.transactions.active) this.transactions.paint(txs);
+      return;
+    }
+    const text = this.simulated ? (m.pvp ? 'PvP' : 'Practice') :
+      m.chainFail ? 'Sepolia · Paused' : m.ledger.jobs().length ? 'Preparing deal' : 'Sepolia';
     if (c.dataset.k === text) return;
     c.dataset.k = text;
-    c.className = `bf-chip${busy ? ' busy' : ''}`;
-    c.toggleAttribute('data-waiting', busy);
-    c.innerHTML = `${busy ? spin() : ''}<span>${esc(text)}</span>`;
+    c.textContent = text;
   }
 
   // ---------- HUD (Secret Build slots, Combat Build) ----------
@@ -554,14 +576,31 @@ export class FlowView {
     this.tickerEl = s.querySelector('.bf-ticker') as HTMLElement;
     // Keep the compact panel toggle separate from the individual KO details.
     const tk = this.tickerEl;
+    tk.setAttribute('aria-live', 'polite');
     const toggleHints = () => {
       const open = tk.classList.toggle('open');
-      const toggle = tk.querySelector<HTMLButtonElement>('.bf-hint-toggle')!;
-      toggle.setAttribute('aria-expanded', String(open));
-      if (!open && tk.contains(document.activeElement)) toggle.focus({preventScroll:true});
+      const toggle = tk.querySelector<HTMLButtonElement>('.bf-read-toggle');
+      toggle?.setAttribute('aria-expanded', String(open));
+      if (!open && tk.contains(document.activeElement)) toggle?.focus({ preventScroll:true });
     };
-    tk.addEventListener('click', e => { if ((e.target as Element).closest('.bf-hint-toggle')) toggleHints(); });
+    tk.addEventListener('click', event => {
+      const target = event.target as Element;
+      if (target.closest('[data-tip-button]')) return;
+      const pick = target.closest<HTMLElement>('[data-suggest]');
+      if (pick) {
+        event.preventDefault();
+        const card = this.cards[Number(pick.dataset.suggest)]?.el;
+        if (tk.classList.contains('open')) toggleHints();
+        if (card?.dataset.link && !card.disabled) {
+          card.click();
+          card.focus({ preventScroll:true });
+        }
+        return;
+      }
+      toggleHints();
+    });
     s.addEventListener('pointerdown', e => { if (tk.classList.contains('open') && !tk.contains(e.target as Node)) toggleHints(); });
+    tk.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
     this.tickerRound = round - 1;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     const opp = s.querySelector('#bf-opp') as HTMLElement;
@@ -617,7 +656,8 @@ export class FlowView {
         this.host.sound('card_hover');
         btn.classList.add('ready');
         const selected = cardName(CARD_BY_ID[o.ids[i]]);
-        this.status.textContent = cat === 'curse' ? `Give ${selected} to your rival`
+        const link = this.cards[i].el.dataset.link;
+        this.status.textContent = link ? `${selected} · ${link} fits both` : cat === 'curse' ? `Give ${selected} to your rival`
           : `${selected} · ${touch ? 'Tap Lock In' : 'Enter to lock in'}`;
       };
       const finish = (auto: boolean, random = false) => {
@@ -655,7 +695,9 @@ export class FlowView {
       };
       const onKey = (ev: KeyboardEvent) => {
         if (this.model.chainFail || ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey || this.root.querySelector('.bf-fail')) return;
-        if (ev.key === 'Escape' && tk.classList.contains('open')) { toggleHints(); return; }
+        if (ev.key === 'Escape' && tk.classList.contains('open')) {
+          toggleHints(); tk.querySelector<HTMLElement>('.bf-read-toggle')?.focus({ preventScroll:true }); return;
+        }
         const n = Number(ev.key);
         const keyPick = (i: number) => {
           s.classList.add('using-keys');
@@ -798,39 +840,32 @@ export class FlowView {
     const r = this.tickerRound;
     el.hidden = r < 1 && !m.onboarding;
     if (el.hidden) return;
-    const title = `<h3>${r < 1 ? 'TIP' : 'ROUND ' + r}<button class="bf-hint-toggle" type="button" aria-label="Hints" aria-expanded="${el.classList.contains('open')}"></button></h3>`;
-    if (r < 1) {
-      el.innerHTML = title + '<p class="bf-tk-note">Pick the KO you can avoid.</p>';
+    paintRead(el, m, this.cards, r + 1);
+
+    // Retain the per-KO tooltips only where the private read exposes this round.
+    const row = m.hints.get(r);
+    if (row?.state === 'pending') {
+      const wait = el.querySelector('[data-waiting]');
+      if (wait) {
+        const elapsed = h('span', 'bf-options');
+        elapsed.setAttribute('data-elapsed', '');
+        elapsed.setAttribute('aria-hidden', 'true');
+        wait.after(' ', elapsed);
+        this.tickerTick();
+      }
       return;
     }
-    const row = m.hints.get(r);
-    const loc = m.localRows(r);
-    const lines: string[] = [];
-    if (m.pvp) lines.push('<p class="bf-tk-row dim">Rival weakness hidden</p>');
-    else if (row?.state === 'unavailable') lines.push('<p class="bf-tk-row dim">Rival hints unavailable</p>');
-    else if (!row || row.state === 'none') lines.push('<p class="bf-tk-row">Your KOs <b>0</b></p>');
-    else if (row.state === 'pending') {
-      lines.push(`<p class="bf-tk-row" data-waiting>Rival weakness ${Array.from({ length: row.kills }, () => '<i class="bf-dot wait"></i>').join('')} <span class="bf-wait">${this.simulated ? 'checking…' : 'decrypting…'} <span data-elapsed>${(nowS() - row.since).toFixed(1)} s</span></span> ${spin()}</p>`);
-    } else {
-      const credited = row.recs.filter((rec) => !rec.selfOut && rec.killer === 0);
-      const facts = (i: number) => Object.entries(FACT_BIT).filter(([, bit]) => ((credited[i]?.mask ?? 0) & (1 << bit)) !== 0).map(([id]) => FACT_LABELS[id as keyof typeof FACT_BIT]).join(', ');
-      const dots = row.bits.map((hit, i) => {
-        const result = hit ? 'Hit' : 'Miss';
-        const tip = esc(`${result} · ${facts(i) || 'No matching condition'}`);
-        return `<button type="button" data-tip-button data-bf-tip="${tip}" class="bf-dot ${hit ? 'hit' : 'miss'}" aria-label="KO ${i + 1} · ${tip}">${hit ? '●' : '○'}</button>`;
-      });
-      lines.push(`<p class="bf-tk-row flash">Rival weakness ${dots.join('')}</p>`);
-    }
-    const sealed = (txt: string) => `<p class="bf-tk-row dim">${txt} · sealed</p>`;
-    if (loc.vuln === null) lines.push(sealed('Your weakness'));
-    else {
-      const impact = m.offline ? `${signed(-loc.vuln * SCORING.vulnHit)} pts` : `×${loc.vuln}`;
-      lines.push(`<p class="bf-tk-row">Your weakness <b${m.offline && loc.vuln ? ' class="bf-loss"' : ''}>${impact}</b></p>`);
-    }
-    if (r >= 2) lines.push(loc.mission === null || loc.missionTotal === null ? sealed('Your mission')
-      : `<p class="bf-tk-row">Mission <b class="bf-score">${loc.missionTotal}/${loc.cap} KOs</b></p>`);
-    if (!m.pvp && m.onboarding && row?.state === 'ready') lines.push('<p class="bf-tk-legend">● Hit · ○ Miss</p>');
-    el.innerHTML = title + lines.join('');
+    if (row?.state !== 'ready' || !row.kills) return;
+    const summary = Array.from(el.querySelectorAll('p.bf-options')).find(p => p.textContent?.startsWith(`R${r} · `));
+    if (!summary) return;
+    const credited = row.recs.filter((rec) => !rec.selfOut && rec.killer === 0);
+    const facts = (i: number) => Object.entries(FACT_BIT).filter(([, bit]) => ((credited[i]?.mask ?? 0) & (1 << bit)) !== 0).map(([id]) => FACT_LABELS[id as keyof typeof FACT_BIT]).join(', ');
+    const dots = row.bits.map((hit, i) => {
+      const result = hit ? 'Hit' : 'Miss';
+      const tip = esc(`${result} · ${facts(i) || 'No matching condition'}`);
+      return `<button type="button" data-tip-button data-bf-tip="${tip}" class="bf-dot ${hit ? 'hit' : 'miss'}" aria-label="KO ${i + 1} · ${tip}">${hit ? '●' : '○'}</button>`;
+    });
+    summary.innerHTML = `R${r} · ${dots.join('')}`;
   }
 
   // ---------- resolve beats ----------
@@ -842,7 +877,10 @@ export class FlowView {
     const chosen = this.cards[opts.slot];
     chosen.setSealed(true);
     chosen.setCaption(this.simulated ? 'PRIVATE · PRACTICE' : 'PRIVATE · SEPOLIA');
-    this.say(`${categoryLabel(opts.cat, this.model.offline)} added to your secret build.`);
+    if (this.model.pvp && !this.simulated) {
+      const slot = this.model.slots[opts.cat as SecretKind];
+      this.say(slot.state === 'known' ? 'Confirmed on Sepolia' : 'Confirming on Sepolia…');
+    } else this.say(`${categoryLabel(opts.cat, this.model.offline)} added to your secret build.`);
     await Promise.all([this.build?.collect(chosen.el, true), sleep(820)]);
   }
 
@@ -885,6 +923,7 @@ export class FlowView {
     const m = this.model;
     const s = this.mount('bf-settle');
     const local = this.simulated;
+    const sealedPvp = m.pvp && !local;
     this.showHud(false);
     s.classList.toggle('chain', !local);
     s.classList.toggle('practice-result', local);
@@ -920,7 +959,7 @@ export class FlowView {
           ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>MENU</button>' : ''}
         </div>
         <p class="bf-verify" id="bf-verify" ${local ? 'hidden' : 'data-waiting'}>${m.offline ? 'Local score · Not verified · Not on chain' : local ? 'Simulated ledger - not on chain' : spin() + '<span>Waiting for Sepolia…</span>'}</p>
-        <p class="bf-practice" id="bf-result-practice" hidden>${local ? (m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL).simulated : 'Bot match · Your browser reported the fights.'}</p>
+        <p class="bf-practice" id="bf-result-practice" hidden>${local ? (m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL).simulated : sealedPvp ? 'Signed rounds · Private score' : 'Bot match · Your browser reported the fights.'}</p>
         <div class="bf-chainbox" id="bf-chain" hidden></div>
       </div>`;
     if (local) this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, 6, 'intrigue', key => this.host.sound(key), true);
@@ -970,8 +1009,22 @@ export class FlowView {
     const receiptBtn = q<HTMLButtonElement>('#bf-receipt');
     const updateVerification = () => {
       if (local || m.verified) return;
-      verify.querySelector('span:last-child')!.textContent = verificationStage(m);
+      verify.querySelector('span:last-child')!.textContent = sealedPvp && m.duelIssue
+        ? 'Retry Sepolia. Leaving stops unsent transactions.' : verificationStage(m);
     };
+    if (sealedPvp) {
+      const exit = q<HTMLButtonElement>('#league-home');
+      const enableExit = () => {
+        if (this.screen !== s || m.verified) { this.ticks.delete(enableExit); return; }
+        if (!m.duelIssue && nowS()-t0 < 75) return;
+        exit.classList.add('bf-leave-pending');
+        exit.textContent = 'LEAVE DUEL';
+        exit.title = 'Leaving stops any unsent transactions.';
+        this.ticks.delete(enableExit);
+      };
+      this.ticks.add(enableExit);
+      enableExit();
+    }
     if (!local) {
       updateVerification();
       if (this.host.replay && m.match?.roundWinners.length === 6 && !m.verified) {
@@ -981,7 +1034,7 @@ export class FlowView {
     const updateLink = () => {
       if (local || !m.chainMatch) return;
       const tx = m.ledger.txs?.find(t => t.operation === 'settle' && t.status === 'confirmed');
-      const url = resultLink(m.chainMatch, tx?.hash);
+      const url = resultLink(m.chainMatch, m.settlementHash ?? tx?.hash);
       rememberResult(url);
       const a = receipt.querySelector<HTMLAnchorElement>('[data-public-receipt]');
       if (a) a.href = url;
@@ -1014,7 +1067,15 @@ export class FlowView {
     const showRows = async () => {
       const L = m.settleLines;
       const steps: [string, string, string][] = [];
-      if (L) {
+      if (sealedPvp && m.personalScore) {
+        const { vulnPts, missionPts, bonus, total } = m.personalScore;
+        steps.push(['vuln0', signed(vulnPts), ''], ['mission0', signed(missionPts), ''],
+          ['intrigue0', signed(bonus), ''], ['total0', String(total), '']);
+        cell('total0').classList.add('tot');
+        if (m.verified && m.chainMatch && m.ledger.enterCup) {
+          offerDuelEntry(q('.bf-settle-in'), m.chainMatch, m.ledger.enterCup.bind(m.ledger));
+        }
+      } else if (L) {
         // Only local settlement has raw counts. Chain rows expose final awards,
         // which can include a cap, a multiplier or an ignored weakness hit.
         for (const p of [0, 1]) {
@@ -1052,7 +1113,10 @@ export class FlowView {
     const paintSummary = () => {
       const L = m.settleLines;
       let explanation = '';
-      if (!L && !local) {
+      if (sealedPvp) {
+        explanation = m.personalScore ? 'Rival score sealed.' : m.breakdownUnavailable ? 'Details unavailable.' : 'Opening your score…';
+        if (m.breakdownUnavailable) for (const id of sealedIds) if (id.endsWith('0')) cell(id).textContent = '—';
+      } else if (!L && !local) {
         explanation = m.breakdownUnavailable ? 'Score details unavailable. The result stands.' : 'Opening score details…';
         if (m.breakdownUnavailable) for (const id of sealedIds) cell(id).textContent = '—';
       } else if (L && !m.draw) {
@@ -1077,7 +1141,7 @@ export class FlowView {
         this.paintStepsDone(stepsEl, stageLabels);
         await showRows();
         if (this.screen !== s) return;
-      } else if (m.settleLines) void showRows();
+      } else if (m.settleLines || m.personalScore) void showRows();
       const win = m.outcome;
       const draw = m.draw;
       const youWin = !draw && win === 0;
@@ -1132,7 +1196,12 @@ export class FlowView {
       }
       this.host.sound(youWin ? 'match_win_fanfare' : 'match_stamp');
       s.classList.add('done');
-      againBtn.hidden = false;
+      againBtn.hidden = sealedPvp;
+      if (sealedPvp) {
+        const exit = q<HTMLButtonElement>('#league-home');
+        exit.textContent = 'MENU';
+        exit.title = '';
+      }
       if (settingsBtn) settingsBtn.hidden = false;
       skipBtn.hidden = true;
       verify.hidden = false;
@@ -1142,7 +1211,7 @@ export class FlowView {
         verify.classList.add('ok');
       }
       q<HTMLElement>('#bf-result-practice').hidden = local && !m.pvp;
-      if (receipt.hidden && document.activeElement !== receiptBtn) againBtn.focus({ preventScroll: true });
+      if (receipt.hidden && document.activeElement !== receiptBtn) (sealedPvp ? q<HTMLElement>('#league-home') : againBtn).focus({ preventScroll: true });
     };
     const poll = () => {
       for (const l of m.ledger.log) {
@@ -1160,9 +1229,9 @@ export class FlowView {
       if (event.e.t === 'chain.tx' && !receipt.hidden) this.paintChainBox(receipt);
       if (event.e.t === 'chain.tx' || event.e.t === 'settled') updateLink();
       if (event.e.t === 'settled') void reveal();
-      if (dataIn && (event.e.t === 'breakdown.ready' || event.e.t === 'breakdown.unavailable')) {
+      if (dataIn && (event.e.t === 'breakdown.ready' || event.e.t === 'breakdown.private' || event.e.t === 'breakdown.unavailable')) {
         paintSummary();
-        if (event.e.t === 'breakdown.ready') void showRows();
+        if (event.e.t !== 'breakdown.unavailable') void showRows();
       }
     });
     this.offSettlement = () => {
@@ -1188,7 +1257,7 @@ export class FlowView {
     if (!box.hasChildNodes()) box.innerHTML = `
       <h3>SEPOLIA${cm ? ` · MATCH #${esc(cm.id)}` : ''}</h3>
       <p>${cm ? `Contract ${a(`${ETHERSCAN}/address/${cm.contract}`, short(cm.contract))}` : ''}${cm?.burner ? ` · Player ${a(`${ETHERSCAN}/address/${cm.burner}`, short(cm.burner))}` : ''}</p>
-      <p>Your secret picks stay encrypted during play. The browser reports the fights. The contract checks the score.</p>
+      <p>${m.pvp ? 'Both players signed the rounds. The contract scored encrypted picks.' : 'Your secret picks stay encrypted during play. The browser reports the fights. The contract checks the score.'}</p>
       ${cm ? '<p><a data-public-receipt target="_blank" rel="noopener noreferrer">Check this match without a wallet ↗</a></p>' : ''}
       <ul class="bf-txs"></ul>`;
     const list = box.querySelector('.bf-txs')!;

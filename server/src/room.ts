@@ -2,9 +2,13 @@
 // The match is the same `Match` (game/src/sim/match.ts) the bot game runs: six drafts in the fixed order, first to two
 // battles per round, seat-neutral ties, v2.1 card stats from Match.statsOf. Until combat ends the room sees only
 // commitments. After the sixth round it checks both openings and replays its own reports for the ladder.
+// Opt-in D5 invites instead relay signed public reports. The clients and the contract handle every private step.
 // Transport-free: a seat talks through `Conn`, so the same Room runs behind real WebSockets (server.ts) and behind
 // simulated links with latency and loss (test/harness.ts).
 import { randomBytes, randomInt } from 'node:crypto';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { CARDS, publicDeals } from '../../game/src/chain/sdk/blindfight';
+import { dealTable } from '../../game/src/sim/carddata';
 import { DT, TILE, type Stats } from '../../game/src/sim/constants';
 import { IDLE_INPUT, step } from '../../game/src/sim/world';
 import type { PlayerInput, SimEvent, World } from '../../game/src/sim/world';
@@ -22,7 +26,7 @@ import type { ClientMsg, LobbyState, Score, SeatInfo, ServerMsg, WireInput } fro
 import { crateStartOf, encodeWorld } from '../../game/src/net/snapshot';
 import { SnapDiffer } from '../../game/src/net/delta';
 import { MAX_KILLS, battleWinner, buildReport, roundReport, type FightReport } from '../../game/src/net/report';
-import { verifyReportSig, boundIds } from '../../game/src/net/sign';
+import { verifyReportSig, boundIds, duelSeatDigest, killsHash, recoverAddress, validDuelChallenge } from '../../game/src/net/sign';
 
 export interface RoomVerdict {
   winner: 0 | 1 | null;
@@ -30,7 +34,49 @@ export interface RoomVerdict {
   rounds: number;
 }
 
+/** Public inputs for a separate receipt check. This is not itself a verified outcome. */
+export interface SealedSigned {
+  id: string;
+  players: [string, string];
+  seed: number;
+  reports: { round: number; winner: 0 | 1; killsHash: string }[];
+}
+
 export interface Conn { send(m: ServerMsg): void; close(): void }
+
+export function isSealedAddress(value: unknown): value is string {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value) && !/^0x0{40}$/.test(value);
+}
+
+function sealedLedger(seed: number): PublicLedger {
+  const offers = publicDeals(seed);
+  // The SDK indexes its catalogue. The simulator indexes dealTable, whose ordering can differ.
+  const indices = (category: 'upgrade' | 'curse', slots: number[]) => {
+    const table = dealTable(category);
+    return slots.map(slot => {
+      const index = table.findIndex(c => c.id === CARDS.ids[category][slot]);
+      if (index < 0) throw new Error('The D5 and game card catalogues disagree.');
+      return index;
+    });
+  };
+  return new PublicLedger({
+    upgrade: [indices('upgrade', offers.upgrade3), indices('upgrade', offers.upgrade5)],
+    curse: indices('curse', offers.curse),
+  });
+}
+
+// The contract uses OpenZeppelin ECDSA.recover: 65 bytes, a low s and recovery byte 27 or 28.
+function contractSignature(sig: string): boolean {
+  if (!/^0x[0-9a-fA-F]{128}1[bBcC]$/.test(sig)) return false;
+  try { return !secp256k1.Signature.fromHex(sig.slice(2, -2)).hasHighS(); }
+  catch { return false; }
+}
+
+function provesSeat(game: string, challenge: string, proof: unknown, addr: string): boolean {
+  if (!validDuelChallenge(challenge) || typeof proof !== 'string' || !contractSignature(proof)) return false;
+  try { return recoverAddress(duelSeatDigest(game, challenge), proof).toLowerCase() === addr.toLowerCase(); }
+  catch { return false; }
+}
 
 const HZ = Math.round(1 / DT);
 /** Jitter buffer depth limit (ticks). */
@@ -123,12 +169,20 @@ export class Room {
   private lastOver: Extract<ServerMsg, { t: 'over' }> | null = null;
   onMatchStart?: () => void;
   onVerdict?: (result: RoomVerdict) => void;
+  /** Only a server with receipt verification enabled allocates these, before the second seat joins. */
+  duelChallenges?: [string, string];
+  onSealedStart?: () => void;
+  onSealedSigned?: (event: SealedSigned) => void;
+  private signedNotified = false;
   private resolved = false;
   private commits: [Commitments, Commitments] = [{}, {}];
   /** undefined = pending, null = invalid. Only verified openings survive to the exchange. */
   private reveals: [Opening, Opening] = [undefined, undefined];
 
-  constructor(public code: string) {}
+  private readonly deals: [number | null, number | null] = [null, null];
+  constructor(public code: string, readonly sealed?: string) {
+    if (sealed !== undefined && !isSealedAddress(sealed)) throw new Error('Invalid sealed game address.');
+  }
 
   static newCode(): string {
     const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -149,7 +203,8 @@ export class Room {
     const i = this.seats[0] ? (this.seats[1] ? null : 1) : 0;
     if (i === null) return null;
     this.seats[i] = {
-      info: { name: clean(name), look, league, addr: typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr) ? addr : undefined, online: true, ready: false },
+      info: { name: clean(name), look, league: this.sealed ? undefined : league,
+        addr: !this.sealed && typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr) ? addr : undefined, online: true, ready: false },
       token: randomBytes(16).toString('hex'), conn, q: [], last: { ...IDLE_INPUT }, ack: 0, want: 1, calm: 0, over: 0, hungry: false, starveN: 0, silentT: 0, away: false,
       applied: [], sentApplied: 0, offlineT: 0, rematch: false, msgs: 0, differ: new SnapDiffer(),
     };
@@ -162,6 +217,8 @@ export class Room {
     for (const i of [0, 1] as const) {
       const s = this.seats[i];
       if (s && s.token === token) {
+        // A replacement socket can arrive before the old connection's close event.
+        if (this.sealed && this.phase === 'waiting' && s.conn !== conn) { this.cancelSetup(); return null; }
         if (s.conn && s.conn !== conn) s.conn.close();
         s.conn = conn;
         s.info.online = true;
@@ -183,14 +240,19 @@ export class Room {
     // An expired game must not restart the draft or settlement on the reconnecting client.
     if (this.lastOver) { this.send(i, this.lastOver); return; }
     const m = this.match;
+    if (this.sealed && this.boundId && !m) this.send(i, { t: 'bound', id: this.boundId });
     if (!m || this.phase === 'waiting') return;
     this.send(i, { t: 'match', key: this.matchKey(), seed: this.seed, matchN: this.matchN });
+    if (this.sealed) this.send(i, { t: 'bound', id: this.boundId });
     // A drop can span the end and the next battle's intro. Deliver the report before replacing the predictor.
     if (this.lastEnd) this.send(i, this.lastEnd);
     if (this.lastRound) this.send(i, this.lastRound);
+    if (this.sealed) for (const r of this.reports) {
+      if (r.sigs[0] && r.sigs[1]) this.send(i, { t: 'signed', n: r.n, sigs: [...r.sigs] });
+    }
     if (this.phase === 'draft' || this.phase === 'drafted') {
-      // Rounds 4/5 advance straight into a public choice. Its private predecessor was acknowledged
-      // only once the browser sent a commitment. Replaying its completion contains no slots.
+      // Rounds 4/5 advance straight into a public choice. A commitment confirms that the previous
+      // reply arrived. D5 has no commitments, so NetSession deduplicates this slot-free reply.
       const key = secretKey(m.round);
       if (m.doubleDraft && this.isPublic() && key && !this.commits[i][key]) {
         this.send(i, { t: 'drafted', round: m.round, picks: null });
@@ -200,7 +262,7 @@ export class Room {
       if (this.phase === 'drafted') this.send(i, this.draftedMsg());
     }
     if (this.fight && (this.phase === 'intro' || this.phase === 'fight' || this.phase === 'ending')) this.sendFight(i, true);
-    if (this.phase === 'done') { this.send(i, { t: 'done', wins: [m.wins[0], m.wins[1]] }); if (this.resolved) this.sendReveals(i); }
+    if (this.phase === 'done') { this.send(i, { t: 'done', wins: [m.wins[0], m.wins[1]] }); if (this.resolved && !this.sealed) this.sendReveals(i); }
   }
 
   /** True if `conn` is the seat's current connection (a superseded socket's late messages are ignored). */
@@ -213,6 +275,7 @@ export class Room {
         s.conn = null;
         s.info.online = false;
         if (this.phase === 'waiting') {
+          if (this.sealed) { this.cancelSetup(); return; }
           this.seats[i] = null;
           for (const o of this.seats) if (o) { o.info.ready = false; delete o.info.choice; }
           this.broadcastLobby();
@@ -228,6 +291,19 @@ export class Room {
   }
 
   matchKey(): string { return `${this.code}-${this.matchN}`; }
+
+  private cancelSetup(text = 'A player left the sealed invite. Create a new room to play.'): void {
+    // Never reuse either consent, SDK account or pending match ID with a replacement player.
+    this.phase = 'over';
+    this.broadcast({ t: 'err', code: 'no-lobby', text });
+    const old = this.seats;
+    this.seats = [null, null];
+    for (const seat of old) seat?.conn?.close();
+  }
+
+  private bothReady(): boolean {
+    return this.seats.every(s => s?.conn && s.info.ready);
+  }
 
   // ---------- messages ----------
 
@@ -256,18 +332,46 @@ export class Room {
         if (this.phase !== 'waiting' || s.info.ready) return;
         // Delayed consent for a previous rival cannot follow a replacement into a duel.
         // Legacy clients may still send an unversioned free Ready.
-        if ((m.pairing !== undefined || m.choice) && (!this.seats[1 - seatIdx] || m.pairing !== this.pairing)) {
+        if ((m.pairing !== undefined || (!this.sealed && m.choice)) && (!this.seats[1 - seatIdx] || m.pairing !== this.pairing)) {
           this.sendLobby(seatIdx);
           return;
         }
+        if (this.sealed) {
+          const peer = this.seats[1 - seatIdx];
+          if (!peer?.conn || m.choice !== undefined || !isSealedAddress(m.sealedAddr) ||
+              m.sealedAddr.toLowerCase() === peer.info.addr?.toLowerCase()) {
+            this.send(seatIdx, { t: 'err', code: 'bad-msg', text: 'Both players need distinct D5 accounts and no league stake.' });
+            return;
+          }
+          if (this.duelChallenges && !provesSeat(this.sealed, this.duelChallenges[seatIdx], m.duelProof, m.sealedAddr)) {
+            this.send(seatIdx, { t: 'err', code: 'bad-msg', text: 'Duel account confirmation failed.' });
+            return;
+          }
+          s.info.addr = m.sealedAddr;
+          s.info.ready = true;
+          this.broadcastLobby();
+          return;
+        }
+        if (m.sealedAddr !== undefined || m.duelProof !== undefined) return;
         s.info.ready = true;
         if (typeof m.choice === 'number' && Number.isInteger(m.choice) && m.choice >= 0 && m.choice < 256) s.info.choice = m.choice;
         this.broadcastLobby();
-        if (this.seats[0]?.info.ready && this.seats[1]?.info.ready) this.startMatch();
+        if (this.bothReady()) this.startMatch();
+        return;
+      }
+      case 'dealt': {
+        if (!this.sealed || this.phase !== 'waiting' || !this.bothReady() || !this.boundId || m.id !== this.boundId ||
+          !Number.isInteger(m.seed) || m.seed < 0 || m.seed > 0xffffffff || this.deals[seatIdx] !== null) return;
+        this.deals[seatIdx] = m.seed;
+        const [a, b] = this.deals;
+        if (a === null || b === null) return;
+        if (a !== b) { this.cancelSetup('The public D5 deals disagree. The match cannot start.'); return; }
+        this.startMatch(a);
         return;
       }
       case 'lock': this.onLock(seatIdx, m.round, m.slot); return;
       case 'commit': {
+        if (this.sealed) return;
         // Clients commit on receipt of "drafted". In rounds 4/5 the public draft may already be open.
         if (!this.match || (this.phase !== 'draft' && this.phase !== 'drafted') ||
           typeof m.kind !== 'string' || m.kind !== secretKey(this.match.round) ||
@@ -276,6 +380,7 @@ export class Room {
         return;
       }
       case 'reveal': {
+        if (this.sealed) return;
         if (this.phase !== 'done' || this.resolved || this.reveals[seatIdx] !== undefined) return;
         this.reveals[seatIdx] = validReveal(this.matchKey(), this.match!.pools, m, this.commits[seatIdx])
           ? { picks: m.picks, salt: m.salt } : null;
@@ -284,7 +389,7 @@ export class Room {
       }
       case 'go': this.onGo(seatIdx, m.round); return;
       case 'rematch': {
-        if (this.phase !== 'done' || !this.resolved) return;
+        if (this.sealed || this.phase !== 'done' || !this.resolved) return;
         // startMatch sends both looks before the next draft. Only the league can grant a crown.
         const look = validLook(m.look);
         if (look) s.info.look = { ...look, solarCrown: (s.info.look as Look | undefined)?.solarCrown === true };
@@ -296,10 +401,19 @@ export class Room {
       case 'sign': {
         const rep = this.reports.find((r) => r.n === m.n);
         if (!rep || typeof m.sig !== 'string') return;
+        if (this.sealed && (this.phase === 'over' || rep.sigs[seatIdx] ||
+          boundIds.get(this.code) !== BigInt(this.boundId) || !contractSignature(m.sig))) return;
         const ok = s.info.addr ? verifyReportSig(rep, this.domain, m.sig, s.info.addr) : false;
         if (!ok) return;
         rep.sigs[seatIdx] = m.sig;
         this.broadcast({ t: 'signed', n: m.n, sigs: [...rep.sigs] });
+        if (this.sealed && !this.signedNotified && this.reports.length === ROUNDS && this.reports.every(r => r.sigs.every(Boolean))) {
+          this.signedNotified = true;
+          this.onSealedSigned?.({
+            id: this.boundId, players: [this.seats[0]!.info.addr!, this.seats[1]!.info.addr!], seed: this.seed,
+            reports: this.reports.map(r => ({ round: r.n, winner: r.winner, killsHash: killsHash(r.kills) })),
+          });
+        }
         return;
       }
       case 'ping':
@@ -308,13 +422,15 @@ export class Room {
       case 'bind': {
         // Once per match, by the host (A1: seat A calls createPvP). Signatures over the placeholder id are dropped.
         if (seatIdx !== 0 || this.boundId || typeof m.id !== 'string' || !/^[0-9]{1,78}$/.test(m.id)) return;
+        if (this.sealed && (this.phase !== 'waiting' || !this.bothReady() || m.id.startsWith('0') || BigInt(m.id) >= (1n << 256n))) return;
         this.boundId = m.id;
-        boundIds.set(this.code, BigInt(m.id));
+        if (!this.sealed) boundIds.set(this.code, BigInt(m.id));
         for (const r of this.reports) r.sigs = [null, null];
         this.broadcast({ t: 'bound', id: m.id });
         return;
       }
       case 'leave':
+        if (this.sealed && this.phase === 'waiting') { this.cancelSetup(); return; }
         if (this.phase === 'waiting') { this.seats[seatIdx] = null; for (const o of this.seats) if (o) { o.info.ready = false; delete o.info.choice; } this.broadcastLobby(); return; }
         this.forfeit(seatIdx);
         return;
@@ -323,17 +439,22 @@ export class Room {
 
   // ---------- match ----------
 
-  private startMatch(): void {
+  private startMatch(publicSeed?: number): void {
     for (const s of this.seats) if (s) s.rematch = false;
-    // a rematch is a new on-chain match: it needs a new bind
-    this.boundId = '';
+    if (this.sealed) {
+      this.domain.contract = this.sealed;
+      boundIds.set(this.code, BigInt(this.boundId));
+    } else {
+      // A regular rematch needs a new bind. Its signing domain remains the zero-address test domain.
+      this.boundId = '';
+      boundIds.delete(this.code);
+    }
     this.lastEnd = null;
     this.lastRound = null;
     this.lastOver = null;
-    boundIds.delete(this.code);
     this.matchN++;
-    this.seed = this.seedOverride ?? randomInt(2 ** 31);
-    this.ledger = new PublicLedger();
+    this.seed = publicSeed ?? this.seedOverride ?? randomInt(2 ** 31);
+    this.ledger = this.sealed ? sealedLedger(this.seed) : new PublicLedger();
     this.track = new BattleTrack(this.seed);
     this.reports = [];
     this.commits = [{}, {}];
@@ -345,10 +466,12 @@ export class Room {
     this.fight = null;
     this.match = null;
     this.phase = 'starting';
-    this.onMatchStart?.();
+    if (this.sealed) this.onSealedStart?.();
+    else this.onMatchStart?.();
     for (const s of this.seats) if (s) delete s.info.choice;
     this.broadcastLobby();
     this.broadcast({ t: 'match', key: this.matchKey(), seed: this.seed, matchN: this.matchN });
+    if (this.sealed) this.broadcast({ t: 'bound', id: this.boundId });
     const n = this.matchN;
     void Match.create({ seed: this.seed, ledger: this.ledger, bots: [false, false], remote: [0, 1] }).then((m) => {
       if (this.matchN !== n || this.phase !== 'starting') return;
@@ -359,7 +482,9 @@ export class Room {
 
   private draftMsg(deadlineS: number): Extract<ServerMsg, { t: 'draft' }> {
     const m = this.match!;
-    return { t: 'draft', round: m.round, category: m.category, shown: m.shown(), deadlineS };
+    const shown = m.shown();
+    if (this.sealed && !this.isPublic()) shown.fill('');
+    return { t: 'draft', round: m.round, category: m.category, shown, deadlineS };
   }
   private isPublic(): boolean {
     const c = this.match!.category;
@@ -380,6 +505,7 @@ export class Room {
   private onLock(seat: 0 | 1, round: number, slot: number | null | undefined): void {
     const m = this.match;
     if (!m || this.phase !== 'draft' || round !== m.round || this.draft.locks[seat]) return;
+    if (this.sealed && !this.isPublic() && slot !== undefined) return;
     const n = m.shown().length;
     const cat = m.category;
     if (cat === 'upgrade') {
@@ -502,6 +628,7 @@ export class Room {
     this.reveals = [undefined, undefined];
     this.lastOver = { t: 'over', winner: winner ?? 0, score: this.score(), reason: 'forfeit' };
     this.broadcast(this.lastOver);
+    if (this.sealed) return;
     const eligible = winner !== null && this.reports.length > 0 && this.reports.every(({ n }) => {
       const key = secretKey(n);
       return !key || this.commits[winner][key];
@@ -514,7 +641,11 @@ export class Room {
 
   tick(): void {
     if (this.phase === 'done') {
-      if (!this.resolved && this.reveals.includes(undefined) && ++this.timer >= RECONNECT_S * HZ) this.checkResult();
+      // Leave time for the final replay and a reconnect. Once both players have signed,
+      // their SDKs can finish settlement independently of the room and this timer.
+      if (this.sealed) {
+        if (!this.signedNotified && ++this.timer >= 2 * RECONNECT_S * HZ) this.abort(null);
+      } else if (!this.resolved && this.reveals.includes(undefined) && ++this.timer >= RECONNECT_S * HZ) this.checkResult();
       return;
     }
     // Reconnect grace: the match freezes while a seat is offline; after RECONNECT_S the other seat wins.
@@ -651,7 +782,7 @@ export class Room {
       this.roundBattles = [];
       this.roundWords = [];
       if (m.phase === 'settle') {
-        // The last battle starts the reveal window. No ranking is booked from public round wins alone.
+        // Only regular rooms enter the reveal window. D5 clients can continue signing after the final battle.
         this.phase = 'done';
         this.timer = 0;
         this.broadcast({ t: 'done', wins: [m.wins[0], m.wins[1]] });
@@ -667,7 +798,9 @@ export class Room {
   private lobbyMsg(i: 0 | 1): ServerMsg {
     const s = this.seats[i]!;
     const pairing = this.seats[0] && this.seats[1] ? this.pairing : undefined;
-    return { t: 'lobby', code: this.code, seat: i, token: s.token, pairing, seats: [this.seats[0]?.info ?? null, this.seats[1]?.info ?? null], state: this.state() };
+    return { t: 'lobby', code: this.code, seat: i, token: s.token, pairing, seats: [this.seats[0]?.info ?? null, this.seats[1]?.info ?? null],
+      state: this.state(), ...(this.sealed ? { sealed: this.sealed } : {}),
+      ...(this.sealed && this.duelChallenges ? { duelChallenge: this.duelChallenges[i] } : {}) };
   }
   private sendLobby(i: 0 | 1): void {
     if (this.seats[i]) this.send(i, this.lobbyMsg(i));

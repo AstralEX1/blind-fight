@@ -108,6 +108,7 @@ export function fighterPage(board: Standings, info: FighterProfile, editing: boo
     ${editing && own ? entry('rename','Fighter name',p.name) : ''}
     ${clan}<h4 class="lg-section">This season</h4>${record(p)}
     <h4 class="lg-section">Career <span>Best ${score(career.bestCups)}</span></h4>${record(career)}
+    ${info.sealed ? `<div class="lg-line"><span>Sealed duels</span><b>${info.sealed.wins} wins · ${info.sealed.played} played</b></div>` : ''}
     ${best ? `<section class="lg-earned">${solarCrownPreview}<div><b>Solar Crown</b><small>#${best.rank} · ${best.season}</small></div>
       ${own?equip(p):''}</section>`:''}
     ${prizes.length>1 ? `<details><summary>Season finishes</summary>${prizes.map(pr=>`<div class="lg-line">${rank(pr.rank)} ${pr.season} ${score(pr.cups)}</div>`).join('')}</details>` : ''}

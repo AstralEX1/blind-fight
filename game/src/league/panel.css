@@ -169,7 +169,8 @@ body:has(#screen-lobby:not([hidden])) .bf-chip { display:none; }
   #bf-league .lg-scroll { max-height:66dvh; }
   #bf-league :is(.lg-row,.lg-member,.lg-self) { gap:7px; }
   #bf-league :is(.lg-row,.lg-member) { min-height:54px; padding:7px 8px; }
-  #bf-league :is(.lg-row,.lg-member,.lg-self) > .lg-icon { display:none; }
+  #bf-league .lg-row > .lg-icon { display:none; }
+  #bf-league :is(.lg-member,.lg-self) > .lg-icon { width:13px; height:13px; flex:none; }
   #bf-league :is(.lg-avatar,.lg-member > .lg-shield,.lg-row > .lg-shield) { width:37px; height:37px; }
   #bf-league .lg-row .solar-crown, #bf-league .lg-awarded svg { width:24px; height:26px; }
   #bf-league .lg-rank { min-width:28px; font-size:14px; }
@@ -227,3 +228,12 @@ body:has(#screen-lobby:not([hidden])) .bf-chip { display:none; }
   #bf-league header:has([data-action=back]) .lg-time { visibility:hidden; width:0; }
   #bf-league .lg-name h3 { font-size:17px; }
 }
+
+#bf-league .lg-gift.lg-closed { display:block; padding:0; background:none; border:0; }
+#bf-league .lg-closed details { margin:0; padding:0; }
+#bf-league .lg-closed summary { display:flex; gap:8px; align-items:center; min-height:44px; padding:0 6px; }
+#bf-league .lg-closed summary svg { width:22px; height:24px; }
+#bf-league .lg-closed summary h4 { color:var(--dim); margin:0 0 0 auto; font:700 12px/1.1 var(--bf-sans); }
+#bf-league .lg-closed summary::after { content:'+'; color:var(--dim); }
+#bf-league .lg-closed details[open] summary::after { content:'−'; }
+#bf-league .lg-closed details p { padding:0 8px 10px; }

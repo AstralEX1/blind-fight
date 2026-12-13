@@ -1,0 +1,79 @@
+/* Leave the score strip, warm-up and live replay controls in their own rows. */
+.bf-root .bf-chip.tx-live {
+  --tx-top:var(--hud-top);
+  position:fixed; inset:var(--tx-top) var(--hud-side) auto auto;
+  display:block; padding:0; border:0; background:none; max-width:none; overflow:visible;
+  pointer-events:none; transform:none; color:var(--bf-paper); text-align:left;
+  font:800 12px/1.25 var(--bf-sans); font-variant-numeric:tabular-nums;
+}
+.bf-root .bf-chip.tx-live:not(.busy,.err) { color:var(--bf-paper); background:none; }
+.bf-root:not(:has(.bf-screen)) .bf-hud:not([hidden]) + .bf-chip.tx-live,
+.bf-root:has(.bf-count) .bf-chip.tx-live {
+  --tx-top:calc(var(--hud-bottom) + 7px);
+  top:var(--tx-top); right:var(--hud-side); left:auto; max-width:none; transform:none; padding:0; overflow:visible;
+}
+.bf-root:has(.bf-warmup,.bf-settle.is-replaying) .bf-chip.tx-live {
+  display:block; --tx-top:calc(var(--hud-top) + 49px);
+}
+.bf-root:has(.bf-pop.rival, .bf-fail) .bf-chip.tx-live,
+body:has(#screen-start:not([hidden])) .bf-root .bf-chip.tx-live { display:none; }
+.tx-live :is(.tx-toggle,.tx-list) {
+  background:#121129f5; border:1px solid #a6afe94f; border-radius:10px; color:inherit;
+  font:inherit; box-shadow:0 2px 5px #08082235; pointer-events:auto;
+}
+.tx-live .tx-toggle {
+  display:flex; align-items:center; gap:7px; padding:6px 10px; min-height:30px;
+  cursor:pointer; touch-action:manipulation; max-width:calc(100vw - var(--hud-side) * 2);
+}
+.tx-live [data-status] { --tone:#76ecc4; }
+.tx-live [data-status="failed"] { --tone:#ff8ca4; }
+.tx-live [data-status="unknown"] { --tone:#ffd86a; }
+.tx-live [data-status="submitted"] { --tone:#c5b5ff; }
+.tx-live [data-status] i {
+  display:grid; place-items:center; width:13px; height:13px; flex:none; line-height:1;
+  font-style:normal; font-size:13px; font-weight:950; color:var(--tone);
+}
+.tx-live [data-status="submitted"] i {
+  border:2px solid currentColor; border-right-color:transparent; border-radius:50%;
+  animation:bf-rot .85s linear infinite;
+}
+.tx-live .tx-total { color:var(--tone); font-weight:1000; }
+.tx-live .tx-state { font-size:11px; color:#c6c5e9; }
+.tx-live .tx-toggle s {
+  width:6px; height:6px; border-right:1.6px solid; border-bottom:1.6px solid;
+  margin:-3px 1px 0 2px; transform:rotate(45deg); color:#b8b5da;
+}
+.tx-live .tx-toggle[aria-expanded="true"] s { transform:rotate(225deg); margin-top:3px; }
+.tx-live .tx-list {
+  position:absolute; right:0; top:calc(100% + 6px); width:min(314px,100vw - var(--hud-side) * 2);
+  max-height:min(340px,100dvh - var(--tx-top) - 58px - env(safe-area-inset-bottom));
+  padding:0 6px 5px; overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
+  background:#15132bfc; box-shadow:0 10px 26px #07061c63; font:800 12px/1.25 var(--bf-sans);
+}
+.tx-list header,.tx-list a { display:flex; align-items:center; gap:7px; padding:10px 6px; }
+.tx-list header { position:sticky; top:0; background:#15132b; justify-content:space-between; color:#dad4fe; }
+.tx-list header span { font-size:11px; color:#aaa6d0; }
+.tx-list a { border-top:1px solid #b3b3fa26; text-decoration:none; color:inherit; min-height:38px; }
+.tx-list a b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.tx-list a span { font-size:11px; color:var(--tone); }
+.tx-list code { font:600 11px/1.2 ui-monospace,monospace; color:#d1ccff; }
+.tx-live :is(button,a):hover { background:#2a2751; }
+.tx-live :is(button,a):focus-visible { outline:2px solid var(--bf-yellow); outline-offset:-2px; }
+@media (max-width:900px), (max-height:490px) {
+  .tx-live .tx-toggle { padding:4px 7px; gap:5px; font-size:10px; min-height:25px; }
+  .tx-live .tx-state { font-size:10px; }
+  .bf-root:has(.bf-warmup,.bf-settle.is-replaying) .bf-chip.tx-live { --tx-top:calc(var(--hud-top) + 50px); }
+}
+@media (orientation:portrait) {
+  .bf-root:has(.bf-screen.bf-warmup) .bf-chip.tx-live { --tx-top:var(--hud-top); }
+}
+@media (max-width:560px) {
+  .tx-live .tx-toggle .tx-label { display:none; }
+  .tx-live .tx-toggle[data-status="confirmed"] .tx-label { display:inline; }
+  .tx-live .tx-toggle[data-status="confirmed"] .tx-state { display:none; }
+  .tx-live .tx-list { font-size:11px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .tx-live [data-status="submitted"] i { animation:none; }
+}
+.bf-calm .tx-live [data-status="submitted"] i { animation:none; }

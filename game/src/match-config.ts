@@ -10,9 +10,9 @@ export const BOT_PRACTICE_LABEL = {
   simulated: 'Local score · Not verified',
 } as const;
 
-/** PvP label: until the chain ledger exists the PvP match runs on the SIMULATED ledger, and every screen says so. */
+/** PvP label: sealed duels require both players to opt in. */
 export const PVP_LABEL = {
-  chain: 'PvP - both players sign every round report - scoring runs on the encrypted ledger',
+  chain: 'Sepolia · Signed rounds · Encrypted scoring',
   simulated: 'PvP · Server-checked results · No on-chain transactions',
 } as const;
 

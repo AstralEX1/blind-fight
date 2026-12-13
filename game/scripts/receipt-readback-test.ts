@@ -8,6 +8,7 @@ import abi from '../src/chain/BlindFight.abi.json';
 const contract = ('0x' + '1'.repeat(40)) as `0x${string}`;
 const hash = ('0x' + '2'.repeat(64)) as `0x${string}`;
 const player = ('0x' + '3'.repeat(40)) as `0x${string}`;
+const rival = ('0x' + '4'.repeat(40)) as `0x${string}`;
 const rpc = 'https://rpc.invalid';
 const app = await createServer({
   envDir: false, cacheDir: 'test-artifacts/proof/vite', logLevel: 'error',
@@ -42,14 +43,15 @@ try {
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
     calls++;
     const { id, method, params } = req.postDataJSON();
-    const outcome = mode === 'draw' ? 0 : mode === 'bot' ? 2 : 1;
+    const duel = mode.startsWith('duel');
+    const outcome = mode.endsWith('draw') ? 0 : mode === 'bot' || mode.endsWith('-b') ? 2 : 1;
     let result: unknown;
     switch (method) {
       case 'eth_chainId': result = mode === 'wrong-chain' ? '0x1' : '0xaa36a7'; break;
       case 'eth_blockNumber': result = '0x2a'; break;
       case 'eth_getTransactionReceipt': {
         const topics = encodeEventTopics({ abi: abi as Abi, eventName: 'MatchSettled', args: { id: mode === 'wrong-match' ? 8n : 7n } });
-        const data = encodeAbiParameters([{ type: 'uint8' }, { type: 'address' }], [mode === 'wrong-outcome' ? 2 : outcome, outcome === 1 && mode !== 'wrong-winner' ? player : zeroAddress]);
+        const data = encodeAbiParameters([{ type: 'uint8' }, { type: 'address' }], [mode === 'wrong-outcome' ? 2 : outcome, outcome === 1 && mode !== 'wrong-winner' ? player : outcome === 2 && duel && mode !== 'duel-wrong-b' ? rival : zeroAddress]);
         result = {
           transactionHash: hash, blockNumber: '0x2a', blockHash: zeroHash, transactionIndex: '0x0', from: player, to: contract,
           status: mode === 'reverted' ? '0x0' : '0x1', gasUsed: '0x1', cumulativeGasUsed: '0x1', type: '0x2',
@@ -62,7 +64,7 @@ try {
         if (params[0].data === toFunctionSelector('RULESET_VERSION()')) result = toHex(mode === 'legacy' ? 4 : 5, { size: 32 });
         else if (params[0].data === toFunctionSelector('getMatch(uint256)') + toHex(7, { size: 32 }).slice(2)) {
           result = encodeFunctionResult({ abi: abi as Abi, functionName: 'getMatch', result: {
-            mode: mode === 'absent' ? 0 : 1, phase: mode === 'pending' ? 3 : 4, seatA: player, seatB: zeroAddress,
+            mode: mode === 'absent' ? 0 : duel ? 2 : 1, phase: mode === 'pending' ? 3 : 4, seatA: player, seatB: mode === 'duel-zero' ? zeroAddress : mode === 'duel-same' ? player : duel ? rival : zeroAddress,
             reportsDone: mode === 'partial' ? 5 : 6, drafted: 118, winsA: 3, winsB: 3, lastKiller: 0, round6Winner: 0,
             dealsPublished: true, publicSeedClear: 1, scorePrepared: true, breakdownDisclosed: false,
             outcome, openedAt: 1n, publicSeed: zeroHash, secretSeed: zeroHash, privateDraws: zeroHash, outcomeHandle: zeroHash,
@@ -79,7 +81,7 @@ try {
     await page.goto(url);
     await page.locator('#verdict').filter({ hasText: title }).waitFor({ timeout: 8000 });
     assert.equal(await page.locator('#verdict').innerText(), title);
-    assert.equal(await page.locator('.verified').count(), ['Player wins', 'Bot wins', 'Draw'].includes(title) ? 1 : 0);
+    assert.equal(await page.locator('.verified').count(), ['Player wins', 'Bot wins', 'Player A wins', 'Player B wins', 'Draw'].includes(title) ? 1 : 0);
   };
   await check('invalid', 'Receipt unavailable', link.replace('receipt=7', 'receipt=0'));
   await check('wrong-contract', 'Receipt unavailable', link.replace(contract, player));
@@ -87,6 +89,15 @@ try {
   await check('absent', 'Match unavailable', link);
   await check('pending', 'Pending', link);
   for (const scenario of ['legacy', 'wrong-chain', 'wrong-match', 'wrong-emitter', 'wrong-outcome', 'wrong-winner', 'reverted', 'partial']) await check(scenario, 'Not verified');
+  await check('duel-a', 'Player A wins');
+  await check('duel-b', 'Player B wins');
+  assert.equal(await page.locator('footer a').count(), 4);
+  assert.doesNotMatch(await page.locator('main').innerText(), /\bbot\b/i);
+  await check('duel-draw', 'Draw');
+  await check('duel-wrong-b', 'Not verified');
+  await check('duel-zero', 'Not verified');
+  await check('duel-same', 'Not verified');
+  await check('duel-b', 'Player B wins', link);
   await check('draw', 'Draw');
   await check('bot', 'Bot wins');
   assert.equal(await page.locator('footer a').count(), 2);

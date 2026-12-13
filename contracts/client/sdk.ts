@@ -53,6 +53,9 @@ export interface TxReceipt {
   events: ChainEvent[];
 }
 
+export type PvpEvent = "PublicDealsPublished" | "ReportAccepted" | "ScorePrepared" | "MatchFinalized" |
+  "MatchSettled" | "BreakdownDisclosed" | "MatchJoined" | "MatchAborted" | "DraftResolved" | "PickLocked";
+
 /** Only the receipt reader can attest a mined revert. RPC error text cannot. */
 export class MinedRevert extends Error {
   readonly code = "BLINDFIGHT_MINED_REVERT";
@@ -68,6 +71,10 @@ function isMinedRevert(value: unknown): value is MinedRevert {
 
 /** Everything the client needs from the outside world. Inject a fake in tests. */
 export interface ChainPort {
+  /** One domain-separated, off-chain proof for a ranked invitation. */
+  proveDuelSeat?(challenge: Hex): Promise<Hex>;
+  /** An optional, separate player action after PvP disclosure. Never part of settlement or retries. */
+  enterMissionCup?(entry: { matchId: string; cup: Hex; season: string; clanId: number }): Promise<void>;
   readonly address: Hex;
   /** Production ports check the chain and deployment before funding, resume or sending. */
   assertCompatible?(): Promise<void>;
@@ -83,7 +90,12 @@ export interface ChainPort {
    * Submit a contract call; resolves with the tx hash once the RPC accepted it. The port estimates gas and adds
    * headroom; `gasMultiplier` (R2-2) scales the limit after a gas-exhausted receipt.
    */
-  send(fn: string, args: readonly unknown[], opts?: { gasMultiplier?: number; nonce?: number }): Promise<Hex>;
+  send(fn: string, args: readonly unknown[], opts?: {
+    gasMultiplier?: number;
+    nonce?: number;
+    /** Recheck consent after asynchronous estimates, immediately before handing the write to the wallet. */
+    beforeSend?: () => void;
+  }): Promise<Hex>;
   /** R2-4: the nonce of a tx this port sent (or the node knows); null if unknown. `nonce` in send = replacement. */
   txNonce?(hash: Hex): Promise<number | null>;
   /** R2-4: the account nonce at "latest" (number of mined txs of this burner). */
@@ -101,6 +113,8 @@ export interface ChainPort {
   readAt<T = unknown>(block: number, fn: string, args: readonly unknown[]): Promise<T>;
   /** MatchCreated events with seatA = this address from `fromBlock` (reconciles a lost setup hash). */
   matchesCreated(fromBlock: number): Promise<{ id: bigint; block: number; hash: Hex }[]>;
+  /** Cooperative PvP only. Look up a D5 event from the pinned game, never a peer-supplied hash. */
+  matchWrite?(id: bigint, event: PvpEvent, throughBlock: number, round?: number): Promise<{ hash: Hex; block: number } | null>;
   /** EIP-712 FightReport signature of this burner (PvP). */
   signReport(matchId: bigint, round: number, winner: number, killsHash: Hex): Promise<Hex>;
   /** One attempt at a user decrypt; retries are the client's job. Result keyed by handle. */
@@ -175,6 +189,10 @@ export interface ClientOptions {
   fundingWaitMs?: number;
   /** Poll interval for state waits (including PvP picks). Default 3 s. */
   pollMs?: number;
+  /** PvP only. Seat A submits shared writes. Seat B verifies them and can take over. */
+  cooperativePvp?: boolean;
+  /** Maximum head start per shared step, in milliseconds. Defaults to 30 s. */
+  cooperativeGraceMs?: number;
 }
 
 export interface Command {
@@ -199,6 +217,13 @@ const SEQUENCE: Item[] = [
 ];
 const ZERO32 = ("0x" + "0".repeat(64)) as Hex;
 const LOCK_WINDOW_S = 120;
+const FIRST_DRAFT_MARGIN_S = 65;
+const REPORT_WINDOW_S = 600;
+const JOIN_WINDOW_S = 600;
+const sharedEvents: Partial<Record<TxOperation, PvpEvent>> = {
+  publishPublicDeals: "PublicDealsPublished", report: "ReportAccepted", prepareScore: "ScorePrepared",
+  finalize: "MatchFinalized", settle: "MatchSettled", discloseBreakdown: "BreakdownDisclosed",
+};
 const catalogRef = (cat: keyof typeof CARDS.ids, index: number): CardRef => {
   const id = CARDS.ids[cat][index];
   if (id === undefined) throw new NonRetryable(`invalid ${cat} card index ${index}`);
@@ -214,6 +239,9 @@ function val(map: Record<string, bigint>, handle: string): bigint {
 }
 
 class Timeout extends Error {}
+class Cancelled extends NonRetryable {
+  constructor() { super("cooperative PvP cancelled"); }
+}
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   if (!Number.isFinite(ms)) return p;
   let t: ReturnType<typeof setTimeout> | undefined;
@@ -276,6 +304,7 @@ export class BlindFightClient {
   private status: { relayer?: "up" | "down"; rpc?: "up" | "down" } = {};
 
   private publishQueued = false;
+  private readonly stop = new AbortController();
 
   constructor(private port: ChainPort, private opts: ClientOptions = {}) {
     const policies = {
@@ -337,6 +366,55 @@ export class BlindFightClient {
   }
   get mode(): "bot" | "pvp" | undefined {
     return this.saved.mode;
+  }
+
+  /** Permanently stop new cooperative writes for this client, even before pairing.
+   * An in-flight sponsor request or wallet write cannot be revoked. Keep observing receipts. */
+  cancelPending(): void {
+    if (this.opts.cooperativePvp && this.mode !== "bot") this.stop.abort();
+  }
+
+  private requireConsent() {
+    if (this.stop.signal.aborted) throw new Cancelled();
+  }
+
+  /** Check an invitation before joining, then check both identities before the first draft.
+   * Only this client's configured port is consulted. The invitation cannot choose an RPC or game. */
+  async verifyPvpMatch(matchId: string, seats: readonly [Hex, Hex], expectedPhase: "waiting" | "active"): Promise<boolean> {
+    if (this.stop.signal.aborted) return false;
+    if (!this.port.assertCompatible || typeof matchId !== "string" || !/^[1-9]\d{0,77}$/.test(matchId) || BigInt(matchId) >= (1n << 256n) ||
+        (expectedPhase !== "waiting" && expectedPhase !== "active") ||
+        !Array.isArray(seats) || seats.length !== 2 ||
+        ![...seats].every(s => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s) && !/^0x0{40}$/i.test(s))) return false;
+    const [a, b] = seats.map(s => s.toLowerCase());
+    const own = this.address.toLowerCase();
+    const waiting = expectedPhase === "waiting";
+    if (a === b || (this.matchId
+      ? this.matchId !== matchId || this.mode !== "pvp" || own !== (this.seat ? b : a)
+      : !waiting || own !== b)) return false;
+    try {
+      await this.rpc(() => this.port.assertCompatible!());
+      const block = await this.rpc(() => this.port.latestBlock());
+      if (!Number.isSafeInteger(block) || block < Math.max(1, this.minBlock)) return false;
+      const [version, m, now] = await this.rpc(() => Promise.all([
+        this.port.readAt<number | bigint>(block, "RULESET_VERSION", []),
+        this.port.readAt<MatchViewLite>(block, "getMatch", [BigInt(matchId)]),
+        this.port.chainTime(),
+      ]));
+      const opened = num(m.openedAt);
+      if (num(version) !== RULESET_VERSION || num(m.mode) !== 2 ||
+          num(m.phase) !== (waiting ? PHASE.WaitingForB : PHASE.Active) ||
+          m.seatA.toLowerCase() !== a || m.seatB.toLowerCase() !== b ||
+          num(m.drafted) !== 0 || num(m.reportsDone) !== 0 || m.scorePrepared || m.breakdownDisclosed ||
+          !Number.isSafeInteger(opened) || opened <= 0 || !Number.isSafeInteger(now) ||
+          now < opened || now >= opened + (waiting ? JOIN_WINDOW_S : LOCK_WINDOW_S) ||
+          (!waiting && this.cooperative && opened + LOCK_WINDOW_S - now < FIRST_DRAFT_MARGIN_S) ||
+          this.stop.signal.aborted) return false;
+      this.seen(block);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------- commands
@@ -401,6 +479,7 @@ export class BlindFightClient {
         },
         after: (rc) => {
           this.ev.emit("match.created", { matchId, block: rc.blockNumber, hash: rc.hash });
+          if (this.stop.signal.aborted) return;
           this.startSecretDeals();
           this.startPublicDeals();
         },
@@ -496,6 +575,7 @@ export class BlindFightClient {
 
   /** PvP: this seat's EIP-712 signature over a fight report (exchange it with the other seat off chain). */
   async signReport(round: number, winner: 0 | 1 | 2, kills: readonly (Kill | number)[]): Promise<Hex> {
+    this.requireConsent();
     const words = kills.map((k) => (typeof k === "number" ? encodeKill(decodeKill(k)) : encodeKill(k)));
     return this.port.signReport(this.id(), round, winner, killsHash(words));
   }
@@ -624,10 +704,11 @@ export class BlindFightClient {
         // Only a previous attempt can have lost a receipt or even the broadcast hash.
         const recovery = fresh ? undefined : await this.findSetup(fn);
         if (recovery?.receipt) return recovery.receipt;
+        this.requireConsent();
         const enc = await this.relay(() => this.encrypted());
         const args = mode === "bot" ? [enc.handles, enc.proof] : [seatB, enc.handles, enc.proof];
         const opts = recovery?.nonce === undefined ? undefined : { nonce: recovery.nonce };
-        const hash = await this.rpc(() => this.port.send(fn, args, opts));
+        const hash = await this.send(fn, args, opts);
         this.ev.emit("tx.progress", { operation: fn, hash, status: "submitted" });
         await this.rememberTx("setup", hash, recovery?.nonce);
         this.ev.emit("match.setupSent", { hash });
@@ -637,6 +718,7 @@ export class BlindFightClient {
       },
       after: (rc) => {
         this.ev.emit("match.created", { matchId: this.saved.matchId!, block: rc.blockNumber, hash: rc.hash });
+        if (this.stop.signal.aborted) return;
         if (mode === "bot") {
           // Both seeds exist in the creation block. Share that view instead of
           // requesting the latest height twice. Retry a stale node via the normal view.
@@ -711,18 +793,22 @@ export class BlindFightClient {
 
   private async ensureFunds() {
     if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
+    // A retry may still need to find a prior creation/join receipt. Never fund that recovery.
+    if (this.stop.signal.aborted) return;
     const [funds] = await Promise.all([
       this.funds(),
       this.port.assertCompatible && this.rpc(() => this.port.assertCompatible!()),
     ]);
     let { bal, need } = funds;
-    if (bal >= need) return;
+    if (bal >= need || this.stop.signal.aborted) return;
     if (this.opts.funder) {
       this.ev.emit("funding.requested", { address: this.port.address, needWei: (need - bal).toString() });
+      this.requireConsent();
       await withTimeout(this.opts.funder(this.port.address, need - bal), this.t.rpcMs * 2, "funder");
       const until = Date.now() + (this.opts.fundingWaitMs ?? 120_000);
       let polls = 0;
       while (Date.now() < until) {
+        this.requireConsent();
         ({ bal, need } = await this.funds());
         if (bal >= need) {
           this.ev.emit("session.ready", { address: this.port.address, funded: true, balanceWei: bal.toString(), needWei: need.toString() });
@@ -759,6 +845,70 @@ export class BlindFightClient {
     return n; // Still pending or dropped: replace only at the original nonce.
   }
 
+  private get cooperative() {
+    return this.opts.cooperativePvp === true && this.mode === "pvp";
+  }
+
+  private send(fn: TxOperation, args: readonly unknown[], opts?: { gasMultiplier?: number; nonce?: number }) {
+    this.requireConsent();
+    const options = this.cooperative ? { ...opts, beforeSend: () => this.requireConsent() } : opts;
+    return this.rpc(() => this.port.send(fn, args, options));
+  }
+
+  /** Poll only until the grace period expires. After that the ordinary tx lane takes
+   * over, including nonce reconciliation. Stop waiting early near a contract deadline. */
+  private async cooperativeStep(fn: TxOperation, args: readonly unknown[], done: Done, follow: boolean): Promise<TxReceipt | null> {
+    const event = sharedEvents[fn] ?? (fn === "joinPvP" ? "MatchJoined" : fn === "abort" ? "MatchAborted" : "DraftResolved");
+    const grace = this.opts.cooperativeGraceMs ?? 30_000;
+    const until = Date.now() + (follow && this.seat === 1 && sharedEvents[fn] && Number.isFinite(grace)
+      ? Math.min(60_000, Math.max(0, grace)) : 0);
+    for (;;) {
+      const block = await this.readBlock();
+      const m = await this.view(block);
+      if (num(m.mode) !== 2 || this.address.toLowerCase() !== (this.seat ? m.seatB : m.seatA).toLowerCase()) {
+        throw new NonRetryable("wrong PvP match or seat");
+      }
+      if (num(m.phase) === PHASE.Aborted && fn !== "abort") throw new NonRetryable("match aborted");
+      if (done(m)) {
+        const round = event === "ReportAccepted" || event === "DraftResolved" ? Number(args[1]) : undefined;
+        const rc = await this.confirmedWrite(event, block, round);
+        const ev = rc.events.find(e => e.name === event && String(e.args.id) === String(args[0]) &&
+          (round === undefined || Number(e.args.round) === round))?.args;
+        // D5 checked both signatures over the same id, round, winner and ordered kills hash.
+        if (!ev || (fn === "report" && (Number(ev.winner) !== args[2] ||
+            String(ev.killsHash).toLowerCase() !== killsHash(args[3] as number[]))) ||
+            (fn === "publishPublicDeals" && Number(ev.seed) !== args[1]) ||
+            (fn === "finalize" && String(ev.outcomeHandle).toLowerCase() !== m.outcomeHandle.toLowerCase()) ||
+            (fn === "settle" && (Number(ev.outcome) !== args[1] || num(m.outcome) !== args[1])) ||
+            (fn === "joinPvP" && String(ev.seatB).toLowerCase() !== this.address.toLowerCase())) {
+          throw new NonRetryable("confirmed PvP event does not match this step");
+        }
+        this.seen(block);
+        return rc;
+      }
+      if (this.stop.signal.aborted || Date.now() >= until) return null;
+      if (num(m.phase) === PHASE.Active && num(m.reportsDone) < ROUNDS) {
+        const now = await this.rpc(() => this.port.chainTime());
+        const window = fn === "publishPublicDeals" && !num(m.drafted) ? LOCK_WINDOW_S : REPORT_WINDOW_S;
+        if (now >= num(m.openedAt) + window - 30) return null;
+      }
+      await this.sleep(Math.max(1, Math.min(this.opts.pollMs ?? 3000, until - Date.now())));
+    }
+  }
+
+  /** A state change alone cannot supply a transaction hash. The event lookup is
+   * pinned to this game and the receipt independently binds its block and hash. */
+  private async confirmedWrite(event: PvpEvent, block: number, round?: number): Promise<TxReceipt> {
+    if (!this.port.matchWrite) throw new NonRetryable("cooperative PvP needs a match-event reader");
+    const found = await this.rpc(() => this.port.matchWrite!(this.id(), event, block, round));
+    if (!found || !Number.isSafeInteger(found.block) || found.block < 1 || found.block > block ||
+        !/^0x[0-9a-f]{64}$/i.test(found.hash) || found.hash === ZERO32) throw new Error("waiting for the PvP event");
+    const rc = await this.rpc(() => this.port.receiptOf(found.hash));
+    if (!rc || typeof rc === "string" || isMinedRevert(rc) || rc.blockNumber !== found.block ||
+        rc.hash.toLowerCase() !== found.hash.toLowerCase()) throw new Error("waiting for the PvP receipt");
+    return rc;
+  }
+
   /**
    * One tx step with a postcondition. Order: (1) postcondition true -> done; (2) a hash sent before -> its receipt;
    * (3) send, persist the hash, wait. A lost or failed receipt re-checks the postcondition before the queue retries.
@@ -770,9 +920,18 @@ export class BlindFightClient {
     o: { done?: Done; doneOnError?: RegExp; prefix?: "pick" | "report" | "final"; round?: number } = {},
   ): Promise<TxReceipt> {
     if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
-    const isDone = async () => (o.done ? o.done(await this.view()) : false);
-    if (await isDone()) return this.synthetic(key);
     const prev = this.saved.hashes[key];
+    const reconcile = async (follow = false) => {
+      if (!o.done) return null;
+      if (!this.cooperative) return o.done(await this.view()) ? this.synthetic(key) : null;
+      const rc = await this.cooperativeStep(fn, args, o.done, follow);
+      if (!rc) return null;
+      if (prev && prev.toLowerCase() === rc.hash.toLowerCase()) this.observeReceipt(fn, prev, o.round, rc);
+      // A peer's draft resolution doesn't prove that our pick was sent.
+      return o.prefix === "pick" ? rc : this.mined(o, rc);
+    };
+    const confirmed = await reconcile(!prev);
+    if (confirmed) return confirmed;
     let replaceNonce: number | undefined;
     if (prev) {
       const r = await this.peekReceipt(fn, prev, o.round);
@@ -782,7 +941,8 @@ export class BlindFightClient {
         try {
           return this.mined(o, await this.receipt(fn, prev, o.round, Math.min(this.t.receiptMs, 12_000)));
         } catch {
-          if (await isDone()) return this.synthetic(key);
+          const landed = await reconcile();
+          if (landed) return landed;
           // R2-4: not mined in time. Check the nonce before any resend.
           replaceNonce = await this.replacementNonce(key, prev);
         }
@@ -792,10 +952,12 @@ export class BlindFightClient {
     let hash: Hex;
     try {
       const sendOpts = { ...(bumps ? { gasMultiplier: 1 + 0.5 * bumps } : {}), ...(replaceNonce !== undefined ? { nonce: replaceNonce } : {}) };
-      hash = await this.rpc(() => this.port.send(fn, args, Object.keys(sendOpts).length ? sendOpts : undefined));
+      hash = await this.send(fn, args, Object.keys(sendOpts).length ? sendOpts : undefined);
     } catch (e) {
-      if (o.doneOnError?.test(errMessage(e))) return this.synthetic(key);
-      if (await isDone()) return this.synthetic(key);
+      if (e instanceof Cancelled) throw e;
+      if (!this.cooperative && o.doneOnError?.test(errMessage(e))) return this.synthetic(key);
+      const landed = await reconcile();
+      if (landed) return landed;
       throw e;
     }
     this.ev.emit("tx.progress", { operation: fn, hash, round: o.round, status: "submitted" });
@@ -806,7 +968,8 @@ export class BlindFightClient {
     try {
       return this.mined(o, await this.receipt(fn, hash, o.round));
     } catch (e) {
-      if (await isDone()) return this.synthetic(key);
+      const landed = await reconcile();
+      if (landed) return landed;
       if (isMinedRevert(e) && e.outOfGas && e.hash === hash) this.bumpGas(key, hash);
       throw e;
     }
@@ -894,9 +1057,11 @@ export class BlindFightClient {
   private async waitFor(what: string, cond: Done, ms: number, tick?: (m: MatchViewLite) => Promise<void>): Promise<MatchViewLite> {
     const until = Date.now() + ms;
     for (;;) {
+      this.requireConsent();
       const m = await this.view();
-      if (cond(m)) return m;
       if (num(m.phase) === PHASE.Aborted) throw new NonRetryable("match aborted");
+      if (cond(m)) return m;
+      this.requireConsent();
       if (tick) await tick(m);
       if (Date.now() > until) throw new Error(`still waiting for ${what}`);
       await this.sleep(this.opts.pollMs ?? 3000);
@@ -925,7 +1090,12 @@ export class BlindFightClient {
         kind: "tx",
         round,
         run: async () => {
-          await this.tx(`pick${round}`, "lockPick", [this.id(), round, masked], { done: drafted, doneOnError: /AlreadyDone/, prefix: "pick", round });
+          try {
+            await this.tx(`pick${round}`, "lockPick", [this.id(), round, masked], { done: drafted, doneOnError: /AlreadyDone/, prefix: "pick", round });
+          } catch (e) {
+            // A previous lock or an expired window still needs a confirmed draft before proceeding.
+            if (!this.cooperative || !/AlreadyDone|DeadlinePassed/.test(errMessage(e))) throw e;
+          }
           // The second lock resolves the draft; after the lock window anyone may force it (missing pick = sealed random).
           await this.waitFor(`the other seat's pick r${round}`, drafted, (LOCK_WINDOW_S + 180) * 1000, async (m) => {
             if ((await this.rpc(() => this.port.chainTime())) > num(m.openedAt) + LOCK_WINDOW_S) {
@@ -933,7 +1103,6 @@ export class BlindFightClient {
             }
           });
           this.ev.emit("pick.resolved", { round });
-          return this.synthetic(`pick${round}`);
         },
         after: () => this.startPickReveal(round),
       });
@@ -1159,6 +1328,7 @@ export class BlindFightClient {
           kind: "tx",
           run: async () => {
             while (!(await this.view()).dealsPublished) {
+              this.requireConsent();
               const left = until - Date.now();
               if (left <= 0) return false;
               await this.sleep(Math.min(left, this.opts.pollMs ?? 3000));
@@ -1192,6 +1362,7 @@ export class BlindFightClient {
             block = undefined; // Refresh the head on retry if this node was behind.
             const v = await this.view(pinned);
             if (num(v.phase) !== PHASE.Settled) throw new Error("settle mined but phase is not Settled in reads yet");
+            if (this.cooperative && num(v.outcome) !== outcome) throw new NonRetryable("settlement differs from the verified match result");
             return num(v.outcome) as 0 | 1 | 2;
           },
           after: (verifiedOutcome) => {
@@ -1261,6 +1432,7 @@ export class BlindFightClient {
   }
 
   private guard(label: string, f: () => Command): Command {
+    if (this.stop.signal.aborted) return this.reject(label, new Cancelled().message);
     if (this.locked) return this.reject(label, "read-only: another tab owns this burner session");
     try {
       return f();
@@ -1308,7 +1480,18 @@ export class BlindFightClient {
   }
 
   private sleep(ms: number) {
-    return (this.opts.sleep ?? ((x: number) => new Promise<void>((r) => setTimeout(r, x))))(ms);
+    if (this.opts.sleep) return this.opts.sleep(ms);
+    const signal = this.stop.signal;
+    return new Promise<void>(resolve => {
+      if (signal.aborted) return resolve();
+      const wake = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      signal.addEventListener("abort", wake, { once: true });
+    });
   }
 
   private setStatus(part: "rpc" | "relayer", up: boolean) {
@@ -1323,6 +1506,7 @@ export class BlindFightClient {
       this.setStatus("rpc", true);
       return r;
     } catch (e) {
+      if (e instanceof Cancelled) throw e;
       // A revert is an answer, not an outage.
       if (e instanceof Timeout || !/revert/i.test(errMessage(e))) this.setStatus("rpc", false);
       throw e;

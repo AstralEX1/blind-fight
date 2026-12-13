@@ -78,6 +78,10 @@ without a wallet. When supplied, the settlement hash is checked against the even
 Refreshing the result screen reopens the read-only view when session storage is available. It cannot finish an
 incomplete transaction or recover a game in progress. A pending match may need the original tab.
 
+## Private duel on Sepolia
+
+Choose **Mode → Invite Friend → FHE Duel** in the live build and share the room link. Use separate browser profiles. Both players must press **Seal on Sepolia** before play. Keep both tabs open. The **Read** tray uses private answers about your own KOs. Select a linked mission from the tray and confirm the pick yourself. A new weakness in round four clears the previous deductions. Practice simulates the same mechanic locally. [Rules and limits](../contracts/docs/COOPERATIVE.md).
+
 ## PvP on two devices (same Wi-Fi)
 
 One command starts the room server (`../server`, port 8787) and the client (port 5180), both bound to `0.0.0.0`:

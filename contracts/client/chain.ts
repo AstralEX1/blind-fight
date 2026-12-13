@@ -30,6 +30,33 @@ const ACL_ABI = [
   { type: "function", name: "isAllowedForDecryption", stateMutability: "view", inputs: [{ name: "handle", type: "bytes32" }], outputs: [{ type: "bool" }] },
 ] as const;
 
+/** Read only decoded, match-indexed events of the configured deployment. */
+export function pvpWriteReader(
+  publicClient: Pick<PublicClient, "getLogs">,
+  { contract, abi }: Pick<RealChainOptions, "contract" | "abi">,
+): NonNullable<ChainPort["matchWrite"]> {
+  return async (id, event, throughBlock, round) => {
+    const ev = abi.find(x => x.type === "event" && x.name === event);
+    if (ev?.type !== "event" || !ev.inputs.some(i => i.indexed && i.name === "id")) throw new NonRetryable("missing indexed D5 event");
+    // Live steps normally appear in the first page. Small bounded pages also work
+    // on public RPCs that restrict getLogs spans. Never fall back to an unbound scan.
+    for (let end = throughBlock; end >= 1 && end > throughBlock - 100; end -= 10) {
+      const logs = await publicClient.getLogs({
+        address: contract, event: ev, args: { id }, strict: true,
+        fromBlock: BigInt(Math.max(1, end - 9)), toBlock: BigInt(end),
+      });
+      for (const log of logs) {
+        const args = log.args as { id?: bigint; round?: number };
+        if (!log.removed && log.eventName === event && log.address.toLowerCase() === contract.toLowerCase() && args.id === id &&
+            (round === undefined || Number(args.round) === round)) {
+          return { hash: log.transactionHash, block: Number(log.blockNumber) };
+        }
+      }
+    }
+    return null;
+  };
+}
+
 export async function assertD5Deployment(publicClient: PublicClient, contract: Hex): Promise<void> {
   await assertSepolia(publicClient);
   await assertRuleset(publicClient, contract);
@@ -150,6 +177,25 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       return { handles: e.handles, proof: e.inputProof };
     },
     sessionOwner: () => writer,
+    async proveDuelSeat(challenge) {
+      if (!(await writer) || !/^0x[0-9a-f]{64}$/i.test(challenge)) throw new Error("Missing duel challenge");
+      return walletClient.signTypedData({
+        account,
+        domain: { name: "BlindFight Duel", version: "1", chainId: sepolia.id, verifyingContract: opts.contract },
+        primaryType: "DuelSeat",
+        types: { DuelSeat: [{ name: "challenge", type: "bytes32" }] },
+        message: { challenge },
+      });
+    },
+    async enterMissionCup({ matchId, cup, season, clanId }) {
+      if (!(await writer)) throw new Error("Game session in use");
+      await assertD5Deployment(publicClient, opts.contract);
+      const { submitMissionCupEntry } = await import("./mission-cup");
+      await submitMissionCupEntry({ matchId, address, mode: "pvp" }, {
+        chainId: sepolia.id, game: opts.contract, acl: sepoliaFhe.aclContractAddress as Hex,
+        publicClient, walletClient, cup, season, clanId,
+      });
+    },
     assertCompatible: () => assertD5Deployment(publicClient, opts.contract),
     async send(fn, args, o) {
       if (!(await writer)) throw new Error("this burner is in use in another tab (one writer per burner)");
@@ -165,6 +211,8 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
       // A replacement (same nonce) must pay more than the stuck tx.
       const factor = o?.nonce !== undefined ? 2n : 1n;
+      // A room may have closed while RPC checks, gas estimation or nonce lookup were in flight.
+      o?.beforeSend?.();
       const hash = await walletClient.writeContract({
         ...(call as object),
         chain: sepolia,
@@ -202,6 +250,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       }
     },
     readAt: (block, fn, args) => pc.readContract({ address: opts.contract, abi: opts.abi, functionName: fn, args, blockNumber: BigInt(block) }),
+    matchWrite: pvpWriteReader(publicClient, opts),
     async matchesCreated(fromBlock) {
       const ev = (opts.abi as readonly { type: string; name?: string }[]).find((x) => x.type === "event" && x.name === "MatchCreated");
       const logs = await pc.getLogs({ address: opts.contract, event: ev, args: { seatA: address }, fromBlock: BigInt(fromBlock), toBlock: "latest" });

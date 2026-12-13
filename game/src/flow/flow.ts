@@ -7,6 +7,7 @@ import type { Stats } from '../sim/constants';
 import type { BattleResult } from '../sim/match';
 import type { Seat, SecretLedger } from '../sim/ledger';
 import type { SecretKind } from '../sim/sim-chain-ledger';
+import { rememberResult } from '../chain/receipt-link';
 import { FlowModel } from './model';
 import { FlowView, type ViewHost } from './view';
 
@@ -63,6 +64,7 @@ export class Flow {
   /** Restore the original title after leaving PvP without activating a chain account. */
   leavePvp(): void {
     if (!this.model.pvp) return;
+    if (this.model.ledger.kind === 'chain') rememberResult();
     this.remote = null;
     this.model.dispose();
     this.model = new FlowModel(this.search);
@@ -102,6 +104,7 @@ export class Flow {
     if (!m) {
       // DEALING: the setup is not done yet (only possible for draft 1).
       await this.view.dealing(category, round, model.matchReady, worldName);
+      if (model !== this.model) return;
       m = model.match;
       if (!m) throw new Error('match setup failed');
     }
@@ -122,28 +125,38 @@ export class Flow {
     if (category === 'upgrade') this.upgradeN++;
     const secs = round === 1 ? 40 : secret ? 30 : COMBAT_DRAFT_TIMEOUT_S;
     const choice = await this.view.choose({ cat: category, round, ids, secs, worldName, onboard: onboard.filter(Boolean) });
-    let picks: [number | null | undefined, number | null | undefined] = [choice.slot, undefined];
+    if (model !== this.model) return;
     const remote = this.remote;
+    const evStart = m.events.length;
+    if (secret) model.lockSecret(category as SecretKind, round, ids[choice.slot]);
+    // D5 has an absolute lock deadline. Queue this player's encrypted choice immediately,
+    // while the room waits for the other seat. The room only learns that a pick was made.
+    const early = !!remote && secret && model.ledger.kind === 'chain';
+    let reveal: Awaited<ReturnType<typeof m.draft>>;
     if (remote) {
       this.view.setOpp(remote.oppLocked() ? 'Rival locked ✓' : 'Rival choosing<span class="bf-dots"></span>');
       this.view.waitLine(remote.oppLocked() ? 'Locked in.' : 'Waiting for your rival…');
-      const opp = await remote.lock(round, category, choice.slot);
+      const [opp, submitted] = await Promise.all([
+        remote.lock(round, category, choice.slot),
+        early ? m.draft([choice.slot, undefined]) : undefined,
+      ]);
+      if (model !== this.model) return;
       this.view.waitLine(null);
       this.view.setOpp('Rival locked ✓');
-      if (!secret) picks = [choice.slot, opp ?? null];
-    }
-    if (secret) model.lockSecret(category as SecretKind, round);
-    const evStart = m.events.length;
-    const reveal = await m.draft(picks);
+      reveal = early ? submitted! : await m.draft([choice.slot, secret ? undefined : opp ?? null]);
+    } else reveal = await m.draft([choice.slot, undefined]);
+    if (model !== this.model) return;
     const evs = m.events.slice(evStart);
     if (category === 'upgrade' || category === 'curse') {
       const bot = evs.find((e) => e.t === 'upgrade' && e.seat === 1);
       const botCard = category === 'curse' ? reveal?.curse?.[0] : bot?.t === 'upgrade' ? bot.card : null;
       await this.view.beatUpgrade({ slot: choice.slot, ids, botCard: botCard ?? null, debuff: category === 'curse' });
     } else await this.view.beatSecretPick({ slot: choice.slot, cat: category });
+    if (model !== this.model) return;
     model.combatChanged();
     if (m.phase === 'draft') return this.draft(worldName);
     await this.view.countdown();
+    if (model !== this.model) return;
     if (remote) {
       remote.go(round);
       this.view.waitLine('Waiting for your rival…');

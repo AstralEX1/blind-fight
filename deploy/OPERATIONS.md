@@ -1,6 +1,6 @@
 # D5 league release
 
-The public bot uses the existing BlindFight D5 contract on Sepolia. The local room service handles league profiles, matchmaking, clans and play credits. A cosmetic chest can use an existing D5 draw or hint. Opening inventory does not sign another transaction. Both ordinary room results and practice are separate from Sepolia settlement. The public duel examples are historical, read-only records. The build disables the optional Duel Arena and Mission Cup addresses.
+The public bot uses the existing BlindFight D5 contract on Sepolia. The local room service handles league profiles, matchmaking, clans and play credits. A cosmetic chest can use an existing D5 draw or hint. Opening inventory does not sign another transaction. Both ordinary room results and practice are separate from Sepolia settlement. The public tournament examples are historical, read-only records. A separate FHE Duel invitation uses the live D5 contract. The build disables the optional Duel Arena and Mission Cup addresses.
 
 ## Build and test
 
@@ -42,3 +42,16 @@ Run the local check before cutover and the HTTPS check after cutover. They check
 Retain the previous site include, client and matching room bundle. If verification fails, route the previous client and server together after confirming the old server is healthy. Preserve league data even if the rollback client cannot display it. The last pre-league release was `45025cb` on port 21876. Its static root was `/var/www/blind-fight-static-681919c5`. The previous systemd unit was `blind-fight-rooms.service`.
 
 For a check against built assets, run `npm --prefix game run test:home -- --preview` after the client build. It covers mobile and desktop menu layout, including the logo position after CSS minification.
+
+## D5 duel update
+
+The previous release is de5245d plus the four-file transaction display update. Its client was blind-fight-static-bceff0452cb4 and its room bundle was delivery-de5245d2a3b6. Keep both on the host. The new unit adds a public Sepolia D5 address and a read-only RPC. The browser build enables VITE_SEALED_DUELS, keeps both optional tournament addresses empty and uses the existing sponsor. Do not install the sponsor bundle on a room-only update.
+
+Run the checks above plus these tests. Browser tests use isolated accounts and a local room. Hardhat uses its mock FHEVM. A successful test does not establish that two live accounts have completed a new match on Sepolia.
+
+```sh
+(cd game && npm run test:duel && npm run test:duel:ui && node --import tsx scripts/tx-ui-test.ts)
+(cd contracts && GAME_ROOT=../game npm test -- --network hardhat test/SealedMatch.ts test/DuelCreditParity.ts)
+```
+
+With no active rooms, stop the league service, switch its bundle and matching unit, reload systemd and start it. Verify loopback before switching static files. If checks fail, restore the previous unit, bundle and static target without replacing the database. The additional pending_duels table is additive. For diagnostics consult the local unit journal without exporting it. Restore the previous build to turn off new duel invitations.

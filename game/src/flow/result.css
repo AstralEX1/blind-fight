@@ -138,3 +138,13 @@
   .bf-settle .bf-verdict b, .bf-settle .bf-ledger td.open, .bf-recap-row i { animation:none; }
 }
 .bf-calm .bf-settle .bf-verdict b, .bf-calm .bf-settle .bf-ledger td.open, .bf-calm .bf-recap-row i { animation:none; }
+
+.bf-settle [data-duel-entry] { display:grid; justify-items:center; gap:6px; font:800 14px/1.4 var(--bf-sans); color:#dcd8ff; max-width:40ch; }
+.bf-settle [data-duel-entry] button { background:#2a2656; border:1px solid var(--bf-sky); color:var(--bf-sky);
+  border-radius:12px; min-height:42px; padding:6px 15px; font:900 14px/1 var(--bf-sans); cursor:pointer; }
+.bf-settle [data-duel-entry] button:disabled { opacity:.7; cursor:wait; }
+
+.bf-root .bf-settle:not(.done) .bf-sbtns #league-home.bf-leave-pending { display:inline-flex !important; }
+.bf-root .bf-retry-chip { pointer-events:auto; padding:0; }
+.bf-root .bf-retry-chip > button { border:1px solid #f6c467; border-radius:10px; background:#42244a; color:#ffedbf;
+  padding:6px 9px; font:900 12px/1.1 var(--bf-sans); cursor:pointer; }

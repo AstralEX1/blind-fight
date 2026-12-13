@@ -11,7 +11,8 @@ import { Match, type BattleResult } from '../sim/match';
 import { SimulatedChainLedger, simOptionsFromUrl, type ChainEvent, type FlowLedger, type SecretKind } from '../sim/sim-chain-ledger';
 import { ChainLedger } from '../chain/chain-ledger';
 import { chainConfig } from '../chain/config';
-import type { KillRecord } from '../sim/killfacts';
+import { KILL_WIRE, type KillRecord } from '../sim/killfacts';
+import { deduceRead, weaknessOffers } from './read';
 
 export type SlotState = 'empty' | 'sealed' | 'known' | 'unavailable';
 export interface Slot { state: SlotState; card: string | null; note: string; since: number }
@@ -20,9 +21,9 @@ export interface HintRow {
   round: number;
   /** `unavailable`: the chain read of the hint failed; the view never shows it as a miss. */
   state: 'none' | 'pending' | 'ready' | 'unavailable';
-  /** My kills of the bot in this fight (kill order). */
+  /** My credited KOs in this fight (kill order). */
   kills: number;
-  /** One bit per own kill once the hint is ready: the kill matched the bot's Vulnerability. */
+  /** One bit per own kill once the hint is ready: the kill matched the rival's Vulnerability. */
   bits: boolean[];
   since: number;
   /** Public kill records of the fight (for the local rows). */
@@ -64,6 +65,7 @@ export class FlowModel {
   private allRecs: { round: number; r: KillRecord }[] = [];
   private off: () => void;
   settleLines: import('../sim/ledger').ResultLines | null = null;
+  personalScore: import('../chain/sdk/events').BreakdownRows | null = null;
   breakdownUnavailable = false;
   private pausedAt: number | null = null;
   private pausedSeconds = 0;
@@ -74,8 +76,12 @@ export class FlowModel {
   /** The chain decrypted a draw (no winner seat). */
   draw = false;
   /** Chain mode: the blocking failure on screen (failure screen: Retry / Play practice instead). */
+  duelIssue: string | null = null;
+  readonly reassigned = new Set<number>();
+  private requested = new Map<number, string>();
   chainFail: { reason: 'funding' | 'tx' | 'locked'; label: string; error: string } | null = null;
   /** Chain mode: the match on Sepolia (result screen). */
+  settlementHash?: string;
   chainMatch: { id: string; contract: string; burner: string } | null = null;
   readonly picks = new Map<number, string>();
   private activeDraft = new Map<SecretKind, number>();
@@ -87,8 +93,7 @@ export class FlowModel {
   readonly offline: boolean;
 
   /**
-   * `pvp`: the ledger of a PvP match, speaking local seats (you = 0). Today the simulated PvP ledger
-   * (net/pvp-ledger.ts); the chain ledger replaces it here, in one line, behind the same SecretLedger interface.
+   * PvP ledgers expose local seat zero. A sealed duel is already active when the room starts.
    */
   constructor(search: string, seed?: number, pvp?: { ledger: SecretLedger }) {
     this.pvp = !!pvp;
@@ -101,10 +106,13 @@ export class FlowModel {
     this.onboarding = ob === '0' ? false : ob === '1' ? true : !seen;
     // The one line FLOW.md promised: a bot match on Sepolia when the build has a contract address, else practice.
     const cfg = pvp ? null : chainConfig(search);
-    this.ledger = cfg ? new ChainLedger(cfg) : new SimulatedChainLedger(
+    this.ledger = pvp?.ledger instanceof ChainLedger ? pvp.ledger : cfg ? new ChainLedger(cfg) : new SimulatedChainLedger(
       pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0, this.offline ? 'practice' : 'standard'), simOptionsFromUrl(pvp ? '' : search));
     this.off = this.ledger.on((e) => this.onChain(e));
-    // The chain ledger waits here until the player starts a match.
+    // A sealed room starts its SDK after consent, before the game can construct a Match.
+    if (pvp && this.ledger instanceof ChainLedger) {
+      for (const { e } of this.ledger.log) this.onChain(e);
+    }
     this.matchReady = Match.create({ seed: this.seed, ledger: this.ledger, bots: pvp ? [false, false] : [false, true], remote: pvp ? [1] : [] }).then((m) => { this.match = m; return m; });
     this.matchReady.catch((err) => console.error('match setup failed', err));
   }
@@ -128,7 +136,8 @@ export class FlowModel {
   // ---------- draft side ----------
 
   /** The player locked a secret pick: its slot turns SEALED at once (the chain result comes later as an event). */
-  lockSecret(kind: SecretKind, round: number): void {
+  lockSecret(kind: SecretKind, round: number, requested?: string): void {
+    if (requested && this.pvp && this.ledger.kind === 'chain') this.requested.set(round, requested);
     this.activeDraft.set(kind, round);
     this.slots[kind] = { state: 'sealed', card: null, note: 'opening', since: nowS() };
     this.emit({ t: 'slot', kind });
@@ -156,12 +165,21 @@ export class FlowModel {
     const done = await m.recordBattle(b);
     if (done !== null) {
       // Capture this fight's records even if submission happens after the next draft.
-      const rows = this.recs;
+      const rows = this.reported(this.recs);
       this.recs = [];
       if (!this.hints.has(round)) this.hints.set(round, this.newRow(round, rows));
       else this.hints.get(round)!.recs = rows;
     }
     return done;
+  }
+
+  private reported(recs: KillRecord[]): KillRecord[] {
+    return recs.slice(0, this.ledger.kind === 'chain' ? KILL_WIRE.maxKills : recs.length);
+  }
+
+  readFor(round: number) {
+    if (!this.match || (this.pvp && this.ledger.kind !== 'chain')) return null;
+    return deduceRead(weaknessOffers(this.match.pools, round), this.hints.values(), round);
   }
 
   private newRow(round: number, recs: KillRecord[]): HintRow {
@@ -218,13 +236,16 @@ export class FlowModel {
         break;
       case 'botStyle.ready': this.botStyle = e.style; this.emit({ t: 'bot', style: e.style }); break;
       case 'report.queued':
-      case 'report.sent': if (!this.hints.has(e.round)) this.hints.set(e.round, this.newRow(e.round, this.recs.slice())); break;
+      case 'report.sent': if (!this.hints.has(e.round)) this.hints.set(e.round, this.newRow(e.round, this.reported(this.recs))); break;
       case 'hint.ready': this.onHint(e.round, e.hints); break;
       case 'outcome.ready': this.outcome = e.winner; this.draw = !!e.draw; break;
       case 'chain.fail':
+        // The server clock and battle replay keep moving during chain retries.
+        if (this.pvp) { this.duelIssue = e.label; this.emit({ t: 'fail' }); break; }
         this.pausedAt ??= nowS();
         this.chainFail = { reason: e.reason, label: e.label, error: e.error }; this.emit({ t: 'fail' }); break;
       case 'chain.ok':
+        this.duelIssue = null;
         if (this.pausedAt !== null) this.pausedSeconds += nowS() - this.pausedAt;
         this.pausedAt = null;
         this.chainFail = null; this.emit({ t: 'fail' }); break;
@@ -235,8 +256,9 @@ export class FlowModel {
         break;
       }
       case 'breakdown.ready': this.settleLines = e.lines; this.breakdownUnavailable = !e.lines; break;
-      case 'breakdown.unavailable': this.breakdownUnavailable = !this.settleLines; break;
-      case 'settled': this.outcome = e.winner; this.draw = !!e.draw; this.verified = !simulated; break;
+      case 'breakdown.private': this.personalScore = e.mine; this.breakdownUnavailable = false; break;
+      case 'breakdown.unavailable': this.breakdownUnavailable = !this.settleLines && !this.personalScore; break;
+      case 'settled': this.settlementHash = e.hash; this.outcome = e.winner; this.draw = !!e.draw; this.verified = !simulated; break;
       default: break;
     }
     this.emit({ t: 'chain', e });
@@ -244,24 +266,26 @@ export class FlowModel {
 
   private onCard(e: Extract<ChainEvent, { t: 'card.ready' }>): void {
     this.picks.set(e.round, e.card);
+    const expected = this.requested.get(e.round);
+    if (expected && expected !== e.card) this.reassigned.add(e.round);
     if (this.activeDraft.get(e.kind) !== e.round) return;
     this.slots[e.kind] = { state: 'known', card: e.card, note: '', since: nowS() };
     this.emit({ t: 'slot', kind: e.kind });
     const c = CARD_BY_ID[e.card];
-    this.banner('private', true, this.ledger.kind === 'chain' ? 'PRIVATE · DECRYPTED' : 'PRIVATE · PRACTICE',
+    this.banner('private', true, this.reassigned.has(e.round) ? 'PICK REPLACED' : this.ledger.kind === 'chain' ? 'PRIVATE · DECRYPTED' : 'PRIVATE · PRACTICE',
       `${cardLabel(c)} · ${cardRule(revealRule(c, this.offline), this.ledger.kind)}`);
   }
 
   private onHint(round: number, hints: FightHint[]): void {
     const row = this.hints.get(round);
     if (!row) return;
-    row.bits = hints.filter((h) => h.role === 'killer').map((h) => !!h.vulnHit);
-    row.kills = row.bits.length;
-    row.state = row.kills ? 'ready' : 'none';
+    const indices = row.recs.flatMap((rec, i) => rec.killer === 0 && !rec.selfOut ? [i] : []);
+    const mine = hints.filter(h => h.role === 'killer');
+    const valid = mine.length === indices.length && mine.every((h, i) =>
+      h.kill === indices[i] && typeof h.vulnHit === 'boolean' && (!h.vulnHit || row.recs[h.kill].mask !== 0));
+    row.bits = valid ? mine.map(h => h.vulnHit!) : [];
+    row.state = !valid ? 'unavailable' : row.kills ? 'ready' : 'none';
     const late = !this.visibleHints.has(round);
-    if (late && row.kills) {
-      this.banner('hint', true, `🔒 HINT · FIGHT ${round}`, row.bits.map((b) => (b ? '●' : '○')).join(' '));
-    }
     this.emit({ t: 'hint', round, late });
   }
 }

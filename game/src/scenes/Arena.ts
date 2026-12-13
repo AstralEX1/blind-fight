@@ -22,6 +22,7 @@ import { contactEvents } from '../render/contacts';
 import { BOT_PRESETS, Bot, rng } from '../sim/bot';
 import { Flow } from '../flow/flow';
 import { chainConfig } from '../chain/config';
+import { DuelLobby, duelConfig } from '../chain/duel-lobby';
 import { COLS, DT, MOVE, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, kindAt, tileSolid } from '../sim/map';
 import { toyFlight } from '../sim/toys';
@@ -263,9 +264,12 @@ export class Arena extends Phaser.Scene {
     this.ui = new Ui({
       onStart: () => this.startMatch(),
       onRematch: () => (this.net ? this.netRematch() : this.startMatch()),
-      onFriend: () => this.netOpen(''),
+      onFriend: () => duelConfig()
+        ? this.ui.chooseInvite(sealed => this.netOpen('', false, sealed))
+        : this.netOpen(''),
       onLobbyJoin: (code) => this.netJoin(code),
       onLobbyReady: () => {
+        if (this.duelRoom) { void this.duelRoom.confirm(); return; }
         const detail: { choice?: number } = {};
         window.dispatchEvent(new CustomEvent('bf:league-ready', { detail }));
         this.net?.session.ready(detail.choice);
@@ -639,15 +643,31 @@ export class Arena extends Phaser.Scene {
   }
 
   /** Create a lobby (code '') or join one (invite link or typed code). */
-  private netOpen(code: string, ranked = false): void {
+  private netOpen(code: string, ranked = false, wantDuel = false): void {
     if (OFFLINE) return;
     this.netClose(false);
     const host = !code;
-    const search = () => this.ui.showLobbyNote('FINDING A RIVAL', 'Ranked 1v1 · Win 10 cups or lose up to 6.', 'Waiting for another fighter…', true);
+    const search = () => this.ui.showLobbyNote('FINDING A RIVAL', 'Win +10 · Loss −6', 'Searching…', true);
     if (ranked) search();
     else if (host) this.ui.showLobbyHost('', 'Connecting…');
     const net = new NetClient({
-      lobby: (c, seat, seats) => {
+      lobby: (c, seat, seats, sealed) => {
+        if (this.net !== net) return;
+        if (sealed !== undefined) {
+          const cfg = duelConfig();
+          if (!cfg || typeof sealed !== 'string' || cfg.address.toLowerCase() !== sealed.toLowerCase()
+            || ranked || (host && !wantDuel) || (this.duelRoom && this.duelRoom.seat !== seat)) {
+            this.failDuel('This room needs a matching Sepolia build.');
+            return;
+          }
+          this.duelRoom ??= new DuelLobby(cfg, seat, net.session, {
+            waiting: text => this.ui.lobbyStatus(text, true),
+            fail: text => { if (this.net === net) this.failDuel(text); },
+          });
+        } else if (wantDuel || this.duelRoom) {
+          this.failDuel('Sealed duels are unavailable.');
+          return;
+        }
         this.me = seat;
         this.lobbyCode = c;
         this.netLooks = [(seats[0]?.look as Look) ?? null, (seats[1]?.look as Look) ?? null];
@@ -657,16 +677,26 @@ export class Arena extends Phaser.Scene {
           if (!this.netPaired) this.audio.play('card_pick', { volume: 0.4 });
           this.netPaired = true;
           this.ui.showLobbyPaired([seats[0].name, seats[1].name], [!!seats[0].ready, !!seats[1].ready], seat);
+          if (this.duelRoom) {
+            // Clear any credit controls from a previous regular room before prompting for consent.
+            showLeagueLobby(c, seat, [null, null]);
+            this.duelRoom.pairedSeats([seats[0], seats[1]]);
+            return;
+          }
           showLeagueLobby(c, seat, seats);
           if (AUTOPLAY && !seats[seat]?.ready) window.setTimeout(() => (document.getElementById('btn-lobby-ready') as HTMLButtonElement)?.click(), 600);
         } else if (ranked) { this.netPaired = false; search(); }
         else if (host || this.netPaired) {
-          this.ui.showLobbyHost(inviteLink(c), this.netPaired ? 'Rival left. Waiting for a new player…' : 'Waiting for your friend…', c);
+          this.ui.showLobbyHost(inviteLink(c), this.netPaired ? 'Rival left. Waiting…' : 'Waiting for your friend…', c);
+          if (this.duelRoom) document.getElementById('lobby-title')!.textContent = 'SEALED DUEL';
           this.netPaired = false;
           history.replaceState(null, '', location.pathname + location.search); // the host's own URL stays clean
         }
       },
-      match: (key, seed) => this.pvpMatch(key, seed),
+      bound: id => { if (this.net === net) this.duelRoom?.duel?.bound(id); },
+      signed: (n, sigs) => { if (this.net === net) this.duelRoom?.duel?.signed(n, sigs); },
+      verifiedReport: report => { if (this.net === net) this.duelRoom?.duel?.verified(report); },
+      match: (key, seed) => { if (this.net === net) this.pvpMatch(key, seed); },
       draft: (round, category) => {
         this.oppLock = false;
         this.roomDraft = { round, category }; // checked against the local Match when its draft opens (pvpDraft)
@@ -691,7 +721,9 @@ export class Arena extends Phaser.Scene {
         this.netLater.push(() => this.netBattleEnd(e));
       },
       over: (winner, score) => this.netForfeit(winner, score),
-      cups: ({ matchId, award }) => showCupResult(matchId, award),
+      cups: ({ matchId, award }) => {
+        if (this.net === net && (!this.duelRoom || net.session.duelChallenge)) showCupResult(matchId, award);
+      },
       peer: (seat, online, grace) => {
         if (seat === this.me) return;
         this.netShownRtt = -1;
@@ -705,6 +737,8 @@ export class Arena extends Phaser.Scene {
       },
       reveal: (m) => { const r = this.revealWait; this.revealWait = null; r?.(m); },
       error: (code, text) => {
+        if (this.net !== net) return;
+        if (this.duelRoom || wantDuel) { this.failDuel(text); return; }
         if (!this.pvpKey) {
           this.ui.showLobbyGuest('');
           document.getElementById('btn-lobby-join')!.hidden = true;
@@ -712,9 +746,14 @@ export class Arena extends Phaser.Scene {
         } else this.ui.netStatus(text, true);
         if (code === 'no-lobby' || code === 'full' || code === 'bad-token') { this.net?.close(); this.net = null; this.pvpKey = ''; }
       },
-      verified: (n, ok) => { if (!ok) console.warn(`[net] battle ${n}: report replay MISMATCH, not signed`); },
+      verified: (n, ok) => {
+        if (this.net !== net) return;
+        if (!ok && this.duelRoom) { this.failDuel('Round replay disagreed. Match stopped.'); return; }
+        if (!ok) console.warn(`[net] battle ${n}: report replay MISMATCH, not signed`); },
     });
     net.onState = (st) => {
+      if (this.net !== net) return;
+      if (st === 'failed' && this.duelRoom) { this.failDuel('Room connection lost.'); return; }
       if (st === 'lost' && this.phase !== 'over') this.ui.netStatus('Connection lost. Reconnecting…', true);
       else if (st === 'open') { if (!this.peerAwayUntil) this.ui.netStatus(''); }
       else if (st === 'failed') { this.ui.netStatus('Could not reach the game server.', true); this.ui.lobbyStatus('Could not reach the game server.', false); }
@@ -722,9 +761,16 @@ export class Arena extends Phaser.Scene {
     this.net = net;
     this.applyNetLooks();
     if (ranked) net.session.queue(this.look);
-    else if (host) net.session.create(this.fighterName(0), this.look);
+    else if (host) net.session.create(this.fighterName(0), this.look, wantDuel);
     else net.session.join(code, this.fighterName(0), this.look);
     if (import.meta.env.DEV || AUTOPLAY) (window as unknown as { __net: NetClient }).__net = net;
+  }
+
+  private duelRoom: DuelLobby | null = null;
+
+  private failDuel(reason: string): void {
+    this.netClose(true);
+    this.ui.showLobbyNote('DUEL STOPPED', '', reason, false);
   }
 
   private netJoin(code?: string): void {
@@ -735,6 +781,11 @@ export class Arena extends Phaser.Scene {
 
   /** Leave the online match; `toStart` shows the start screen (bot mode stays as it was). */
   private netClose(toStart: boolean): void {
+    this.duelRoom?.dispose();
+    this.duelRoom = null;
+    this.revealWait = null;
+    this.lockEarly = null;
+    this.roomDraft = null;
     if (this.net) { this.net.session.leave(); this.net.close(); this.net = null; }
     this.netLater = [];
     this.me = 0;
@@ -768,23 +819,22 @@ export class Arena extends Phaser.Scene {
   private draftBusy = false;
   private fightN = 0;
   private peerAwayUntil = 0;
-  private pvpLedger: PvpLedger | null = null;
 
-  /** The room started a match (or a rematch): a PvP FlowModel over the simulated PvP ledger, then draft 1. */
+  /** Classic mirrors seat order. A sealed ledger already works in local coordinates. */
   private pvpMatch(key: string, seed: number): void {
     if (key === this.pvpKey) return; // resent on a resume
     this.pvpKey = key;
     const s = this.net!.session;
     const me = this.me;
-    this.pvpLedger = new PvpLedger(seed, key, me, {
+    const chain = this.duelRoom?.take(seed);
+    if (this.duelRoom && !chain) { this.failDuel('Unverified deal. Match stopped.'); return; }
+    const ledger = chain ?? new MirrorLedger(new PvpLedger(seed, key, me, {
       commit: (kind, c) => s.commit(kind, c),
       exchange: (mine) => new Promise((resolve) => {
         this.revealWait = (m) => resolve({ reveal: { picks: m.picks, salt: m.salt }, commits: m.commits });
         s.reveal(mine.picks, mine.salt);
       }),
-    });
-    // The ledger behind the SecretLedger interface: the chain ledger replaces `this.pvpLedger` here, one line.
-    const ledger = new MirrorLedger(this.pvpLedger, me);
+    }), me);
     this.audio.startMusic();
     this.ui.setTeams(me, true, PALETTE.p);
     this.flow.newPvpMatch(seed, ledger, {
@@ -849,6 +899,7 @@ export class Arena extends Phaser.Scene {
 
   /** The opponent left or ran out of reconnect time (or I did): the forfeit screen. */
   private netForfeit(winner: 0 | 1, score: Score): void {
+    if (this.duelRoom) { this.failDuel('Incomplete duel. No cups awarded.'); return; }
     this.phase = 'over';
     this.draftBusy = false;
     this.lockWait = null;
@@ -913,7 +964,7 @@ export class Arena extends Phaser.Scene {
 
   private netGone = false;
   private netRematch(): void {
-    if (this.netGone) { this.netGone = false; this.netClose(true); return; }
+    if (this.netGone || this.duelRoom) { this.netGone = false; this.netClose(true); return; }
     this.loot.lockRematch();
     this.net!.session.rematch(this.look);
     this.ui.netStatus('Rematch asked. Waiting for your opponent…');

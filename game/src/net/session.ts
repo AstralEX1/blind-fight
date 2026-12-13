@@ -5,14 +5,15 @@ import { DT } from '../sim/constants';
 import type { PlayerInput, SimEvent } from '../sim/world';
 import { step } from '../sim/world';
 import { battlePoints, makeBattleWorld } from '../sim/fight-runner';
-import type { KillRecord } from '../sim/killfacts';
+import { packRecord, unpackRecord, type KillRecord } from '../sim/killfacts';
+import { BATTLES_TO_WIN_ROUND, ROUNDS } from '../sim/match';
 import { mapOf } from './pvp';
 import { secretKey } from './pvp-ledger';
 import { Predictor } from './predictor';
-import { INPUT_BATCH, unpackInput } from './protocol';
+import { INPUT_BATCH, isWireInput, unpackInput } from './protocol';
 import type { ClientMsg, DraftCat, Score, SeatInfo, ServerMsg, WireInput } from './protocol';
-import { buildReport, sameReport, type FightReport } from './report';
-import { boundIds, signReport } from './sign';
+import { buildReport, MAX_KILLS, roundReport, sameReport, type FightReport } from './report';
+import { boundIds, signReport, validDuelChallenge } from './sign';
 import { crateStartOf, type WorldSnap } from './snapshot';
 import { mergeSnap } from './delta';
 import type { Stats } from '../sim/constants';
@@ -20,20 +21,26 @@ import type { MapData } from '../sim/map';
 
 /** Event kinds caused by the local player that the client shows from its own prediction (instant feedback). */
 const LOCAL_KINDS = new Set(['shot', 'throw', 'jump', 'land', 'reload', 'block']);
+const validAddress = (x: unknown): x is string =>
+  typeof x === 'string' && /^0x[\da-f]{40}$/i.test(x) && !/^0x0{40}$/i.test(x);
+const validId = (id: string) => typeof id === 'string' && /^[1-9]\d{0,77}$/.test(id) && BigInt(id) < 1n << 256n;
+const validRound = (n: number) => Number.isInteger(n) && n >= 1 && n <= ROUNDS;
+const validSignature = (v: unknown): v is string => typeof v === 'string' && /^0x[\da-fA-F]{128}1[bBcC]$/.test(v);
+const validWords = (r: FightReport) => Array.isArray(r?.kills) && r.kills.every(Number.isInteger);
 
 export type SessionPhase = 'idle' | 'lobby' | 'draft' | 'intro' | 'fight' | 'ending' | 'done' | 'over' | 'error';
 
 export interface FightInfo { introS: number; n: number; round: number; worldId: string; map: MapData; seed: number; stats: [Stats, Stats]; cards: [string[], string[]]; newWorld: boolean; worldN: number }
 export interface BattleEnd { n: number; round: number; winner: 0 | 1; points: [number, number]; timeout: boolean; records: KillRecord[]; score: Score }
 
-interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], WireInput[]]; k: number; w: ReturnType<typeof makeBattleWorld>; crate0: Uint8Array; sent: Set<string>; from: number }
+interface ReplayJob { rep: FightReport; fight: FightInfo; log: [WireInput[], WireInput[]]; k: number; w: ReturnType<typeof makeBattleWorld>; crate0: Uint8Array; sent: Set<string>; from: number; points: [number, number] }
 /** Provenance key of a wire input: everything except the jump edge (the server clears it on a held repeat and ORs
  *  it into a merged double step). */
 const provKey = (w: WireInput): string => `${w[0]},${w[1] & ~2},${w[2]}`;
 
 export interface SessionHooks {
   cups?(award: Extract<ServerMsg, { t: 'cups' }>): void;
-  lobby?(code: string, seat: 0 | 1, seats: [SeatInfo | null, SeatInfo | null]): void;
+  lobby?(code: string, seat: 0 | 1, seats: [SeatInfo | null, SeatInfo | null], sealed?: string): void;
   /** A new match starts (also resent on resume). */
   match?(key: string, seed: number, matchN: number): void;
   draft?(round: number, category: DraftCat, shown: string[], deadlineS: number): void;
@@ -49,8 +56,10 @@ export interface SessionHooks {
   /** Settlement exchange: the other seat's reveal and its commitments. */
   reveal?(m: Extract<ServerMsg, { t: 'reveal' }>): void;
   verified?(n: number, ok: boolean): void;
+  /** Sealed only. All constituent battles and the round result have been checked locally. */
+  verifiedReport?(report: FightReport): void;
   signed?(n: number, sigs: [string | null, string | null]): void;
-  /** The host announced on-chain match `id` for this lobby (verify it, then call confirmBinding). */
+  /** The host announced a match id. D5 uses the coordinator, regular matches use confirmBinding. */
   bound?(id: bigint): void;
   error?(code: string, text: string): void;
 }
@@ -66,6 +75,17 @@ export class NetSession {
   pred: Predictor | null = null;
   score: Score = { rounds: [0, 0], battle: [0, 0] };
   matchKey = '';
+  /** The first lobby pins the mode for a guest. Hosts and queues already know the requested mode. */
+  sealed?: string;
+  duelChallenge?: string;
+  private expectSealed?: boolean;
+  private consent?: string;
+  private requestedId?: string;
+  private dealSeed?: number;
+  /** Whether each locally submitted round has also been relayed with both signatures. */
+  private duelSigned = new Map<number, boolean>();
+  private duelReceipt = false;
+  private rejected = false;
   private pendingLock: Extract<ClientMsg, { t: 'lock' }> | null = null;
   private lastCommit: Extract<ClientMsg, { t: 'commit' }> | null = null;
   private drafted = new Set<string>();
@@ -96,7 +116,7 @@ export class NetSession {
   /** Round reports this client verified and signed (this match). */
   mine: FightReport[] = [];
   /** Battles this client verified by replay: kill words and points. */
-  private battles = new Map<number, { kills: number[]; points: [number, number] }>();
+  private battles = new Map<number, { round: number; kills: number[]; points: [number, number] }>();
   private checked = new Set<number>();
   private pendingRounds: Extract<ServerMsg, { t: 'round' }>[] = [];
   private sentKeys = new Set<string>();
@@ -113,59 +133,150 @@ export class NetSession {
   ) {}
 
   queue(look?: unknown): void {
+    this.expectSealed = false;
+    this.phase = 'lobby';
     this.send({ t: 'queue', look, addr: this.signer?.addr });
-    this.phase = 'lobby';
   }
-  create(name: string, look?: unknown): void {
-    this.send({ t: 'create', name, look, addr: this.signer?.addr });
+  create(name: string, look?: unknown, sealed = false): void {
+    this.expectSealed = sealed;
     this.phase = 'lobby';
+    this.send(sealed ? { t: 'create', name, look, sealed: true } : { t: 'create', name, look, addr: this.signer?.addr });
   }
   join(code: string, name: string, look?: unknown): void {
-    this.send({ t: 'join', code, name, look, addr: this.signer?.addr });
     this.phase = 'lobby';
+    this.send({ t: 'join', code, name, look, addr: this.signer?.addr });
   }
   resume(): void {
     if (this.code && this.token) this.send({ t: 'resume', code: this.code, token: this.token });
   }
-  ready(choice?: number): void { this.send({ t: 'ready', choice, pairing: this.pairing }); }
+  ready(choice?: number | string, duelProof?: string): void {
+    if (this.rejected) return;
+    if (!this.expectSealed) {
+      if (typeof choice !== 'string') this.send({ t: 'ready', choice, pairing: this.pairing });
+      return;
+    }
+    if (!this.sealed || this.consent || !validAddress(choice) || !this.seats.every(s => s?.online) ||
+        this.seats[1 - this.you]?.addr?.toLowerCase() === choice.toLowerCase()) return;
+    if (this.duelChallenge && !validSignature(duelProof)) return;
+    this.consent = choice.toLowerCase();
+    this.send({ t: 'ready', sealedAddr: choice, ...(this.pairing !== undefined ? { pairing: this.pairing } : {}),
+      ...(this.duelChallenge ? { duelProof } : {}) });
+  }
+
+  /** Only the D5 coordinator can produce a verified deal or a signature from the SDK account. */
+  sendSealed(msg: ClientMsg): void {
+    if (this.rejected || !this.sealed || !this.consent || !this.seats.every(s => s?.ready) || this.phase === 'over') return;
+    switch (msg.t) {
+      case 'bind':
+        if (this.you !== 0 || this.requestedId || !validId(msg.id)) return;
+        this.requestedId = msg.id;
+        break;
+      case 'dealt':
+        if (!this.boundId || msg.id !== this.boundId || this.dealSeed !== undefined ||
+            !Number.isInteger(msg.seed) || msg.seed < 0 || msg.seed > 0xffffffff) return;
+        this.dealSeed = msg.seed;
+        break;
+      case 'sign':
+        if (!this.matchKey || !this.mine.some(r => r.n === msg.n && r.hash === msg.hash)) return;
+        if (this.duelChallenge && !this.duelSigned.has(msg.n)) this.duelSigned.set(msg.n, false);
+        break;
+      default: return;
+    }
+    this.send(msg);
+  }
   /** Lock in the draft of `round`. `slot` only for a public draft (Upgrade, Curse): a secret pick never goes here. */
   lock(round: number, slot?: number | null): void {
     this.pendingLock = slot === undefined ? { t: 'lock', round } : { t: 'lock', round, slot };
     this.send(this.pendingLock);
   }
   go(round: number, curse?: [string, string]): void { this.send(curse ? { t: 'go', round, curse } : { t: 'go', round }); }
-  rematch(look?: unknown): void { this.send({ t: 'rematch', look }); }
+  rematch(look?: unknown): void { if (!this.expectSealed && !this.rejected) this.send({ t: 'rematch', look }); }
   /** A secret pick's commitment (the hash only). */
   commit(kind: Extract<ClientMsg, { t: 'commit' }>['kind'], c: string): void {
+    if (this.expectSealed || this.rejected) return;
     this.lastCommit = { t: 'commit', kind, c };
     this.send(this.lastCommit);
   }
   /** After round 6: my secret slots and salt for the settlement exchange. */
   reveal(picks: Extract<ClientMsg, { t: 'reveal' }>['picks'], salt: string): void {
-    if (this.phase === 'over') return;
+    if (this.expectSealed || this.rejected || this.phase === 'over') return;
     this.pendingReveal = { t: 'reveal', picks: { ...picks }, salt };
     if (this.phase === 'done') this.send(this.pendingReveal);
   }
   /** After the app verified on chain that match `id` seats [seat 0 addr, seat 1 addr]: sign every verified report over it. */
   confirmBinding(id: bigint): void {
+    if (this.expectSealed || this.rejected) return;
     this.boundId = id.toString();
     boundIds.set(this.code, id);
     for (const r of this.mine) this.signOne(r);
   }
   /** Host only: bind the on-chain match id once A1's createPvP receipt arrives (never blocks the fight). */
-  bind(id: bigint): void { this.send({ t: 'bind', id: id.toString() }); }
+  bind(id: bigint): void { if (!this.expectSealed && !this.rejected) this.send({ t: 'bind', id: id.toString() }); }
   leave(): void { this.send({ t: 'leave' }); }
 
+  private reject(text: string): void {
+    this.rejected = true;
+    this.phase = 'error';
+    this.replay = null; this.replayQ = []; this.pendingRounds = [];
+    this.hooks.error?.('bad-msg', text);
+  }
+
+  private acceptLobby(m: Extract<ServerMsg, { t: 'lobby' }>): boolean {
+    const sealed = m.sealed !== undefined;
+    if (this.expectSealed !== undefined && sealed !== this.expectSealed) return false;
+    if (!sealed) return m.duelChallenge === undefined;
+    // A host can see an empty lobby before the server allocates both challenges. Once paired,
+    // neither adding/removing a proof requirement nor changing the challenge is allowed.
+    if (m.duelChallenge !== undefined && !validDuelChallenge(m.duelChallenge)) return false;
+    if ((this.duelChallenge || this.seats.every(Boolean)) && this.duelChallenge !== m.duelChallenge) return false;
+    if (!validAddress(m.sealed) || (this.sealed && this.sealed.toLowerCase() !== m.sealed.toLowerCase()) ||
+        !m.code || (this.code && (this.code !== m.code || this.you !== m.seat)) ||
+        !Array.isArray(m.seats) || m.seats.length !== 2 || !m.seats[m.seat]) return false;
+    for (const i of [0, 1] as const) {
+      const seat = m.seats[i], previous = this.seats[i];
+      if (seat?.ready) {
+        if (!validAddress(seat.addr) || !m.seats[1 - i] || (i === m.seat && seat.addr.toLowerCase() !== this.consent)) return false;
+      } else if (seat?.addr !== undefined) return false;
+      if (previous?.ready && (!seat?.ready || previous.addr?.toLowerCase() !== seat.addr?.toLowerCase())) return false;
+    }
+    return !m.seats[0]?.addr || m.seats[0].addr.toLowerCase() !== m.seats[1]?.addr?.toLowerCase();
+  }
+
   handle(m: ServerMsg, now: number): void {
+    if (this.rejected) return;
+    if (this.expectSealed && (m.t === 'rematch' || m.t === 'reveal')) return;
+    if (this.expectSealed && !this.matchKey && ['draft', 'locked', 'drafted', 'fight', 's', 'end', 'round', 'done', 'signed'].includes(m.t)) {
+      return this.reject('The duel has no confirmed match.');
+    }
     switch (m.t) {
-      case 'cups': this.hooks.cups?.(m); break;
+      case 'cups':
+        if (this.expectSealed) {
+          if (!this.duelChallenge || this.duelReceipt || this.phase !== 'done' ||
+              this.duelSigned.size !== ROUNDS || ![...this.duelSigned.values()].every(Boolean)) return;
+          const { matchId, award } = m;
+          if (!award || award.extension !== undefined || typeof matchId !== 'string') return;
+          const offline = matchId === '' && award.result === 'unranked' && award.reason === 'offline' &&
+            award.delta === 0 && award.clanDelta === 0;
+          if (!offline && !/^d5:[0-9a-f]{64}$/.test(matchId)) return;
+          this.duelReceipt = true;
+        }
+        this.hooks.cups?.(m);
+        break;
       case 'lobby':
+        if (!this.acceptLobby(m)) return this.reject('The invitation mode or duel accounts changed.');
+        this.expectSealed = m.sealed !== undefined;
+        this.sealed = m.sealed;
+        this.duelChallenge = m.duelChallenge;
         this.code = m.code; this.token = m.token; this.you = m.seat; this.seats = m.seats;
         this.pairing = m.pairing;
         if (this.phase === 'idle' || this.phase === 'lobby') this.phase = 'lobby';
-        this.hooks.lobby?.(m.code, m.seat, m.seats);
+        this.hooks.lobby?.(m.code, m.seat, m.seats, this.sealed);
         break;
       case 'match':
+        if (this.expectSealed && (!this.boundId || this.dealSeed === undefined || this.dealSeed !== m.seed ||
+            !m.key || m.matchN !== 1 || (this.matchKey && this.matchKey !== m.key))) {
+          return this.reject('The match does not match the confirmed D5 deal.');
+        }
         if (m.key !== this.matchKey) {
           this.matchKey = m.key;
           this.pendingLock = null;
@@ -173,7 +284,8 @@ export class NetSession {
           this.drafted.clear();
           this.pendingReveal = null;
           this.mine = []; this.battles.clear(); this.checked.clear(); this.pendingRounds = []; this.replay = null; this.replayQ = [];
-          this.boundId = ''; boundIds.delete(this.code);
+          this.verifiedOk = this.verifiedBad = 0; this.badInfo = [];
+          if (!this.sealed) { this.boundId = ''; boundIds.delete(this.code); }
           this.fight = null; this.pred = null;
           this.score = { rounds: [0, 0], battle: [0, 0] };
         }
@@ -208,7 +320,7 @@ export class NetSession {
         const resume = this.fight?.n === m.n;
         // A resume in the same session keeps the keys. A fresh session (page reload) never saw its earlier
         // inputs, so the provenance check starts at the resume tick; a new fight starts a new set.
-        if (!resume) { this.sentKeys = new Set(); this.provFrom = m.at ?? 0; }
+        if (!resume) { this.sentKeys = new Set(); this.provFrom = this.sealed ? 0 : m.at ?? 0; }
         this.fight = { introS: m.introS, n: m.n, round: m.round, worldId: m.worldId, map, seed: m.seed, stats: m.stats, cards: m.cards, newWorld: m.newWorld, worldN: m.worldN };
         this.pred = new Predictor(this.you, map, m.stats, m.seed, m.n);
         this.score = m.score;
@@ -237,7 +349,17 @@ export class NetSession {
         break;
       }
       case 'end': {
-        if (this.checked.has(m.n) || !this.fight || m.n < this.fight.n) break; // already booked or before joining
+        if (this.checked.has(m.n)) break;
+        if (this.sealed && (!this.fight || m.n !== this.checked.size + 1 || m.n !== this.fight.n ||
+            !validRound(m.round) || m.round !== this.fight.round || !validWords(m.report) ||
+            m.report.n !== m.n || m.report.match !== this.code || m.report.winner !== m.winner ||
+            !Number.isSafeInteger(m.k) || m.k <= 0 || m.k !== m.report.ticks ||
+            !Array.isArray(m.log) || m.log.length !== 2 ||
+            !m.log.every(row => Array.isArray(row) && row.length === m.k && row.every(isWireInput)) ||
+            !Array.isArray(m.records) || m.records.length !== m.report.kills.length ||
+            !m.records.every((record, i) => record && packRecord(record) === m.report.kills[i]) ||
+            !Array.isArray(m.points) || m.points.length !== 2)) return this.reject('Invalid duel battle report.');
+        if (!this.fight || m.n < this.fight.n) break; // before joining
         this.checked.add(m.n);
         this.score = m.score;
         if (this.phase === 'fight' || this.phase === 'intro') this.phase = 'ending';
@@ -245,31 +367,54 @@ export class NetSession {
           const w = makeBattleWorld(this.fight.map, [{ ...this.fight.stats[0] }, { ...this.fight.stats[1] }], this.fight.seed, this.fight.n);
           // The server's full log is the input of the check; the snapshot-built log is the fallback.
           const log = m.log && m.log[0].length >= m.report.ticks ? m.log : this.pred!.log;
-          this.replayQ.push({ rep: m.report, fight: this.fight, log, k: 0, w, crate0: crateStartOf(w), sent: this.sentKeys, from: this.provFrom });
+          this.replayQ.push({ rep: m.report, fight: this.fight, log, k: 0, w, crate0: crateStartOf(w), sent: this.sentKeys, from: this.provFrom, points: m.points });
         } else this.badInfo.push({ n: m.n, why: 'no fight to replay (joined late)' });
         this.hooks.end?.({ n: m.n, round: m.round, winner: m.winner, points: m.points, timeout: m.timeout, records: m.records, score: m.score }, m.report);
         break;
       }
-      case 'round':
-        if (!this.pendingRounds.some((r) => r.round === m.round) && !this.mine.some((r) => r.n === m.round)) this.pendingRounds.push(m);
+      case 'round': {
+        const known = this.pendingRounds.some(r => r.round === m.round) || this.mine.some(r => r.n === m.round);
+        if (!validRound(m.round) || !validWords(m.report) || !Array.isArray(m.battles) || !m.battles.length ||
+            !m.battles.every((n, i) => Number.isSafeInteger(n) && n > 0 && (i === 0 || n === m.battles[i - 1] + 1)) ||
+            (this.sealed && !known && (m.round !== this.mine.length + this.pendingRounds.length + 1 ||
+              m.battles.at(-1) !== this.checked.size))) {
+          if (this.sealed) this.reject('Invalid duel round coverage.');
+          return;
+        }
+        if (!known) this.pendingRounds.push(m);
         this.score = { rounds: m.wins, battle: [0, 0] };
         this.trySignRounds();
-        this.hooks.round?.(m.round, m.winner, m.wins);
+        if (!this.rejected) this.hooks.round?.(m.round, m.winner, m.wins);
         break;
+      }
       case 'done':
         this.phase = 'done';
         // A resumed room repeats done. Re-send an unacknowledged opening even if the old socket accepted it.
         if (this.pendingReveal) this.send(this.pendingReveal);
         this.hooks.done?.(m.wins);
         break;
-      case 'over': this.pendingReveal = null; this.phase = 'over'; this.score = m.score; this.hooks.over?.(m.winner, m.score, m.reason); break;
+      case 'over':
+        if (this.sealed) { this.replay = null; this.replayQ = []; this.pendingRounds = []; }
+        this.pendingReveal = null; this.phase = 'over'; this.score = m.score; this.hooks.over?.(m.winner, m.score, m.reason);
+        break;
       case 'peer': if (this.seats[m.seat]) this.seats[m.seat]!.online = m.online; this.hooks.peer?.(m.seat, m.online, m.graceS); break;
       case 'rematch': this.hooks.rematch?.(m.seats); break;
       case 'reveal': this.pendingReveal = null; this.hooks.reveal?.(m); break;
-      case 'signed': this.hooks.signed?.(m.n, m.sigs); break;
+      case 'signed':
+        if (this.sealed && (!validRound(m.n) || !Array.isArray(m.sigs) || m.sigs.length !== 2 ||
+            !m.sigs.every(sig => sig === null || typeof sig === 'string'))) return this.reject('Invalid duel signature frame.');
+        this.hooks.signed?.(m.n, m.sigs);
+        if (this.duelChallenge && this.duelSigned.has(m.n) && m.sigs.every(validSignature)) this.duelSigned.set(m.n, true);
+        break;
       case 'bound':
-        // The server only announces the id. The app checks on chain that match `id` has exactly these two seat
-        // addresses, then calls confirmBinding(id); only that re-signs the verified reports.
+        if (this.expectSealed) {
+          if (!validId(m.id) || !this.consent || !this.seats.every(s => s?.ready) ||
+              (this.you === 0 && this.requestedId !== m.id) || (this.boundId && this.boundId !== m.id)) {
+            return this.reject('Unexpected D5 match binding.');
+          }
+          // Repeated announcements let the coordinator retry a signature lost during reconnect.
+          this.boundId = m.id;
+        } else if (typeof m.id !== 'string' || !/^\d{1,78}$/.test(m.id)) return;
         this.hooks.bound?.(BigInt(m.id));
         break;
       case 'pong': {
@@ -357,15 +502,21 @@ export class NetSession {
       // Provenance: every input the server applied for MY seat must be one I sent, or idle (starved seat).
       // This catches a server that moves, fires or blocks for me; it cannot catch delayed or withheld inputs.
       let foreign = 0;
-      if (j.sent.size) for (let k = j.from; k < rep.ticks; k++) {
+      if (j.sent.size || this.sealed) for (let k = j.from; k < rep.ticks; k++) {
         const w = j.log[this.you][k];
         if (!j.sent.has(provKey(w)) && !(w[0] === 0 && (w[1] & ~2) === 0)) foreign++;
       }
-      const same = sameReport(mine, rep) && rep.winner === (points[1] > points[0] ? 1 : 0);
+      const same = sameReport(mine, rep) && rep.winner === (points[1] > points[0] ? 1 : 0) &&
+        (!this.sealed || points.every((p, i) => p === j.points[i]));
       const ok = same && foreign === 0;
-      if (ok) { this.verifiedOk++; this.battles.set(rep.n, { kills: mine.kills, points }); }
-      else { this.verifiedBad++; this.badInfo.push(same ? { n: rep.n, why: `foreign inputs ${foreign}` } : { n: rep.n, why: 'differs', mine: JSON.stringify(mine), server: JSON.stringify(rep) }); }
+      if (ok) { this.verifiedOk++; this.battles.set(rep.n, { round: j.fight.round, kills: mine.kills, points }); }
+      else {
+        this.verifiedBad++;
+        this.badInfo.push(same ? { n: rep.n, why: `foreign inputs ${foreign}` } :
+          this.sealed ? { n: rep.n, why: 'differs' } : { n: rep.n, why: 'differs', mine: JSON.stringify(mine), server: JSON.stringify(rep) });
+      }
       this.hooks.verified?.(rep.n, ok);
+      if (!ok && this.sealed) return this.reject('The duel replay does not match this battle.');
       this.trySignRounds();
     }
   }
@@ -375,23 +526,32 @@ export class NetSession {
     for (const r of [...this.pendingRounds]) {
       if (!r.battles.every((n) => this.battles.has(n))) continue;
       this.pendingRounds = this.pendingRounds.filter((x) => x !== r);
-      const words = r.battles.flatMap((n) => this.battles.get(n)!.kills);
+      const words = r.battles.flatMap(n => this.battles.get(n)!.kills).slice(0, MAX_KILLS);
       const pts: [number, number] = [0, 0];
       let first: 0 | 1 | null = null;
+      let covered = [...this.battles.values()].filter(b => b.round === r.round).length === r.battles.length;
       for (const n of r.battles) {
-        const p = this.battles.get(n)!.points;
+        const { points: p, kills, round } = this.battles.get(n)!;
+        if (round !== r.round || Math.max(...pts) >= BATTLES_TO_WIN_ROUND) covered = false;
+        // As in Match.recordBattle, a double KO uses the first kill record to resolve a tied round.
+        if (first === null && p[0] && p[1] && kills.length) first = unpackRecord(kills[0]).killer;
         for (const s of [0, 1] as const) { pts[s] += p[s]; if (p[s] > 0 && first === null) first = s; }
       }
       const winner: 0 | 1 = pts[0] === pts[1] ? (first ?? 0) : pts[0] > pts[1] ? 0 : 1;
-      const ok = words.join() === r.report.kills.join() && winner === r.report.winner && r.report.n === r.round && r.report.match === this.code;
-      if (!ok) { this.badInfo.push({ n: r.round, why: 'round report differs', mine: JSON.stringify({ words, winner }), server: JSON.stringify(r.report) }); continue; }
-      this.mine.push(r.report);
-      this.signOne(r.report);
+      const report = roundReport(this.code, r.round, winner, words);
+      if (!covered || pts[winner] < BATTLES_TO_WIN_ROUND || winner !== r.winner || !sameReport(report, r.report)) {
+        this.badInfo.push({ n: r.round, why: 'round report differs' });
+        if (this.sealed) return this.reject('The duel replay does not match this round.');
+        continue;
+      }
+      this.mine.push(report);
+      if (this.sealed) this.hooks.verifiedReport?.(report);
+      else this.signOne(report);
     }
   }
 
   private signOne(r: FightReport): void {
-    if (this.signer) this.send({ t: 'sign', n: r.n, sig: signReport(r, this.domain, this.signer.key), hash: r.hash });
+    if (!this.expectSealed && !this.rejected && this.signer) this.send({ t: 'sign', n: r.n, sig: signReport(r, this.domain, this.signer.key), hash: r.hash });
   }
 
   /** Finish any pending replay at once (tests). */

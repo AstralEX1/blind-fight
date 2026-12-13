@@ -48,7 +48,18 @@ export class BattleTrack {
  * and secret drafts resolve without any secret values.
  */
 export class PublicLedger implements SecretLedger {
-  async deal(_pools: Pools): Promise<void> { /* the deal happens on the ledger the clients use */ }
+  constructor(private readonly publicCards?: Pick<Pools, 'upgrade' | 'curse'>) {}
+  async deal(pools: Pools): Promise<Pools | void> {
+    if (!this.publicCards) return;
+    // The D5 deal exists only in the SDKs. Match still indexes these private lists when opening a draft.
+    // Give it inert, correctly sized placeholders. Room masks them completely on the wire.
+    const opaque = (slots: number[]) => slots.map(() => 0);
+    return {
+      version: pools.version, seed: pools.seed, ...this.publicCards,
+      vulnerability: opaque(pools.vulnerability), vulnerability2: opaque(pools.vulnerability2),
+      mission: { shown: opaque(pools.mission.shown) }, mission2: opaque(pools.mission2), intrigue: opaque(pools.intrigue),
+    };
+  }
   async lock(): Promise<void> { throw new Error('the server never locks a pick'); }
   async lockBot(): Promise<void> { throw new Error('no bot seats in PvP'); }
   async resolve(kind: LedgerKind): Promise<DraftReveal> {

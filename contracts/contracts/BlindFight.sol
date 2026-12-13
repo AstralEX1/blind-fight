@@ -32,7 +32,6 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     uint8 internal constant K_BOUNTY = 6;
     uint8 internal constant K_CLEAN_SHEET = 7;
     uint8 internal constant K_JACKPOT = 8;
-    uint8 internal constant K_SAFETY_NET = 9;
     uint16 internal constant KILLER_BIT = 0x8000; // kill word (docs/WIRE.md): facts | selfOut << 14 | killerSeat << 15
     uint16 internal constant SELF_OUT_BIT = 0x4000;
 
@@ -81,7 +80,7 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         euint16 comebackAmt;
         euint16 finalBlowAmt;
         euint16 cleanSheetAmt;
-        euint16 safetyNetAmt;
+        euint16 safetyNetAmt; // Reserved for storage layout compatibility. D5 does not deal kind 9.
         euint16 jackpotAmt;
         // final breakdown (finalize)
         euint8 paidHitsOn; // hits on this seat's Vulnerability that pay the foe (after Insurance)
@@ -320,10 +319,12 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
     function _resolve(Match storage m, uint256 id, uint8 round, euint8 slotA, euint8 slotB) internal {
         uint8 category = _isVulnerability(round) ? 0 : (round == ROUNDS ? 2 : 1);
         (euint8 r, euint8 step, euint8 x) = _dealKey(m.secretSeed, category);
+        euint32[8] memory table = _dealTable(category);
         euint8[2] memory slots = [slotA, slotB];
         for (uint8 s = 0; s < 2; s++) {
             euint8 slot = slots[s];
-            if (category == 0) slot = FHE.select(FHE.eq(slot, uint8(3)), FHE.asEuint8(0), slot);
+            // Bot Vulnerabilities already come from _mod3. A human's unmasked slot can still be 3.
+            if (category == 0 && _isHuman(m, s)) slot = FHE.select(FHE.eq(slot, uint8(3)), FHE.asEuint8(0), slot);
             if (round == 4) slot = FHE.add(slot, uint8(3));
             if (round == 5) slot = FHE.add(slot, uint8(4));
             euint8 card = _cardAt(r, step, x, slot);
@@ -331,27 +332,34 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             if (s == 1) card = FHE.add(card, uint8(0));
             FHE.allowThis(card);
             if (_isHuman(m, s)) FHE.allow(card, m.seat[s]);
-            _setCard(_s[id][s], round, category, card);
+            _setCard(_s[id][s], round, category, card, table);
         }
         m.drafted |= uint8(1) << round;
         m.openedAt = uint64(block.timestamp);
         emit DraftResolved(id, round);
     }
 
-    function _setCard(SeatState storage st, uint8 round, uint8 category, euint8 card) internal {
+    function _setCard(
+        SeatState storage st,
+        uint8 round,
+        uint8 category,
+        euint8 card,
+        euint32[8] memory table
+    ) internal {
         if (category == 0) {
             if (round == 1) st.firstVulnCard = card;
             st.vulnCard = card;
-            st.vulnProps = _lookup8(card, CardTable.vulnerability());
+            st.vulnProps = _lookup8(card, table);
             FHE.allowThis(st.vulnProps);
         } else if (category == 1) {
             if (round == 2) st.firstMissionCard = card;
             st.missionCard = card;
-            st.missionProps = _lookup8(card, CardTable.mission());
+            st.missionProps = _lookup8(card, table);
             FHE.allowThis(st.missionProps);
         } else {
             st.intrigueCard = card;
-            st.intrigueProps = _lookup8(card, CardTable.intrigue());
+            // gen-cards.ts enforces D5 kinds 1..8 in index order. Keep the private euint32 view type.
+            st.intrigueProps = FHE.asEuint32(FHE.add(card, uint8(1)));
             FHE.allowThis(st.intrigueProps);
         }
     }
@@ -444,11 +452,11 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         m.lastKiller = killer;
         if (facts == 0) return;
         uint8 victim = 1 - killer;
-        ebool hitV = FHE.ne(FHE.and(ss[victim].vulnProps, uint32(facts)), uint32(0));
-        ss[victim].hitsOn = FHE.add(ss[victim].hitsOn, FHE.asEuint8(hitV));
+        euint8 hitV = FHE.asEuint8(FHE.ne(FHE.and(ss[victim].vulnProps, uint32(facts)), uint32(0)));
+        ss[victim].hitsOn = FHE.add(ss[victim].hitsOn, hitV);
         acc.touchedV[victim] = true;
         if (_isHuman(m, killer)) {
-            euint8 bit = FHE.shl(FHE.asEuint8(hitV), k);
+            euint8 bit = k == 0 ? hitV : FHE.shl(hitV, k);
             acc.hint[killer] = acc.hasHint[killer] ? FHE.or(acc.hint[killer], bit) : bit;
             acc.hasHint[killer] = true;
         }
@@ -485,9 +493,12 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
                 )
             );
             st.comebackAmt = _keep16(FHE.select(FHE.eq(kind, K_COMEBACK), FHE.asEuint16(CardTable.COMEBACK), zero));
-            st.finalBlowAmt = _keep16(FHE.select(FHE.eq(kind, K_FINAL_BLOW), FHE.asEuint16(CardTable.FINAL_BLOW), zero));
-            st.cleanSheetAmt = _keep16(FHE.select(FHE.eq(kind, K_CLEAN_SHEET), FHE.asEuint16(CardTable.CLEAN_SHEET), zero));
-            st.safetyNetAmt = _keep16(FHE.select(FHE.eq(kind, K_SAFETY_NET), FHE.asEuint16(CardTable.SAFETY_NET), zero));
+            st.finalBlowAmt = _keep16(
+                FHE.select(FHE.eq(kind, K_FINAL_BLOW), FHE.asEuint16(CardTable.FINAL_BLOW), zero)
+            );
+            st.cleanSheetAmt = _keep16(
+                FHE.select(FHE.eq(kind, K_CLEAN_SHEET), FHE.asEuint16(CardTable.CLEAN_SHEET), zero)
+            );
             ebool coin = FHE.ne(_bits(m.privateDraws, PD_JACKPOT_COIN + s, 1), uint8(0));
             st.jackpotAmt = _keep16(
                 FHE.select(FHE.and(FHE.eq(kind, K_JACKPOT), coin), FHE.asEuint16(CardTable.JACKPOT), zero)
@@ -532,8 +543,9 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
             );
             st.missionPts = _keep16(FHE.mul(FHE.asEuint16(paid), perKill));
             euint16 bonus = st.jackpotAmt;
-            bonus = FHE.add(bonus, FHE.select(FHE.le(st.hitsOn, uint8(CardTable.CLEAN_SHEET_MAX_HITS)), st.cleanSheetAmt, zero));
-            bonus = FHE.add(bonus, FHE.select(FHE.eq(st.missionKills, uint8(0)), st.safetyNetAmt, zero));
+            bonus = FHE.add(
+                bonus, FHE.select(FHE.le(st.hitsOn, uint8(CardTable.CLEAN_SHEET_MAX_HITS)), st.cleanSheetAmt, zero)
+            );
             // The foe held All In and did not score in its window: the penalty is paid to me.
             ebool foeFailed = FHE.and(foe.allIn, FHE.not(allInOk[1 - s]));
             bonus = FHE.add(bonus, FHE.select(foeFailed, FHE.asEuint16(CardTable.ALL_IN_FAIL), zero));
@@ -544,17 +556,24 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
                 FHE.add(FHE.add(FHE.add(st.vulnPts, st.missionPts), bonus), CardTable.ROUND_WIN * m.wins[s])
             );
         }
-        uint8 tie = m.wins[0] > m.wins[1] ? 1 : (m.wins[1] > m.wins[0] ? 2 : (m.round6Winner < 2 ? m.round6Winner + 1 : 0));
-        euint8 outcome = FHE.select(
-            FHE.gt(ss[0].total, ss[1].total),
-            FHE.asEuint8(1),
-            FHE.select(FHE.gt(ss[1].total, ss[0].total), FHE.asEuint8(2), FHE.asEuint8(tie))
-        );
+        uint8 tie = m.wins[0] > m.wins[1]
+            ? 1
+            : (m.wins[1] > m.wins[0] ? 2 : (m.round6Winner < 2 ? m.round6Winner + 1 : 0));
+        euint8 outcome = _outcome(ss[0].total, ss[1].total, tie);
         FHE.allowThis(outcome);
         FHE.makePubliclyDecryptable(outcome);
         m.outcomeHandle = outcome;
         m.phase = Phase.Finalized;
         emit MatchFinalized(id, euint8.unwrap(outcome));
+    }
+
+    /// @dev The tie-breaker is public. A second encrypted comparison is needed only for a possible draw.
+    function _outcome(euint16 a, euint16 b, uint8 tie) internal returns (euint8) {
+        euint8 seatA = FHE.asEuint8(1);
+        euint8 seatB = FHE.asEuint8(2);
+        if (tie == 1) return FHE.select(FHE.gt(b, a), seatB, seatA);
+        euint8 fallbackResult = tie == 2 ? seatB : FHE.select(FHE.gt(b, a), seatB, FHE.asEuint8(0));
+        return FHE.select(FHE.gt(a, b), seatA, fallbackResult);
     }
 
     /// @notice After Settled only (S11): grant each human seat its own score rows. Bot mode: the bot's five cards
@@ -818,12 +837,13 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         return FHE.and(FHE.asEuint8(FHE.shr(x, off)), mask);
     }
 
-    /// @dev Deal key of a secret category c (0 Vulnerability, 1 Mission, 2 Intrigue): r (3 bits), step = 2s+1, x (3 bits).
+    /// @dev Each secret category uses three bits for r, two for s (step = 2s + 1), and three for x.
     function _dealKey(euint32 seed, uint8 c) internal returns (euint8 r, euint8 step, euint8 x) {
-        uint8 base = 8 * c;
-        r = _bits(seed, base, 7);
-        step = FHE.or(FHE.shl(_bits(seed, base + 3, 3), uint8(1)), uint8(1));
-        x = _bits(seed, base + 5, 7);
+        // Each category owns one byte. Move bits 3..4 directly to positions 1..2, then set bit 0.
+        euint8 key = FHE.asEuint8(c == 0 ? seed : FHE.shr(seed, 8 * c));
+        r = FHE.and(key, uint8(7));
+        step = FHE.or(FHE.and(FHE.shr(key, uint8(2)), uint8(6)), uint8(1));
+        x = FHE.shr(key, uint8(5));
     }
 
     /// @dev card(i) = ((r + step*i) mod 8) XOR x. Distinct for distinct i in [0, 8) because step is odd.
@@ -831,15 +851,22 @@ contract BlindFight is ZamaEthereumConfig, EIP712 {
         return FHE.xor(FHE.and(FHE.add(r, FHE.mul(step, i)), uint8(7)), x);
     }
 
+    /// @dev Encrypt the eight public constants once per draft. Each seat still selects with its own card.
+    function _dealTable(uint8 category) internal returns (euint32[8] memory table) {
+        if (category == 2) return table;
+        uint32[8] memory values = category == 0 ? CardTable.vulnerability() : CardTable.mission();
+        for (uint8 i = 0; i < 8; ++i) table[i] = FHE.asEuint32(values[i]);
+    }
+
     /// @dev 8-entry table lookup as a 3-level select tree on the bits of idx (idx in [0, 8)).
-    function _lookup8(euint8 idx, uint32[8] memory t) internal returns (euint32) {
+    function _lookup8(euint8 idx, euint32[8] memory t) internal returns (euint32) {
         ebool b0 = FHE.ne(FHE.and(idx, uint8(1)), uint8(0));
         ebool b1 = FHE.ne(FHE.and(idx, uint8(2)), uint8(0));
         ebool b2 = FHE.ne(FHE.and(idx, uint8(4)), uint8(0));
-        euint32 l0 = FHE.select(b0, FHE.asEuint32(t[1]), FHE.asEuint32(t[0]));
-        euint32 l1 = FHE.select(b0, FHE.asEuint32(t[3]), FHE.asEuint32(t[2]));
-        euint32 l2 = FHE.select(b0, FHE.asEuint32(t[5]), FHE.asEuint32(t[4]));
-        euint32 l3 = FHE.select(b0, FHE.asEuint32(t[7]), FHE.asEuint32(t[6]));
+        euint32 l0 = FHE.select(b0, t[1], t[0]);
+        euint32 l1 = FHE.select(b0, t[3], t[2]);
+        euint32 l2 = FHE.select(b0, t[5], t[4]);
+        euint32 l3 = FHE.select(b0, t[7], t[6]);
         return FHE.select(b2, FHE.select(b1, l3, l2), FHE.select(b1, l1, l0));
     }
 
