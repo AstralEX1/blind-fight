@@ -128,7 +128,9 @@ export class LootPanel {
     this.menu.dataset.bfTip = n ? `Open ${count(n, 'chest')} for cosmetic gear.` : 'Earn one chest per scored fight, win or lose.';
     if (this.result) {
       this.result.hidden = !n;
-      this.result.innerHTML = icon + count(n, 'chest').toUpperCase();
+      this.result.setAttribute('aria-label', `Open ${count(n, 'chest')}`);
+      this.result.dataset.bfTip = `Open ${count(n, 'chest')}`;
+      this.result.innerHTML = icon + `<span>${n > 99 ? '99+' : n}<span class="loot-unit"> ${n === 1 ? 'CHEST' : 'CHESTS'}</span></span>`;
     }
   }
 

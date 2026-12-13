@@ -269,6 +269,18 @@
   .loot-cards.many:has(> :nth-child(6):last-child) { grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; }
   .loot-cards.many:has(> :nth-child(6):last-child) .loot-card { padding-inline:2px; }
 }
+/* Reserve a tappable chest even when the ledger shares the row with all actions. */
+@media (max-width:690px), (max-height:540px) and (max-width:950px) {
+  .bf-settle.done.practice-result .bf-sbtns:has(#loot-results:not([hidden])) {
+    display:grid; grid-template-columns:minmax(62px,.8fr) repeat(2,minmax(0,1.15fr)); gap:6px; width:100%;
+  }
+  .bf-settle.done.practice-result .bf-sbtns:has(#loot-results:not([hidden])) .btn {
+    padding-inline:3px; min-width:0; min-height:44px; font-size:clamp(12px,2vw,14px);
+  }
+  .bf-settle.done.practice-result .bf-sbtns #loot-results { gap:3px; font-size:13px; }
+  #loot-results svg { width:25px; }
+  #loot-results .loot-unit { display:none; }
+}
 @media (max-width:690px) and (max-height:746px) and (orientation:portrait) {
   #loot-panel[data-page=odds] .loot-content { padding-block:9px; }
   #loot-panel .loot-odds { gap:5px; }

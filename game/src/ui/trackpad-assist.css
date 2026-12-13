@@ -36,8 +36,3 @@
   outline: 2px solid var(--team);
   outline-offset: 3px;
 }
-
-.bf-settle #bf-settings {
-  font-size: 17px;
-  padding: 11px 18px;
-}

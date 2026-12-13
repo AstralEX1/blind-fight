@@ -108,6 +108,21 @@ try {
   const earned = (await saved()).earned;
   assert.ok(earned >= 12 && earned <= 18, 'one per scored fight, got ' + earned);
   await snap('result');
+  // A chest must stay reachable alongside the rematch and menu on small phones.
+  for (const [width,height] of [[520,320],[568,320],[390,844],[1366,768]]) {
+    await page.setViewportSize({width,height});
+    await snap('result-actions-' + width);
+    const actions = loc('.bf-sbtns button:visible');
+    assert.equal(await actions.count(), 3);
+    const clipped = await actions.evaluateAll(buttons => buttons.filter(el => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+      return r.width < 44 || r.height < 44 || r.left < -1 || r.right > innerWidth+1 ||
+        r.top < -1 || r.bottom > innerHeight+1 || el.scrollWidth > el.clientWidth+2 || !el.contains(hit);
+    }).map(el => el.id));
+    assert.deepEqual(clipped, [], 'Result controls at ' + width);
+    assert.match(await loc('#loot-results').getAttribute('aria-label') ?? '', /^Open .*chest/i);
+  }
   await click('#loot-results');
   await click('#loot-panel .loot-close');
   await page.reload();

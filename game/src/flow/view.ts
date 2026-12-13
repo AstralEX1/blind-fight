@@ -917,7 +917,7 @@ export class FlowView {
           <button class="btn alt" id="bf-receipt" type="button" aria-controls="bf-chain" aria-expanded="false" ${local ? 'hidden' : ''}>RECEIPT</button>
           ${m.pvp ? '<button class="btn alt" id="league-home" type="button">MENU</button>' : ''}
           <button class="btn" id="bf-again" type="button" hidden>${m.pvp ? 'REMATCH' : 'PLAY AGAIN'}</button>
-          ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>SETTINGS</button>' : ''}
+          ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>MENU</button>' : ''}
         </div>
         <p class="bf-verify" id="bf-verify" ${local ? 'hidden' : 'data-waiting'}>${m.offline ? 'Local score · Not verified · Not on chain' : local ? 'Simulated ledger - not on chain' : spin() + '<span>Waiting for Sepolia…</span>'}</p>
         <p class="bf-practice" id="bf-result-practice" hidden>${local ? (m.pvp ? PVP_LABEL : BOT_PRACTICE_LABEL).simulated : 'Bot match · Your browser reported the fights.'}</p>
