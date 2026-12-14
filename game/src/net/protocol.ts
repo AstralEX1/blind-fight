@@ -28,7 +28,7 @@ export const RECONNECT_S = 30;
  * open tab from an older build never receives weapons or state it cannot simulate or draw. Change it whenever the
  * sim, its random pools or the snapshot meaning change.
  */
-export const SIM_REV = 'w2-more-weapons';
+export const SIM_REV = 'w3-turret-fixes';
 /** Text shown to a client whose build is older or newer than the server's. */
 export const SIM_REV_TEXT = 'Blind Fight was updated. Reload the page to play.';
 

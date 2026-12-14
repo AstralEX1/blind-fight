@@ -1,4 +1,4 @@
-import { COLS, DT, EDGE, ITEM, MOVE, PROP, ROWS, TILE, WORLD_H, WORLD_W } from './constants';
+import { COLS, DT, EDGE, ITEM, MOVE, PROP, ROWS, TILE, TURRET, WORLD_H, WORLD_W } from './constants';
 import { K, MapData, Orbit, Path, PropDef, kindAt, lineOfSight } from './map';
 import { capsuleDist, healLeech, kill, moveAxis, rand } from './world';
 import type { Player, SimEvent, World } from './world';
@@ -892,6 +892,13 @@ export function stepProps(w: World, ev: SimEvent[]): void {
     const b = bodyAtPoint(w, g.x, feet + 1);
     return b && Math.abs(b.y - b.hh - feet) < 2.5 ? [{ g, b, x: b.x }] : [];
   });
+  // A deployed turret rides a lift or crate the same way as loose gear (both axes).
+  const turretRiders = w.bullets.flatMap(t => {
+    if (t.kind !== 'turret' || !t.landed) return [];
+    const feet = t.y + TURRET.halfH;
+    const b = bodyAtPoint(w, t.x, feet + 1);
+    return b && Math.abs(b.y - b.hh - feet) < 2.5 ? [{ t, b, x: b.x }] : [];
+  });
   stepRain(w);
   for (const b of ps.bodies) if (b.alive && !b.dyn) stepKinematic(w, b, ev);
   // Bottom first, then centre-out: the same crate in a mirrored stack moves at the same priority.
@@ -912,6 +919,15 @@ export function stepProps(w: World, ev: SimEvent[]): void {
       g.x = nx;
       g.y = ny;
     } else g.landed = false;
+  }
+  for (const { t, b, x } of turretRiders) {
+    if (!b.alive || !t.landed) continue;
+    const nx = t.x + b.x - x;
+    const ny = b.y - b.hh - TURRET.halfH;
+    if (!tilesHit(w.map, nx, ny, TURRET.halfW, TURRET.halfH)) {
+      t.x = nx;
+      t.y = ny;
+    } else t.landed = false;
   }
   if (ps.bodies.length > 64 || ps.bodies.some((b) => !b.alive)) ps.bodies = ps.bodies.filter((b) => b.alive);
 }

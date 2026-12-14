@@ -8,6 +8,11 @@ import { drawDecal } from './finish-art';
 
 type Graphics = Phaser.GameObjects.Graphics;
 // Art dimensions and tints: not in sources: chosen.
+/** Art of a weapon id; an id this build does not know draws as a pistol instead of crashing the frame. */
+export function artOf(kind: WeaponId): { color: number; tip: number; center: number } {
+  return WEAPON_ART[kind] ?? WEAPON_ART.pistol;
+}
+
 export const WEAPON_ART: Record<WeaponId, { color: number; tip: number; center: number }> = {
   pistol:  { color: 0xffcc68, tip: 16, center: 5 },
   shotgun: { color: 0xff9877, tip: 27, center: 9 },
@@ -118,7 +123,7 @@ export function drawFlailBall(g: Gfx, x: number, y: number, rot: number, scale =
 export function drawWeapon(g: Gfx, kind: WeaponId, x: number, y: number, a: number, scale = 1, flip = 1, white = false, finishId?: string, motion = 0, held = false): void {
   const c = Math.cos(a) * scale, s = Math.sin(a) * scale;
   const finish = white ? undefined : finishById(finishId);
-  const accent = white ? 0xffffff : finish?.trim ?? WEAPON_ART[kind].color;
+  const accent = white ? 0xffffff : finish?.trim ?? artOf(kind).color;
   const edge = white ? 0xffffff : 0x100f20;
   const metal = white ? 0xffffff : finish?.base ?? 0x41455d;
   const shade = white ? 0xffffff : finish?.shadow ?? 0x292a3d;
@@ -523,7 +528,7 @@ export function drawSpecialProjectiles(g: Graphics, bullets: readonly Bullet[], 
       g.fillStyle(0x100f20, fade); g.fillCircle(hx, hy, 9.5);
       g.fillStyle(col, fade); g.fillCircle(hx, hy, 7.2);
       const warm = (b.hitT ?? 0) - b.age;
-      g.fillStyle(0xffffff, warm > 0 ? 0.4 * fade : 0.95 * fade); g.fillCircle(hx + c * 3, hy + s * 3, 2.4);
+      g.fillStyle(0xffffff, !b.landed || warm > 0 ? 0.4 * fade : 0.95 * fade); g.fillCircle(hx + c * 3, hy + s * 3, 2.4); // hitT Infinity is null after a snapshot
       const left = Math.max(0, b.life / WEAPONS.turret.life), hp = (b.hp ?? TURRET.hp) / TURRET.hp;
       g.fillStyle(0x100f20, 0.6 * fade); g.fillRect(b.x - 12, b.y - hh - 12, 24, 3);
       g.fillStyle(col, 0.85 * fade); g.fillRect(b.x - 12, b.y - hh - 12, 24 * left, 3);
@@ -576,7 +581,8 @@ export function drawWeaponPop(g: Graphics, p: Player, kind: WeaponId, left: numb
     text = g.scene.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', stroke: '#141319', strokeThickness: 4 }).setOrigin(0.5).setDepth(23);
     if (g.parentContainer) g.parentContainer.add(text);
   }
-  if (text.text !== WEAPONS[kind].name) text.setText(WEAPONS[kind].name).setColor(`#${WEAPON_ART[kind].color.toString(16).padStart(6, '0')}`);
+  const name = WEAPONS[kind]?.name ?? '?';
+  if (text.text !== name) text.setText(name).setColor(`#${artOf(kind).color.toString(16).padStart(6, '0')}`);
   return text.setPosition(g.x + p.x, g.y + p.y - p.hh - 41 - (1 - left / 0.8) * 12)
     .setVisible(true).setAlpha(Math.min(1, left * 7)).setScale(1 + Math.sin(Math.max(0, left - 0.63) * 18) * 0.3);
 }

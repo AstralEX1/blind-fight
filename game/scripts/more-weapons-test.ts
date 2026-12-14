@@ -137,16 +137,16 @@ test('a turret dropped above a one-way ledge rests on it and fires only after la
     growRate: 0, growCap: 0, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0, drill: false, boomR: 0, boomDmg: 0,
     a0: 0, dir: 1, hitT: Infinity, hp: TURRET.hp, landed: false });
   const t = w.bullets.at(-1)!;
-  const log: SimEvent[] = [];
-  let firstShotY = NaN;
-  for (let i = 0; i < 90; i++) {
+  let landTick = -1, shotTick = -1;
+  for (let i = 0; i < 120 && shotTick < 0; i++) {
     const ev = step(w, [IDLE_INPUT, IDLE_INPUT]);
-    if (Number.isNaN(firstShotY) && ev.some(e => e.t === 'turretShot')) firstShotY = t.y;
-    log.push(...ev);
+    if (landTick < 0 && t.landed) landTick = i;
+    if (ev.some(e => e.t === 'turretShot')) { shotTick = i; assert.equal(t.landed, true, 'no shot in the air'); }
   }
   assert.equal(t.landed, true);
   assert.ok(Math.abs(t.y + TURRET.halfH - 8 * 40) < 0.5, `rests on the ledge, bottom ${t.y + TURRET.halfH}`);
-  if (!Number.isNaN(firstShotY)) assert.ok(Math.abs(firstShotY - t.y) < 0.5, 'no shot before landing');
+  assert.ok(landTick > 0 && shotTick > 0, `landed ${landTick}, first shot ${shotTick}`);
+  assert.ok(shotTick - landTick >= Math.floor(TURRET.warm * 60) - 1, `warm-up from landing: ${landTick} -> ${shotTick}`);
 });
 
 test('turret shots ignore cards: no damage penalty, no extra effects', () => {
@@ -217,4 +217,82 @@ test('an Easy bot with a turret deploys it instead of waiting out the battle', a
     deployed = w.bullets.some(b => b.kind === 'turret');
   }
   assert.ok(deployed);
+});
+
+// Re-review fixes (Astra re-review of ba5ef89).
+test('a landed turret rides a moving lift in both axes', async () => {
+  const { HIGH_FIVE } = await import('../src/sim/maps-props');
+  const { makeBattleWorld } = await import('../src/sim/fight-runner');
+  const map = parseMap(HIGH_FIVE.name, HIGH_FIVE.rows, HIGH_FIVE.rules ?? {}, HIGH_FIVE.props);
+  const w = makeBattleWorld(map, [baseStats(), baseStats()], 1, 1);
+  w.nextGunT = Infinity;
+  for (let i = 0; i < 2; i++) step(w, [IDLE_INPUT, IDLE_INPUT]);
+  const before = new Map(w.props.bodies.map(b => [b, b.x]));
+  step(w, [IDLE_INPUT, IDLE_INPUT]);
+  const lift = w.props.bodies.find(b => !b.dyn && b.alive && Math.abs(b.x - before.get(b)!) > 0.01);
+  assert.ok(lift, 'High Five has a lift that moves sideways');
+  const t = { id: w.nextBulletId++, owner: 0 as const, kind: 'turret' as const, weapon: 'turret' as const, x: lift.x, y: lift.y - lift.hh - TURRET.halfH,
+    vx: 0, vy: 0, gravity: WEAPONS.turret.gravity, bounces: 0, bounced: false, life: 7, damage: 9, knock: 140, reflected: false, r: 11, age: 0,
+    growRate: 0, growCap: 0, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0, drill: false, boomR: 0, boomDmg: 0,
+    a0: 0, dir: 1, hitT: 0.5, hp: TURRET.hp, landed: true };
+  w.bullets.push(t);
+  const x0 = t.x, l0 = lift.x;
+  let moved = 0;
+  for (let i = 0; i < 90; i++) {
+    step(w, [IDLE_INPUT, IDLE_INPUT]);
+    if (!w.bullets.includes(t)) break;
+    assert.equal(t.landed, true, `still on the lift at tick ${i}`);
+    assert.ok(Math.abs(t.x - x0 - (lift.x - l0)) < 0.01, `x follows the lift at tick ${i}`);
+    assert.ok(Math.abs(t.y + TURRET.halfH - (lift.y - lift.hh)) < 0.01, `stands on the lift top at tick ${i}`);
+    moved = Math.max(moved, Math.abs(lift.x - l0));
+  }
+  assert.ok(moved > 20, `the lift moved ${moved} px`);
+});
+
+test('Homing and Leech do not touch turret shots after a full step', () => {
+  const run = (homing: number, leech: number) => {
+    const w = arena(), [p, q] = w.players;
+    for (let i = 0; i < 60; i++) step(w, [IDLE_INPUT, IDLE_INPUT]);
+    q.x = p.x + 300; q.y = p.y - 60;
+    p.stats.homing = homing; p.stats.leech = leech; p.hp = 70;
+    p.weapon = 'turret'; p.ammo = 1;
+    tick(w, 1, true);
+    const angles: number[] = [];
+    for (let i = 0; i < 70; i++) {
+      step(w, [IDLE_INPUT, IDLE_INPUT]);
+      const s = w.bullets.find(b => b.weapon === 'turret' && b.kind === 'bullet');
+      if (s) angles.push(+Math.atan2(s.vy, s.vx).toFixed(6));
+    }
+    return { angles, hp: p.hp };
+  };
+  const plain = run(0, 0), carded = run(3, 0.5);
+  assert.ok(plain.angles.length > 3);
+  assert.deepEqual(carded.angles, plain.angles);
+  assert.equal(carded.hp, plain.hp);
+});
+
+test('an Easy bot holding a turret closes in when the rival is on another level', async () => {
+  const { KENNEY_MAPS } = await import('../src/sim/maps-kenney');
+  const { makeBattleWorld } = await import('../src/sim/fight-runner');
+  const { Bot, BOT_PRESETS } = await import('../src/sim/bot');
+  const meadow = KENNEY_MAPS.find(m => m.map.name === 'Meadow')!.map;
+  const w = makeBattleWorld(meadow, [baseStats(), baseStats()], 1, 1);
+  w.nextGunT = Infinity;
+  const [p, q] = w.players;
+  p.x = 380; p.y = 328; q.x = 780; q.y = 568;
+  p.weapon = 'turret'; p.ammo = 1;
+  const bot = new Bot(0, 1, BOT_PRESETS.easy);
+  let deployed = -1;
+  for (let i = 0; i < 60 * 20 && deployed < 0; i++) {
+    step(w, [bot.think(w, 1 / 60), IDLE_INPUT]);
+    if (w.bullets.some(b => b.kind === 'turret')) deployed = i;
+  }
+  assert.ok(deployed >= 0, 'deployed within 20 s');
+});
+
+test('weapon art for an id this build does not know draws without throwing', async () => {
+  const { drawWeapon, artOf, WEAPON_ART } = await import('../src/render/weapons');
+  const noop: any = new Proxy(function () {}, { get: () => noop, apply: () => noop });
+  assert.equal(artOf('future-id' as WeaponId), WEAPON_ART.pistol);
+  assert.doesNotThrow(() => drawWeapon(noop, 'future-id' as WeaponId, 100, 100, 0, 0.72));
 });

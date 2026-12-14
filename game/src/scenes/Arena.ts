@@ -5,7 +5,7 @@ import { makeBattleWorld } from '../sim/fight-runner';
 import { Audio, preloadSfx } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { BOOST_COLOR, HEALTH_COLOR, drawPickups } from '../render/pickups';
-import { drawSpecialProjectiles, WEAPON_ART } from '../render/weapons';
+import { artOf, drawSpecialProjectiles } from '../render/weapons';
 import { drawSkills } from '../render/skills';
 import { skinById, skinsFromUrl } from '../render/alien/skins';
 import { Look, botLookFor, loadStoredLook } from '../render/alien/cosmetics';
@@ -1434,7 +1434,7 @@ export class Arena extends Phaser.Scene {
           this.fx.gunSpawn(e.x, e.y, this.world.guns.some(g => g.id === e.id && (g.kind === 'boost' || g.kind === 'health')));
           break;
         case 'gunExpire':
-          this.fx.gunExpire(e.x, e.y, e.weapon === 'boost' ? BOOST_COLOR : e.weapon === 'health' ? HEALTH_COLOR : WEAPON_ART[e.weapon].color);
+          this.fx.gunExpire(e.x, e.y, e.weapon === 'boost' ? BOOST_COLOR : e.weapon === 'health' ? HEALTH_COLOR : artOf(e.weapon).color);
           break;
         case 'reload':
           if (e.p === this.me) this.audio.play('reload_rack', { volume: 0.12, pitch: 1.6, jitter: 0 });

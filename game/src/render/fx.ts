@@ -5,7 +5,7 @@ import { reduceShakeEnabled } from './camera';
 import type { Bullet, Player, SimEvent } from '../sim/world';
 import { ATLAS, F, FrameName, ORIGIN, ensureAtlas } from './fx/atlas';
 import { BOOST_COLOR, HEALTH_COLOR, PICK, pickupY } from './pickups';
-import { WEAPON_ART } from './weapons';
+import { artOf } from './weapons';
 import type { WeaponId } from '../sim/constants';
 
 // Stick Fight + ROUNDS emissive FX (research/14a, 14b, 15-vfx-plan.md), built to stay cheap:
@@ -685,7 +685,7 @@ export class Fx {
 
   pickup(item: Pickup): void {
     const { p, x, y, weapon } = item;
-    const color = WEAPON_ART[weapon].color;
+    const color = artOf(weapon).color;
     this.catches[p] = { item, left: PICKUP_TIME };
     if (!reduceShakeEnabled()) this.ring(x, y, color, 30, 0.18, 0.52);
     this.bloom(x, y, color, 42, 0.16, 0.55);
@@ -1367,7 +1367,7 @@ export class Fx {
     const end = this.muzzleOf?.(p, weapon) ?? b;
     const tx = b.x + (end.x - b.x) * 0.55, ty = b.y + (end.y - b.y) * 0.55;
     const travel = !reduceShakeEnabled() && Math.hypot(x - tx, y - ty) < 160;
-    const color = WEAPON_ART[weapon].color;
+    const color = artOf(weapon).color;
     const t = 1 - left / PICKUP_TIME;
     const fade = Math.min(1, (1 - t) * 4);
     for (let i = travel ? 2 : 0; i >= 0; i--) {
@@ -1435,7 +1435,7 @@ export class Fx {
       const it = w.guns[j];
       const pulse = 0.5 + 0.5 * Math.sin(time * 5 + it.id);
       const x = it.x, y = pickupY(it, time);
-      const gold = it.kind === 'boost' ? BOOST_COLOR : it.kind === 'health' ? HEALTH_COLOR : WEAPON_ART[it.kind].color;
+      const gold = it.kind === 'boost' ? BOOST_COLOR : it.kind === 'health' ? HEALTH_COLOR : artOf(it.kind).color;
       this.put(L_A, F.glow2, x, y, 0, (ITEM.halfW + 30 + pulse * 6) / 32, (ITEM.halfW + 30 + pulse * 6) / 32, gold, 0.42 + 0.25 * pulse);
       if (!it.landed) {
         // Falling: a bright comet trail above, so the drop is seen from afar.

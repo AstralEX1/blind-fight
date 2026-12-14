@@ -126,7 +126,9 @@ export class Bot {
     const goGun = !!gun && !atMelee && !(inFists && !foe.weapon);
     // A melee weapon inside its spacing band can still be out of reach when the foe stands on another level.
     // Without this the bot holds still until the timeout tie: close in, then follow a path like for a hidden foe.
-    const outOfReach = !!weapon && weapon.projectile === null && !weapon.heal && foe.alive && dist > punchReach && Math.abs(dx) <= far;
+    // A held turret deploys only within TURRET.range - 60 in a straight line: close in (or path) when the foe is on another level.
+    const turretFar = weapon?.projectile === 'turret' && dist > TURRET.range - 60;
+    const outOfReach = !!weapon && ((weapon.projectile === null && !weapon.heal && dist > punchReach) || turretFar) && foe.alive && Math.abs(dx) <= far;
     this.reachT = outOfReach ? this.reachT + dt : 0;
     if (outOfReach && Math.abs(dx) >= near && me.reloadT <= 0 && !(me.x < 90 && dx < 0) && !(me.x > WORLD_W - 90 && dx > 0)) mx = Math.sign(dx) || mx;
     if (goGun && gun) {

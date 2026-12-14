@@ -1308,7 +1308,7 @@ function stepBullets(w: World, ev: SimEvent[]): void {
     b.age += DT;
     b.vy += b.gravity * map.rules.gravity * DT;
     const turn = w.players[b.owner].stats.homing;
-    if (turn > 0 && (b.kind === 'bullet' || b.kind === 'pellet')) homeIn(w, b, turn);
+    if (turn > 0 && (b.kind === 'bullet' || b.kind === 'pellet') && b.weapon !== 'turret') homeIn(w, b, turn); // cards never steer turret shots
     if (b.kind === 'grenade') {
       if (stepGrenade(w, b, ev)) keep.push(b);
       continue;
@@ -1488,7 +1488,7 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   if (guarded) ev.push({ t: 'guard', p:p.id, x:b.x, y:b.y });
   p.hp -= dmg;
   if (b.owner !== p.id) p.sinceFoeHit = 0;
-  healLeech(w, b.owner, p.id, dmg);
+  if (b.weapon !== 'turret') healLeech(w, b.owner, p.id, dmg); // cards never change the turret
   const pellets = b.kind === 'pellet' ? WEAPONS.shotgun.pellets! : 1;
   const kx = dirX * b.knock;
   const ky = dirY * b.knock * 0.6 - 140 / pellets;

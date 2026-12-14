@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { BLOCK, DT, MOVE, WEAPONS, magazine, type WeaponId } from '../sim/constants';
 import { attackCooldown, reloadDuration } from '../sim/starters';
-import { drawPhalanxShield, drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
+import { drawPhalanxShield, drawSight, drawWeapon, drawWeaponPop, WEAPON_ART, artOf } from './weapons';
 import { MapData, solidAt } from '../sim/map';
 import type { Player } from '../sim/world';
 import { Skin, skinById } from './alien/skins';
@@ -382,7 +382,7 @@ export class FighterView {
   /** Visual muzzle position (front end of the gun block), for muzzle flash alignment. */
   muzzle(kind: WeaponId = 'pistol'): { x: number; y: number } {
     const h = this.rig.pts[this.offHand && PAIR_BASE[kind] ? PT.HAND_B : PT.HAND_A];
-    const l = WEAPON_ART[kind].tip;
+    const l = artOf(kind).tip;
     const a = this.gunAng();
     const x = h.x + Math.cos(a) * l;
     const y = h.y + Math.sin(a) * l;
@@ -716,7 +716,7 @@ export class FighterView {
     if (p.weapon) {
       const reach = this.twoHanded(p.weapon) ? 14 : armOf(this.dim) * 0.9;
       const up = Math.max(0, -Math.sin(this.gunDir));
-      const lift = up * (reach + WEAPON_ART[p.weapon].tip);
+      const lift = up * (reach + artOf(p.weapon).tip);
       const radius = ITEM_CLEARANCE[p.weapon] ?? 0;
       const profile = radius * Math.abs(Math.cos(this.gunDir));
       highest = Math.min(highest, p.y - p.hh + 6 - lift - profile);
@@ -724,7 +724,7 @@ export class FighterView {
       // above the broad end of the weapon, even when the hands lag behind a change of aim.
       if (radius) {
         const hand = this.rig.pts[PT.HAND_A].y;
-        const edge = hand - up * WEAPON_ART[p.weapon].center - radius;
+        const edge = hand - up * artOf(p.weapon).center - radius;
         highest = Math.min(highest, this.xfOn ? this.xfY + (edge - this.xfY) * this.xfSy : edge);
       }
     }
@@ -875,9 +875,9 @@ export class FighterView {
       if (!limp && this.heavyWind > 0 && this.punchAge < this.heavyWind) {
         // Wind-up cue: a ring closes on the hammer head and lands on the hit frame.
         const k = this.punchAge / this.heavyWind;
-        const head = WEAPON_ART[p.weapon].tip - 13;
+        const head = artOf(p.weapon).tip - 13;
         const hx = h.x + Math.cos(ang) * head, hy = h.y + Math.sin(ang) * head;
-        g.lineStyle(2.5, WEAPON_ART[p.weapon].color, 0.35 + 0.55 * k);
+        g.lineStyle(2.5, artOf(p.weapon).color, 0.35 + 0.55 * k);
         g.strokeCircle(hx, hy, 30 - 16 * k);
         if (k > 0.7) { g.fillStyle(0xffffff, (k - 0.7) * 1.4); g.fillCircle(hx, hy, 7); }
       }

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ITEM } from '../sim/constants';
 import type { GunItem, World } from '../sim/world';
-import { drawWeapon, WEAPON_ART } from './weapons';
+import { artOf, drawWeapon } from './weapons';
 
 // Gun items on the ground (and falling in): the Stick Fight pistol block (flat dark navy) with a gold rim.
 // Client-only drawing; the sim owns the position (World.guns). The emissive part (halo bloom, white muzzle core,
@@ -70,7 +70,7 @@ export function drawPickups(g: Phaser.GameObjects.Graphics, w: World, time: numb
       drawBolt(g, x, y, pulse);
       continue;
     }
-    const art = WEAPON_ART[it.kind] ?? WEAPON_ART.pistol; // never crash on an unknown id
+    const art = artOf(it.kind);
     g.lineStyle(2, art.color, 0.45 + 0.35 * pulse);
     g.strokeCircle(x, y, ITEM.halfW + 9 + pulse * 3);
     drawWeapon(g, it.kind, x - art.center * 0.72, y, -0.13, 0.72);
