@@ -1,5 +1,5 @@
 /* The table is a live match surface. Reserve the upper corners for the round and actual ledger state. */
-.bf-root { --violet:#a493ff; --stock:#fff9ee; --table:#171630; --line:#6e6899; }
+.bf-root { --violet:var(--priv-300); --stock:#fff9ee; --table:#171630; --line:#6e6899; }
 .bf-screen:is(.bf-shuffle,.bf-draft,.bf-settle) {
   color:var(--stock); font-family:var(--bf-sans); isolation:isolate;
   background:radial-gradient(ellipse at 52% 44%,#38306c 0,#221e49 43%,#12112b 90%);
@@ -58,7 +58,7 @@
 .bf-screen.bf-draft[data-hand="5"] { --cols:5; }
 .bf-screen.bf-draft .bf-head { display:grid; gap:clamp(6px,1vh,12px); justify-items:center; max-width:min(890px,88vw); }
 .bf-screen.bf-draft .bf-tag { display:flex; align-items:center; gap:7px; font:1000 12px/1.2 var(--bf-sans); letter-spacing:.15em; padding:5px 13px; border-radius:7px; box-shadow:none; }
-.bf-screen.bf-draft .bf-tag.sec { color:#ede8ff; background:#554097; }
+.bf-screen.bf-draft .bf-tag.sec { color:var(--priv-300); background:var(--priv-bg); box-shadow:inset 0 0 0 1.5px var(--priv); }
 .bf-screen.bf-draft .bf-tag.pub { color:#fff6dc; background:#793e27; }
 .bf-screen.bf-draft .bf-head h2 { color:var(--bf-paper); font:400 clamp(33px,min(4vw,6.5vh),64px)/1 var(--bf-display); letter-spacing:-.02em; text-shadow:0 .09em #0a0920; transform:skewX(-5deg); }
 .bf-screen.bf-draft .bf-rule { color:#dedcf8; font:800 clamp(14px,1.25vw,19px)/1.32 var(--bf-sans); text-wrap:balance; }
@@ -106,7 +106,8 @@
 .bf-screen.bf-draft:not(.dealing) .bf-cards .cv {
   --cw:min(calc((100cqw - (var(--cols) - 1) * var(--hand-gap) - 18px) / var(--cols)),calc((100cqh - 50px) / 1.4),320px);
   width:var(--cw); max-width:none; height:auto; aspect-ratio:5/7; min-width:0; animation:none;
-  transform:translateY(calc((var(--edge) - .5) * 8px));
+  /* One baseline: the rules boxes are compared side by side, so the hand stays flat. */
+  transform:none;
   transition:transform 180ms var(--bf-out),opacity 150ms ease;
 }
 .bf-screen.bf-draft:not(.dealing) .bf-cards .cv.is-picked { transform:translateY(-9px); z-index:5; }
@@ -131,7 +132,8 @@
 .bf-screen.bf-draft:not(.dealing) .bf-cards .cv:enabled:active { transform:translateY(-5px) scale(.98); }
 .bf-screen.bf-draft .bf-cards .cv.is-picked .cv-face { box-shadow:inset 0 0 0 .52em var(--c),0 .72em #0a0920,0 0 0 4px var(--stock),0 9px 38px 1px color-mix(in srgb,var(--c) 38%,transparent); }
 .bf-screen.bf-draft .bf-cards .cv.is-picked .cv-flip::after { width:clamp(22px,13cqi,40px); height:clamp(22px,13cqi,40px); right:-.7em; top:-.9em; background-color:var(--bf-yellow); }
-.bf-draft .cv.is-sealed .cv-seal .cv-ui { animation:bf-stamp 190ms var(--bf-out) 105ms both; }
+.bf-screen.bf-draft .bf-cards .cv-secret.is-picked .cv-flip::after { width:clamp(30px,17cqi,52px); height:clamp(30px,17cqi,52px); right:-.9em; top:-1.1em; background-color:transparent; }
+.bf-draft .cv.is-sealed .cv-seal .cv-seal-mark { animation:bf-stamp 190ms var(--bf-out) 105ms both; }
 @keyframes bf-stamp { from { transform:scale(1.28) rotate(8deg); opacity:0; } }
 
 /* The deck stays on the table while choices are made. A pending slot never invents a face. */
@@ -162,7 +164,8 @@
   border:2px solid var(--stock); background:var(--accent); color:#181431; box-shadow:0 4px var(--bf-ink); transform:rotate(-4deg);
 }
 .bf-pocket.held:nth-child(even) .bf-pocket-art { transform:rotate(4deg); }
-.bf-pocket.sealed .bf-pocket-art { background:#7051d4; color:white; }
+.bf-pocket.sealed .bf-pocket-art { background:var(--priv-bg); border-color:var(--priv); color:var(--priv-300); }
+.bf-pocket-art .bf-seal { width:78%; height:auto; aspect-ratio:1; --seal-glow:3px; }
 .bf-pocket.retired .bf-pocket-art { background:var(--table); border-color:#746b98; color:#8685ae; }
 .bf-pocket.retired .bf-pocket-name { color:#a9a4c4; text-decoration:line-through; }
 .bf-pocket.preview .bf-pocket-art { color:var(--bf-yellow); background:#272044; border:2px dashed var(--bf-yellow); }
@@ -211,6 +214,13 @@
 }
 .bf-screen.bf-draft .bf-lock.ready { background:var(--bf-yellow); border-color:#fff49c; color:var(--bf-night); box-shadow:0 4px #df8127,0 8px #100c26; }
 .bf-screen.bf-draft .bf-lock:disabled { cursor:default; }
+/* After LOCK IN the button is a static label: no lift, no press, 150 ms colour change only. */
+.bf-screen.bf-draft .bf-lock.is-locked {
+  display:inline-flex; align-items:center; justify-content:center; gap:.3em;
+  background:#3a3560; border-color:#4d4778; color:rgb(255 249 233 / .7); box-shadow:0 4px #0c0a22; transform:none;
+  transition:background-color 150ms ease-out,color 150ms ease-out,border-color 150ms ease-out;
+}
+.bf-lock.is-locked .bf-seal { width:1.15em; height:1.15em; margin:-.2em 0; --seal-glow:3px; }
 .bf-screen.bf-draft .bf-lock:hover { transform:none; filter:none; }
 @media (hover:hover) and (pointer:fine) {
   .bf-screen.bf-draft .bf-lock.ready:enabled:hover { transform:translateY(-2px); background:#ffeb7d; }
@@ -223,6 +233,7 @@
 .bf-draft.practice-hand .bf-opp[hidden] { display:none; }
 .bf-root .bf-draft.practice-hand .bf-meta { justify-content:flex-end; }
 .bf-draft .bf-opp .cv-ui { width:14px; height:14px; }
+.bf-draft .bf-opp .bf-seal { width:18px; height:18px; --seal-glow:3px; }
 .bf-screen.bf-draft .bf-status { text-align:right; color:#dfdcf5; }
 .bf-draft.has-pick .bf-status { color:var(--bf-yellow); }
 
@@ -247,17 +258,17 @@
   .bf-screen.bf-draft .bf-cards .cv { transform:none; }
 }
 @media (max-width:900px), (max-height:560px) {
-  .bf-root .bf-chip { font-size:10px; padding:3px 7px; top:max(6px,env(safe-area-inset-top)); right:max(7px,env(safe-area-inset-right)); max-width:46vw; }
-  .bf-root .bf-stage-tag { left:max(11px,env(safe-area-inset-left)); top:max(11px,env(safe-area-inset-top)); font-size:11px; }
+  .bf-root .bf-chip { font-size:12px; padding:3px 7px; top:max(6px,env(safe-area-inset-top)); right:max(7px,env(safe-area-inset-right)); max-width:46vw; }
+  .bf-root .bf-stage-tag { left:max(11px,env(safe-area-inset-left)); top:max(11px,env(safe-area-inset-top)); font-size:12px; }
   .bf-screen.bf-draft:not(.dealing) .bf-body { display:flex; flex-direction:column; gap:0; }
   .bf-draft .bf-side { display:contents; }
   .bf-screen.bf-draft .bf-side .bf-ticker { display:block; cursor:pointer; position:fixed; top:max(6px,env(safe-area-inset-top)); left:calc(112px + env(safe-area-inset-left)); z-index:7; width:auto; padding:4px 7px; border:1px solid #8075bf; border-radius:8px; box-shadow:none; }
   .bf-draft .bf-side .bf-ticker:not(.open)>:not(h3) { display:none; }
-  .bf-screen.bf-draft .bf-side .bf-ticker h3 { position:relative; margin:0; font:1000 10px/1.2 var(--bf-sans); letter-spacing:0; }
+  .bf-screen.bf-draft .bf-side .bf-ticker h3 { position:relative; margin:0; font:1000 12px/1.2 var(--bf-sans); letter-spacing:0; }
   .bf-draft .bf-ticker .bf-hint-toggle { position:absolute; inset:-6px -7px; display:block; border-radius:7px; }
   .bf-draft .bf-ticker.open button.bf-dot { min-width:32px; min-height:32px; }
   .bf-draft .bf-ticker:not(.open) h3 { font-size:0 !important; gap:0; }
-  .bf-draft .bf-ticker:not(.open) h3::after { content:'HINTS +'; font:1000 10px/1.2 var(--bf-sans); }
+  .bf-draft .bf-ticker:not(.open) h3::after { content:'HINTS +'; font:1000 12px/1.2 var(--bf-sans); }
   .bf-screen.bf-draft .bf-side .bf-ticker.open { left:10px; top:35px; background:#191638; width:min(305px,90vw); padding:14px; display:grid; grid-template-columns:1fr; gap:6px; box-shadow:0 12px 32px #07051fa6; }
   .bf-draft .bf-ticker.open h3::after { content:'×'; font-size:18px; margin-left:auto; }
   .bf-screen.bf-draft:not(.dealing) { --hand-gap:11px; gap:8px; padding: max(34px,calc(env(safe-area-inset-top) + 29px)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left)); }
@@ -277,13 +288,13 @@
 @media (max-height:560px) and (orientation:landscape) {
   .bf-screen.bf-draft:not(.dealing) { gap:6px; padding-top:max(28px,calc(env(safe-area-inset-top) + 25px)); padding-bottom:max(6px,env(safe-area-inset-bottom)); }
   .bf-screen.bf-draft .bf-head { display:flex; justify-content:center; flex-wrap:wrap; column-gap:9px; row-gap:3px; }
-  .bf-screen.bf-draft .bf-tag { font-size:10px; letter-spacing:.06em; padding:4px 8px; }
+  .bf-screen.bf-draft .bf-tag { font-size:12px; letter-spacing:.04em; padding:3px 8px; }
   .bf-screen.bf-draft .bf-tag svg { height:11px; width:11px; }
   .bf-screen.bf-draft .bf-head h2 { font-size:22px; }
   .bf-screen.bf-draft .bf-rule { font-size:12px; width:100%; line-height:1.14; }
   .bf-screen.bf-draft:not(.dealing) .bf-cards .cv { --cw:min(calc((100cqw - (var(--cols) - 1) * var(--hand-gap) - 8px) / var(--cols)),calc((100cqh - 18px) / 1.23),230px); aspect-ratio:1/1.23; }
   .bf-root .bf-draft .bf-meta { min-height:15px; }
-  .bf-screen.bf-draft .bf-status,.bf-screen.bf-draft .bf-opp { font-size:11px; }
+  .bf-screen.bf-draft .bf-status,.bf-screen.bf-draft .bf-opp { font-size:12px; }
   .bf-draft .bf-foot .bf-rail { max-width:460px; }
   .bf-draft .bf-build-path { justify-content:center; }
   .bf-draft .bf-footer .bf-commit { flex-shrink:0; }
@@ -291,7 +302,7 @@
 @media (max-width:760px) and (orientation:portrait), (max-width:520px) {
   .bf-screen.bf-draft:not(.dealing) { --hand-gap:clamp(8px,1.6vh,16px); padding-inline:12px; gap:clamp(7px,1.25vh,14px); }
   .bf-screen.bf-draft .bf-head { gap:5px; width:100%; max-width:none; }
-  .bf-screen.bf-draft .bf-tag { font-size:10px; letter-spacing:.12em; padding:3px 8px; }
+  .bf-screen.bf-draft .bf-tag { font-size:12px; letter-spacing:.08em; padding:3px 8px; }
   .bf-screen.bf-draft .bf-head h2 { font-size:clamp(22px,6.8vw,35px); }
   .bf-screen.bf-draft .bf-rule { color:#e4e1fc; font-size:clamp(12px,3.5vw,16px); line-height:1.22; }
   .bf-screen.bf-draft:not(.dealing) .bf-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); place-items:center; gap:var(--hand-gap); padding:4px 2px 7px; }
@@ -310,7 +321,7 @@
   .bf-draft .bf-meta { flex-direction:column-reverse; justify-content:center; }
   .bf-root .bf-draft .bf-meta { gap:2px; min-height:31px; }
   .bf-root .bf-draft.practice-hand .bf-meta { min-height:16px; justify-content:center; }
-  .bf-screen.bf-draft .bf-opp { font-size:10px; }
+  .bf-screen.bf-draft .bf-opp { font-size:12px; }
   .bf-screen.bf-draft .bf-opp svg { height:10px; width:10px; }
   .bf-screen.bf-draft .bf-status { font-size:12px; line-height:1.18; text-align:center; }
   .bf-shuffle .bf-controls { gap:6px; }
@@ -319,17 +330,17 @@
   .bf-draft.dealing .bf-cards .cv { --cw:min(35vw,18vh); }
 }
 @media (max-width:350px) {
-  .bf-root .bf-stage-tag { font-size:10px; }
+  .bf-root .bf-stage-tag { font-size:12px; letter-spacing:.04em; }
   .bf-screen.bf-draft .bf-side .bf-ticker { left:91px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .bf-shuffle-art i { animation:none; }
   .bf-root .bf-screen .bf-cards .cv, .bf-root .bf-screen .bf-cards .cv .cv-flip, .bf-root .bf-screen .bf-cards .cv .cv-art { transition:none; }
   .bf-root .bf-screen.bf-draft .bf-cards .cv:is(:hover,.is-picked,:active),.bf-root .bf-screen .bf-cards .cv:hover .cv-art { transform:none; }
-  .bf-root .bf-screen .cv .cv-front::after, .bf-pocket.landed .bf-pocket-art, .bf-pocket.landed .bf-pocket-art::after, .bf-root .bf-cards.nudge,.bf-root .cv-seal .cv-ui { animation:none; }
+  .bf-root .bf-screen .cv .cv-front::after, .bf-pocket.landed .bf-pocket-art, .bf-pocket.landed .bf-pocket-art::after, .bf-root .bf-cards.nudge,.bf-root .cv-seal .cv-seal-mark { animation:none; }
   .bf-pocket.landed .bf-pocket-art::after { display:none; }
 }
-.bf-calm .bf-shuffle-art i,.bf-calm .bf-pocket.landed .bf-pocket-art,.bf-calm .bf-root .cv-seal .cv-ui,.bf-calm .bf-cards.nudge { animation:none; }
+.bf-calm .bf-shuffle-art i,.bf-calm .bf-pocket.landed .bf-pocket-art,.bf-calm .bf-root .cv-seal .cv-seal-mark,.bf-calm .bf-cards.nudge { animation:none; }
 .bf-calm .bf-pocket.landed .bf-pocket-art::after { display:none; }
 .bf-calm .bf-root .bf-screen .bf-cards .cv .cv-flip { transition:none; }
 
@@ -371,13 +382,18 @@
 }
 
 .bf-cards .cv.lock-stamp.is-sealed .cv-seal::before {
-  content: ''; position: absolute; width: min(79cqh, 74cqw); aspect-ratio: 1;
-  border: max(2px, 2cqw) solid currentColor; border-radius: 50%; opacity: .84;
+  content: ''; position: absolute; width: min(82cqh, 78cqw); aspect-ratio: 1;
+  border: max(2px, 1.6cqw) dashed var(--priv-300); border-radius: 50%; opacity: .5; mask-image: none; background: none;
 }
-.bf-cards .cv.lock-stamp.is-sealed .cv-seal .cv-ui { width: min(48cqh, 45cqw); height: min(48cqh, 45cqw); }
+.bf-cards .cv.lock-stamp.is-sealed .cv-seal .cv-seal-mark { width: min(64cqh, 62cqw); height: min(64cqh, 62cqw); }
+/* Reduced motion: the flip becomes a 150 ms cross-fade and the stamp only fades in. The 700 ms hold stays. */
+@media (prefers-reduced-motion: reduce) {
+  .bf-cards .cv.lock-stamp.is-sealed .cv-back { animation: bf-fade 150ms ease-out both; }
+}
+.bf-calm .bf-cards .cv.lock-stamp.is-sealed .cv-back { animation: bf-fade 150ms ease-out both; }
 @media (prefers-reduced-motion: no-preference) {
   .bf-cards .cv.lock-stamp.is-sealed .cv-seal::before,
-  html:not(.bf-calm) .bf-cards .cv.lock-stamp.is-sealed .cv-seal .cv-ui { animation: bf-lock-stamp 225ms ease-out 185ms backwards; }
+  html:not(.bf-calm) .bf-cards .cv.lock-stamp.is-sealed .cv-seal .cv-seal-mark { animation: bf-lock-stamp 225ms ease-out 185ms backwards; }
   @keyframes bf-lock-stamp {
     from { transform: scale(1.32) rotate(-10deg); opacity: 0; }
     58% { transform: scale(.91) rotate(2deg); }

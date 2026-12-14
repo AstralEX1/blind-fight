@@ -403,7 +403,7 @@ export class Arena extends Phaser.Scene {
     if (this.flow.model !== model || !this.sys.isActive()) return;
     this.stopInput();
     this.acc = 0;
-    this.rotate.hidden = true;
+    this.setRotatePrompt(false);
     this.flow.view.showHud(true);
     this.audio.play('card_shuffle', { volume: 0.35 });
     await this.runDraft();
@@ -1033,6 +1033,21 @@ export class Arena extends Phaser.Scene {
     this.lastInput = IDLE_INPUT;
   }
 
+  /** Show or hide the portrait prompt. While it shows, everything behind it is inert and focus sits on Leave match. */
+  private rotateInert: HTMLElement[] = [];
+  private setRotatePrompt(show: boolean): void {
+    this.rotate.hidden = !show;
+    this.rotateInert.forEach(el => { el.inert = false; });
+    this.rotateInert = [];
+    if (!show) return;
+    for (const el of Array.from(document.body.children) as HTMLElement[]) {
+      if (el === this.rotate || el.tagName === 'SCRIPT' || el.inert) continue;
+      el.inert = true;
+      this.rotateInert.push(el);
+    }
+    this.rotate.querySelector<HTMLElement>('.rotate-leave')?.focus({ preventScroll:true });
+  }
+
   // ---------- loop ----------
 
   update(_t: number, deltaMs: number): void {
@@ -1041,7 +1056,7 @@ export class Arena extends Phaser.Scene {
     const inBattle = warming || this.phase === 'intro' || this.phase === 'fight' || this.phase === 'dying';
     // The portrait warm-up remains playable. Never obscure the retry and practice actions.
     const rotate = inBattle && !warming && !this.flow.model.chainFail && PORTRAIT_FIGHT.matches;
-    this.rotate.hidden = !rotate;
+    if (this.rotate.hidden === rotate) this.setRotatePrompt(rotate);
     const canPause = this.phase === 'fight' && !this.net && !AUTOPLAY && !this.bot0 &&
       !this.flow.model.pvp && this.flow.model.ledger.kind === 'simulated';
     const paused = this.practicePause.update(canPause);

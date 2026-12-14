@@ -1,0 +1,7 @@
+/* One privacy symbol: a violet wax seal over a blindfolded eye (seal.svg). Shape carries "private", colour only supports it. */
+:root { --priv-300:#c9bbff; --priv:#8f78e0; --priv-bg:#2b2540; }
+.bf-seal {
+  --seal-glow:6px;
+  display:inline-block; flex:none; width:1.25em; height:1.25em; overflow:visible; vertical-align:-.25em;
+  filter:drop-shadow(0 0 var(--seal-glow) rgb(255 255 255 / .55)) drop-shadow(0 2px 2px rgb(0 0 0 / .5));
+}

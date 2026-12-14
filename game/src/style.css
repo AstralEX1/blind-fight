@@ -218,9 +218,19 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
   body.touch #btn-jump { right:calc(var(--sa) + var(--tb)*1.5); bottom:var(--base); }
   body.touch #btn-block { right:var(--sa); bottom:calc(var(--base) + var(--tb)*1.5); }
 }
-#rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: #1c1e28; }
-#rotate strong { font: 32px/1 'Lilita One', sans-serif; }
-#rotate span { color: #c9cde0; }
+/* Portrait during a fight: the fight is paused behind an opaque night-violet sheet; the rest of the page is inert. */
+#rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center;
+  background: radial-gradient(ellipse at 52% 44%, #38306c 0, #221e49 43%, #12112b 90%); color: var(--bf-paper); }
+#rotate .rotate-phone { width: 64px; height: 64px; margin-bottom: 6px; color: var(--bf-paper); filter: drop-shadow(0 4px var(--bf-ink)); }
+#rotate strong { font: 400 32px/1.1 var(--bf-display); letter-spacing: -.01em; text-shadow: 0 3px var(--bf-ink); }
+#rotate span { color: #d1cdff; font: 800 15px/1.4 var(--bf-sans); max-width: 26ch; text-wrap: balance; }
+#rotate .rotate-leave { margin-top: 10px; min-height: 44px; padding: 10px 20px; border-radius: 13px; border: 2px solid #857ab5; background: #292449; color: var(--bf-paper);
+  font: 900 15px/1 var(--bf-sans); letter-spacing: .04em; box-shadow: 0 4px #100c27; cursor: pointer; text-decoration: none; display: inline-grid; place-items: center; }
+#rotate .rotate-leave:focus-visible { outline: 3px solid var(--bf-sky, #7aecff); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.bf-calm) #rotate .rotate-phone { animation: rotate-hint 2.5s var(--bf-travel) infinite; }
+}
+@keyframes rotate-hint { 0%, 30% { transform: rotate(0deg); } 54%, 88% { transform: rotate(90deg); } 100% { transform: rotate(0deg); } }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(.4); opacity: 0; } }
@@ -242,6 +252,15 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
   90% { transform: scale(1) rotate(-2deg); opacity: 1; } 100% { transform: scale(.6) rotate(-2deg); opacity: 0; } }
 @keyframes annfight { 0% { transform: scale(.55); opacity: 0; } 8% { opacity: 1; } 16% { transform: scale(1.1); } 24% { transform: scale(1); }
   70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+/* Reduced motion: announcer words only fade; no scale, no rotation. */
+@keyframes annkill-fade { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes annfight-fade { 0% { opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ann-word.kill { animation-name: annkill-fade; }
+  .ann-word.fight.go { animation-name: annfight-fade; }
+}
+.bf-calm .ann-word.kill { animation-name: annkill-fade; }
+.bf-calm .ann-word.fight.go { animation-name: annfight-fade; }
 @keyframes dotpop { 0% { transform: scale(0); box-shadow: 0 0 0 0 var(--pc); } 45% { transform: scale(1.9); } 100% { transform: scale(1); box-shadow: 0 0 0 10px transparent; } }
 @keyframes dotpop-half { 0% { transform: scale(0); } 45% { transform: scale(1.8); } 100% { transform: scale(1); } }
 @keyframes overin { 0% { transform: scale(2.2); opacity: 0; } 55% { transform: scale(.94); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }

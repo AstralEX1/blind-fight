@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" class="bf-seal" aria-hidden="true" focusable="false">
+  <path d="M31.57 4.49Q35.50 3.01 38.96 5.38Q42.42 7.74 46.52 8.62Q50.61 9.50 52.25 13.36Q53.88 17.22 56.85 20.18Q59.82 23.14 59.11 27.27Q58.39 31.40 59.30 35.49Q60.20 39.59 57.36 42.67Q54.53 45.76 53.07 49.69Q51.62 53.63 47.57 54.69Q43.51 55.76 40.16 58.28Q36.81 60.80 32.83 59.51Q28.84 58.21 24.66 58.52Q20.48 58.83 17.82 55.59Q15.17 52.34 11.49 50.34Q7.80 48.34 7.32 44.18Q6.85 40.01 4.83 36.34Q2.81 32.67 4.66 28.90Q6.51 25.14 6.79 20.96Q7.08 16.78 10.67 14.61Q14.26 12.45 16.76 9.08Q19.27 5.72 23.46 5.84Q27.65 5.96 31.57 4.49Z" transform="translate(0 2.6)" style="fill:var(--bf-ink,#0b0b20)"/>
+  <path d="M31.57 4.49Q35.50 3.01 38.96 5.38Q42.42 7.74 46.52 8.62Q50.61 9.50 52.25 13.36Q53.88 17.22 56.85 20.18Q59.82 23.14 59.11 27.27Q58.39 31.40 59.30 35.49Q60.20 39.59 57.36 42.67Q54.53 45.76 53.07 49.69Q51.62 53.63 47.57 54.69Q43.51 55.76 40.16 58.28Q36.81 60.80 32.83 59.51Q28.84 58.21 24.66 58.52Q20.48 58.83 17.82 55.59Q15.17 52.34 11.49 50.34Q7.80 48.34 7.32 44.18Q6.85 40.01 4.83 36.34Q2.81 32.67 4.66 28.90Q6.51 25.14 6.79 20.96Q7.08 16.78 10.67 14.61Q14.26 12.45 16.76 9.08Q19.27 5.72 23.46 5.84Q27.65 5.96 31.57 4.49Z" style="fill:var(--priv,#8f78e0);stroke:var(--bf-ink,#0b0b20);stroke-width:3;stroke-linejoin:round"/>
+  <path d="M8.98 24.52A24.2 24.2 0 0 1 28.63 8.04" style="fill:none;stroke:var(--priv-300,#c9bbff);stroke-width:2.6;stroke-linecap:round"/>
+  <circle cx="32" cy="32" r="19.6" style="fill:#7561cc;stroke:var(--priv-bg,#2b2540);stroke-width:2.2"/>
+  <path d="M48.26 39.24A17.8 17.8 0 0 1 27.09 49.11" style="fill:none;stroke:var(--priv-300,#c9bbff);stroke-width:1.6;stroke-linecap:round;opacity:.75"/>
+  <g style="stroke:var(--bf-ink,#0b0b20);stroke-linecap:round;stroke-linejoin:round">
+    <path d="M15.4 31.4Q32 11 48.6 31.4 32 51.8 15.4 31.4Z" style="fill:var(--bf-paper,#fff9e9);stroke-width:2.6"/>
+    <path d="M21.2 21.6 19.4 18.6M27.4 18.9 26.7 15.5M34.6 18.9 35.3 15.5M40.8 21.6 42.6 18.6" style="fill:none;stroke-width:2.3"/>
+    <g transform="rotate(-6 32 32)">
+      <path d="M11 28.6Q32 25 53 28.6V34.4Q32 30.8 11 34.4Z" style="fill:var(--priv-bg,#2b2540);stroke-width:2.3"/>
+      <path d="M50.6 33.4Q54.6 38.6 55.4 43.6L51.6 42.4Q50.8 38.6 48.4 34.6Z" style="fill:var(--priv-bg,#2b2540);stroke-width:2"/>
+      <circle cx="51" cy="31.6" r="3.2" style="fill:var(--priv-bg,#2b2540);stroke-width:2.2"/>
+    </g>
+  </g>
+</svg>

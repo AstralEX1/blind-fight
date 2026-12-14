@@ -74,13 +74,14 @@ body #score .dots[data-side=rival] { border-right:4px solid var(--pc); border-ra
   content:""; position:absolute; height:2px; width:33%; background:#64618a; border-radius:2px;
 }
 .bf-hud .bf-vacant::after { transform:rotate(90deg); }
-.bf-hud .bf-slot.sealed { border-color:#9282d3; background:#39316b; color:#eae3ff; }
+.bf-hud .bf-slot.sealed { border-color:var(--priv); background:var(--priv-bg); color:var(--priv-300); }
 .bf-hud .bf-slot.bot {
   width:calc(var(--hud-tile) * .74); height:calc(var(--hud-tile) * .86);
-  margin:0 calc(var(--hud-tile) * .11); transform:rotate(-6deg); border:1.5px solid #aca0e9; border-radius:5px;
-  box-shadow:3px 1px #5e519b,5px 2px #15132b,5px 3px #9284cd;
+  margin:0 calc(var(--hud-tile) * .11); transform:rotate(-6deg); border:1.5px solid var(--priv-300); border-radius:5px;
+  box-shadow:3px 1px var(--priv),5px 2px #15132b,5px 3px var(--priv-300);
 }
-.bf-hud .bf-slot.bot svg { width:65%; }
+.bf-hud .bf-slot.bot .bf-seal { width:118%; height:auto; aspect-ratio:1; transform:rotate(6deg); --seal-glow:3px;
+  filter:drop-shadow(0 0 var(--seal-glow) rgb(255 255 255 / .55)) drop-shadow(0 2px 2px rgb(0 0 0 / .5)); }
 .bf-hud .bf-slot.sealed span { position:absolute; clip-path:inset(50%); white-space:nowrap; }
 .bf-hud .bf-slot .bf-spin { margin:0; }
 .bf-hud .bf-loadout {
@@ -132,7 +133,7 @@ body #world-chip {
 body #world-chip #pause-fight:not([hidden]) { width:38px; height:30px; }
 body #world-chip:has(#world-name:empty) { display:none; }
 /* In a fight, use the centre gap for status so neither build competes with it. */
-.bf-root:not(:has(.bf-screen)) .bf-hud:not([hidden]) + .bf-chip {
+.bf-root:not(:has(.bf-screen:not(.bf-count))) .bf-hud:not([hidden]) + .bf-chip {
   top:calc(var(--hud-top) + 31px); left:50%; right:auto; transform:translateX(-50%);
   max-width:25vw; padding:4px 10px; font:800 11px/15px var(--bf-sans);
 }
@@ -147,8 +148,8 @@ body #fight-pop .ann-word { color:var(--bf-yellow); -webkit-text-stroke:.08em #1
 .bf-root .bf-count { background:#110f2c70; }
 .bf-count .bf-count-n { color:var(--bf-yellow); font-family:var(--bf-display); -webkit-text-stroke:.08em #18132f; paint-order:stroke fill; }
 .bf-root .bf-banners { width:min(52vw,520px); top:58px; }
-.bf-root .bf-banner.small { min-width:0; border-radius:10px; padding:8px 13px; box-shadow:0 3px #0d0b26; background:#191735ee; border:1px solid #947fff; }
-.bf-root .bf-banner.small b { font:1000 11px/1 var(--bf-sans); color:#d3c3ff; }
+.bf-root .bf-banner.small { min-width:0; border-radius:10px; padding:8px 13px; box-shadow:0 3px #0d0b26; background:#191735ee; border:1px solid var(--priv); }
+.bf-root .bf-banner.small b { font:1000 12px/1 var(--bf-sans); color:var(--priv-300); }
 .bf-root .bf-banner.small span { font:800 14px/1.2 var(--bf-sans); }
 body:has(#world-banner:not([hidden])) .bf-banners { visibility:hidden; }
 
@@ -179,7 +180,7 @@ body.touch #touch .tbtn[data-held] { scale:.93; }
     --hud-tile:clamp(24px,3.65vw,33px); --hud-gap:3px; --hud-radius:10px;
   }
   body #score .dots { padding:3px 5px 5px; grid-template-rows:1fr 9px; }
-  #score .dots::before { font-size:10px; }
+  #score .dots::before { font-size:12px; }
   #score .dots::after { font-size:16px; }
   #score .dot::before { width:5px; height:5px; }
   #score .dot:is(.won,.half)::before { width:7px; height:7px; }
@@ -189,8 +190,8 @@ body.touch #touch .tbtn[data-held] { scale:.93; }
   .bf-hud .bf-pop :is(.kit-art,.cv-art) { width:32px; height:32px; }
   .bf-hud .bf-pop p { font-size:13px; }
   .bf-hud .bf-pop strong { font-size:16px; }
-  .bf-root:not(:has(.bf-screen)) .bf-hud:not([hidden]) + .bf-chip {
-    top:calc(var(--hud-top) + 25px); font-size:10px; line-height:13px; padding:3px 6px; max-width:24vw;
+  .bf-root:not(:has(.bf-screen:not(.bf-count))) .bf-hud:not([hidden]) + .bf-chip {
+    top:calc(var(--hud-top) + 25px); font-size:12px; line-height:15px; padding:3px 6px; max-width:24vw;
   }
   body #world-chip { top:var(--hud-top); max-width:24vw; font-size:11px; letter-spacing:.025em; padding:4px 9px; }
   body #world-chip #pause-fight:not([hidden]) { width:34px; height:24px; border-radius:7px; }
@@ -201,10 +202,10 @@ body.touch #touch .tbtn[data-held] { scale:.93; }
   body .wb-line { margin-top:1px; max-width:68vw; font-size:12px; }
   .bf-root .bf-banners { top:52px; }
   .bf-root .bf-banner.small { padding:5px 10px; gap:2px; }
-  .bf-root .bf-banner.small span { font-size:11px; }
+  .bf-root .bf-banner.small span { font-size:12px; }
 }
 @media (max-width:980px) {
-  body #world-chip,.bf-root:not(:has(.bf-screen)) .bf-hud:not([hidden]) + .bf-chip {
+  body #world-chip,.bf-root:not(:has(.bf-screen:not(.bf-count))) .bf-hud:not([hidden]) + .bf-chip {
     left:calc(50% + var(--hud-tile)); max-width:19vw; overflow:hidden; text-overflow:ellipsis;
   }
 }
@@ -218,7 +219,7 @@ body.touch #touch .tbtn[data-held] { scale:.93; }
 @media (max-width:700px) {
   :root { --hud-score:54px; --hud-pad:4px; --hud-gap:2px; }
   body #score .dots { padding:4px 3px 6px; }
-  #score .dots::before { font-size:9px; letter-spacing:0; }
+  #score .dots::before { font-size:12px; letter-spacing:0; }
   #score .dots::after { font-size:14px; }
   #score .dot::before { width:4px; height:4px; }
   #score .dot:is(.won,.half)::before { width:6px; height:6px; }
@@ -235,20 +236,24 @@ body.touch #touch .tbtn[data-held] { scale:.93; }
   .bf-hud .bf-hud-bot,body #score .dots[data-side=rival] { position:fixed; top:calc(var(--hud-top) + var(--hud-strip) + 5px); }
   body #score .dots[data-side=rival] { right:var(--hud-side); }
   body #world-chip { left:auto; right:var(--hud-side); transform:none; }
-  .bf-root:not(:has(.bf-screen)) .bf-hud:not([hidden]) + .bf-chip { left:auto; right:var(--hud-side); transform:none; }
+  .bf-root:not(:has(.bf-screen:not(.bf-count))) .bf-hud:not([hidden]) + .bf-chip { left:auto; right:var(--hud-side); transform:none; }
   :root { --hud-bottom:calc(var(--hud-top) + 2 * var(--hud-strip) + 5px); }
 }
 @media (max-width:380px) {
   :root { --hud-side:max(4px,env(safe-area-inset-left),env(safe-area-inset-right)); --hud-score:50px; --hud-gap:1px; --hud-pad:3px; }
   body #world-chip:has(#pause-fight:not([hidden])) #world-name::before { content:"W"; }
   body #world-chip:has(#world-name + #pause-fight:not([hidden])) { padding-left:6px; gap:5px; max-width:65px; }
-  body #world-chip, .bf-root:not(:has(.bf-screen)) .bf-hud:not([hidden]) + .bf-chip { max-width:65px; }
+  body #world-chip, .bf-root:not(:has(.bf-screen:not(.bf-count))) .bf-hud:not([hidden]) + .bf-chip { max-width:65px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body #score .dot.pop::before,body #world-banner.show,.bf-root .bf-count-n.go { animation:none; }
+  body #score .dot.pop::before,body #world-banner.show { animation:none; }
+  .bf-root .bf-count-n.go { animation-name:bf-num-fade; }
+  .bf-root .bf-count-n.out { animation-name:bf-num-fade-out; }
   .bf-hud button,body.touch #touch .tbtn { transition:none; }
 }
-.bf-calm #world-banner.show, .bf-calm .bf-count-n.go { animation:none; }
+.bf-calm #world-banner.show { animation:none; }
+.bf-calm .bf-count-n.go { animation-name:bf-num-fade; }
+.bf-calm .bf-count-n.out { animation-name:bf-num-fade-out; }
 
 /* Reuse the world chip for the close of a long fight. Short screens show the time only. */
 body #world-chip.closing {

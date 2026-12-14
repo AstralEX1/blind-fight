@@ -25,11 +25,12 @@
 }
 .cv .cv-front .cv-top {
   position:relative; display:flex; align-items:center; justify-content:center; flex:none;
-  height:9.2cqi; color:var(--c); font:1000 clamp(10px,5.05cqi,16px)/1 var(--bf-sans);
+  height:9.2cqi; color:var(--c);  font:1000 clamp(12px,5.05cqi,16px)/1 var(--bf-sans);
   text-transform:uppercase; letter-spacing:.12em;
 }
 .cv .cv-cat { color:inherit; }
-.cv .cv-front .cv-lock { position:absolute; right:1cqi; display:block; width:7cqi; height:7cqi; color:#e5deff; }
+.cv .cv-front .cv-lock { position:absolute; right:1cqi; display:block; width:8cqi; height:8cqi; color:var(--priv-300); }
+.cv .cv-front .cv-lock .bf-seal { width:100%; height:100%; vertical-align:top; --seal-glow:2px; }
 .cv .cv-front .cv-lock::after { content:none; }
 .cv-ui { width:100%; height:100%; display:block; }
 .cv .cv-face .cv-name {
@@ -66,7 +67,7 @@
 }
 .cv .cv-award::after { transform:scaleX(-1); }
 .cv .cv-num { font:400 clamp(11px,7.1cqi,22px)/1.1 var(--bf-display); letter-spacing:-.012em; }
-.cv .cv-award small { font:1000 clamp(9px,4.6cqi,14px)/1.05 var(--bf-sans); letter-spacing:.055em; }
+.cv .cv-award small { font:1000 clamp(12px,4.6cqi,14px)/1.05 var(--bf-sans); letter-spacing:.055em; }
 .cv .cv-award:has(small) .cv-num { font-size:clamp(14px,10cqi,31px); }
 .cv .cv-award.bad { color:#ff8798; }
 .cv .cv-award.good { color:#75ffca; }
@@ -78,15 +79,16 @@
 }
 .cv-rule { display:block; max-width:100%; padding-block:.08em; }
 .cv-text em { color:var(--em-num); font-style:normal; font-weight:1000; }
-.cv .cv-back { --c:#8668fc; background:#211940; justify-content:center; }
+.cv .cv-back { --c:var(--priv); background:var(--priv-bg); justify-content:center; }
 .cv-back-txt { order:-1; font:400 clamp(14px,9cqi,27px)/1.2 var(--bf-display); letter-spacing:.035em; padding:0; color:#fff9e8; }
 .cv .cv-seal {
   position:relative; flex:1 1 0; width:100%; min-height:0; border:0; border-radius:1em; aspect-ratio:auto;
   display:grid; place-items:center; color:#fff1a1; overflow:hidden; isolation:isolate; animation:none; container-type:size;
-  background:repeating-conic-gradient(#ddd1ff18 0 12deg,transparent 12deg 29deg),radial-gradient(#9180f2,#522cc8);
+  background:repeating-conic-gradient(#c9bbff14 0 12deg,transparent 12deg 29deg),radial-gradient(#40366e,#1c1833 78%);
 }
-.cv-seal .cv-ui { width:min(55cqh,55cqw); height:min(55cqh,55cqw); filter:drop-shadow(0 .35em #342069); }
-.cv-back-sub { color:#dcd3ff; text-align:center; font:900 clamp(9px,4cqi,14px)/1.2 var(--bf-sans); letter-spacing:.07em; }
+/* The wax seal is the whole emblem of a sealed back: no second icon, no tint that depends on the hidden card. */
+.cv-seal .cv-seal-mark { width:min(64cqh,64cqw); height:min(64cqh,64cqw); --seal-glow:max(4px,3cqw); }
+.cv-back-sub { color:var(--priv-300); text-align:center; font:900 clamp(12px,4cqi,14px)/1.2 var(--bf-sans); letter-spacing:.07em; }
 .cv.shimmer .cv-back { animation:none; }
 .cv .cv-x { display:none; }
 .cv-face::after,.cv-seal::after {
@@ -104,6 +106,12 @@
 }
 .cv.is-picked .cv-front .cv-lock { visibility:hidden; }
 .cv.is-picked .cv-flip::after { opacity:1; transform:translateZ(3px) rotate(5deg); }
+/* A private pick wears the wax seal, not a check. Public picks keep the yellow check. */
+.cv-secret .cv-flip::after {
+  width:clamp(30px,17cqi,52px); right:-.9em; top:-1.1em; border-radius:0; box-shadow:none;
+  background:url(../../ui/seal.svg) center/contain no-repeat;
+  filter:drop-shadow(0 0 4px rgb(255 255 255 / .55)) drop-shadow(0 2px 2px rgb(0 0 0 / .5));
+}
 .cv.bot-pick::before,.cv.my-pick::after { padding:.22em .54em; border-radius:.46em; font:400 clamp(10px,5cqi,15px)/1.2 var(--bf-display); letter-spacing:.025em; box-shadow:0 2px #101024; }
 .cv.bot-pick::before { right:15%; }
 .cv.my-pick::after { left:15%; }
@@ -118,7 +126,7 @@
   .cv .cv-front .cv-top { letter-spacing:.06em; min-height:14px; }
 }
 @container (max-width:155px) {
-  .cv .cv-front .cv-top { font-size:9px; letter-spacing:.025em; }
+  .cv .cv-front .cv-top { font-size:12px; letter-spacing:0; }
   .cv .cv-face .cv-name { letter-spacing:-.035em; }
   .cv .cv-face .cv-text { padding:1.5cqi; line-height:1.1; }
   .cv .cv-face.cv-front { gap:1.25cqi; }
