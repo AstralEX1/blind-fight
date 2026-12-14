@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ChainLedger, browserTimeouts } from '../src/chain/chain-ledger';
-import { MemoryStore } from '../src/chain/sdk/burner';
+import { browserStore, MemoryStore } from '../src/chain/sdk/burner';
 import { openStart, startState } from '../src/chain/saved-start';
 import { fundingSeconds, verificationStage, warmupStage } from '../src/flow/chain-wait';
 import type { FlowModel } from '../src/flow/model';
@@ -22,11 +22,12 @@ function latch() {
 
 function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: boolean; staleRead?: boolean; missingHandles?: boolean;
   grantLag?: boolean; safeStart?: boolean; noLog?: boolean; store?: MemoryStore; wrongSeat?: boolean;
+  prefunded?: boolean; unpublished?: boolean; volatile?: boolean; verifyStart?: () => void;
   setupReceipt?: 'missing' | 'revert' | 'late-revert' | 'wrong-hash' | 'wrong-block' | 'wrong-id' | 'legacy' } = {}) {
   const gate = latch(), proof = latch(), grant = latch(), marker = latch();
   const calls: string[] = [];
   const creationBlock = 110;
-  let funded = false, reads = 0, receipts = 0, postGrant = 0;
+  let funded = !!options.prefunded, reads = 0, receipts = 0, postGrant = 0;
   const pools = publicDeals(5);
   const port = {
     address,
@@ -80,7 +81,7 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
         if (++reads === 1 && options.staleRead) throw new Error('node behind the receipt block');
         if (reads === 1 && options.missingHandles) return { secretSeed: '0x00', publicSeed: '0x00' };
         return { mode: 1, phase: 2, seatA: options.wrongSeat ? '0x02' : address, drafted: 0, reportsDone: 0,
-          secretSeed: '0x01', publicSeed: '0x02', dealsPublished: true, publicSeedClear: 5 };
+          secretSeed: '0x01', publicSeed: '0x02', dealsPublished: !options.unpublished, publicSeedClear: 5 };
       }
       if (fn === 'upgradePool') return args[1] === 3 ? pools.upgrade3 : pools.upgrade5;
       if (fn === 'cursePool') return pools.curse;
@@ -95,7 +96,8 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
       client = new BlindFightClient(port, {
         timeouts: browserTimeouts,
         pads: () => [0, 1, 2, 1, 1],
-        safeStart: options.safeStart, store: options.store, pollMs: 1,
+        safeStart: options.safeStart, store: options.store ?? new MemoryStore(), pollMs: 1,
+        verifyStart: options.volatile ? undefined : options.verifyStart ?? (() => {}),
         funder: async () => {
           calls.push('grant'); await grant.ready; funded = true;
           if (options.grantLag) return { txHash: hash };
@@ -114,6 +116,88 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
   }
   return { ledger, calls, count, stages, gate, proof, grant, marker, finish };
 }
+
+test('browser storage cannot silently fall back to a page-only store', () => {
+  assert.throws(() => browserStore());
+});
+
+test('a blocked, stale or malformed slot cannot be opened or replaced', () => {
+  for (const mode of ['throw', 'silent', 'stale', 'malformed', 'read-error']) {
+    const store = new class extends MemoryStore {
+      getItem(k: string) {
+        if (mode === 'read-error') throw Error('storage unavailable');
+        if (mode === 'malformed') return '{}';
+        return super.getItem(k);
+      }
+      setItem(k: string, value: string) {
+        if (mode === 'throw') throw Error('quota');
+        if (mode === 'stale') super.setItem(k, JSON.stringify({ key: address + ':old', address }));
+      }
+    }();
+    assert.throws(() => openStart(address, address, store), mode);
+  }
+});
+
+test('no grant or setup with unverified storage, even with existing gas', async () => {
+  for (const prefunded of [false, true]) for (const volatile of [false, true]) {
+    const g = game({ safeStart: true, prefunded, volatile, verifyStart: () => { throw Error('account changed'); } });
+    g.ledger.activate();
+    await g.finish();
+    assert.equal(g.count('grant') + g.count('send-createBotMatch'), 0);
+    g.ledger.dispose();
+  }
+});
+
+test('a silent or throwing setup marker stops even a prefunded sender', async () => {
+  for (const silent of [true, false]) {
+    const store = new class extends MemoryStore {
+      setItem(k: string, value: string) {
+        if (!JSON.parse(value).sending) return super.setItem(k, value);
+        if (!silent) throw Error('quota');
+      }
+    }();
+    const g = game({ safeStart: true, prefunded: true, store });
+    g.ledger.activate();
+    await g.finish();
+    assert.equal(g.count('grant') + g.count('send-createBotMatch'), 0);
+    assert(g.ledger.log.some(({ e }) => e.t === 'chain.fail'));
+    g.ledger.dispose();
+  }
+});
+
+test('a changed journal is not overwritten between preparation and grant or send', async () => {
+  for (const prefunded of [false, true]) {
+    const store = new MemoryStore();
+    const g = game({ safeStart: true, prefunded, store });
+    g.ledger.activate();
+    await pause();
+    const key = `blindfight.match.v5:default:${address}`;
+    assert(store.getItem(key));
+    store.setItem(key, 'newer attempt');
+    await g.finish();
+    assert.equal(g.count('grant') + g.count('send-createBotMatch'), 0);
+    assert.equal(store.getItem(key), 'newer attempt');
+    g.ledger.dispose();
+  }
+});
+
+test('a pending creation confirmed during Check does not publish deals', async () => {
+  const options = { safeStart: true, setupReceipt: 'missing' as 'missing' | undefined, unpublished: true };
+  const g = game(options);
+  g.ledger.activate();
+  await g.finish();
+  assert(g.ledger.checkOnly);
+  options.setupReceipt = undefined;
+  assert(g.ledger.retry());
+  assert(!g.ledger.retry());
+  await g.finish();
+  assert.equal(g.count('send-publishPublicDeals'), 0);
+  assert.equal(g.count('public-deal'), 0);
+  assert.equal(g.count('grant'), 1);
+  assert.equal(g.count('send-createBotMatch'), 1);
+  assert.equal(g.ledger.txs[0].status, 'confirmed');
+  g.ledger.dispose();
+});
 
 test('Play overlaps independent preparation, binds both deals to one confirmed view, and grants once', async () => {
   const g = game();
@@ -340,6 +424,7 @@ test('a saved slot requires the same account, pads and a pre-draft bot journal',
   const store = new MemoryStore();
   const slot = openStart(address, address, store);
   assert.equal(openStart(address, address, store).key, slot.key);
+  assert.throws(() => startState(slot, store, true), /missing saved journal/i);
   assert.throws(() => openStart(address, '0x02', store));
   const key = `blindfight.match.v5:${slot.key}:${address}`;
   const state = { v: 5, seat: 0, mode: 'bot', matchId: '22', pads: [0, 1, 2, 3, 4] };

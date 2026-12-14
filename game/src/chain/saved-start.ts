@@ -6,23 +6,31 @@ import type { KeyStore } from './sdk/burner';
 export interface StartSlot { key: string; address: Hex }
 const index = (contract: Hex) => `blindfight.start.v5:${contract.toLowerCase()}`;
 
+function readStart(contract: Hex, store: KeyStore): StartSlot | undefined {
+  const raw = store.getItem(index(contract));
+  if (raw === null) return;
+  const slot = JSON.parse(raw) as StartSlot;
+  if (!slot.key.startsWith(`${contract.toLowerCase()}:`) || !/^0x[0-9a-f]{40}$/i.test(slot.address)) throw Error('Invalid saved slot');
+  return slot;
+}
+
 export function currentStart(contract: Hex, store?: KeyStore): StartSlot | undefined {
-  try {
-    const raw = (store ?? localStorage).getItem(index(contract));
-    if (!raw) return;
-    const slot = JSON.parse(raw) as StartSlot;
-    if (slot.key.startsWith(`${contract.toLowerCase()}:`) && /^0x[0-9a-f]{40}$/i.test(slot.address)) return slot;
-  } catch { /* No storage on this device. */ }
+  try { return readStart(contract, store ?? localStorage); } catch { return undefined; }
+}
+
+export function verifySlot(contract: Hex, store: KeyStore, expected: StartSlot): void {
+  const slot = readStart(contract, store);
+  if (slot?.key !== expected.key || slot.address !== expected.address) throw Error('Saved session changed');
 }
 
 export function openStart(contract: Hex, address: Hex, store: KeyStore, expected?: StartSlot): StartSlot {
-  const existing = currentStart(contract, store);
-  if ((expected && existing?.key !== expected.key) || (existing && existing.address !== address)) {
+  const existing = readStart(contract, store);
+  if ((expected && (existing?.key !== expected.key || expected.address !== address)) || (existing && existing.address !== address)) {
     throw new Error('Saved session changed');
   }
-  if (existing) return existing;
-  const slot = { key: `${contract.toLowerCase()}:${crypto.randomUUID()}`, address };
-  store.setItem(index(contract), JSON.stringify(slot));
+  const slot = existing ?? { key: `${contract.toLowerCase()}:${crypto.randomUUID()}`, address };
+  if (!existing) store.setItem(index(contract), JSON.stringify(slot));
+  verifySlot(contract, store, slot);
   return slot;
 }
 
@@ -32,9 +40,10 @@ export function finishStart(contract: Hex, slot: StartSlot): void {
   } catch { /* A missing store cannot offer a resume. */ }
 }
 
-export function startState(slot: StartSlot, store: KeyStore): 'resume' | 'check' | undefined {
+export function startState(slot: StartSlot, store: KeyStore, existing = false): 'resume' | 'check' | undefined {
   const raw = store.getItem(`blindfight.match.v5:${slot.key.toLowerCase()}:${slot.address.toLowerCase()}`);
-  if (!raw) return;
+  if (existing && raw === null) throw Error('Missing saved journal');
+  if (raw === null) return;
   const s = JSON.parse(raw);
   if (s.v !== 5 || s.mode !== 'bot' || s.seat !== 0) throw new Error('Invalid saved session');
   if (!s.matchId) return s.grant || s.sending || s.hashes?.setup ? 'check' : undefined;
@@ -46,12 +55,10 @@ export function startState(slot: StartSlot, store: KeyStore): 'resume' | 'check'
 /** Local inspection only. Do not create a new account, take a lock or contact Sepolia on the title. */
 export async function startAction(slot: StartSlot): Promise<'resume' | 'check' | undefined> {
   try {
-    const action = startState(slot, localStorage);
+    const action = startState(slot, localStorage, true);
     if (action !== 'resume') return action;
-    const { BURNER_STORAGE_KEY, loadBurner } = await import('./sdk/burner');
-    if (!localStorage.getItem(BURNER_STORAGE_KEY)) return 'check';
-    const { account, created } = loadBurner({ getItem: k => localStorage.getItem(k), setItem: () => {} });
-    if (created || account.address !== slot.address) return 'check';
+    const { browserStore, loadBurner } = await import('./sdk/burner');
+    if (loadBurner(browserStore(), true).account.address !== slot.address) return 'check';
     const locks = await navigator.locks?.query();
     if (locks?.held?.some(l => l.name === `blindfight.burner.${slot.address.toLowerCase()}`)) return 'check';
     return 'resume';

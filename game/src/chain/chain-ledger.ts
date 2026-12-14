@@ -10,7 +10,7 @@ import type { ChestDraw } from '../loot/fhe';
 import type { ChainConfig } from './config';
 import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
-import { currentStart, finishStart, openStart, startAction, startState, type StartSlot } from './saved-start';
+import { currentStart, finishStart, openStart, startAction, startState, verifySlot, type StartSlot } from './saved-start';
 import { NonRetryable } from './sdk/queue';
 import type { BlindFightClient, CardRef, ChainPort, EventMap, EventName, JobInfo } from './sdk/sdk';
 
@@ -24,11 +24,11 @@ const KIND_OF: Record<number, SecretKind> = { 1: 'vulnerability', 2: 'mission', 
 // A confirmed Cup entry and the next match share a sender. Keep their nonces ordered.
 let entering: Promise<void> | null = null;
 let portP: Promise<{ port: ChainPort; sdk: typeof import('./sdk/sdk'); store: import('./sdk/burner').KeyStore }> | null = null;
-function sessionPort(cfg: ChainConfig) {
+function sessionPort(cfg: ChainConfig, existingOnly: boolean) {
   portP ??= (async () => {
     const [chain, sdk, burner, abiMod] = await loadChainModules();
     const store = burner.browserStore();
-    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, offloadWorker: ENCRYPT_WORKER });
+    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, existingOnly, offloadWorker: ENCRYPT_WORKER });
     return { port, sdk, store };
   })().catch((error) => {
     // A failed import/initialization must not poison all subsequent attempts.
@@ -42,15 +42,18 @@ function sessionPort(cfg: ChainConfig) {
 // Only a bot startup may reuse its slot. A duel requires fresh room consent.
 export async function newChainClient(cfg: ChainConfig, cooperativePvp = false, expected?: StartSlot): Promise<BlindFightClient> {
   if (entering) await entering.catch(() => undefined);
-  const { port, sdk, store } = await sessionPort(cfg);
+  const { port, sdk, store } = await sessionPort(cfg, !!expected || !!currentStart(cfg.address));
   if (!port.assertCompatible) throw new Error('SDK does not support D5');
   await port.assertCompatible();
   const owner = !port.sessionOwner || await port.sessionOwner();
+  port.verifyAccount?.();
   if (cooperativePvp && !owner) throw new Error('Session in use');
-  const slot = !cooperativePvp && owner ? openStart(cfg.address, port.address, store, expected) : undefined;
-  if (slot) startState(slot, store); // Do not overwrite a malformed journal.
+  const previous = expected ?? currentStart(cfg.address, store);
+  const slot = !cooperativePvp && owner ? openStart(cfg.address, port.address, store, previous) : undefined;
+  if (slot) startState(slot, store, !!previous); // Never treat a missing journal as a new match.
   const storeKey = slot?.key ?? `${cfg.address}:${crypto.randomUUID()}`;
   return new sdk.BlindFightClient(port, { store, storeKey, cooperativePvp, timeouts: browserTimeouts,
+    verifyStart: slot ? () => verifySlot(cfg.address, store, slot) : undefined,
     safeStart: !cooperativePvp, funder: sponsorFunder(cfg.sponsorUrl, cfg.invite), fundingWaitMs: cooperativePvp ? 180_000 : 75_000 });
 }
 
@@ -94,7 +97,7 @@ function jobLabel(l: string): string {
 }
 
 /** The part of BlindFightClient this ledger drives (tests pass a fake through ChainLedgerOptions.client). */
-export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending' | 'matchId' | 'resume' | 'pendingStart' | 'grantHash'>>;
+export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending' | 'matchId' | 'resume' | 'pendingStart' | 'grantHash' | 'checkStart'>>;
 
 export interface ChainLedgerOptions {
   /** Test seam: build the client without the SDK modules (default: a BlindFightClient over the page's burner port). */
@@ -143,11 +146,13 @@ export class ChainLedger implements FlowLedger {
   private lastWinner: Seat = 0;
 
   private slot?: StartSlot;
+  private checking = false;
+  private continuation = false;
   get grantHash() { return this.client?.grantHash; }
   get checkOnly(): boolean {
-    return this.retryOpen === 'locked' || !!this.client?.pendingStart || !!this.matchId ||
-      this.txs.some(tx => tx.operation !== 'createBotMatch' || tx.status !== 'failed') ||
-      (!this.client && !!this.slot);
+    // Once play has begun, retrying jobs (including public deals) is write-capable.
+    return !this.opts.duel && !this.matchId && !this.continuation &&
+      (!!this.client?.pendingStart || (!this.client && !!this.slot));
   }
   async savedAction() { return this.slot && startAction(this.slot); }
 
@@ -162,8 +167,17 @@ export class ChainLedger implements FlowLedger {
 
   /** Only a deliberate Play or Rematch starts a session, requests gas or sends a transaction. */
   activate(): void {
-    if (this.started || this.disposed) return;
+    if (this.started || this.disposed || this.checking) return;
     this.started = true;
+    if (this.client) {
+      // An inspection on the title does not own a gameplay queue.
+      if (this.retryOpen === 'locked') portP = null;
+      this.retryOpen = null;
+      this.continuation = false;
+      this.offAny?.();
+      this.client = null;
+      this.emit({ t: 'chain.ok' });
+    }
     this.openSession();
   }
 
@@ -250,11 +264,51 @@ export class ChainLedger implements FlowLedger {
     this.listeners.clear();
   }
 
-  /** Failure screen: re-run every failed job (setup after funding, a stalled tx). False when nothing could be retried. */
+  /** Title and paused startup share one read-only path. No Play, resume or queue retry here. */
+  check(): boolean {
+    if (this.disposed || this.checking || !this.checkOnly) return false;
+    if (this.started && !this.failed.size && !this.retryOpen) return false;
+    this.checking = true;
+    this.fundingPrompt = false;
+    if (this.started) this.emit({ t: 'chain.ok' });
+    else this.emit({ t: 'chain.fail', reason: 'tx', label: 'checking', error: 'Reading the saved attempt…' });
+    void this.inspectStart();
+    return true;
+  }
+
+  private async inspectStart(): Promise<void> {
+    try {
+      if (!this.client) {
+        if (!this.slot) throw Error('No saved session');
+        const client = await newChainClient(this.cfg, false, this.slot);
+        if (this.disposed) return;
+        this.client = client;
+        this.offAny = client.onAny((name, p) => this.onSdk(name, p));
+      }
+      if (!this.client.checkStart || !this.client.pendingStart) throw Error('Cannot verify saved attempt');
+      await this.client.checkStart();
+      this.continuation = true;
+      this.emit({ t: 'chain.fail', reason: 'tx', label: this.client.matchId ? 'resume-ready' : 'continue',
+        error: this.client.matchId ? 'Match found. Resume to open your cards.' : 'Test gas is available. Continue to create your match.' });
+    } catch {
+      if (this.fundingPrompt || this.retryOpen === 'locked') return;
+      const reverted = this.txs.at(-1)?.status === 'failed' && !this.client?.pendingStart;
+      this.continuation = !!this.client && !this.client.pendingStart;
+      this.emit({ t: 'chain.fail', reason: 'tx', label: reverted ? 'setup' : 'session',
+        error: 'Could not confirm the saved attempt. Check your connection and browser storage.' });
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  /** Only an explicitly disclosed Retry or Continue may restart the job queue. */
   retry(): boolean {
-    if (this.disposed) return false;
-    // A rejected lock is immutable for this port. Only reopen before match creation.
-    if (this.retryOpen && !this.matchId && !this.txs.length) {
+    if (this.disposed || this.checking) return false;
+    if (this.checkOnly) return this.check();
+    this.continuation = false;
+    // A recovered receipt needs a fresh resume queue, not a retry of the old setup job.
+    if (!this.matchId && (this.retryOpen || (this.client?.matchId && this.failed.size))) {
+      this.failed.clear();
       if (this.retryOpen === 'locked' && !this.opts.client) portP = null;
       this.retryOpen = null;
       this.offAny?.();
@@ -425,10 +479,12 @@ export class ChainLedger implements FlowLedger {
         }
         if (f.jobId !== null) this.failed.add(f.jobId);
         const funding = /sponsor|usable|funder|insufficient funds/i.test(f.error);
+        const storage = /cannot (save|verify saved)|saved account/i.test(f.error);
         // Deduplicate funding.needed only within this attempt. A second denial needs its own Retry.
         if (!(funding && this.fundingPrompt)) {
-          this.emit({ t: 'chain.fail', reason: funding ? 'funding' : 'tx', label: jobLabel(f.label),
-            error: funding ? 'Gas funding was not confirmed.' : 'Unable to confirm this step.' });
+          this.emit({ t: 'chain.fail', reason: funding ? 'funding' : 'tx', label: storage ? 'storage' : jobLabel(f.label),
+            error: storage ? 'Cannot verify browser storage. Restore storage and reload, or use Practice.' :
+              funding ? 'Gas funding was not confirmed.' : 'Unable to confirm this step.' });
         }
         break;
       }

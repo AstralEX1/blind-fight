@@ -40,7 +40,7 @@ try {
   const capture = (state: string) => page.screenshot({ path: `${out}/gas-${state}-${width}x${height}.png` });
   let grants = 0, burner = '', reads = 0;
   const grant = `0x${'a'.repeat(64)}`, setup = `0x${'b'.repeat(64)}`;
-  let confirm = false, confirmations = 0, matchReads = 0, reverted = false;
+  let confirm = false, confirmations = 0, matchReads = 0, reverted = false, gasArrived = false;
   const network = page.context();
   const errors: string[] = [], calls: string[] = [];
   let d5 = live, sdkLoads = 0;
@@ -90,7 +90,7 @@ try {
     }
     const fixtures: Record<string, unknown> = {
       eth_chainId: '0xaa36a7', eth_call: toHex(d5 ? 5 : 4, { size: 32 }),
-      eth_getBalance: '0x0', eth_gasPrice: '0x3b9aca00', eth_maxPriorityFeePerGas: '0x3b9aca00',
+      eth_getBalance: gasArrived ? toHex(10n ** 18n) : '0x0', eth_gasPrice: '0x3b9aca00', eth_maxPriorityFeePerGas: '0x3b9aca00',
       eth_getBlockByNumber: { number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1' },
     };
     if (!Object.hasOwn(fixtures, method) || (method === 'eth_call' &&
@@ -115,6 +115,11 @@ try {
   await play.waitFor();
   assert.equal((await play.innerText()).trim(), 'PLAY');
   assert.match(await play.getAttribute('data-bf-tip') ?? '', /bot match with Sepolia transactions/i);
+  const terms = page.locator('#solo-terms');
+  assert.equal(await page.locator('#bf-setup').count(), 0, 'no legacy paintTitle target');
+  assert.equal(await play.getAttribute('aria-describedby'), 'solo-terms');
+  assert.match(await terms.innerText(), /easy bot.*unranked.*may send Sepolia transactions/i);
+  assert(await terms.isVisible());
   await page.waitForTimeout(1200);
   assert.equal(sdkLoads, 0, 'Unsolicited SDK import on the title');
   assert.equal(calls.length, 0);
@@ -158,10 +163,12 @@ try {
   if (!legacy) {
     if (!live) {
       d5 = true;
+      assert.match(await failure.innerText(), /Retry may send Sepolia transactions/i);
       await retry.click();
     }
     await failure.filter({ hasText: 'Test gas unavailable' }).waitFor({ timeout: 60000 });
     assert.equal(await retry.innerText().then(t => t.toLowerCase()), 'retry');
+    assert.match(await failure.innerText(), /Retry may send Sepolia transactions/i);
     assert(await retry.evaluate(b => b === document.activeElement));
     if (!live) {
       assert.equal(grants, 1);
@@ -175,6 +182,7 @@ try {
       await capture('waiting');
       await page.evaluate(() => (window as any).skip(31_000));
       await retry.filter({ hasText: 'Check again' }).waitFor();
+      assert.match(await failure.innerText(), /read only. no transactions/i);
       assert.equal(await page.getByRole('dialog', { name: 'Test gas unavailable' }).count(), 1);
       assert(await retry.evaluate(b => b === document.activeElement && !!b.closest(':modal')));
       await page.keyboard.press('Tab');
@@ -203,6 +211,7 @@ try {
   await practice.locator('#btn-play').waitFor();
   await practice.waitForTimeout(850);
   assert.equal((await practice.locator('#btn-play').innerText()).trim(), 'PLAY');
+  assert(await practice.locator('#solo-terms').isHidden());
   assert.equal((await practice.locator('#difficulty legend').innerText()).trim().toUpperCase(), 'PRACTICE');
   assert.equal(await practice.locator('#difficulty input:visible').count(), 3);
   await practice.click('#open-options');
@@ -213,6 +222,30 @@ try {
   assert.equal(await failure.count(), 1);
   if (!live && !legacy) {
     assert(burner);
+    gasArrived = true;
+    for (const source of ['modal', 'title']) {
+      if (source === 'title') {
+        await page.reload();
+        await page.locator('#bf-resume').filter({ hasText: 'Check again' }).waitFor();
+      }
+      const origin = source === 'modal' ? retry : page.locator('#bf-resume');
+      const previous = reads;
+      await origin.press('Enter');
+      await page.keyboard.press('Enter');
+      await retry.filter({ hasText: /^Continue$/i }).waitFor();
+      assert.match(await failure.innerText(), /Continue may send Sepolia transactions/i);
+      assert(await failure.locator('h2').evaluate(b => b === document.activeElement));
+      await page.keyboard.press('Enter');
+      assert(await failure.isVisible());
+      assert(reads > previous);
+      assert.equal(grants, 2);
+      assert.equal(matchReads, 0);
+      assert.deepEqual(refused, []);
+      if (source === 'title') assert(await page.locator('#screen-start').isVisible());
+      await capture('late-' + source);
+    }
+    console.log(`PASS ${width}×${height} late balance on modal and title checks, explicit Continue, no write`);
+    gasArrived = false;
     await page.reload();
     await page.locator('#bf-resume').filter({ hasText: 'Check again' }).waitFor();
     assert.equal(grants, 2);
@@ -234,10 +267,24 @@ try {
       return JSON.parse(localStorage.getItem(`blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`)!).matchId === '42';
     }, address.toLowerCase());
     assert.equal(confirmations, 1);
+    await retry.filter({ hasText: 'Resume match' }).waitFor();
+    assert.match(await failure.innerText(), /Resume match may send Sepolia transactions/i);
+    await page.keyboard.press('Enter');
+    assert.equal(matchReads, 0, 'a successful check never starts the public deal');
     assert.equal(grants, 2);
+    if (width === 1440) {
+      await Promise.all([page.waitForRequest(req => req.postData()?.includes(toFunctionSelector('getMatch(uint256)')) === true, { timeout: 12000 }), retry.click()]);
+      await failure.waitFor({ state: 'detached' });
+      assert.equal(grants, 2);
+      assert.equal(confirmations, 1);
+    }
     await page.reload();
     const resume = page.getByRole('button', { name: 'Resume match' });
     await resume.waitFor();
+    assert.equal(await resume.getAttribute('aria-describedby'), 'solo-terms');
+    const notice = (await terms.boundingBox())!;
+    const button = (await resume.boundingBox())!;
+    assert(button.y >= 0 && button.y + button.height <= notice.y && notice.y + notice.height < (await play.boundingBox())!.y);
     assert((await resume.boundingBox())!.y < (await play.boundingBox())!.y);
     await capture('resume');
     const before = matchReads;
@@ -260,9 +307,46 @@ try {
       await page.locator('#bf-resume').filter({ hasText: 'Check again' }).click();
       await retry.filter({ hasText: /^Retry$/i }).waitFor();
       assert.match(await failure.innerText(), /reverted the setup/i);
+      assert.match(await failure.innerText(), /Retry may send Sepolia transactions/i);
       assert.equal(grants, 2);
       assert.equal(confirmations, 1);
       console.log('PASS mined setup revert offers explicit Retry, no automatic grant or send');
+      // Corrupt only this isolated fixture origin. Do not inspect account data.
+      await page.addInitScript('window.__name = f => f;'); // tsx wraps functions inside page.evaluate.
+      for (const fault of ['volatile', 'throw-account', 'silent-account', 'silent-slot', 'changed-slot', 'lost-account']) {
+        await page.evaluate(() => localStorage.clear());
+        await page.reload();
+        await play.waitFor();
+        await page.evaluate(fault => {
+          if (fault === 'volatile') {
+            const data = new Map<string, string>();
+            Object.defineProperty(window, 'localStorage', { value: {
+              getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v),
+              removeItem: (k: string) => data.delete(k), clear: () => data.clear(),
+            } });
+            return;
+          }
+          const write = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(k, v) {
+            if (k === 'blindfight.burner.v1') {
+              if (fault === 'throw-account') throw Error('blocked');
+              if (fault === 'silent-account') return;
+            }
+            if (k.startsWith('blindfight.start.v5:') && fault === 'silent-slot') return;
+            write.call(this, k, v);
+            if (k.startsWith('blindfight.match.v5:') && JSON.parse(v).grant === 'pending') {
+              if (fault === 'changed-slot') this.removeItem('blindfight.start.v5:' + k.split(':')[1]);
+              if (fault === 'lost-account') this.removeItem('blindfight.burner.v1');
+            }
+          };
+        }, fault);
+        await play.click();
+        await failure.waitFor({ timeout: 15000 });
+        assert(await failure.locator('[data-a="practice"]').isVisible());
+        assert.equal(grants, 2, fault);
+        assert.deepEqual(refused, [], fault);
+        console.log('PASS storage:', fault, 'no new grant or send; Practice available');
+      }
     }
   }
   assert.deepEqual(refused, []);

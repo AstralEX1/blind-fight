@@ -18,7 +18,14 @@ export function initHome(click: () => void): void {
   home.querySelector<HTMLElement>('#difficulty')!.hidden = !practice;
   const play = button('btn-play');
   play.textContent = PLAY_LABEL;
-  play.dataset.bfTip = chainConfig(location.search)
+  const chain = !!chainConfig(location.search);
+  const terms = home.querySelector<HTMLElement>('#solo-terms')!;
+  terms.hidden = practice;
+  if (!practice) {
+    terms.textContent = 'Easy bot · Unranked' + (chain ? ' · May send Sepolia transactions' : '');
+    play.setAttribute('aria-describedby', terms.id);
+  }
+  play.dataset.bfTip = chain
     ? 'Start a bot match with Sepolia transactions.' : 'Six rounds against a bot. No transactions.';
 
   for (const trigger of home.querySelectorAll<HTMLButtonElement>('button[aria-controls^="home-"]')) {

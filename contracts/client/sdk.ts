@@ -78,6 +78,7 @@ export interface ChainPort {
   readonly address: Hex;
   /** Production ports check the chain and deployment before funding, resume or sending. */
   assertCompatible?(): Promise<void>;
+  verifyAccount?(): void;
   balance(block?: number): Promise<bigint>;
   /** Current max fee per gas the wallet would pay (wei). */
   gasPrice(): Promise<bigint>;
@@ -187,6 +188,8 @@ export interface ClientOptions {
   funder?: (address: Hex, needWei: bigint) => Promise<void | { txHash?: Hex }>;
   /** The public browser reconciles an ambiguous send instead of replacing it. */
   safeStart?: boolean;
+  /** Re-read the browser's startup slot before funding or a pre-draft send. */
+  verifyStart?: () => void;
   /** Wait for a funder top-up to arrive (default 120 s). */
   fundingWaitMs?: number;
   /** Poll interval for state waits (including PvP picks). Default 3 s. */
@@ -291,6 +294,8 @@ export class BlindFightClient {
   private store: KeyStore;
   private key: string;
   private saved: Saved;
+  private journal?: string | null;
+  private checkingStart?: Promise<void>;
   #draw?: { matchId: string; selection: ChestDraw };
 
   private encP?: Promise<{ handles: Hex[]; proof: Hex }>;
@@ -367,6 +372,24 @@ export class BlindFightClient {
   }
   get pendingStart(): boolean {
     return !!(this.saved.grant || this.saved.sending || this.saved.hashes.setup || this.saved.matchId);
+  }
+  /** Reconcile only. Never enter the job queue, decrypt, request gas or publish deals. */
+  checkStart(): Promise<void> {
+    this.checkingStart ??= this.inspectStart().finally(() => { this.checkingStart = undefined; });
+    return this.checkingStart;
+  }
+
+  private async inspectStart() {
+    if (!this.opts.safeStart || !(await this.ownership)) throw new NonRetryable("cannot check this session");
+    this.verifySession();
+    if (this.port.assertCompatible) await this.rpc(() => this.port.assertCompatible!());
+    if (this.saved.matchId) return;
+    if (this.saved.sending || this.saved.hashes.setup) {
+      if (!(await this.findSetup("createBotMatch")).receipt) throw new NonRetryable("setup receipt pending");
+    } else if (this.saved.grant) {
+      await this.ensureFunds(true);
+    } else throw new NonRetryable("no saved attempt");
+    this.verifySession();
   }
   /** Owner-only bot cosmetics. Recomputed on resume, never emitted or saved with the match. */
   get chestDraw(): ChestDraw | undefined {
@@ -693,7 +716,8 @@ export class BlindFightClient {
   }
 
   /** Resolves when no job is running and the serial lane is empty or stalled (tests, loading screens). */
-  whenIdle(): Promise<void> {
+  async whenIdle(): Promise<void> {
+    await this.checkingStart?.catch(() => undefined);
     return this.q.idle();
   }
 
@@ -841,7 +865,7 @@ export class BlindFightClient {
     return this.checkingFunds;
   }
 
-  private async ensureFunds() {
+  private async ensureFunds(checkOnly = false) {
     if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
     // A retry may still need to find a prior creation/join receipt. Never fund that recovery.
     if (this.stop.signal.aborted) return;
@@ -856,13 +880,15 @@ export class BlindFightClient {
       this.ev.emit("funding.requested", { address: this.port.address, needWei: (need > bal ? need - bal : 0n).toString() });
       this.requireConsent();
       const until = Date.now() + (this.opts.fundingWaitMs ?? 120_000);
-      if (!this.saved.grant && this.opts.funder) {
+      if (!checkOnly && !this.saved.grant && this.opts.funder) {
+        this.verifySession();
         // A dropped HTTP response does not prove the sponsor did not send.
         this.saved.grant = "pending";
         if (!this.persist(true)) {
           delete this.saved.grant;
           throw new NonRetryable("cannot save sponsor request marker");
         }
+        this.verifySession();
         try {
           const grant = await withTimeout(this.opts.funder(this.port.address, need - bal),
             Math.min(this.t.rpcMs * 2, until - Date.now()), "funder");
@@ -903,6 +929,7 @@ export class BlindFightClient {
           }
           ({ bal, need } = await bounded(this.funds()));
           if (bal >= need) {
+            if (checkOnly) return; // Keep the grant until explicit continuation rechecks the balance.
             delete this.saved.grant;
             delete this.saved.grantBlock;
             this.persist();
@@ -954,17 +981,18 @@ export class BlindFightClient {
       const options = this.cooperative ? { ...opts, beforeSend: () => this.requireConsent() } : opts;
       return this.rpc(() => this.port.send(fn, args, options));
     }
+    this.verifySession();
     let active = true;
     const beforeSend = () => {
       this.requireConsent();
       if (!active) throw new NonRetryable("preparation timed out");
+      this.verifySession();
       this.saved.sending = key;
-      try {
-        this.store.setItem(this.key, JSON.stringify(this.saved));
-      } catch {
+      if (!this.persist(true)) {
         delete this.saved.sending;
         throw new NonRetryable("cannot save transaction marker");
       }
+      this.verifySession();
     };
     try {
       return await this.rpc(() => this.port.send(fn, args, { ...opts, beforeSend }));
@@ -1595,20 +1623,39 @@ export class BlindFightClient {
     try {
       const raw = this.store.getItem(this.key);
       const s = raw ? (JSON.parse(raw) as Saved) : undefined;
+      if (this.opts.safeStart && raw !== null && s?.v !== RULESET_VERSION) throw Error("invalid journal");
+      this.journal = raw;
       if (s && s.v === RULESET_VERSION) return { ...s, hashes: s.hashes ?? {}, picks: s.picks ?? {}, reports: s.reports ?? {} };
     } catch {
+      if (this.opts.safeStart) throw new NonRetryable("cannot read saved session");
       // A malformed entry starts a fresh state.
     }
     return { v: RULESET_VERSION, seat: 0, hashes: {}, picks: {}, reports: {} };
   }
 
+  private verifySession() {
+    try {
+      this.port.verifyAccount?.();
+      if (!this.opts.safeStart) return;
+      if (!this.opts.store || !this.opts.verifyStart) throw Error();
+      if (!Object.keys(this.saved.picks).length) this.opts.verifyStart();
+      if (this.journal === undefined || this.store.getItem(this.key) !== this.journal) throw Error();
+    } catch {
+      throw new NonRetryable("cannot verify saved session");
+    }
+  }
+
   private persist(verify = false): boolean {
     if (this.locked) return false; // Only the owner tab writes the persisted match.
     try {
+      if (this.opts.safeStart && (this.journal === undefined || this.store.getItem(this.key) !== this.journal)) throw Error();
       const raw = JSON.stringify(this.saved);
       this.store.setItem(this.key, raw);
-      return !verify || this.store.getItem(this.key) === raw;
+      if ((verify || this.opts.safeStart) && this.store.getItem(this.key) !== raw) throw Error();
+      this.journal = raw;
+      return true;
     } catch {
+      this.journal = undefined; // A failed save cannot be repaired by overwriting a different attempt.
       return false;
     }
   }

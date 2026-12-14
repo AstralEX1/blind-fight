@@ -163,7 +163,7 @@ test('blocked grant journal stops before the request, including after reload', a
     for (let load = 0; load < 2; load++) {
       const client = new BlindFightClient({ address: cfg.address, latestBlock: async () => 10,
         balance: async () => 0n, gasPrice: async () => 1n, encrypt8: async () => ({ handles: [], proof: '0x' }),
-      } as unknown as ChainPort, { store, safeStart: true, pollMs: 2, fundingWaitMs: 35,
+      } as unknown as ChainPort, { store, safeStart: true, verifyStart: () => {}, pollMs: 2, fundingWaitMs: 35,
         pads: () => [0, 1, 2, 1, 1], funder: async () => { requests++; throw Error('lost response'); } });
       const { ledger, events } = observe(async () => client);
       await tick();
@@ -174,6 +174,35 @@ test('blocked grant journal stops before the request, including after reload', a
     }
     assert.equal(requests, 0);
   }
+});
+
+test('late gas cannot turn a double Check into a send; explicit continuation works once', async () => {
+  let funded = false, requests = 0, sends = 0;
+  const port = {
+    address: cfg.address, latestBlock: async () => 10,
+    balance: async () => funded ? 100_000_000n : 0n, gasPrice: async () => 1n,
+    encrypt8: async () => ({ handles: [], proof: '0x' }),
+    send: async (_fn: string, _args: unknown[], opts: { beforeSend(): void }) => {
+      opts.beforeSend(); sends++; throw new Error('lost handoff');
+    }, matchesCreated: async () => [],
+  } as unknown as ChainPort;
+  const client = new BlindFightClient(port, {
+    store: new MemoryStore(), safeStart: true, verifyStart: () => {}, pollMs: 1, fundingWaitMs: 20,
+    pads: () => [0, 1, 2, 1, 1], funder: async () => { requests++; throw Error('lost response'); },
+    policies: { tx: { maxAttempts: 1 } },
+  });
+  const { ledger } = observe(async () => client);
+  await tick(); await client.whenIdle();
+  assert(ledger.checkOnly);
+  funded = true;
+  assert(ledger.retry()); assert(!ledger.retry());
+  await tick(); await client.whenIdle();
+  assert.deepEqual([requests, sends], [1, 0]);
+  assert(!ledger.checkOnly);
+  assert(ledger.retry()); assert(!ledger.retry());
+  await tick(); await client.whenIdle();
+  assert.deepEqual([requests, sends], [1, 1]);
+  ledger.dispose();
 });
 
 for (const reason of ['pending', 'unavailable', 'missing-receipt', 'lost-response'] as const) {
@@ -195,7 +224,7 @@ for (const reason of ['pending', 'unavailable', 'missing-receipt', 'lost-respons
         send: async () => { sends++; throw new Error('unexpected write'); },
       } as unknown as ChainPort;
       const client = new BlindFightClient(port, {
-        store, safeStart: true, pollMs: 2, fundingWaitMs: 35, pads: () => [0, 1, 2, 1, 1],
+        store, safeStart: true, verifyStart: () => {}, pollMs: 2, fundingWaitMs: 35, pads: () => [0, 1, 2, 1, 1],
         funder: sponsorFunder('https://sponsor.invalid', undefined),
       });
       const { ledger, events } = observe(async () => client);

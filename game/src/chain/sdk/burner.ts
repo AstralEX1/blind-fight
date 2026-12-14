@@ -11,7 +11,7 @@ export interface KeyStore {
   setItem(key: string, value: string): void;
 }
 
-/** In-memory fallback for environments without localStorage (tests, private mode). */
+/** Explicit test store. Never substitute this for browser storage. */
 export class MemoryStore implements KeyStore {
   private m = new Map<string, string>();
   getItem(k: string) {
@@ -23,34 +23,23 @@ export class MemoryStore implements KeyStore {
 }
 
 export function browserStore(): KeyStore {
-  try {
-    const ls = (globalThis as { localStorage?: KeyStore }).localStorage;
-    if (ls) return ls;
-  } catch {
-    // Access to localStorage can throw (sandboxed iframe); fall through.
-  }
-  return new MemoryStore();
+  const ls = globalThis.localStorage;
+  if (typeof Storage === "undefined" || !(ls instanceof Storage)) throw new Error("Browser storage unavailable");
+  return ls;
 }
 
 const KEY_RE = /^0x[0-9a-fA-F]{64}$/;
 
-/** Load the burner account, creating and persisting a new key on first use or if the stored value is malformed. */
-export function loadBurner(store: KeyStore = browserStore()): { account: PrivateKeyAccount; created: boolean } {
-  let key: string | null = null;
-  try {
-    key = store.getItem(BURNER_STORAGE_KEY);
-  } catch {
-    key = null;
-  }
+/** Never create a replacement account when inspecting an existing session. */
+export function loadBurner(store: KeyStore = browserStore(), existingOnly = false): { account: PrivateKeyAccount; created: boolean } {
+  let key = store.getItem(BURNER_STORAGE_KEY);
   let created = false;
   if (!key || !KEY_RE.test(key)) {
+    if (existingOnly || (key !== null && !(store instanceof MemoryStore))) throw new Error("Saved account unavailable");
     key = generatePrivateKey();
     created = true;
-    try {
-      store.setItem(BURNER_STORAGE_KEY, key);
-    } catch {
-      // Not persisted: the key lives for this page only.
-    }
+    store.setItem(BURNER_STORAGE_KEY, key);
   }
+  if (store.getItem(BURNER_STORAGE_KEY) !== key) throw new Error("Cannot verify saved account");
   return { account: privateKeyToAccount(key as `0x${string}`), created };
 }

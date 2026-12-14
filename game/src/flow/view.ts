@@ -231,14 +231,20 @@ export class FlowView {
     this.paintTitle();
     document.getElementById('bf-resume')?.remove();
     if (!model.pvp && !model.started && model.ledger instanceof ChainLedger) {
-      void model.ledger.savedAction().then(action => {
+      const ledger = model.ledger;
+      void ledger.savedAction().then(action => {
         const play = document.getElementById('btn-play');
         if (!action || !play || this.model !== model || model.started) return;
         const resume = document.createElement('button');
         resume.id = 'bf-resume';
         resume.type = 'button';
         resume.textContent = action === 'resume' ? 'Resume match' : 'Check again';
-        resume.onclick = () => { if (!model.started) play.click(); };
+        if (action === 'resume') resume.setAttribute('aria-describedby', 'solo-terms');
+        resume.onclick = () => {
+          if (model.started || this.model !== model) return;
+          if (action === 'check') ledger.check();
+          else play.click();
+        };
         play.before(resume);
       });
     }
@@ -377,17 +383,20 @@ export class FlowView {
     const last = this.model.ledger.txs?.at(-1);
     const reverted = f.reason === 'tx' && f.label === 'setup' && last?.operation === 'createBotMatch' &&
       last.status === 'failed' && this.model.ledger instanceof ChainLedger && !this.model.ledger.checkOnly;
-    const check = f.reason === 'locked' || this.model.setup.sent || this.model.setup.created ||
-      (this.model.ledger instanceof ChainLedger && this.model.ledger.checkOnly) ||
-      (f.reason === 'tx' && f.label !== 'session' && !reverted);
-    const head = f.reason === 'funding' ? 'Test gas unavailable' : f.reason === 'locked' ? 'Match open in another tab' : reverted ? 'Match creation failed' : 'Checking Sepolia';
-    const why = f.reason === 'funding'
+    const ledger = this.model.ledger;
+    const check = ledger instanceof ChainLedger && ledger.checkOnly;
+    const busy = f.label === 'checking';
+    const ready = f.label === 'continue' || f.label === 'resume-ready';
+    const label = busy ? 'Checking…' : check ? 'Check again' : ready ? (f.label === 'resume-ready' ? 'Resume match' : 'Continue') : 'Retry';
+    const head = ready ? 'Ready to continue' : f.label === 'storage' ? 'Storage unavailable' :
+      f.reason === 'funding' ? 'Test gas unavailable' : f.reason === 'locked' ? 'Match open in another tab' : reverted ? 'Match creation failed' : 'Checking Sepolia';
+    const why = ready || busy || f.label === 'storage' ? f.error : f.reason === 'funding'
       ? check ? 'We could not confirm enough test gas. Check the same request again.' : 'The sponsor could not cover this match. No match was sent.'
       : f.reason === 'locked' ? 'Return to the other tab to continue your match.'
       : reverted ? 'Sepolia reverted the setup transaction. Retry to start a new match.'
       : f.label === 'session' ? f.error : 'This step is not confirmed. Your game is paused.';
-    el.innerHTML = `<div class="bf-fail-in"><h2 id="bf-fail-title">${head}</h2><p id="bf-fail-why">${esc(why)}</p>
-      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry" autofocus>${check ? 'Check again' : 'Retry'}</button>
+    el.innerHTML = `<div class="bf-fail-in"><h2 id="bf-fail-title" tabindex="-1">${head}</h2><p id="bf-fail-why">${esc(why)}<br>${check || busy ? 'Read only. No transactions.' : label + ' may send Sepolia transactions.'}</p>
+      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry" ${busy ? 'disabled' : ''}>${label}</button>
       <a class="btn alt" data-a="practice" target="_blank" rel="noopener noreferrer" href="${esc(practiceUrl(location.href))}">Practice</a></div>
       <p class="bf-practice">Practice opens in a new tab.</p></div>`;
     const action = el.querySelector('button')!;
@@ -395,13 +404,19 @@ export class FlowView {
       if (!el?.open || action.disabled || this.model.chainFail !== f) return;
       action.disabled = true;
       this.host.sound('ui_click');
-      if (!this.model.retryChain()) {
+      if (!check && !this.model.started) {
+        document.getElementById('btn-play')?.click();
+        return;
+      }
+      if (!(check ? ledger.check() : this.model.retryChain())) {
         action.disabled = false;
         action.focus({ preventScroll: true });
       }
     };
     if (!el.open) el.showModal();
-    action.focus({ preventScroll: true });
+    // Repeated Enter on Check must not consent to a new write, even for an instant confirmation.
+    const focus = busy || ready || reverted ? el.querySelector('h2')! : action;
+    focus.focus({ preventScroll: true });
   }
 
   // ---------- chain chip ----------

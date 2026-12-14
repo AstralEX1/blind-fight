@@ -19,8 +19,9 @@ export interface RealChainOptions {
   /** Contract ABI (artifacts/contracts/BlindFight.sol/BlindFight.json -> abi). */
   abi: Abi;
   rpcUrl?: string;
-  /** Defaults to localStorage, falling back to memory. */
+  /** Browser sessions require localStorage, including after reload. */
   storage?: KeyStore;
+  existingOnly?: boolean;
   /** See InitFheOptions.offloadWorker. */
   offloadWorker?: string | false;
 }
@@ -145,7 +146,13 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
     throw new NonRetryable("an explicit D5 BlindFight deployment address is required");
   }
   const rpc = opts.rpcUrl ?? DEFAULT_SEPOLIA_RPC;
-  const { account } = loadBurner(opts.storage);
+  const store = opts.storage ?? browserStore();
+  const { account } = loadBurner(store, opts.existingOnly);
+  const verifyAccount = () => {
+    if (browserStore() !== store || loadBurner(store, true).account.address !== account.address) {
+      throw new NonRetryable("Saved account changed");
+    }
+  };
   const publicClient = createPublicClient({ chain: sepolia, transport: http(rpc) }) as PublicClient;
   const walletClient = createWalletClient({ account, chain: sepolia, transport: http(rpc) }) as WalletClient;
   const fhe = initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker });
@@ -177,6 +184,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       return { handles: e.handles, proof: e.inputProof };
     },
     sessionOwner: () => writer,
+    verifyAccount,
     async proveDuelSeat(challenge) {
       if (!(await writer) || !/^0x[0-9a-f]{64}$/i.test(challenge)) throw new Error("Missing duel challenge");
       return walletClient.signTypedData({
@@ -212,6 +220,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       // A replacement (same nonce) must pay more than the stuck tx.
       const factor = o?.nonce !== undefined ? 2n : 1n;
       // A room may have closed while RPC checks, gas estimation or nonce lookup were in flight.
+      verifyAccount();
       o?.beforeSend?.();
       const hash = await walletClient.writeContract({
         ...(call as object),

@@ -112,6 +112,16 @@
   text-shadow:0 .042em #fff8b6; gap:.27em;
 }
 .home-play::before { content:""; width:.65em; height:.69em; background:currentColor; clip-path:polygon(5% 0,100% 50%,5% 100%); }
+#solo-terms {
+  position:absolute; bottom:calc(100% + 12px); right:0; width:max-content; max-width:100%;
+  padding:5px 12px; border-radius:12px; background:var(--bf-night); color:var(--bf-paper);
+  text-align:center; text-wrap:balance; font:900 clamp(13px,1.9vmin,18px)/1.2 var(--bf-sans);
+}
+#screen-start .launch-bar #bf-resume { bottom:calc(100% + 53px); }
+@media (max-width:590px) and (orientation:portrait) {
+  #solo-terms { width:100%; }
+  #screen-start .launch-bar #bf-resume { bottom:calc(100% + 62px); }
+}
 
 /* Home sheets share a compact header and native dialog focus handling. */
 #screen-start .home-sheet {
