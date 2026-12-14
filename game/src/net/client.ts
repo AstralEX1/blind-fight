@@ -16,11 +16,13 @@ const KEY_STORE = 'bf.burner';
 export function serverUrl(): string {
   return new URLSearchParams(location.search).get('mp') || leagueUrl();
 }
+// Same pattern as chain/config.ts: the server typecheck reaches this file without Vite's ImportMeta types.
+const ENV: Record<string, string | boolean | undefined> = ((import.meta as unknown as { env?: Record<string, string | boolean | undefined> }).env) ?? {};
 export function leagueUrl(): string {
-  const env = import.meta.env.VITE_MP_URL as string | undefined;
+  const env = ENV.VITE_MP_URL as string | undefined;
   if (env) return env;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  if (import.meta.env.DEV) return `${proto}//${location.hostname}:${import.meta.env.VITE_MP_PORT ?? 8787}/ws`;
+  if (ENV.DEV) return `${proto}//${location.hostname}:${ENV.VITE_MP_PORT ?? 8787}/ws`;
   return `${proto}//${location.host}/ws`;
 }
 
