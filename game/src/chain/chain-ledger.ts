@@ -10,6 +10,7 @@ import type { ChestDraw } from '../loot/fhe';
 import type { ChainConfig } from './config';
 import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
+import { mirroredFheKey } from './fhe-key';
 import { currentStart, finishStart, openStart, startAction, startState, verifySlot, type StartSlot } from './saved-start';
 import { NonRetryable } from './sdk/queue';
 import type { BlindFightClient, CardRef, ChainPort, EventMap, EventName, JobInfo } from './sdk/sdk';
@@ -28,7 +29,9 @@ function sessionPort(cfg: ChainConfig, existingOnly: boolean) {
   portP ??= (async () => {
     const [chain, sdk, burner, abiMod] = await loadChainModules();
     const store = burner.browserStore();
-    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, existingOnly, offloadWorker: ENCRYPT_WORKER });
+    // The mirrored key is requested on the first encryption only; undefined keeps the SDK's own download.
+    const fheKey = () => mirroredFheKey('https://relayer.testnet.zama.org', 11155111, 25_000);
+    const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, existingOnly, offloadWorker: ENCRYPT_WORKER, fheKey });
     return { port, sdk, store };
   })().catch((error) => {
     // A failed import/initialization must not poison all subsequent attempts.

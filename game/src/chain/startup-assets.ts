@@ -1,3 +1,5 @@
+import { preloadFheKey } from './fhe-key';
+
 // Only static, same-origin assets are eligible for speculative loading. Opening
 // the browser store, creating a wallet and contacting Sepolia require Play.
 export const ENCRYPT_WORKER = '/encrypt.worker.js';
@@ -26,6 +28,13 @@ export function hintChainAssets(): void {
   link.href = ENCRYPT_WORKER;
   link.fetchPriority = 'low';
   document.head.append(link);
+
+  // The mirrored FHE key and CRS (about 4.6 MB, same origin) are the slowest part of the first
+  // encryption. Fetch them once the title has settled, so Play does not wait for them.
+  const idle = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500));
+  const warmKey = () => setTimeout(() => idle(() => void preloadFheKey()), 1200);
+  if (document.readyState === 'complete') warmKey();
+  else addEventListener('load', warmKey, { once: true });
 
   // Fetch JS on intent. Navigation and Play never wait for the hint to succeed.
   const intent = () => {
