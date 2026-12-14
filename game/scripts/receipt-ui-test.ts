@@ -72,7 +72,7 @@ try {
     await lockChoice();
     assert.equal(await page.locator('.lock-stamp.is-sealed').count(), 0, 'the selected face remains visible while waiting');
     await page.evaluate(() => { void (window as any).view.beatSecretPick({ cat: 'vulnerability', slot: 1 }); });
-    const lock = page.locator('.lock-stamp.is-sealed .cv-seal .cv-ui');
+    const lock = page.locator('.lock-stamp.is-sealed .cv-seal .cv-seal-mark');
     await lock.waitFor({ timeout: 1500 });
     assert.equal(await page.locator('.lock-stamp').count(), 1);
     assert.equal(await page.locator('.lock-stamp').getAttribute('data-hotkey'), '2');
@@ -207,13 +207,15 @@ try {
     await page.evaluate(() => {
       const w = window as any;
       w.tx('unknown');
-      w.emitSdk('settled', { outcome: 1, verified: true });
+      w.emitSdk('settled', { outcome: 1, verified: true, hash: '0x' + '2'.repeat(64) });
     });
     await page.locator('#bf-verdict').waitFor({ timeout: 1600 });
     assert.match(await page.locator('#bf-verdict').innerText(), /you win/i);
     assert.match(await page.locator('#bf-verify').innerText(), /score verified/i);
     assert.equal(await page.locator('.bf-banner').count(), 0, 'late hints never cover the result');
     assert.match(await first.innerText(), /unknown/i);
+    const stateOnly = new URL((await page.locator('[data-public-receipt]').getAttribute('href'))!);
+    assert.deepEqual([...stateOnly.searchParams.keys()], ['receipt', 'contract']);
     assert.equal(await page.locator('#bf-again').isEnabled(), true);
     await page.evaluate(() => {
       const w = window as any;

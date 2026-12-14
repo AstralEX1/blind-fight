@@ -244,6 +244,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       try {
         const rc = await publicClient.getTransactionReceipt({ hash });
         if (rc.status === "success") return parse(rc as never);
+        if (rc.status !== "reverted") throw new Error("invalid receipt status");
         return new MinedRevert(rc.transactionHash, Number(rc.blockNumber), await outOfGas(rc.transactionHash, rc.gasUsed).catch(() => false));
       } catch (e) {
         if (e instanceof TransactionReceiptNotFoundError) return null;

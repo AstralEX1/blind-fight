@@ -12,8 +12,8 @@ export function initHome(click: () => void): void {
   const jackpot = button('btn-jackpot');
   jackpot.hidden = practice;
   jackpot.insertAdjacentHTML('afterbegin', cup);
-  // League owns its launcher label and balance. Keep those out of the preview.
-  button('standings').onclick = () => button('btn-league').click();
+  // The monthly PvP Cups board belongs to the menu, not the inactive Jackpot.
+  button('room-league').onclick = () => button('btn-league').click();
   home.querySelector<HTMLElement>('#home-back')!.hidden = !practice;
   home.querySelector<HTMLElement>('#difficulty')!.hidden = !practice;
   const play = button('btn-play');
@@ -35,7 +35,7 @@ export function initHome(click: () => void): void {
       if (e.target === dialog) {
         const r = dialog.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
-      } else if (!e.target.closest('[data-dismiss], #bf-guide, #choose-ranked, #btn-friend, #standings, .collection-choices button')) return;
+      } else if (!e.target.closest('[data-dismiss], #bf-guide, #choose-ranked, #btn-friend, #room-league, .collection-choices button')) return;
       // Close before the destination opens so the browser restores the right focus on Back.
       dialog.close();
       if (e.target === dialog || e.target.closest('[data-dismiss]')) click();

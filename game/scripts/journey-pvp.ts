@@ -228,7 +228,8 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
     check(`${s.name}: no console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   }
   await A.page.click('#league-home');
-  await A.page.click('#btn-league');
+  await A.page.click('#open-options');
+  await A.page.click('#room-league');
   await A.page.waitForSelector('#bf-league .lg-row');
   check('server standings survive leaving the match', await A.page.locator('#bf-league .lg-row').count() === 2);
   await A.page.click('#bf-league .lg-self');

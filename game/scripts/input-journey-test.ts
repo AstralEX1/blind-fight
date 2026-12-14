@@ -157,6 +157,17 @@ async function play(page: Page, touch: boolean) {
   const { width, height } = page.viewportSize()!;
   console.log('PASS title, draft, HUD card details and decorative click-through', width, height);
   if (touch) {
+    const hits = await page.evaluate(() => {
+      const a = (window as any).__arena;
+      const sizes = [...document.querySelectorAll<HTMLElement>('#touch .stick, #touch .tbtn')].map(el => {
+        const r = el.getBoundingClientRect();
+        return [el.id, r.width, r.height, el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2))];
+      });
+      return { sizes, players: a.world.players.map((p:any) => [p.x,p.y]) };
+    });
+    assert.equal(hits.sizes.length, 4);
+    for (const [id, w, h, live] of hits.sizes) assert(live && Number(w) >= 44 && Number(h) >= 44, String(id));
+    assert.equal(hits.players.length, 2);
     await page.locator('#btn-jump').tap();
     await page.locator('#btn-block').tap();
     const aim = (await page.locator('#btn-aim').boundingBox())!;
@@ -169,6 +180,12 @@ async function play(page: Page, touch: boolean) {
     await page.waitForFunction(() => (window as any).__feedback.attack, null, { timeout: 8_000 });
     await page.screenshot({ path: out + '/play-' + width + '.png', scale: 'css' });
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(start => {
+      const a = (window as any).__arena;
+      return a.phase === 'fight' && a.world.players.every((p:any, i:number) =>
+        a.views[i].nameT.visible && Math.hypot(p.x-start[i][0], p.y-start[i][1]) > 1);
+    }, hits.players, {timeout:8000});
+    console.log('PASS both fighters moved with visible labels; touch targets', hits.sizes);
   } else {
     await page.keyboard.press('w');
     await page.keyboard.press('Shift');

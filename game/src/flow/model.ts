@@ -239,6 +239,9 @@ export class FlowModel {
   private onChain(e: ChainEvent): void {
     const simulated = this.ledger.kind === 'simulated';
     switch (e.t) {
+      case 'chain.tx':
+        if (e.operation === 'createBotMatch' && e.status === 'failed') this.setup.sent = false;
+        break;
       case 'match.setupSent': this.setup.sent = true; this.emit({ t: 'setup' }); break;
       case 'match.created': this.setup.created = true; this.emit({ t: 'setup' }); break;
       case 'deals.secretReady': this.setup.ready = true; this.emit({ t: 'setup' }); break;

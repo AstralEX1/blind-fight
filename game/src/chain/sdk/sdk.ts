@@ -769,20 +769,29 @@ export class BlindFightClient {
         this.takeMatchId(r);
         return { receipt: r };
       }
+      if (this.opts.safeStart) return {}; // Unknown: Check again only. A log cannot confirm this hash.
     }
     const list = await this.rpc(() => this.port.matchesCreated(this.saved.startBlock ?? 0));
     const mine = this.opts.safeStart
-      ? list.find(m => prev ? m.hash.toLowerCase() === prev.toLowerCase() : m.block > (this.saved.startBlock ?? 0))
+      ? list.find(m => m.block > (this.saved.startBlock ?? 0))
       : list[list.length - 1];
     if (mine) {
       if (this.opts.safeStart) {
+        // A lost wallet response leaves only a candidate log. Bind it to the
+        // receipt and our bot seat before confirming or persisting a match.
+        const rc = await this.rpc(() => this.port.receiptOf(mine.hash));
+        if (!rc || typeof rc === "string" || isMinedRevert(rc) || rc.blockNumber !== mine.block ||
+            !rc.events.some(e => e.name === "MatchCreated" && String(e.args.id) === String(mine.id))) return {};
         const match = await this.rpc(() => this.port.readAt<MatchViewLite>(mine.block, "getMatch", [mine.id]));
         if (num(match.mode) !== Mode.Bot || match.seatA.toLowerCase() !== this.address.toLowerCase()) {
           throw new NonRetryable("unexpected setup seat");
         }
+        this.observeReceipt(fn, mine.hash, undefined, rc);
         delete this.saved.sending;
         this.saved.hashes.setup = mine.hash;
-        this.observeReceipt(fn, mine.hash, undefined, { hash: mine.hash, blockNumber: mine.block, events: [] });
+        this.saved.matchId = mine.id.toString();
+        this.persist();
+        return { receipt: rc };
       }
       this.saved.matchId = mine.id.toString();
       this.persist();
@@ -851,7 +860,10 @@ export class BlindFightClient {
       if (!this.saved.grant && this.opts.funder) {
         // A dropped HTTP response does not prove the sponsor did not send.
         this.saved.grant = "pending";
-        this.persist();
+        if (!this.persist(true)) {
+          delete this.saved.grant;
+          throw new NonRetryable("cannot save sponsor request marker");
+        }
         try {
           const grant = await withTimeout(this.opts.funder(this.port.address, need - bal),
             Math.min(this.t.rpcMs * 2, until - Date.now()), "funder");
@@ -874,12 +886,12 @@ export class BlindFightClient {
           const hash = this.grantHash;
           if (hash && !this.saved.grantBlock) {
             const rc = await bounded(this.port.receiptOf(hash)).catch(() => null);
-            if (rc && (typeof rc === "string" || isMinedRevert(rc))) {
-              delete this.saved.grant;
-              this.persist();
-              throw new NonRetryable("sponsor transfer reverted");
-            }
-            if (rc && rc.hash.toLowerCase() === hash.toLowerCase() && Number.isSafeInteger(rc.blockNumber) && rc.blockNumber > 0) {
+            if (rc && typeof rc !== "string" && rc.hash.toLowerCase() === hash.toLowerCase() && Number.isSafeInteger(rc.blockNumber) && rc.blockNumber > 0) {
+              if (isMinedRevert(rc)) {
+                delete this.saved.grant;
+                this.persist();
+                throw new NonRetryable("sponsor transfer reverted");
+              }
               // Wait for this RPC to serve the transfer block. Do not trust the
               // HTTP amount or an old block alone as proof of spendable funds.
               const atBlock = await bounded(this.port.balance(rc.blockNumber)).catch(() => null);
@@ -1118,6 +1130,17 @@ export class BlindFightClient {
     }
     this.seen(rc.blockNumber);
     this.ev.emit("tx.progress", { operation, round, hash, status: isMinedRevert(rc) ? "failed" : "confirmed", block: rc.blockNumber });
+    if (this.opts.safeStart && operation === "createBotMatch" && isMinedRevert(rc) &&
+        this.saved.hashes.setup?.toLowerCase() === hash.toLowerCase()) {
+      // Both a live wait and a later check must stop the queue here. Only
+      // explicit Retry may acquire a new block marker and send again.
+      delete this.saved.hashes.setup;
+      if (this.saved.nonces) delete this.saved.nonces.setup;
+      delete this.saved.sending;
+      delete this.saved.startBlock;
+      this.persist();
+      throw new NonRetryable("setup reverted");
+    }
   }
 
   private async peekReceipt(operation: TxOperation, hash: Hex, round?: number) {
@@ -1580,12 +1603,14 @@ export class BlindFightClient {
     return { v: RULESET_VERSION, seat: 0, hashes: {}, picks: {}, reports: {} };
   }
 
-  private persist() {
-    if (this.locked) return; // R2-8: only the owner tab writes the persisted match
+  private persist(verify = false): boolean {
+    if (this.locked) return false; // Only the owner tab writes the persisted match.
     try {
-      this.store.setItem(this.key, JSON.stringify(this.saved));
+      const raw = JSON.stringify(this.saved);
+      this.store.setItem(this.key, raw);
+      return !verify || this.store.getItem(this.key) === raw;
     } catch {
-      // Storage full or blocked: the match still runs, it just cannot resume.
+      return false;
     }
   }
 

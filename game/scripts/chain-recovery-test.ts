@@ -151,13 +151,39 @@ test('only an exhausted read for the active private pick stops its spinner', asy
   ledger.dispose();
 });
 
-for (const reason of ['pending', 'unavailable', 'missing-receipt'] as const) {
+test('blocked grant journal stops before the request, including after reload', async () => {
+  for (const silent of [false, true]) {
+    const store = new class extends MemoryStore {
+      setItem(key: string, value: string) {
+        if (JSON.parse(value).grant !== 'pending') return super.setItem(key, value);
+        if (!silent) throw Error('quota exceeded');
+      }
+    }();
+    let requests = 0;
+    for (let load = 0; load < 2; load++) {
+      const client = new BlindFightClient({ address: cfg.address, latestBlock: async () => 10,
+        balance: async () => 0n, gasPrice: async () => 1n, encrypt8: async () => ({ handles: [], proof: '0x' }),
+      } as unknown as ChainPort, { store, safeStart: true, pollMs: 2, fundingWaitMs: 35,
+        pads: () => [0, 1, 2, 1, 1], funder: async () => { requests++; throw Error('lost response'); } });
+      const { ledger, events } = observe(async () => client);
+      await tick();
+      await client.whenIdle();
+      assert.deepEqual(screens(events), ['funding']);
+      assert.equal(ledger.checkOnly, false);
+      ledger.dispose();
+    }
+    assert.equal(requests, 0);
+  }
+});
+
+for (const reason of ['pending', 'unavailable', 'missing-receipt', 'lost-response'] as const) {
   test(`browser ${reason}: check and reload never request another grant or mint a match`, async t => {
     const store = new MemoryStore();
     const hash = '0x' + 'a'.repeat(64);
     let requests = 0, receipts = 0, sends = 0;
     t.mock.method(globalThis, 'fetch', async () => {
       requests++;
+      if (reason === 'lost-response') throw Error('lost response');
       return Response.json(reason === 'missing-receipt' ? { status: 'funded', txHash: hash } : { status: 'denied', reason });
     });
     for (let load = 0; load < 2; load++) {

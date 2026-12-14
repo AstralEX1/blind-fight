@@ -145,7 +145,8 @@ export class ChainLedger implements FlowLedger {
   private slot?: StartSlot;
   get grantHash() { return this.client?.grantHash; }
   get checkOnly(): boolean {
-    return this.retryOpen === 'locked' || !!this.client?.pendingStart || !!this.matchId || !!this.txs.length ||
+    return this.retryOpen === 'locked' || !!this.client?.pendingStart || !!this.matchId ||
+      this.txs.some(tx => tx.operation !== 'createBotMatch' || tx.status !== 'failed') ||
       (!this.client && !!this.slot);
   }
   async savedAction() { return this.slot && startAction(this.slot); }

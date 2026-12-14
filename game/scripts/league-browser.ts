@@ -55,7 +55,13 @@ async function profile(width:number, height:number) {
 }
 async function standings(p:Page) {
   await p.click('#btn-jackpot');
-  await p.click('#home-jackpot[open] #standings');
+  const preview = p.locator('#home-jackpot[open]');
+  assert.match(await preview.innerText(), /Season not started/i);
+  assert.equal(await preview.locator('#standings, #btn-league, .lg-time, .lg-row').count(), 0);
+  await preview.locator('[data-dismiss]').click();
+  await p.click('#open-options');
+  await p.getByRole('button', {name:'Room league & clans',exact:true}).click();
+  assert.equal(await p.locator('.home-sheet[open]').count(),0);
   await idle(p);
 }
 async function idle(p:Page) {

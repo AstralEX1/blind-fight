@@ -4,7 +4,7 @@ export function resultLink(match: { id: string; contract: string }, settleHash?:
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('receipt', match.id);
   url.searchParams.set('contract', match.contract);
-  if (settleHash) url.searchParams.set('tx', settleHash);
+  if (settleHash && /^0x[0-9a-f]{64}$/i.test(settleHash) && !/^0x0+$/i.test(settleHash)) url.searchParams.set('tx', settleHash);
   return url.href;
 }
 

@@ -5,6 +5,7 @@ export type PlayHighlight = (round: number | null) => boolean;
 
 export function warmupTx(model: FlowModel) {
   const tx = model.ledger.txs?.at(-1);
+  if (tx?.operation === 'createBotMatch' && tx.status === 'failed' && !model.setup.sent) return undefined;
   return tx && ['createBotMatch', 'createPvP', 'joinPvP', 'publishPublicDeals'].includes(tx.operation) ? tx : undefined;
 }
 

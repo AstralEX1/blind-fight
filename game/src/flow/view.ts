@@ -374,13 +374,17 @@ export class FlowView {
       el.oncancel = event => { event.preventDefault(); el?.querySelector('button')?.focus(); };
       this.root.append(el);
     }
+    const last = this.model.ledger.txs?.at(-1);
+    const reverted = f.reason === 'tx' && f.label === 'setup' && last?.operation === 'createBotMatch' &&
+      last.status === 'failed' && this.model.ledger instanceof ChainLedger && !this.model.ledger.checkOnly;
     const check = f.reason === 'locked' || this.model.setup.sent || this.model.setup.created ||
       (this.model.ledger instanceof ChainLedger && this.model.ledger.checkOnly) ||
-      (f.reason === 'tx' && f.label !== 'session');
-    const head = f.reason === 'funding' ? 'Test gas unavailable' : f.reason === 'locked' ? 'Match open in another tab' : 'Checking Sepolia';
+      (f.reason === 'tx' && f.label !== 'session' && !reverted);
+    const head = f.reason === 'funding' ? 'Test gas unavailable' : f.reason === 'locked' ? 'Match open in another tab' : reverted ? 'Match creation failed' : 'Checking Sepolia';
     const why = f.reason === 'funding'
       ? check ? 'We could not confirm enough test gas. Check the same request again.' : 'The sponsor could not cover this match. No match was sent.'
       : f.reason === 'locked' ? 'Return to the other tab to continue your match.'
+      : reverted ? 'Sepolia reverted the setup transaction. Retry to start a new match.'
       : f.label === 'session' ? f.error : 'This step is not confirmed. Your game is paused.';
     el.innerHTML = `<div class="bf-fail-in"><h2 id="bf-fail-title">${head}</h2><p id="bf-fail-why">${esc(why)}</p>
       <div class="bf-sbtns"><button class="btn" type="button" data-a="retry" autofocus>${check ? 'Check again' : 'Retry'}</button>
@@ -1184,7 +1188,9 @@ export class FlowView {
     const updateLink = () => {
       if (local || !m.chainMatch) return;
       const tx = m.ledger.txs?.find(t => t.operation === 'settle' && t.status === 'confirmed');
-      const url = resultLink(m.chainMatch, m.settlementHash ?? tx?.hash);
+      // A bot's state read may carry an unconfirmed send hash. A cooperative duel
+      // also verifies the peer's settlement receipt, which isn't in our tx list.
+      const url = resultLink(m.chainMatch, tx?.hash ?? (m.pvp ? m.settlementHash : undefined));
       rememberResult(url);
       proof.href = url;
       proof.dataset.bfTip = 'Checks the on-chain result, not the fight simulation.';

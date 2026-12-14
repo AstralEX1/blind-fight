@@ -100,7 +100,7 @@ try {
       const first = { operation: 'createBotMatch', hash: hash(1) } as const;
       const second = { operation: 'draft', round: 1, hash: hash(2) } as const;
       const stage = page.locator('.bf-deal-stage');
-      const direct = page.locator('.bf-warmup a');
+      const direct = page.locator('.bf-spar-load > a');
       const tip = page.locator('.bf-spar-tip');
       assert.ok(await stage.evaluate(el => {
         const r = el.getBoundingClientRect();

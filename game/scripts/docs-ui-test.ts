@@ -7,7 +7,12 @@ import { pagesFor } from '../src/ui/catalog';
 
 const out = 'test-artifacts/docs';
 await mkdir(out,{recursive:true});
-const app = await createServer({envDir:false, cacheDir:out+'/vite',server:{host:'127.0.0.1',port:0,watch:null,hmr:false}});
+// Open the room chooser without starting a room, a sponsor request or a wallet.
+const app = await createServer({envDir:false, cacheDir:out+'/vite', define:{
+  'import.meta.env.VITE_BLINDFIGHT_ADDRESS':JSON.stringify('0x'+'1'.repeat(40)),
+  'import.meta.env.VITE_SPONSOR_URL':JSON.stringify('/fixture-only'),
+  'import.meta.env.VITE_SEALED_DUELS':JSON.stringify('1'),
+},server:{host:'127.0.0.1',port:0,watch:null,hmr:false}});
 await app.listen();
 const url = app.resolvedUrls!.local[0];
 const browser = await chromium.launch({args:['--use-angle=metal','--enable-gpu']});
@@ -94,6 +99,7 @@ try {
     await page.click('.library-close');
     if (!practice) {
       await page.click('#choose-mode');
+      await page.click('#btn-friend');
       await page.click('#btn-join-code');
       await page.fill('#lobby-code-in','abc');
       await page.click('#btn-lobby-join');

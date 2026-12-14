@@ -40,7 +40,7 @@ try {
   const capture = (state: string) => page.screenshot({ path: `${out}/gas-${state}-${width}x${height}.png` });
   let grants = 0, burner = '', reads = 0;
   const grant = `0x${'a'.repeat(64)}`, setup = `0x${'b'.repeat(64)}`;
-  let confirm = false, confirmations = 0, matchReads = 0;
+  let confirm = false, confirmations = 0, matchReads = 0, reverted = false;
   const network = page.context();
   const errors: string[] = [], calls: string[] = [];
   let d5 = live, sdkLoads = 0;
@@ -65,6 +65,8 @@ try {
     calls.push(method);
     if (!legacy && !live && method === 'eth_getTransactionReceipt') {
       if (params[0] === setup) {
+        if (reverted) return r.fulfill({ headers, json: { jsonrpc: '2.0', id,
+          result: { status: '0x0', transactionHash: setup, blockNumber: '0x2', gasUsed: '0x1', logs: [] } } });
         if (confirm) confirmations++;
         const result = confirm ? { status: '0x1', transactionHash: setup, blockNumber: '0x2', gasUsed: '0x1',
           logs: [{ address, data: toHex(1, { size: 32 }), topics: [toEventSelector('MatchCreated(uint256,uint8,address,address)'),
@@ -74,6 +76,9 @@ try {
       assert.equal(params[0], grant);
       reads++;
       return r.fulfill({ headers, json: { jsonrpc: '2.0', id, result: null } });
+    }
+    if (reverted && method === 'eth_getTransactionByHash' && params[0] === setup) {
+      return r.fulfill({ headers, json: { jsonrpc: '2.0', id, result: { hash: setup, gas: '0x2' } } });
     }
     if (method === 'eth_getBalance') burner = params[0];
     if (!legacy && !live && (method === 'eth_getLogs' || method === 'eth_blockNumber')) {
@@ -108,7 +113,8 @@ try {
   await page.goto(url + '?autoplay=1&journeyResult=win&speed=8&onboard=0');
   const play = page.locator('#btn-play');
   await play.waitFor();
-  assert.equal((await play.innerText()).trim().replace(/\s+/g,' '), 'PLAY ON SEPOLIA');
+  assert.equal((await play.innerText()).trim(), 'PLAY');
+  assert.match(await play.getAttribute('data-bf-tip') ?? '', /bot match with Sepolia transactions/i);
   await page.waitForTimeout(1200);
   assert.equal(sdkLoads, 0, 'Unsolicited SDK import on the title');
   assert.equal(calls.length, 0);
@@ -116,11 +122,19 @@ try {
   if (width === 1440) for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 680 });
     await page.evaluate(() => document.fonts.ready);
-    const fits = await page.locator('#open-collection, #choose-mode, #btn-play, #open-options, #btn-league').evaluateAll(buttons => buttons.length === 5 && buttons.every(b => {
+    const fits = await page.locator('#open-collection, #choose-mode, #btn-play, #open-options, #btn-jackpot, #bf-mode, #open-scanner').evaluateAll(buttons => buttons.length === 7 && buttons.every(b => {
       const box = b.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
     }));
     assert.ok(fits, 'Title actions fit at ' + width);
+    await page.click('#open-options');
+    const rooms = page.locator('#home-options[open] #room-league');
+    assert.equal(await rooms.innerText().then(t => t.toLowerCase()), 'room league & clans');
+    assert(await rooms.evaluate(b => {
+      const box = b.getBoundingClientRect();
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    }));
+    await page.keyboard.press('Escape');
     if (width === 320) await page.screenshot({ path: out + '/gas-title-320.png' });
   }
   await page.setViewportSize({ width, height });
@@ -189,7 +203,10 @@ try {
   await practice.locator('#btn-play').waitFor();
   await practice.waitForTimeout(850);
   assert.equal((await practice.locator('#btn-play').innerText()).trim(), 'PLAY');
-  assert.equal((await practice.locator('#mode-name').innerText()).trim(), 'PRACTICE');
+  assert.equal((await practice.locator('#difficulty legend').innerText()).trim().toUpperCase(), 'PRACTICE');
+  assert.equal(await practice.locator('#difficulty input:visible').count(), 3);
+  await practice.click('#open-options');
+  assert.equal(await practice.locator('#room-league').isVisible(), false);
   assert.equal(await practice.locator('#btn-league').isVisible(), false);
   assert.doesNotMatch(practice.url(), /autoplay|speed=|journeyResult/);
   await practice.close();
@@ -230,6 +247,23 @@ try {
     assert.equal(confirmations, 1);
     assert.equal(grants, 2);
     console.log(`PASS ${width}×${height} late setup confirmation once, Resume reads match 42 without minting`);
+    if (width === 1440) {
+      // Independent failed-attempt fixture. Only a matching mined failure unlocks Retry.
+      reverted = true;
+      await page.evaluate(contract => {
+        const slot = JSON.parse(localStorage.getItem('blindfight.start.v5:' + contract)!);
+        const journal = `blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`;
+        const saved = JSON.parse(localStorage.getItem(journal)!);
+        localStorage.setItem(journal, JSON.stringify({ ...saved, matchId: undefined }));
+      }, address.toLowerCase());
+      await page.reload();
+      await page.locator('#bf-resume').filter({ hasText: 'Check again' }).click();
+      await retry.filter({ hasText: /^Retry$/i }).waitFor();
+      assert.match(await failure.innerText(), /reverted the setup/i);
+      assert.equal(grants, 2);
+      assert.equal(confirmations, 1);
+      console.log('PASS mined setup revert offers explicit Retry, no automatic grant or send');
+    }
   }
   assert.deepEqual(refused, []);
   assert.deepEqual(errors, []);

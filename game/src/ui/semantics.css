@@ -58,7 +58,8 @@ body .bf-build-path .bf-rail:has(button:enabled) {
   grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:1fr; overflow-x:auto; padding-block:4px; touch-action:pan-x pinch-zoom;
 }
 body .bf-build-path .bf-rail button:enabled { min-width:44px; min-height:44px; }
-body .bf-root :is(#bf-chain,.tx-list) a { display:inline-flex; align-items:center; min-height:44px; min-width:44px; }
+body .bf-root #bf-chain a { display:inline-flex; align-items:center; min-height:44px; min-width:44px; }
+body .bf-root .tx-list a { min-height:44px; min-width:44px; }
 body .bf-root .tx-list { touch-action:pan-y pinch-zoom; }
 /* Move a full private hand below the public row before it reaches the pause control. */
 @media (max-width:980px) {

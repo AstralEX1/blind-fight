@@ -7,7 +7,8 @@ import { openStart, startState } from '../src/chain/saved-start';
 import { fundingSeconds, verificationStage, warmupStage } from '../src/flow/chain-wait';
 import type { FlowModel } from '../src/flow/model';
 import { publicDeals } from '../src/chain/sdk/blindfight';
-import { BlindFightClient, type ChainPort } from '../src/chain/sdk/sdk';
+import { BlindFightClient, MinedRevert, type ChainPort } from '../src/chain/sdk/sdk';
+import { resultLink } from '../src/chain/receipt-link';
 import { NonRetryable } from '../src/chain/sdk/queue';
 
 const address = '0x0000000000000000000000000000000000000001' as const;
@@ -20,7 +21,8 @@ function latch() {
 }
 
 function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: boolean; staleRead?: boolean; missingHandles?: boolean;
-  grantLag?: boolean; safeStart?: boolean; noLog?: boolean; store?: MemoryStore; wrongSeat?: boolean } = {}) {
+  grantLag?: boolean; safeStart?: boolean; noLog?: boolean; store?: MemoryStore; wrongSeat?: boolean;
+  setupReceipt?: 'missing' | 'revert' | 'late-revert' | 'wrong-hash' | 'wrong-block' | 'wrong-id' | 'legacy' } = {}) {
   const gate = latch(), proof = latch(), grant = latch(), marker = latch();
   const calls: string[] = [];
   const creationBlock = 110;
@@ -43,6 +45,14 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
     },
     receiptOf: async (tx: string) => {
       calls.push('read-' + tx);
+      if (!options.grantLag) {
+        if (options.setupReceipt === 'missing') return null;
+        if (options.setupReceipt === 'legacy') return 'reverted';
+        if (options.setupReceipt === 'late-revert') return new MinedRevert(hash, creationBlock, true);
+        return { hash: options.setupReceipt === 'wrong-hash' ? `0x${'2'.repeat(64)}` : hash,
+          blockNumber: options.setupReceipt === 'wrong-block' ? 99 : creationBlock,
+          events: [{ name: 'MatchCreated', args: { id: options.setupReceipt === 'wrong-id' ? 2n : 1n } }] };
+      }
       return ++receipts < 2 ? null : { hash: tx, blockNumber: 105, events: [] };
     },
     gasPrice: async () => { calls.push('fee'); return options.grantLag ? 1_100_000n : 1n; },
@@ -60,6 +70,8 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
     },
     waitReceipt: async (_hash: string, ms: number) => {
       calls.push('receipt-' + ms);
+      if (options.setupReceipt === 'revert') throw new MinedRevert(hash, creationBlock, false);
+      if (options.setupReceipt) throw Error('timeout');
       return { hash, blockNumber: creationBlock, events: [{ name: 'MatchCreated', args: { id: 1n } }] };
     },
     readAt: async (block: number, fn: string, args: unknown[]) => {
@@ -236,6 +248,73 @@ test('a missing broadcast hash and an empty log stay read-only across checks and
   assert.equal(h.count('send-createBotMatch'), 0);
   assert.equal(h.ledger.matchId, '1');
   h.ledger.dispose();
+});
+
+test('matching mined setup failures require explicit Retry, never an automatic resend', async () => {
+  for (const setupReceipt of ['revert', 'late-revert'] as const) {
+    const options = { safeStart: true, setupReceipt, store: new MemoryStore() };
+    const g = game(options);
+    g.ledger.activate();
+    await g.finish();
+    assert.equal(g.count('send-createBotMatch'), 1);
+    assert.equal(g.ledger.txs[0].status, 'failed');
+    assert.equal(g.ledger.checkOnly, false);
+    assert(g.ledger.retry());
+    assert(!g.ledger.retry());
+    await g.finish();
+    assert.equal(g.count('send-createBotMatch'), 2);
+    assert.equal(g.count('grant'), 1);
+    g.ledger.dispose();
+  }
+});
+
+test('a log and seat cannot confirm a lost handoff without its matching creation receipt', async () => {
+  for (const setupReceipt of ['missing', 'wrong-hash', 'wrong-block', 'wrong-id', 'legacy'] as const) {
+    const store = new MemoryStore();
+    const g = game({ safeStart: true, lostHash: true, store, setupReceipt });
+    g.ledger.activate();
+    await g.finish();
+    assert.equal(g.ledger.matchId, null, setupReceipt);
+    assert(g.ledger.checkOnly);
+    assert(g.ledger.retry());
+    await g.finish();
+    assert(!g.ledger.txs.some(t => t.status === 'confirmed' || t.status === 'failed'));
+    assert.equal(g.count('send-createBotMatch'), 1);
+    g.ledger.dispose();
+    const h = game({ safeStart: true, store });
+    h.ledger.activate();
+    await h.finish();
+    assert.equal(h.count('send-createBotMatch') + h.count('grant'), 0);
+    assert.equal(h.ledger.matchId, '1');
+    assert.equal(h.ledger.txs[0].status, 'confirmed');
+    h.ledger.dispose();
+  }
+});
+
+test('a known setup hash with no receipt stays check-only despite a creation log', async () => {
+  for (const setupReceipt of ['missing', 'legacy', 'wrong-hash'] as const) {
+    const g = game({ safeStart: true, setupReceipt });
+    g.ledger.activate();
+    await g.finish();
+    assert(g.ledger.checkOnly);
+    assert(g.ledger.retry());
+    await g.finish();
+    assert.equal(g.ledger.matchId, null);
+    assert.equal(g.ledger.txs[0].status, 'unknown');
+    assert.equal(g.count('send-createBotMatch'), 1);
+    g.ledger.dispose();
+  }
+});
+
+test('state-only settlement URLs never include a synthetic hash', () => {
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://example.invalid/') });
+  try {
+    const link = (tx?: string) => new URL(resultLink({ id: '42', contract: address }, tx));
+    for (const tx of [undefined, '0x00', '0x' + '0'.repeat(64)]) {
+      assert.deepEqual([...link(tx).searchParams.keys()], ['receipt', 'contract']);
+    }
+    assert.equal(link(hash).searchParams.get('tx'), hash);
+  } finally { Reflect.deleteProperty(globalThis, 'location'); }
 });
 
 test('a saved pre-draft seat resumes the same deal, not a new match or a different seat', async () => {
