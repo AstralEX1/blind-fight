@@ -41,6 +41,8 @@ try {
       if (/\/src\/(main|scenes|chain\/sdk)|phaser|encrypt\.worker/.test(url.pathname)) errors.push('unexpected game/SDK load');
       return r.continue();
     }
+    // The page falls back to these public archive RPCs; treat them as unreachable so the stub stays the only answer.
+    if (['https://sepolia.gateway.tenderly.co', 'https://sepolia.drpc.org', 'https://ethereum-sepolia-rpc.publicnode.com'].includes(url.origin)) return r.abort();
     if (url.origin !== rpc) { errors.push('external request'); return r.abort(); }
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers });

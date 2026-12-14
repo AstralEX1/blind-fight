@@ -61,7 +61,24 @@ async function check() {
       status('Receipt unavailable', 'Check the game link and match number.');
       return;
     }
-    const client = createPublicClient({ chain: sepolia, transport: http(config?.rpcUrl ?? 'https://ethereum-sepolia-rpc.publicnode.com', { retryCount: 1, timeout: 12000 }) });
+    // Old receipts need an archive node; publicnode prunes them. Accept the first provider that completes the full check.
+    const urls = [...new Set([config?.rpcUrl, ...RECEIPT_RPCS].filter((u): u is string => !!u))];
+    for (const [i, url] of urls.entries()) {
+      try { return await verify(createPublicClient({ chain: sepolia, transport: http(url, { retryCount: 1, timeout: 12000 }) }), address); }
+      catch (e) { if (i === urls.length - 1) throw e; }
+    }
+  } catch {
+    status('Not verified', 'The network did not return a matching result. Check the link or try again.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+const RECEIPT_RPCS = ['https://sepolia.gateway.tenderly.co', 'https://sepolia.drpc.org', 'https://ethereum-sepolia-rpc.publicnode.com'];
+
+async function verify(client: ReturnType<typeof createPublicClient>, address: Hex) {
+  {
+    get('footer').replaceChildren(); // a failed provider may have added links already
     if (await client.getChainId() !== sepolia.id) throw new Error('Wrong network');
     const receipt = tx ? await client.getTransactionReceipt({ hash: tx as Hex }) : undefined;
     const blockNumber = receipt?.blockNumber ?? await client.getBlockNumber();
@@ -116,10 +133,6 @@ async function check() {
     status(titles[match.outcome], receipt
       ? 'Verified. The settlement event matches the contract result at this block.'
       : 'Settled on chain. Read directly from the contract without a transaction link.', true);
-  } catch {
-    status('Not verified', 'The network did not return a matching result. Check the link or try again.');
-  } finally {
-    button.disabled = false;
   }
 }
 
