@@ -4,7 +4,9 @@ import type { Match } from '../src/sim/match';
 import { BLOCK, GUN, MOVE, baseStats, magazine } from '../src/sim/constants';
 import { buildStats } from '../src/sim/upgrades';
 import { forecastPick } from '../src/flow/forecast';
-import { DEBUFF, POWER, STARTERS, practiceStats } from '../src/sim/builds';
+import { DEBUFF, POWER, STARTERS, offerPowers, practiceStats } from '../src/sim/builds';
+import { dealPools } from '../src/sim/pools';
+import { practicePools } from '../src/sim/practice-cards';
 import { STARTER_PROFILES } from '../src/sim/starters';
 import { practiceFace } from '../src/flow/card-copy';
 
@@ -43,6 +45,27 @@ for (const kit of STARTERS) for (const enemy of STARTERS) {
   if (enemy==='fists') assert.equal(forecastPick('cur_small_mag',pair)?.label,'Max HP');
 }
 console.log('PASS', kitPreviews, 'practice forecasts using both real kits');
+// The normal Practice entry deals from the fists family without equipping a starter.
+function practice(seed: number) {
+  return { ...structuredClone(model), starters:null, pools:practicePools(dealPools(seed)) };
+}
+const solo = practice(7), stacked = practice(15);
+assert.ok(offerPowers(7,'fists').includes('upg_haymaker'));
+assert.ok(offerPowers(15,'fists').includes('upg_buckshot'));
+assert.ok(offerPowers(15,'fists','upg_buckshot').includes('upg_haymaker'));
+stacked.upgrades[0].push('upg_buckshot');
+for (const [match, from, to] of [[solo,'100%','124%'],[stacked,'112%','138.88%'],[model,'100%','150%']] as const) {
+  assert.deepEqual(forecastPick('upg_haymaker',match),{target:'You',label:'Melee damage',from,to});
+}
+assert.deepEqual(forecastPick('upg_big_mag',solo),{target:'You',label:'Pistol ammo',from:'3',to:'5'});
+assert.equal(practiceFace('upg_big_mag')?.badge,'+2 pistol ammo');
+assert.deepEqual(forecastPick('cur_small_mag',solo),{target:'Rival',label:'Max HP',from:'110',to:'104'});
+solo.upgrades[1].push('upg_huge');
+assert.deepEqual(forecastPick('cur_small_mag',solo),{target:'Rival',label:'Max HP',from:'124',to:'118'});
+stacked.upgrades[1].push('upg_big_mag');
+assert.deepEqual(forecastPick('cur_small_mag',stacked),{target:'Rival',label:'Pistol ammo',from:'5',to:'4'});
+assert.deepEqual(forecastPick('cur_small_mag',model),{target:'Rival',label:'Pistol ammo',from:'3',to:'2'});
+console.log('PASS unarmed Practice and standard: Haymaker, Triple Shot, Big Mag and Small Mag');
 for (const card of Object.values(CARD_BY_ID)) {
   const prediction=forecastPick(card.id,model);
   if(card.category==='curse'||card.category==='upgrade') {

@@ -34,7 +34,7 @@ export const POWER: Readonly<Record<string, Power>> = {
   upg_boom: {family:'Impact', badge:'+14% melee', rule:'Bullets burst on impact for up to 6 damage.', add:{explodeDmg:6,explodeR:66},mul:{meleeDmgMul:1.14}},
 
   upg_overcharge: {family:'Tempo', badge:'1.5s decoy', rule:'Block to refill ammo and leave a one-hit decoy.', refill:true,add:{decoyTime:1.5}},
-  upg_big_mag: {family:'Tempo', badge:'+2 ammo', rule:'Carry extra rounds and gain 5 max HP.', add:{ammo:2,maxHp:5}},
+  upg_big_mag: {family:'Tempo', badge:'+2 pistol ammo', rule:'Carry extra rounds and gain 5 max HP.', add:{ammo:2,maxHp:5}},
   upg_quick_reload: {family:'Tempo', badge:'−35% reload', rule:'Reload sooner. Block cooldown drops by 20%.',mul:{reloadMul:.65,blockCdMul:.8}},
   upg_double_shot: {family:'Aim', badge:'+1 shot', rule:'Fire a tight pair at 70% damage each. Melee +8%.',add:{extraShots:1,spreadDeg:5},mul:{damageMul:.7,meleeDmgMul:1.08/.7}},
   upg_grow: {family:'Impact', badge:'×2 growth', rule:'Bullets grow in size and damage. Gain 6 max HP.',add:{growRate:1,growCap:1,maxHp:6}},

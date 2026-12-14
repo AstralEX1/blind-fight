@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const out = 'test-artifacts/deck';
 await mkdir(out, {recursive:true});
-const app = await createServer({ cacheDir: out + '/vite', server:{host:'127.0.0.1', port:0, watch:null, hmr:false} });
+const app = await createServer({ envDir:false, cacheDir: out + '/vite', server:{host:'127.0.0.1', port:0, watch:null, hmr:false} });
 await app.listen();
 const browser = await chromium.launch({args:['--disable-gpu','--disable-background-timer-throttling']});
 const dims = [[1366,768],[390,844],[844,390],[360,740],[1920,1080],[667,375]];
@@ -16,11 +16,13 @@ try {
   const page = await browser.newPage({viewport:{width:1366,height:768}});
   await page.addInitScript('window.__name = f => f');
   page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', r => r.request().url().startsWith(app.resolvedUrls!.local[0]) ? r.continue() : r.abort());
   page.on('request', r => { if (!r.url().startsWith(app.resolvedUrls!.local[0]) && !r.url().startsWith('data:')) errors.push('unexpected external request'); });
   const html = (await readFile('index.html','utf-8')).replace('<script type="module" src="/src/entry.ts"></script>',`
     <script>document.getElementById("bf-load")?.remove()</script>
     <script type="module">
       import {Flow} from '/src/flow/flow.ts';
+      import {chainConfig} from '/src/chain/config.ts';
       import '/src/style.css';
       import '/src/ui/title.css';
       // Freeze the very first deal mid-flight so the input regression is deterministic.
@@ -33,9 +35,12 @@ try {
           animation.currentTime = 45;
         }
       });
-      freeze.observe(document.body, { childList: true, subtree: true });
+      const standard = location.search === '?standard';
+      if (!standard) freeze.observe(document.body, { childList: true, subtree: true });
       const cues = [];
-      const flow = new Flow({autoplay:false, sound:key => cues.push(key)}, '?practice=1&lat=0&seed=642&onboard=1');
+      const search = standard ? '?lat=0&seed=642&onboard=1' : '?practice=1&lat=0&seed=642&onboard=1';
+      if (chainConfig(search)) throw new Error('This test requires a simulated ledger');
+      const flow = new Flow({autoplay:false, sound:key => cues.push(key)}, search);
       flow.newMatch();
       await flow.model.matchReady;
       Object.assign(window, {flow, cues});
@@ -45,7 +50,7 @@ try {
       }
       flow.settlement(()=>{},()=>{});
     </script>`);
-  await page.route('**/fixture.html', r=>r.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/fixture.html*', r=>r.fulfill({contentType:'text/html',body:html}));
   await page.goto(app.resolvedUrls!.local[0] + 'fixture.html');
   await page.locator('.bf-shuffle').waitFor();
   await page.evaluate(()=>document.fonts.ready);
@@ -89,6 +94,11 @@ try {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('2');
     assert.equal(await row.locator('.bf-cards .cv.is-picked').getAttribute('data-hotkey'),'2');
+    if (kind === 'upgrade') {
+      assert.equal(await row.locator('.bf-cards .cv-upgrade').count(),4);
+      await page.keyboard.press('5');
+      assert.equal(await row.locator('.bf-cards .cv.is-picked').getAttribute('data-hotkey'),'2');
+    }
     assert.equal(await build.locator('.current.preview').count(),1);
     const publicPick = kind === 'upgrade' || kind === 'curse';
     assert.ok(await row.locator('.bf-forecast').isVisible());
@@ -136,8 +146,15 @@ try {
       assert.ok(await mine.isVisible() && await bot.isVisible(),'both public choices stay visible');
       await shot(page,'both-'+i);
     }
-    await row.locator('.bf-build-path .landed').waitFor({timeout:2400});
-    assert.equal(await build.locator('.bf-build-label b').textContent(),(i+1)+' / 8');
+    // The public reveal leaves only a short window between landing and countdown.
+    // Observe visibility and progress on the same animation frame, before unmount.
+    const landing = await page.waitForFunction(() => {
+      const path = document.querySelector('.bf-draft:not(.dealing) .bf-build-path');
+      const slot = path?.querySelector('.landed');
+      if (!slot || !slot.checkVisibility() || !slot.getBoundingClientRect().width || !slot.getBoundingClientRect().height) return false;
+      return path!.querySelector('.bf-build-label b')!.textContent;
+    }, undefined, {timeout:2400, polling:'raf'});
+    assert.equal(await landing.jsonValue(),(i+1)+' / 8');
     if(i===0) await shot(page, 'landed');
     console.log('pick', i+1,kind,'verified');
   }
@@ -169,6 +186,25 @@ try {
   const cues=await page.evaluate(()=> (window as any).cues as string[]);
   assert.equal(cues.filter(c=>c==='card_pick').length,8,'Five private and three public choices');
   assert.equal(cues.filter(c=>c==='card_land').length,8);
+  // Use the actual standard deal, including its fifth client-side option.
+  await page.goto(app.resolvedUrls!.local[0] + 'fixture.html?standard');
+  const draft = page.locator('.bf-draft:not(.locked):not(.dealing)');
+  for (const kind of schedule.slice(0,5)) {
+    await draft.locator('.bf-cards .cv-' + kind + ':enabled').first().click();
+    await draft.locator('.bf-lock.ready').click();
+  }
+  const powers = draft.locator('.bf-cards .cv-upgrade:enabled');
+  await powers.nth(4).waitFor();
+  assert.equal(await powers.count(),5);
+  await page.keyboard.press('5');
+  assert.equal(await powers.nth(4).getAttribute('aria-pressed',{timeout:1500}),'true');
+  assert.equal(await draft.locator('.bf-lock.ready:enabled').count(),1);
+  assert.equal(await page.evaluate(() => (window as any).flow.model.match.upgrades[0].length),0);
+  await shot(page,'standard-fifth-preview');
+  await page.keyboard.press('Enter');
+  await page.locator('.bf-draft.locked .cv-upgrade.my-pick[data-hotkey="5"]').waitFor();
+  assert.equal(await page.evaluate(() => (window as any).flow.model.match.upgrades[0].length),1);
+  console.log('PASS key 5 previews the fifth standard power; only Enter commits it');
   assert.deepEqual(errors,[]);
   console.log('PASS 8 choices, 6 layouts, deck inspection, landing cues, local verdict');
 } finally { await browser.close(); await app.close(); }

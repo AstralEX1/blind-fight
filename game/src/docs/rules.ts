@@ -31,7 +31,7 @@ export function startDocs({offline}: Catalog): string {
     ${terms}
     <details><summary>What do rivals see?</summary>
       <p>Powers and penalties are public. Your weakness, mission and final twist stay hidden. Hints after a fight can help you guess what matched.</p>
-      <p>Local bot scores stay in this browser. Room matches use server reports and simulated scoring. In a Sepolia bot match, your browser reports the fights and the contract scores encrypted picks. The public receipt verifies the outcome, not the combat.</p>
+      <p>Practice scores locally. Classic rooms and matchmaking use server reports and simulated scoring. In a Sepolia bot match or FHE Duel, the contract scores encrypted picks. A receipt verifies the result, not the combat.</p>
     </details>
     ${offline || document.querySelector('#practice-pause[open]') ? '' : '<a id="guide-kits" href="?practice=1&amp;lat=0&amp;nolf">Try solo practice ↗</a>'}
     ${document.querySelector<HTMLTemplateElement>('#docs-credits')!.innerHTML}`;
@@ -67,7 +67,7 @@ export function controlsDocs(): string {
   const keys = [
     ['A D', 'Move left or right'], ['W / Space','Jump or climb'], ['S','Duck or drop through a platform'],
     ['Mouse','Aim'], ['Left click','Attack'], ['J','Aim at your rival and attack. Hold for automatic fire.'], ['Shift / E / F','Block or use an active skill'],
-    ['Right click','Block'], ['1 – 4 / Arrows','Select a card'], ['Enter','Lock in'], ['Esc / P','Pause a local bot fight'],
+    ['Right click','Block'], ['Number keys / Arrows','Select a card'], ['Enter','Lock in'], ['Esc / P','Pause a local bot fight'],
   ];
   const keyboard = `<section><h3>Keyboard &amp; mouse</h3><dl class="docs-input">${keys.map(([key, text]) => `<dt><kbd>${key}</kbd></dt><dd>${text}</dd>`).join('')}</dl></section>`;
   const touch = `<section><h3>Touch</h3><dl><dt>Left stick</dt><dd>Move. Hold up for repeated jumps or down to drop.</dd>

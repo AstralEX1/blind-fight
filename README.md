@@ -6,14 +6,14 @@ One client serves the game and public receipts. The primary branch is `AstralEX1
 
 ## What runs where
 
-- **Play on Sepolia** starts a six-round bot match after an explicit click. The browser runs combat, reports its outcomes and signs with a local game account. Zama FHEVM handles private picks and encrypted scoring on Sepolia (chain ID 11155111, ruleset 5). The reports are browser-supplied. The contract does not independently simulate the fight.
-- **Ranked 1v1** finds an eligible rival. **Invite friend → Classic** accepts links, codes and QR codes. These rooms check commitments after round six and award cups locally.
-- **Invite friend → FHE Duel** uses two browser accounts on Sepolia. Both players must confirm. A private KO clue can rule out weaknesses and highlight a mission that fits the same KO. Only you can open your own score. Open **TX** to inspect your transactions. [How the encrypted duel works](contracts/docs/COOPERATIVE.md).
-- **League & Clans** shows public standings, profiles, clan rosters, recent results and season prizes. Rooms default to free play. Optional credits have no cash value. Both players must agree before the room reserves credits. See [the league guide](server/LEAGUE.md) for rules, local play and persistence.
-- **[Solo practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** starts with a mission and two unarmed fighters. Shared equipment drops during play. Practice runs locally without a wallet or room. The same client serves every mode.
-- **Collection** groups Cards, Chests and Customize. Open **Menu → Docs** for scoring, arenas and controls. The tile next to Play opens difficulty, Ranked and private rooms. [Your collection](game/CHESTS.md) stays in this browser.
+- **PLAY** starts an unranked six-round bot match. With Sepolia configured, this click starts testnet transactions. The browser runs combat, reports outcomes and signs with a local game account. Zama FHEVM handles private picks and encrypted scoring on Sepolia (chain ID 11155111, ruleset 5). The contract does not independently simulate the fight.
+- **PvP → Matchmaking** finds a rival. **PvP → Create room** supports links, codes and QR codes. Matchmaking and Classic rooms check commitments after round six. The room server records eligible cup results.
+- **PvP → Create room → FHE Duel**, when enabled, uses two browser accounts on Sepolia. Both players must confirm. A private KO clue can rule out weaknesses and highlight a mission that fits the same KO. Only you can open your own score. Open **TX** to inspect your transactions. [How the encrypted duel works](contracts/docs/COOPERATIVE.md).
+- **Jackpot** is an inactive preview. There are no rated starts and no Jackpot credit. **Menu → Room league & clans** is the destination for the separate legacy monthly PvP board in the updated menu. Earlier D5 builds link to it from **Jackpot → Standings**. Optional room credits have no cash value and require both players’ consent. See [room rules and storage](server/LEAGUE.md).
+- **[Practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** lets you choose Easy, Normal or Hard. It runs locally without a wallet or room. Both fighters start empty-handed. Shared equipment drops during play.
+- **Collection** groups Cards, Chests and Customize. Open **Menu → Docs** for scoring, arenas and controls. [Your collection](game/CHESTS.md) stays in this browser.
 - **[Duel 10](https://play.31-77-204-20.sslip.io/?duel=10)** is a read-only Sepolia example. The optional Duel Arena and Mission Cup contracts are disabled for live play in this build.
-- **Scanner** opens the read-only D5 match history. Use `?scanner=10` for a specific match. The winner comes from settlement. Round reports, the public deal, accounts and blocks link to Sepolia Etherscan. **Builds** shows up to 100 locally recorded combat builds from settled matches and the reproducible Duel 10 replay. Other matches show the available public cards. Private picks are never archived.
+- **History** opens the read-only D5 Scanner. Use `?scanner=10` for a specific match. The winner comes from settlement. Round reports, the public deal, accounts and blocks link to Sepolia Etherscan. **Builds** shows up to 100 locally recorded combat builds from settled matches and the reproducible Duel 10 replay. Other matches show the available public cards. Private picks are never archived.
 - **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
 
 ### While Sepolia confirms a match
@@ -23,6 +23,12 @@ Play opens an unscored warm-up arena. Move, jump and practise against a bot whil
 After round six you can watch the decisive moments from each round, switch to the scorecard or open the receipt. The replay shows public round wins. Secret cards can still change the winner. The client displays the verdict once the contract reaches `Settled`. Portrait screens and devices with reduced motion start on the scorecard.
 
 See [the game guide](game/README.md) for controls, builds and lobby setup, [the contract guide](contracts/README.md) for the deployment, and [asset licenses](assets/LICENSES.md) for attribution.
+
+### Card credits
+
+Card icons made by Lorc, Delapouite, Sbed, Skoll, Caro Asercion and Carl Olsen. Available on [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Icons are recoloured and cropped (background square removed). See the [icon list and licences](game/src/flow/v4/CREDITS.md).
+
+Fonts: Titan One (c) 2011 Rodrigo Fuenzalida, Nunito (c) 2014 The Nunito Project Authors; both SIL Open Font License 1.1.
 
 ## Build and check
 

@@ -22,6 +22,8 @@ try {
     const errors: string[] = [];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>r.request().url().startsWith(url) ? r.continue() : r.abort());
+    // Exercise only the local lobby and code validator. Never open a real room.
+    await page.routeWebSocket('**/*', () => {});
     await page.addInitScript('window.__name = f => f');
     await page.goto(url+(practice ? '?practice=1&lat=0&nolf' : '?lat=0&nolf'));
     await page.waitForSelector('#open-options',{timeout:60000});
@@ -35,6 +37,13 @@ try {
       await guide.waitFor({state:'hidden',timeout:2500});
     };
     await shot('menu');
+    assert.equal(await page.locator('#btn-play').innerText(),'PLAY');
+    assert.equal(await page.locator('#rated-starts').isVisible(),false);
+    assert.equal(await page.locator('#difficulty').isVisible(),practice);
+    assert.equal(await page.locator('#choose-mode').isVisible(),!practice);
+    assert.equal(await page.locator('#bf-mode').isVisible(),!practice);
+    assert.equal(await page.locator('#open-scanner').getAttribute('href'),'?scanner');
+    assert.equal(await page.locator('#btn-jackpot').isVisible(),!practice);
     await page.hover('#open-options');
     await page.waitForSelector('#bf-paper-tip');
     await shot('tip');
@@ -44,8 +53,13 @@ try {
     await guide.waitFor();
     assert.match(await guide.locator('#guide-weakness').innerText(),/costs you 2/);
     await shot('guide');
+    await goto('controls');
+    assert.match(await guide.locator('article').innerText(),/Number keys \/ Arrows/i);
+    await goto('league');
+    assert.match(await guide.locator('article').innerText(),/No rated starts or Jackpot credit/i);
     const ids = pagesFor(practice).flatMap(p => p[4].map(item => item.id));
     await goto('cards');
+    assert.match(await guide.locator('article').innerText(),/3 matching KOs across both missions/i);
     const visible = guide.locator('.docs-card:visible');
     assert.deepEqual(await visible.evaluateAll(items=>items.map(i=>i.getAttribute('data-id'))),ids);
     const search = guide.locator('input[type=search]');
@@ -103,6 +117,8 @@ try {
       await page.click('#btn-join-code');
       await page.fill('#lobby-code-in','abc');
       await page.click('#btn-lobby-join');
+      assert.equal(await page.locator('#lobby-code-in').getAttribute('aria-invalid'),'true');
+      assert.match(await page.locator('#lobby-status').innerText(),/Enter all 6 characters/);
       await shot('lobby');
       await page.click('#btn-lobby-cancel');
     }

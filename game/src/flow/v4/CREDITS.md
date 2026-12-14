@@ -58,7 +58,7 @@ Fonts: Titan One (c) 2011 Rodrigo Fuenzalida, Nunito (c) 2014 The Nunito Project
 - `FLAWLESS`: laurel-crown, https://game-icons.net/1x1/lorc/laurel-crown.html
 - `_lock`: padlock, https://game-icons.net/1x1/lorc/padlock.html
 
-### Delapouite (20)
+### Delapouite (21)
 - `vul_blindside`: blindfold, https://game-icons.net/1x1/delapouite/blindfold.html
 - `mis_dive_bomb`: falling-bomb, https://game-icons.net/1x1/delapouite/falling-bomb.html
 - `upg_double_jump`: jump-across, https://game-icons.net/1x1/delapouite/jump-across.html
@@ -70,7 +70,8 @@ Fonts: Titan One (c) 2011 Rodrigo Fuenzalida, Nunito (c) 2014 The Nunito Project
 - `upg_drill`: drill, https://game-icons.net/1x1/delapouite/drill.html
 - `upg_grow`: expand, https://game-icons.net/1x1/delapouite/expand.html
 - `cur_lead_boots`: metal-boot, https://game-icons.net/1x1/delapouite/metal-boot.html
-- `cur_slow_bullets`: tortoise, https://game-icons.net/1x1/delapouite/tortoise.html
+- `cur_kickback`: push, https://game-icons.net/1x1/delapouite/push.html
+- `cur_slow_bullets`: tortoise (bundled but unused), https://game-icons.net/1x1/delapouite/tortoise.html
 - `cur_small_mag`: machine-gun-magazine, https://game-icons.net/1x1/delapouite/machine-gun-magazine.html
 - `int_comeback`: uprising, https://game-icons.net/1x1/delapouite/uprising.html
 - `int_bounty`: wanted-reward, https://game-icons.net/1x1/delapouite/wanted-reward.html

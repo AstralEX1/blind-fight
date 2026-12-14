@@ -31,7 +31,7 @@ const code: Record<string, Measure> = {
   upg_homing: ['Homing', s => s.homing ? 'On' : 'Off'],
   upg_phoenix: hp,
   upg_huge: hp,
-  upg_haymaker: ['Melee damage', s => percent(s.meleeDmgMul)],
+  upg_haymaker: ['Melee damage', s => percent(s.damageMul * s.meleeDmgMul)],
   upg_knockout: ['Knockback', s => percent(s.knockMul)],
   upg_big_shot: ['Shot damage', s => percent(s.damageMul)],
   upg_freeze: ['Slow duration', s => s.slowTime + 's'],
@@ -85,7 +85,12 @@ export function forecastPick(id: string, match: PublicBuild | null) {
   const kit = match.starters?.[seat];
   const stats = (ids: string[]) => kit || match.pools?.version === OFFLINE_VERSION ? practiceStats(kit,ids) : buildStats(ids);
   const [label, read] = kit ? forKit(id, kit) : metric;
-  const from = read(stats([...powers, ...suffix]));
-  const to = read(stats(seat ? [...powers, id] : [...powers, id, ...suffix]));
+  const before = stats([...powers, ...suffix]);
+  const after = stats(seat ? [...powers, id] : [...powers, id, ...suffix]);
+  const from = read(before), to = read(after);
+  // A small pickup can round back to the same capacity. Show the real cost instead.
+  if (!kit && id === 'cur_small_mag' && from === to && before.maxHp !== after.maxHp) {
+    return { target: 'Rival', label: hp[0], from: String(before.maxHp), to: String(after.maxHp) };
+  }
   return { target: seat ? 'Rival' : 'You', label, from: String(from), to: String(to) };
 }

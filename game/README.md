@@ -6,27 +6,37 @@
 cd game && npm install && npm run dev
 ```
 
-For solo builds open [practice](http://localhost:5180/?practice=1&lat=0&nolf) and press **Play**. The default simulator, room play and live ledger keep their existing deals and scoring.
+Open [Practice](http://localhost:5180/?practice=1&lat=0&nolf), choose Easy, Normal or Hard, then press **PLAY**. Practice runs locally. Without a configured contract, the main screen uses the standard deal with simulated scoring.
 
 ### The home screen
 
-Select the mode tile beside **Play** to change bot difficulty, switch to Ranked, invite a friend, enter a room code or open local practice. Choosing Ranked waits for a separate **Play** click. In the standard solo mode **Play on Sepolia** starts testnet transactions. The trophy opens League. The top-right menu contains audio, camera shake, aim assist and Docs.
+- **PLAY** starts an unranked bot match. On a Sepolia build this starts testnet transactions. For local difficulty settings, choose **Practice** instead.
+- **PvP** opens **Matchmaking** or **Create room**. Choose **Find a rival** to queue, or use **Create room → Join by code** for an invitation.
+- **History** opens the read-only Scanner. **Menu** includes settings and Docs.
+- **Jackpot** is an inactive preview. No match uses a rated start or earns Jackpot credit. The separate monthly PvP board uses room cups. The updated menu puts it under **Menu → Room league & clans**. Earlier D5 builds use **Jackpot → Standings**.
 
 ### Cards, Docs and your collection
 
 Open **Collection → Cards** to inspect the deck for the current mode. The Docs button on a card jumps to its rules. Close Docs to return to the same card. From the title, **Menu → Docs** also covers controls, scoring and the arena atlas.
 
-Your first scored fight in solo play introduces [chests](CHESTS.md). Open the reward now or save it for later. During an online match rewards queue without pausing play. The wardrobe and cosmetics stay in this browser. Clearing site data removes them.
+Finish all six rounds to earn [chests](CHESTS.md). The client awards one for finishing and one per round won, up to five. A private D5 bot deal reserves one slot for a verified weakness hit. Open chests in results or later in **Collection → Chests**. Clearing site data removes your local inventory.
 
 ### Building a fighter
 
-Start each fight with Fists (Rush), Blade (Impact), Pistol (Tempo) or Sniper (Aim). A mint lightning bolt powers up your starter until this fight ends. Other items replace it for up to five seconds or until empty. The starter comes back with its charge intact. On longer fights the drops speed up.
+Both fighters start empty-handed. Pick up equipment in the arena. Use number keys or arrows to preview a card, then Enter to lock it in. On touch, tap a card and then **Lock In**. In Practice, the die previews a random choice. Tap a build slot to inspect it.
 
-In Cards, open Starter and pick a kit. The yellow build button switches between two examples. Tap either power or the mission to see its full rules. Return to Starter to keep exploring. Examples are suggestions and never change the draw.
+| Before round | Standard D5 and rooms | Practice | Scoring change |
+| --- | --- | --- | --- |
+| 1 | Mission, weakness | Mission | Standard activates the weakness. Practice starts mission scoring. |
+| 2 | Twist | Weakness, twist | Both the mission and weakness now count. |
+| 3 | Weakness II | Weakness II | The first weakness still applies. |
+| 4 | Mission II, power | Mission II, power | The second weakness replaces the first. |
+| 5 | Curse | Debuff | The second mission replaces the first. Each player gives the other a penalty. |
+| 6 | Power II | Power II | Powers stack. The twist resolves after the last fight. |
 
-Choose two powers, in rounds 3 and 5. Each offer has a Tank option, the starter family and two other families. The second offer also supports your last choice. Both players can take the same power. Mix Tank with Aim for a tougher sniper, or take Rush and Impact to close the gap on foot. The die selects a random card for review. Lock In confirms it. Tap a build slot to inspect it. Pause with Esc or Ⅱ.
+Standard power hands have four D5 offers and one client-side option: Double Shot, Grow or Drill. Press **5** to preview that option. Practice offers four powers. Both players can take the same power.
 
-Win two fights for a round worth +4. Your two missions share a cap of three scoring KOs at +2 each. A KO matching your current weakness costs you 2 points. New cards in rounds 4 and 5 replace their predecessors going forward. The last twist can change these amounts. Self-outs do not trigger secret cards. Ties go to more rounds, then the final round.
+Win two fights for a round worth +4. The first three matching KOs across both missions earn +2 each. A KO matching your current weakness costs you 2 points. Twists can change these amounts. Self-outs do not trigger secret cards. Ties go to more rounds, then the final round.
 
 ### Local checks
 
@@ -37,6 +47,7 @@ npm run typecheck
 npm run test:latency
 npm run test:home
 npm run test:docs
+node --import tsx scripts/render-art-test.ts
 npm run test:loot
 npm run test:loot:browser
 npm run test:chain
@@ -56,7 +67,7 @@ The old curse-ban deployment is incompatible. Confirm the version on chain befor
 Only public values belong in the browser bundle. Serve over HTTPS with the isolation headers from `vite.config.ts`
 and serve `/encrypt.worker.js` as JavaScript. The default build without an address supports practice.
 
-PLAY ON SEPOLIA starts a warm-up against a bot while the deal is prepared. You can move, jump, attack and
+With Sepolia configured, **PLAY** starts a warm-up against a bot while the deal is prepared. You can move, jump, attack and
 block. Warm-up knockouts have no effect on the match. The first draft opens as soon as the cards are ready.
 
 After round six, select a round in HIGHLIGHTS to replay its finish or choose SCORECARD to review public
@@ -80,7 +91,7 @@ incomplete transaction or recover a game in progress. A pending match may need t
 
 ## Private duel on Sepolia
 
-Choose **Mode → Invite Friend → FHE Duel** in the live build and share the room link. Use separate browser profiles. Both players must press **Seal on Sepolia** before play. Keep both tabs open. The **Read** tray uses private answers about your own KOs. Select a linked mission from the tray and confirm the pick yourself. A new weakness in round four clears the previous deductions. Practice simulates the same mechanic locally. [Rules and limits](../contracts/docs/COOPERATIVE.md).
+Choose **PvP → Create room → FHE Duel** and share the room link. The option requires `VITE_SEALED_DUELS=1`, a configured contract and sponsor, and the league server. Use separate browser profiles. Both players must press **Seal on Sepolia** before play. Keep both tabs open. The **Read** tray uses private answers about your own KOs. Select a linked mission from the tray and confirm the pick yourself. A new weakness in round four clears the previous deductions. Practice simulates the same mechanic locally. [Rules and limits](../contracts/docs/COOPERATIVE.md).
 
 ## PvP on two devices (same Wi-Fi)
 
@@ -98,15 +109,13 @@ It prints the LAN address, for example:
   open on this computer and on the phone (same Wi-Fi):  http://192.168.1.23:5180/
 ```
 
-1. Open that LAN URL (not `localhost`) on the computer, press PLAY VS FRIEND. The screen shows a link, a 6-letter room code and a QR code.
-2. On the phone, scan the QR code (or open the link, or press JOIN BY CODE and type the code).
+1. Open that LAN URL (not `localhost`) on the computer. Choose **PvP → Create room**, then **Classic** if prompted. The screen shows a link, a six-character room code and a QR code.
+2. On the phone, scan the QR code, open the link or choose **PvP → Create room → Join by code** and enter the code.
 3. Both screens show OPPONENT CONNECTED. Both press READY. The match is the same six-round card match as the bot mode.
 
 Ports: `MP_PORT=9000 WEB_PORT=5200 npm run dev:pvp`. The firewall of the computer must allow incoming connections on both ports.
 
-The PvP match runs on the SIMULATED ledger (every screen says so; PvP on Sepolia is not wired yet and needs the gas
-sponsor for both seats): secret picks stay in
-the browser, the room sees only a commitment hash, and both browsers settle the same result after round 6.
+Classic rooms use simulated scoring. The room receives commitments during play and checks the revealed choices after round 6. FHE Duel is a separate, opt-in mode.
 
 ## Tests
 

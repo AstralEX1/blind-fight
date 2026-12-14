@@ -5,6 +5,11 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
+import { SLOTS } from '../src/render/alien/cosmetics';
+import { GEAR } from '../src/loot/catalog';
+import { emptyInventory, RULES, unlock } from '../src/loot/rewards';
+import { LOOT_KEY } from '../src/loot/store';
+import { GUN } from '../src/sim/constants';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
@@ -18,6 +23,18 @@ const ALT = {
   skin: 'blue', hat: 'beanie', face: 'shades', mouth: 'goatee', body: 'scarf', back: 'cape', hands: 'bands',
   tint: { hat: 0, face: 0, mouth: 0, body: 0, back: 0, hands: 0 },
 };
+
+// Use the real catalog and unlock checks in an isolated test inventory. Leave all
+// other gear locked so the preview cannot pass by unlocking the entire wardrobe.
+const inventory = emptyInventory();
+for (const look of [LOOK, ALT]) for (const slot of SLOTS) {
+  const key = `${slot}:${look[slot]}`;
+  if (inventory.owned.includes(key)) continue;
+  const item = GEAR.get(key);
+  if (!item) throw new Error(`Unknown fixture item: ${key}`);
+  inventory.shards = RULES[item.rarity].price;
+  assert.ok(unlock(inventory, key), key);
+}
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -55,7 +72,12 @@ async function startServer(): Promise<{ url: string; proc: ChildProcess }> {
 
 async function pageFor(browser: Browser, viewport: { width: number; height: number }, touch = false): Promise<Page> {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch });
-  await context.addInitScript((look) => localStorage.setItem('sealed.look.v1', JSON.stringify(look)), LOOK);
+  await context.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
+  await context.addInitScript('window.__name = f => f');
+  await context.addInitScript(({look, inventory, key}) => {
+    localStorage.setItem(key, JSON.stringify(inventory));
+    localStorage.setItem('sealed.look.v1', JSON.stringify(look));
+  }, {look: LOOK, inventory, key: LOOT_KEY});
   return context.newPage();
 }
 
@@ -66,11 +88,12 @@ async function builderPreview(browser: Browser, base: string, name: string, view
   try {
     await page.goto(`${base}/?skins=stick`);
     await page.locator('#screen-start:not([hidden])').waitFor({ timeout: 20000 });
+    await page.locator('#open-collection').click();
     await page.locator('#btn-customize').click();
     await page.waitForFunction(() => {
       const game = (window as unknown as { __game?: { scene: { getScene(name: string): unknown } } }).__game;
-      return !!game?.scene.getScene('builder');
-    }, { timeout: 15000 });
+      return !!(game?.scene.getScene('builder') as any)?.v?.cfx.lastHat;
+    }, undefined, { timeout: 15000 });
     await page.waitForTimeout(500);
 
     const state = await page.evaluate(() => {
@@ -88,14 +111,12 @@ async function builderPreview(browser: Browser, base: string, name: string, view
     });
     check(`${name}: builder preview uses stick proportions`, state.headRadius <= 10 && state.rigHeadRadius <= 10, `head=${state.headRadius}, rig=${state.rigHeadRadius}`);
     check(`${name}: hat anchor follows the head`, !!state.hatAnchor && Math.hypot(state.hatAnchor.x - state.head.x, state.hatAnchor.y - state.head.y) >= 4 && Math.hypot(state.hatAnchor.x - state.head.x, state.hatAnchor.y - state.head.y) <= 8);
-    check(`${name}: full Look remains attached to the preview`, ['hat', 'face', 'mouth', 'body', 'back', 'hands'].every((slot) => state.look[slot] === LOOK[slot as keyof typeof LOOK]));
+    check(`${name}: full Look remains attached to the preview`, SLOTS.every(slot => state.look[slot] === LOOK[slot]));
     check(`${name}: builder fits viewport without horizontal overflow`, !state.overflow, JSON.stringify(state.tileViewport));
 
     const selected: string[] = [];
-    for (const [slot, chosen, alternate] of [
-      ['hat', 'wizard', 'beanie'], ['face', 'glasses', 'shades'], ['mouth', 'mustache', 'goatee'],
-      ['body', 'armor', 'scarf'], ['back', 'angel', 'cape'], ['hands', 'gauntlet', 'bands'],
-    ]) {
+    for (const slot of SLOTS) {
+      const chosen = LOOK[slot], alternate = ALT[slot];
       await page.locator(`.bld-tab[data-tab="${slot}"]`).click();
       const tile = page.locator(`.bld-tile[data-id="${chosen}"]`);
       selected.push(`${slot}:${await tile.evaluate((el) => el.classList.contains('on'))}`);
@@ -105,6 +126,21 @@ async function builderPreview(browser: Browser, base: string, name: string, view
       await page.locator(`.bld-tile[data-id="${chosen}"]`).click();
     }
     check(`${name}: all selected cosmetic slots appear in their picker`, selected.every((x) => x.endsWith(':true')), selected.join(', '));
+    await page.locator('.bld-tab[data-tab="hat"]').click();
+    const locked = page.locator('.bld-tile.locked').first();
+    const id = await locked.getAttribute('data-id');
+    if (!id || inventory.owned.includes('hat:' + id)) throw new Error('Expected a locked hat');
+    await locked.click();
+    const preview = await page.evaluate(key => ({
+      hat: (window as any).__game.scene.getScene('builder').v.look.hat,
+      saved: JSON.parse(localStorage.getItem('sealed.look.v1')!),
+      inventory: JSON.parse(localStorage.getItem(key)!),
+    }), LOOT_KEY);
+    assert.deepEqual(preview.inventory, inventory);
+    check(`${name}: locked hat previews without equipping`, preview.hat === id && preview.saved.hat === LOOK.hat &&
+      await locked.getAttribute('aria-selected') === 'false', id);
+    await page.locator('.bld-tab[data-tab="face"]').click();
+    assert.equal(await page.evaluate(() => (window as any).__game.scene.getScene('builder').v.look.hat), LOOK.hat);
     await page.waitForTimeout(250);
     await page.screenshot({ path: join(OUT, `${name}-builder.png`) });
     check(`${name}: no browser page errors`, errors.length === 0, errors.join(' | '));
@@ -119,59 +155,81 @@ async function fightRender(browser: Browser, base: string, name: string, viewpor
   page.on('pageerror', (error) => errors.push(error.message));
   try {
     await page.goto(`${base}/?rig=1&skins=stick`);
-    await page.waitForFunction(() => !!(window as unknown as { __rig?: unknown }).__rig, { timeout: 20000 });
+    await page.waitForFunction(() => !!(window as unknown as { __rig?: unknown }).__rig, undefined, { timeout: 20000 });
     await page.evaluate(({ look, alt }) => {
       const scene = (window as unknown as { __rig: any }).__rig;
       scene.fighters[0].setLook(look);
       scene.fighters[1].setLook(alt);
-      const p = scene.sim.players[0];
-      p.weapon = 'pistol'; p.ammo = 1; p.reloadT = 1.2; p.cooldown = 0.22;
-      (window as unknown as { __renderHudTimer?: number }).__renderHudTimer = window.setInterval(() => {
-        p.weapon = 'pistol'; p.reloadT = 1.2; p.cooldown = 0.22;
-      }, 30);
-      const graphics = scene.g;
-      const original = graphics.fillRect;
-      const rects: number[][] = [];
-      graphics.fillRect = function (x: number, y: number, w: number, h: number) {
-        rects.push([graphics.scene.game.loop.frame, x, y, w, h]);
-        return original.call(this, x, y, w, h);
-      };
-      (window as unknown as { __renderRects: number[][]; __restoreRects: () => void }).__renderRects = rects;
-      (window as unknown as { __restoreRects: () => void }).__restoreRects = () => { graphics.fillRect = original; };
+      scene.sim.players[0].weapon = 'pistol';
     }, { look: LOOK, alt: ALT });
     await page.waitForTimeout(250);
 
-    const state = await page.evaluate(() => {
+    const state = await page.evaluate(gun => {
       const scene = (window as unknown as { __rig: any }).__rig;
       const view = scene.fighters[0];
       const p = scene.sim.players[0];
-      const head = view.rig.pts[2];
-      const rects = (window as unknown as { __renderRects: number[][] }).__renderRects;
-      const frame = Math.max(...rects.map(([f]) => f));
-      const frameRects = rects.filter(([f]) => f === frame);
-      const canvas = scene.g.scene.sys.game.canvas as HTMLCanvasElement;
-      const screenScale = canvas.getBoundingClientRect().width / canvas.width * scene.cameras.main.zoom;
-      const hudScale = Math.max(1, Math.min(2.6, 1 / screenScale));
-      const barW = 42 * hudScale;
-      const barH = 5 * hudScale;
-      const rows = frameRects.filter(([, x, y, w, h]) => Math.abs(x + w / 2 - p.x) < 3 && Math.abs(w - barW) < 1 && Math.abs(h - barH) < 1 && y < head.y - view.dim.head);
+      const g = scene.g;
+      // Sample one real rig frame without advancing the timers. Only capture the
+      // translated, scaled gauge for player zero, not the nameplate or rival.
+      function sample(reloadT: number) {
+        const {translateCanvas, scaleCanvas, fillRect, restore} = g;
+        let active = false, top = NaN, scale = NaN;
+        const rects: number[][] = [];
+        g.translateCanvas = (x: number, y: number) => {
+          active = x === p.x && y === view.tag.y;
+          if (active) top = y;
+          return translateCanvas.call(g, x, y);
+        };
+        g.scaleCanvas = (x: number, y: number) => {
+          if (active && x === y) scale = x;
+          return scaleCanvas.call(g, x, y);
+        };
+        g.fillRect = (x: number, y: number, w: number, h: number) => {
+          if (active) rects.push([x, y, w, h]);
+          return fillRect.call(g, x, y, w, h);
+        };
+        g.restore = () => { active = false; return restore.call(g); };
+        try {
+          p.weapon = 'pistol'; p.reloadT = reloadT; p.cooldown = gun.cooldown / 2;
+          scene.update(0, 0);
+          return {top, scale, rects, count:view.ammoT?.text, headTop:view.tag.headTop};
+        } finally { Object.assign(g, {translateCanvas, scaleCanvas, fillRect, restore}); }
+      }
+      const reload = sample(gun.reload / 2), firing = sample(0);
       return {
         headRadius: view.dim.head,
         rigHeadRadius: view.rig.dim.head,
         selected: view.look,
         hatAnchor: view.cfx.lastHat,
-        head,
-        statusRows: [...new Set(rows.map((r) => r[2]))].sort((a, b) => a - b),
-        statusBarHeight: barH,
-        rectCount: rects.length,
+        head: view.rig.pts[2],
+        rival: scene.fighters[1].look,
+        reload, firing,
       };
-    });
+    }, GUN);
     check(`${name}: combat view stays a stick figure`, state.headRadius <= 10 && state.rigHeadRadius <= 10, `head=${state.headRadius}, rig=${state.rigHeadRadius}`);
     const hatDistance = state.hatAnchor ? Math.hypot(state.hatAnchor.x - state.head.x, state.hatAnchor.y - state.head.y) : null;
     check(`${name}: hats track the live head pose`, hatDistance !== null && hatDistance >= 4 && hatDistance <= 8, JSON.stringify({ hatAnchor: state.hatAnchor, head: state.head, hatDistance }));
-    check(`${name}: ammo and attack cooldown have separate overhead rows`, state.statusRows.length >= 2, `rows=${state.statusRows.join(',')}, rects=${state.rectCount}`);
-    check(`${name}: overhead rows do not overlap`, state.statusRows.length >= 2 && state.statusRows.slice(1).every((y, i) => y - state.statusRows[i] >= state.statusBarHeight + 1), state.statusRows.join(', '));
-    check(`${name}: selected cosmetics remain on the fight view`, ['wizard', 'glasses', 'mustache', 'armor', 'angel', 'gauntlet'].every((slot) => state.selected[slot] === LOOK[slot as keyof typeof LOOK]));
+    for (const [phase, hud] of Object.entries({reload:state.reload, firing:state.firing})) {
+      const {rects, scale, top} = hud;
+      const ammo = rects.filter(([,y,,h]) => y === 11 && h === 6);
+      const sweep = rects.filter(([,y,,h]) => y === 20 && h === 2.5);
+      const hp = rects.find(([x,y,w,h]) => x === -18 && y === 1 && w === 48 && h === 5);
+      check(`${name}: ${phase} rows clear the head and each other`, scale > 0 && !!hp && ammo.length > 0 &&
+        hp[1]+hp[3] < ammo[0][1] && ammo[0][1]+ammo[0][3] < (sweep[0]?.[1] ?? Infinity) &&
+        rects.every(([,y,,h]) => top + (y+h)*scale < hud.headTop), `scale=${scale}`);
+      if (phase === 'reload') {
+        assert.deepEqual(ammo, [[-29,11,42,6],[-29,11,21,6]]);
+        check(`${name}: half reload hides attack cooldown`, !rects.some(([,y]) => y >= 19));
+      } else {
+        // The rig tops up the pistol on every update. Each loaded cell overlays a track.
+        assert.equal(hud.count, String(GUN.ammo));
+        assert.equal(ammo.length, GUN.ammo * 2);
+        assert.equal(new Set(ammo.map(([x]) => x)).size, GUN.ammo);
+        assert.deepEqual(sweep, [[-27,20,54,2.5],[-27,20,27,2.5]]);
+        check(`${name}: ammo cells and half cooldown are separate`, ammo.every(([,,w]) => w > 0 && w < 42));
+      }
+    }
+    check(`${name}: both combat looks match all slots`, SLOTS.every(slot => state.selected[slot] === LOOK[slot] && state.rival[slot] === ALT[slot]));
     await page.screenshot({ path: join(OUT, `${name}-fight-standing.png`) });
     await page.keyboard.press('K');
     await page.waitForTimeout(350);
@@ -179,13 +237,9 @@ async function fightRender(browser: Browser, base: string, name: string, viewpor
       const view = (window as unknown as { __rig: any }).__rig.fighters[0];
       return { dead: view.dead, hatPiece: view.cfx.piece?.id ?? null, look: view.look };
     });
-    check(`${name}: fallen figure keeps cosmetics while the hat tumbles`, fallen.dead && fallen.hatPiece === LOOK.hat && ['hat', 'face', 'mouth', 'body', 'back', 'hands'].every((slot) => fallen.look?.[slot] === LOOK[slot as keyof typeof LOOK]), JSON.stringify(fallen));
+    check(`${name}: fallen figure keeps cosmetics while the hat tumbles`, fallen.dead && fallen.hatPiece === LOOK.hat && SLOTS.every(slot => fallen.look?.[slot] === LOOK[slot]), JSON.stringify(fallen));
     await page.screenshot({ path: join(OUT, `${name}-fight-fallen.png`) });
-    await page.evaluate(() => {
-      const w = window as unknown as { __renderHudTimer?: number; __restoreRects?: () => void };
-      if (w.__renderHudTimer) clearInterval(w.__renderHudTimer);
-      w.__restoreRects?.();
-    });
+
     check(`${name}: no browser page errors`, errors.length === 0, errors.join(' | '));
   } finally {
     await page.context().close();

@@ -18,7 +18,7 @@ export function pagesFor(offline: boolean): Page[] {
     return dealTable(category).concat(PRACTICE_CARDS.filter(c => c.category === category));
   };
   const pages: Page[] = [
-    ['mission', 'Mission', offline ? 'Rounds 1–4 & 5–6' : 'Rounds 2–4 & 5–6', `+${SCORING.missionKill} per matching KO · ${SCORING.missionCap} total across both missions.`, rows('mission')],
+    ['mission', 'Mission', offline ? 'Rounds 1–4 & 5–6' : 'Rounds 2–4 & 5–6', `+${SCORING.missionKill} each for the first ${SCORING.missionCap} matching KOs across both missions.`, rows('mission')],
     ['vulnerability', 'Weakness', offline ? 'Rounds 2–3 & 4–6' : 'Rounds 1–3 & 4–6', `A matching KO costs you ${SCORING.vulnHit} points.`, rows('vulnerability')],
     ['upgrade', 'Power', 'Rounds 4 & 6', offline ? 'Mix two powers from any family.' : 'Stack two powers. Block to trigger skills.', rows('upgrade')],
     ['curse', offline ? 'Debuff' : 'Curse', 'Round 5', 'Swap penalties with your rival.', rows('curse')],

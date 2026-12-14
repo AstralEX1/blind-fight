@@ -8,7 +8,7 @@ Initial clothing is a cap and a scarf. Body colors and the original weapon appea
 
 ### Rules
 
-Each player earns one chest for finishing and one per round won, capped at five. A D5 bot deal reserves space for one privately verified bonus within that cap. The client saves a hint during the match and waits for settlement to award it. A late valid hint can still fill the reserved slot. Warm-up, replay, automated play and incomplete matches give nothing.
+The client awards chests when the completed six-round match enters settlement, not after the first fight or on confirmation of the on-chain result. Each player earns one chest for finishing and one per round won, capped at five. A private D5 bot deal reserves one of those slots for a verified weakness hit. The client keeps the hint until the match ends. A late valid hint can still fill the reserved slot. Warm-up, replay, automated play and incomplete matches give nothing.
 
 The result button counts only the chests awarded to that match, even if a different tab earns one or an earlier private hint arrives. **Open all** on the result screen uses that same selection. The collection keeps the full inventory.
 
