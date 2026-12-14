@@ -76,6 +76,7 @@ const nowS = (): number => performance.now() / 1000;
 const spin = (): string => '<i class="bf-spin" aria-hidden="true"></i>';
 
 export interface DraftChoice { slot: number; auto: boolean }
+export interface DraftHand { cat: CardCategory; key?: number; ids: string[]; secs: number }
 
 export class FlowView {
   private model!: FlowModel;
@@ -92,7 +93,7 @@ export class FlowView {
   private bannerBusy = false;
   private holdExt = false;
   private holdCount = false;
-  private cards: CardView[] = [];
+  private hands: CardView[][] = [];
   private build: BuildRail | null = null;
   private endChoice: (() => void) | null = null;
   private status!: HTMLElement;
@@ -705,47 +706,57 @@ export class FlowView {
   private dealTick: () => void = () => undefined;
 
   /** CHOOSING + lock. Resolves at lock or time-out; the cards stay on screen for the resolve beat. */
-  choose(o: { cat: CardCategory; round: number; key?:number; ids: string[]; secs: number; worldName: string }): Promise<DraftChoice> {
-    const { cat, round } = o;
-    const secret = isSecretCategory(cat);
+  async choose(o: DraftHand & { round: number; worldName: string }): Promise<DraftChoice> {
+    return (await this.chooseMany([o], o.round, o.worldName))[0];
+  }
+
+  chooseMany(offers: DraftHand[], round: number, worldName: string): Promise<DraftChoice[]> {
+    const first = offers[0];
+    const paired = offers.length > 1;
+    const secs = Math.max(...offers.map(o => o.secs));
+    const secret = isSecretCategory(first.cat);
     const s = this.mount(`bf-draft ${secret ? 'secret' : 'combat'}`);
     this.closePop();
-    s.dataset.category = cat;
-    s.dataset.hand = String(o.ids.length);
+    s.dataset.category = first.cat;
+    if (paired) s.classList.add('paired');
+    else s.dataset.hand = String(first.ids.length);
     const practice = this.model.offline;
-    const kit = this.model.match?.starters?.[0];
     if (practice) s.classList.add('practice-hand');
-    const key = o.key ?? round;
     // No weakness in practice R1. Classic rooms never return private clues.
     const clues = round > (practice ? 2 : 1) && (!this.model.pvp || !this.simulated);
+    const clue = clues ? `<button class="bf-clue" type="button" data-tip-button>
+      <svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span></span></button>` : '';
     const seal = this.simulated ? (this.model.pvp ? 'PRIVATE · ROOM' : 'PRIVATE · SIMULATED') : 'FHE · ENCRYPTED SCORING';
-    const replacement = (cat === 'vulnerability' && key === 4) || (cat === 'mission' && key === 5);
-    const title = categoryLabel(cat, practice).toUpperCase() + (replacement ? ' II' : '');
-    const rule = !secret ? RULES[cat]
-      : cat === 'mission' ? `Rounds ${key===2?(practice?'1–4':'2–4'):'5–6'} · <b class="bf-score">+${SCORING.missionKill} pts</b> per KO · ${SCORING.missionCap} across both missions`
-      : cat === 'vulnerability' ? `Rounds ${key===1?(practice?'2–3':'1–3'):'4–6'} · <b class="bf-cost">−${SCORING.vulnHit} pts</b> if you fall this way`
-      : 'Your hidden rule for the final score';
-    s.innerHTML = `
-      <div class="bf-stage-tag"><b>ROUND ${round} / ${SCORING.rounds}</b><span>${esc(o.worldName)}</span></div>
-      <header class="bf-head">
-        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? sealSvg() + ' ' + seal : 'PUBLIC'}</div>
-        <h2>${title}</h2>
-        ${clues ? `<button class="bf-clue" type="button" data-tip-button>
-          <svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span></span></button>` : ''}
+    const headers = offers.map(({cat, key = round}) => {
+      const privateCard = isSecretCategory(cat);
+      const replacement = (cat === 'vulnerability' && key === 4) || (cat === 'mission' && key === 5);
+      const title = categoryLabel(cat, practice).toUpperCase() + (replacement ? ' II' : '');
+      const rule = !privateCard ? RULES[cat]
+        : cat === 'mission' ? `Rounds ${key===2?(practice?'1–4':'2–4'):'5–6'} · <b class="bf-score">+${SCORING.missionKill} pts</b> per KO · ${SCORING.missionCap} across both missions`
+        : cat === 'vulnerability' ? `Rounds ${key===1?(practice?'2–3':'1–3'):'4–6'} · <b class="bf-cost">−${SCORING.vulnHit} pts</b> if you fall this way`
+        : 'Your hidden rule for the final score';
+      return `<header class="bf-head">
+        <div class="bf-tag ${privateCard ? 'sec' : 'pub'}">${privateCard ? sealSvg() + ' ' + (paired ? 'PRIVATE' : seal) : 'PUBLIC'}</div>
+        <h2>${title}</h2>${paired ? '' : clue}
         <p class="bf-rule"><span class="bf-caption">${rule}</span></p>
-      </header>
+      </header>`;
+    });
+    const rows = offers.map(({cat,ids}) => `<div class="bf-cards" data-category="${cat}" data-hand="${ids.length}" role="group" aria-label="Choose a card${paired ? ' · ' + categoryLabel(cat,practice) : ''}"></div>`);
+    s.innerHTML = `
+      <div class="bf-stage-tag"><b>ROUND ${round} / ${SCORING.rounds}</b><span>${esc(worldName)}</span></div>
+      ${paired ? `<div class="bf-pair-clue">${clue}</div>` : headers[0]}
       <div class="bf-body">
         <div class="bf-side">
           <div class="bf-draw-pile" aria-hidden="true"><i>${cardBack()}</i><i>${cardBack()}</i><i>${cardBack()}</i></div>
           <aside class="bf-ticker" aria-label="${secret && !clues ? 'Draft tip' : 'Hints from the last fight'}"></aside>
         </div>
-        <div class="bf-cards" role="group" aria-label="Choose a card"></div>
+        ${paired ? `<div class="bf-pair">${rows.map((row,i) => `<section class="bf-hand">${headers[i]}${row}</section>`).join('')}</div>` : rows[0]}
       </div>
       <footer class="bf-foot">
         <nav class="bf-build-path" aria-label="Your build"></nav>
         <div class="bf-commit">
           ${practice ? `<button class="bf-roll" type="button" aria-label="Pick a random card" data-bf-tip="Preview a random card. Lock in to confirm.">${diceIcon}</button>` : ''}
-          <div class="bf-timer" role="timer"><i></i><b>${o.secs}</b></div>
+          <div class="bf-timer" role="timer"><i></i><b>${secs}</b></div>
           <div class="bf-act"><button class="btn bf-lock" type="button">LOCK IN</button></div>
         </div>
       </footer>
@@ -753,10 +764,9 @@ export class FlowView {
         <div class="bf-opp" id="bf-opp"${practice ? ' hidden' : ''}></div>
         <p class="bf-status" role="status" aria-live="polite"></p>
       </div>`;
-    this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, key, cat, sound => this.host.sound(sound));
+    this.build = new BuildRail(s.querySelector<HTMLElement>('.bf-build-path')!, this.model, first.key ?? round, first.cat, sound => this.host.sound(sound), false, offers.length);
     this.status = s.querySelector('.bf-status') as HTMLElement;
     const touch = matchMedia('(pointer: coarse)').matches;
-    this.status.textContent = touch ? 'Tap to choose' : `1–${o.ids.length} to choose · Enter to lock in`;
     this.tickerEl = s.querySelector('.bf-ticker') as HTMLElement;
     // Keep the compact panel toggle separate from the individual KO details.
     const tk = this.tickerEl;
@@ -775,31 +785,44 @@ export class FlowView {
     s.addEventListener('pointerdown', e => { if (tk.classList.contains('open') && !tk.contains(e.target as Node)) toggleHints(); });
     tk.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
     this.tickerRound = secret && !clues ? 0 : round - 1;
-    const row = s.querySelector('.bf-cards') as HTMLElement;
     const opp = s.querySelector('#bf-opp') as HTMLElement;
     const btn = s.querySelector('.bf-lock') as HTMLButtonElement;
     const roll = s.querySelector<HTMLButtonElement>('.bf-roll');
     const bar = s.querySelector('.bf-timer i') as HTMLElement;
     const num = s.querySelector('.bf-timer b') as HTMLElement;
+    const allSecret = offers.every(o => isSecretCategory(o.cat));
     opp.innerHTML = this.model.pvp ? 'Rival choosing<span class="bf-dots"></span>'
-      : secret ? sealSvg() + 'Bot pick sealed' : 'Bot choosing<span class="bf-dots"></span>';
-    const targetKit = cat==='curse' ? this.model.match?.starters?.[1] : kit;
-    this.cards = o.ids.map((id, i) => new CardView({
-      id, category:cat, hotkey:i+1, offline:practice, kit:targetKit, ledgerKind:this.model.ledger.kind,
-    }));
-    this.cards.forEach((c, i) => {
-      c.el.style.setProperty('--d', `${i * DEAL_STAGGER}ms`);
-      c.el.style.setProperty('--fan', String(i - (o.ids.length - 1) / 2));
-      c.el.style.setProperty('--hand-edge', String(Math.abs(i - (o.ids.length - 1) / 2)));
-      c.el.classList.add('deal');
-      row.append(c.el);
+      : allSecret ? sealSvg() + 'Bot pick sealed' : 'Bot choosing<span class="bf-dots"></span>';
+    const groups = s.querySelectorAll<HTMLElement>('.bf-cards');
+    const captions = s.querySelectorAll<HTMLElement>('.bf-rule');
+    let hotkey = 0;
+    const hands = offers.map(({cat,ids}, index) => {
+      const row = groups[index];
+      const start = hotkey + 1;
+      const kit = this.model.match?.starters?.[cat === 'curse' ? 1 : 0];
+      const cards = ids.map((id, i) => {
+        const card = new CardView({id, category:cat, hotkey:++hotkey, offline:practice, kit, ledgerKind:this.model.ledger.kind});
+        const fan = i - (ids.length - 1) / 2;
+        card.el.style.setProperty('--d', `${i * DEAL_STAGGER}ms`);
+        card.el.style.setProperty('--fan', String(fan));
+        card.el.style.setProperty('--hand-edge', String(Math.abs(fan)));
+        card.el.classList.add('deal');
+        row.append(card.el);
+        return card;
+      });
+      const caption = captions[index];
+      const forecast = h('span','bf-forecast');
+      forecast.setAttribute('aria-live','polite');
+      caption.append(forecast);
+      const title = caption.parentElement!.querySelector('h2')!.textContent;
+      const prompt = touch ? title : `${title} ${start}–${hotkey}`;
+      return { index, cat, ids, cards, row, caption, forecast, start, prompt, sel:-1 };
     });
-    const caption = s.querySelector<HTMLElement>('.bf-rule')!;
-    const forecast = h('span','bf-forecast');
-    forecast.setAttribute('aria-live','polite');
-    caption.append(forecast);
-    const showPreview = (i: number) => {
-      if (secret) {
+    type Hand = typeof hands[number];
+    this.hands = hands.map(hand => hand.cards);
+    const showPreview = (o: Hand, i: number) => {
+      const { cat, caption, forecast } = o;
+      if (isSecretCategory(cat)) {
         const tip = i < 0 ? '' : playstyle(o.ids[i]);
         caption.classList.toggle('predicting', !!tip);
         forecast.textContent = tip;
@@ -818,55 +841,59 @@ export class FlowView {
     this.ticks.add(this.tickerTick);
     if (this.tickerRound) this.model.visibleHints.add(this.tickerRound);
 
-    return new Promise<DraftChoice>((resolve) => {
-      let sel = -1;
+    return new Promise<DraftChoice[]>((resolve) => {
+      let active = hands[0];
       let done = false;
       const t0 = this.model.playClock();
-      const select = (i: number) => {
-        if (done || this.model.chainFail || i === sel) return;
-        sel = i;
-        this.build?.preview(o.ids[i]);
-        showPreview(i);
+      const missing = () => hands.find(hand => hand.sel < 0);
+      const instruction = () => `Pick ${hands.filter(h => h.sel < 0).map(h => h.prompt).join(' + ')}`;
+      btn.disabled = paired;
+      this.say(paired ? instruction() : touch ? 'Tap to choose' : `1–${first.ids.length} to choose · Enter to lock in`);
+      const select = (hand: Hand, i: number) => {
+        if (done || this.model.chainFail) return;
+        active = hand;
+        if (i === hand.sel) return;
+        hand.sel = i;
+        this.build?.preview(hand.ids[i], hand.index);
+        showPreview(hand, i);
         s.classList.add('has-pick');
-        this.cards.forEach((c, j) => c.setState(j === i ? 'picked' : 'idle'));
+        hand.cards.forEach((c, j) => c.setState(j === i ? 'picked' : 'idle'));
         this.host.sound('card_hover');
+        if (missing()) { this.say(instruction()); return; }
+        btn.disabled = false;
         btn.classList.add('ready');
-        const selected = cardName(CARD_BY_ID[o.ids[i]]);
-        this.status.textContent = cat === 'curse' ? `Give ${selected} to your rival`
-          : `${selected} · ${touch ? 'Tap Lock In' : 'Enter to lock in'}`;
+        const selected = paired ? 'Both cards selected' : cardName(CARD_BY_ID[hand.ids[i]]);
+        this.say(hand.cat === 'curse' ? `Give ${selected} to your rival`
+          : `${selected} · ${touch ? 'Tap Lock In' : 'Enter to lock in'}`);
       };
-      const finish = (auto: boolean, random = false) => {
+      const finish = (auto: boolean) => {
         if (done || this.model.chainFail) return;
         done = true;
         window.removeEventListener('keydown', onKey);
         this.ticks.delete(timer);
-        this.cards.forEach((c) => { c.el.disabled = true; });
         btn.disabled = true;
-        // The button keeps its slot and turns into a static LOCKED label (no motion, 150 ms colour change).
         btn.classList.remove('ready');
         btn.classList.add('is-locked');
-        btn.innerHTML = `${secret ? sealSvg() : ''}<span>LOCKED</span>`;
+        btn.innerHTML = `${allSecret ? sealSvg() : ''}<span>LOCKED</span>`;
         if (roll) roll.disabled = true;
-        if (auto) this.status.textContent = random ? 'Random pick' : 'Locked in your pick';
         this.build?.close();
         s.classList.add('locked');
-        if (s.querySelector('.cv:hover')) showPreview(sel);
-        if (!secret && !this.model.pvp) opp.innerHTML = lockIcon() + 'Bot locked in';
-        if (secret) {
-          this.cards.forEach((card, i) => { if (i !== sel) card.el.classList.add('dim'); });
-          this.cards[sel].el.classList.add('lock-stamp');
-          this.cards[sel].el.classList.add('my-pick');
-          this.say(`${categoryLabel(cat, practice)} locked in.`);
-        } else {
-          this.say(`${cardName(CARD_BY_ID[o.ids[sel]])} locked in.`);
+        if (!allSecret && !this.model.pvp) opp.innerHTML = lockIcon() + 'Bot locked in';
+        for (const hand of hands) {
+          hand.cards.forEach(c => { c.el.disabled = true; });
+          if (hand.row.querySelector('.cv:hover')) showPreview(hand,hand.sel);
         }
+        this.say(paired ? 'Both cards locked in.' : secret ? `${categoryLabel(first.cat, practice)} locked in.`
+          : `${cardName(CARD_BY_ID[first.ids[active.sel]])} locked in.`);
         this.host.sound('card_pick');
-        resolve({ slot: sel, auto });
+        resolve(hands.map(hand => ({ slot:hand.sel, auto })));
       };
       const lock = () => {
         if (done || this.model.chainFail) return;
-        if (sel < 0) {
-          this.status.textContent = 'Pick a card first';
+        const pending = missing();
+        if (pending) {
+          this.say(paired ? instruction() : 'Pick a card first');
+          const { row } = pending;
           row.classList.remove('nudge'); void row.offsetWidth; row.classList.add('nudge');
           return;
         }
@@ -878,59 +905,63 @@ export class FlowView {
           toggleHints(); tk.querySelector<HTMLElement>('.bf-read-toggle')?.focus({ preventScroll:true }); return;
         }
         const n = Number(ev.key);
-        const keyPick = (i: number) => {
+        const target = hands.find(h => n >= h.start && n < h.start + h.ids.length);
+        const keyPick = (hand: Hand, i: number) => {
           s.classList.add('using-keys');
-          select(i);
-          this.cards[i].el.focus({preventScroll:true});
+          select(hand, i);
+          hand.cards[i].el.focus({preventScroll:true});
         };
-        if (n >= 1 && n <= o.ids.length) { keyPick(n - 1); ev.preventDefault(); }
+        if (target) keyPick(target, n - target.start);
         else if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)) {
-          keyPick(nextCard(this.cards.map(c=>c.el),sel,ev.key));
-          ev.preventDefault();
-        }
-        else if (ev.key === 'Enter') {
-          const idx = this.cards.findIndex(c => c.el === ev.target);
-          if (idx >= 0 && sel !== idx) keyPick(idx);
+          keyPick(active, nextCard(active.cards.map(c=>c.el),active.sel,ev.key));
+        } else if (ev.key === 'Enter') {
+          const idx = active.cards.findIndex(c => c.el === ev.target);
+          if (idx >= 0 && active.sel !== idx) keyPick(active, idx);
           else if (idx >= 0 || ev.target === btn || !(ev.target instanceof HTMLButtonElement)) lock();
           else return;
-          ev.preventDefault();
-        }
+        } else return;
+        ev.preventDefault();
       };
       window.addEventListener('keydown', onKey);
       let hoveredAt = -Infinity;
-      this.cards.forEach((c, i) => {
+      for (const hand of hands) hand.cards.forEach((c, i) => {
         c.el.addEventListener('pointerenter', e => {
-          if (done || e.pointerType !== 'mouse' || i === sel || !matchMedia('(hover:hover) and (pointer:fine)').matches) return;
-          if (nowS() - t0 > .35) showPreview(i);
+          if (done || e.pointerType !== 'mouse' || i === hand.sel || !matchMedia('(hover:hover) and (pointer:fine)').matches) return;
+          if (nowS() - t0 > .35) showPreview(hand, i);
           const t = performance.now();
           if (t - hoveredAt > 70 && nowS() - t0 > .35) { this.host.sound('card_tick'); hoveredAt = t; }
         });
-        c.el.addEventListener('pointerleave', e => { if (!done && e.pointerType === 'mouse' && i !== sel) showPreview(sel); });
+        c.el.addEventListener('pointerleave', e => { if (!done && e.pointerType === 'mouse' && i !== hand.sel) showPreview(hand,hand.sel); });
         c.el.addEventListener('pointerdown', () => s.classList.remove('using-keys'));
-        c.el.addEventListener('click', () => select(i));
-        c.el.addEventListener('dblclick', () => { select(i); lock(); });
+        c.el.addEventListener('focus', () => { active = hand; });
+        c.el.addEventListener('click', () => select(hand, i));
+        c.el.addEventListener('dblclick', () => { select(hand, i); lock(); });
       });
       btn.addEventListener('click', lock);
       if (roll) {
         // A die only changes the current selection. Neither the deal nor any bot roll is rerun.
         const draw = seededRng(this.model.seed, 130 + 2*round + Number(secret));
         roll.addEventListener('click',()=>{
-          if (done) return;
-          const n = o.ids.length;
-          select(sel<0 ? Math.floor(draw()*n) : (sel+1+Math.floor(draw()*(n-1)))%n);
-          if (!touch) this.cards[sel].el.focus({preventScroll:true});
+          if (done || this.model.chainFail) return;
+          const hand = missing() ?? hands[0];
+          const n = hand.ids.length, sel = hand.sel;
+          select(hand, sel<0 ? Math.floor(draw()*n) : (sel+1+Math.floor(draw()*(n-1)))%n);
+          if (!touch) hand.cards[hand.sel].el.focus({preventScroll:true});
         });
       }
+      const fillMissing = () => {
+        for (const hand of hands) if (hand.sel < 0) select(hand, Math.floor(Math.random() * hand.ids.length));
+      };
       let started = false;
       let hurried = false;
-      let lastTick = o.secs;
-      const dealMs = DEAL_STAGGER * (o.ids.length - 1) + DEAL_DURATION;
+      let lastTick = secs;
+      const dealMs = DEAL_STAGGER * (Math.max(...hands.map(h => h.ids.length)) - 1) + DEAL_DURATION;
       const timer = () => {
         if (this.model.chainFail) return;
         if (!started) { if ((this.model.playClock() - t0) * 1000 < dealMs) return; started = true; }
         const t = this.model.playClock() - t0 - dealMs / 1000;
-        const left = Math.max(0, o.secs - t);
-        bar.style.transform = `scaleX(${left / o.secs})`;
+        const left = Math.max(0, secs - t);
+        bar.style.transform = `scaleX(${left / secs})`;
         const seconds = Math.ceil(left);
         if (seconds !== lastTick) {
           lastTick = seconds;
@@ -939,9 +970,8 @@ export class FlowView {
         }
         if (left <= 4 && !hurried) { hurried = true; s.classList.add('hurry'); }
         if (left <= 0) {
-          const random = sel < 0;
-          if (random) select(Math.floor(Math.random() * o.ids.length));
-          finish(true, random);
+          fillMissing();
+          finish(true);
         }
       };
       this.endChoice = () => {
@@ -952,7 +982,7 @@ export class FlowView {
       this.ticks.add(timer);
       timer();
       if (this.host.autoplay) {
-        window.setTimeout(() => { select(Math.floor(Math.random() * o.ids.length)); window.setTimeout(lock, 250); }, dealMs + 300);
+        window.setTimeout(() => { fillMissing(); window.setTimeout(lock, 250); }, dealMs + 300);
       }
     });
   }
@@ -961,9 +991,9 @@ export class FlowView {
     if (document.documentElement.classList.contains('bf-calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const pile = s.querySelector('.bf-draw-pile')!;
     const origin = pile.getBoundingClientRect();
-    // Measure the whole hand before drawing. A flying back is decorative and carries no game data.
-    const cards = this.cards.map(({ el }) => ({ el, rect: el.getBoundingClientRect() }));
-    cards.forEach(({ el, rect }, i) => {
+    // Both hands fan out concurrently. A flying back carries no game data.
+    const cards = this.hands.flatMap(hand => hand.map(({ el }, i) => ({ el, i, rect: el.getBoundingClientRect() })));
+    cards.forEach(({ el, rect, i }) => {
       // Only the artwork moves. A press and release during the deal must hit the same slot.
       const front = el.querySelector<HTMLElement>('.cv-flip')!;
       const sheet = h('span', 'bf-deal-sheet');
@@ -1060,9 +1090,12 @@ export class FlowView {
 
   say(t: string): void { if (this.status) this.status.textContent = t; }
 
-  async beatSecretPick(opts: { slot: number; cat: CardCategory }): Promise<void> {
-    this.cards.forEach((c, i) => { if (i !== opts.slot) c.el.classList.add('dim'); });
-    const chosen = this.cards[opts.slot];
+  async beatSecretPick(opts: { slot: number; cat: CardCategory; hand?: number }): Promise<void> {
+    const cards = this.hands[opts.hand ?? 0];
+    if (opts.hand) this.host.sound('card_pick');
+    cards.forEach((c, i) => { if (i !== opts.slot) c.el.classList.add('dim'); });
+    const chosen = cards[opts.slot];
+    chosen.el.classList.add('lock-stamp', 'my-pick');
     // Lock timeline (design audit 30 #3): flip 0–260 ms, seal stamp 185–410 ms (draft.css), hold to 1110 ms,
     // carry into the tray slot 1110–1430 ms (deck.ts collect), the slot catches it (220 ms), then the screen fades out.
     if (!chosen.el.isConnected) return;
@@ -1073,7 +1106,8 @@ export class FlowView {
   }
 
   async beatUpgrade(opts: { slot: number; ids: string[]; botCard: string | null; debuff: boolean }): Promise<void> {
-    const c = this.cards;
+    const c = this.hands.at(-1)!;
+    if (this.hands.length > 1) this.host.sound('card_pick');
     const mine = cardName(CARD_BY_ID[opts.ids[opts.slot]]);
     c.forEach((x, i) => x.setState(i === opts.slot ? 'picked' : 'idle'));
     const bi = opts.ids.indexOf(opts.botCard as string);

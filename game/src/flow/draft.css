@@ -433,3 +433,63 @@
 }
 .bf-draft .cv.my-pick.bot-pick::before { content:'YOU + ' attr(data-rival); right:50%; transform:translateX(50%); white-space:nowrap; }
 .bf-draft .cv.my-pick.bot-pick::after { display:none; }
+
+/* Paired rounds share the table, clue, clock and rail. Each hand sizes its own cards. */
+.bf-screen.bf-draft.paired { gap:8px; }
+.bf-pair { display:grid; width:100%; height:100%; min-height:0; grid-template-rows:repeat(2,minmax(0,1fr)); gap:12px; }
+.bf-hand { display:grid; grid-template-rows:auto minmax(0,1fr); min-width:0; gap:5px; }
+.bf-hand + .bf-hand { border-top:1px solid #958bcc60; padding-top:10px; }
+.bf-screen.bf-draft.paired .bf-head { display:flex; align-items:center; justify-content:center; gap:12px; width:100%; max-width:none; }
+.bf-screen.bf-draft.paired .bf-head h2 { font-size:clamp(22px,3.6vh,36px); }
+.bf-screen.bf-draft.paired .bf-rule { font-size:clamp(14px,1.1vw,17px); min-width:32ch; }
+.bf-hand .bf-cards[data-hand="3"] { --cols:3; }
+.bf-hand .bf-cards[data-hand="5"] { --cols:5; }
+.bf-screen.bf-draft.paired .bf-cards .cv {
+  --cw:min(calc((100cqw - (var(--cols) - 1) * var(--hand-gap) - 16px) / var(--cols)),calc((100cqh - 26px) / 1.15),280px);
+  aspect-ratio:auto; height:min(calc(100cqh - 26px),calc(var(--cw) * 1.4));
+}
+.bf-screen.bf-draft.paired .cv .cv-front { padding:4cqi; gap:1.5cqi; }
+.bf-screen.bf-draft.paired .cv .cv-text { min-height:23cqi; padding:1.6cqi; }
+.bf-screen.bf-draft.paired .bf-cards .cv.is-picked { transform:translateY(-3px); }
+@media (max-width:900px), (max-height:560px) {
+  .bf-screen.bf-draft.paired { gap:5px; --hand-gap:9px; }
+  .bf-pair { gap:6px; }
+  .bf-hand { gap:0; }
+  .bf-hand + .bf-hand { padding-top:5px; }
+  .bf-screen.bf-draft.paired .bf-head { flex-wrap:wrap; gap:2px 8px; }
+  .bf-screen.bf-draft.paired .bf-tag { font-size:11px; padding:2px 7px; }
+  .bf-screen.bf-draft.paired .bf-rule { width:100%; min-width:0; font-size:12px; line-height:1.15; }
+  .bf-screen.bf-draft.paired .bf-clue { min-height:20px; padding:1px 6px; }
+  .bf-screen.bf-draft.paired .bf-cards .cv.is-picked .cv-flip::after { width:21px; height:21px; top:-5px; right:-5px; }
+}
+@media (max-height:560px) and (orientation:landscape) {
+  .bf-pair { grid-template:1fr / repeat(2,minmax(0,1fr)); gap:14px; }
+  .bf-hand + .bf-hand { border:0; padding:0; }
+  .bf-screen.bf-draft.paired .bf-head { align-content:start; height:54px; }
+  .bf-screen.bf-draft.paired .bf-cards { --hand-gap:6px; }
+  .bf-screen.bf-draft.paired .bf-cards .cv { height:calc(100cqh - 14px); }
+  .bf-screen.bf-draft.paired .cv .cv-name, .bf-screen.bf-draft.paired .cv .cv-num { white-space:normal; }
+  .bf-screen.bf-draft.paired .cv .cv-award { white-space:normal; flex-wrap:wrap; }
+  .bf-screen.bf-draft.paired .cv .cv-award::before,.bf-screen.bf-draft.paired .cv .cv-award::after { display:none; }
+  .bf-screen.bf-draft.paired .cv .cv-text { overflow-wrap:anywhere; line-height:1.05; }
+}
+@media (max-width:760px) and (orientation:portrait), (max-width:520px) {
+  .bf-screen.bf-draft.paired .bf-cards { padding:8px 1px 5px; gap:9px; }
+  .bf-screen.bf-draft.paired .bf-cards .cv { width:100%; height:100%; }
+  .bf-hand .bf-cards:not([data-hand="4"]) .cv:last-child { grid-column:1/-1; width:100%; }
+  .bf-pair:has([data-hand="5"]) { grid-template-rows:minmax(0,1fr) minmax(0,1.28fr); }
+  .bf-screen.bf-draft.paired .bf-cards[data-hand="5"] { grid-template-rows:repeat(2,minmax(0,1fr)) minmax(0,.75fr); }
+  .bf-screen.bf-draft.paired .cv .cv-face.cv-front {
+    display:grid; grid-template:auto auto minmax(0,1fr) / 25% minmax(0,1fr); padding:6px; gap:2px 5px; border-radius:10px; font-size:6px;
+  }
+  .bf-screen.bf-draft.paired .cv .cv-name { grid-column:1/-1; font-size:clamp(13px,3.8vw,18px); padding:0; }
+  .bf-screen.bf-draft.paired .cv .cv-win { grid-column:1; grid-row:2/4; }
+  .bf-screen.bf-draft.paired .cv .cv-award { grid-column:2; grid-row:2; min-height:0; gap:3px; }
+  .bf-screen.bf-draft.paired .cv .cv-award :is(small,.cv-num) { font-size:12px; letter-spacing:0; }
+  .bf-screen.bf-draft.paired .cv .cv-text { grid-column:2; grid-row:3; font-size:12px; padding:1px 2px; min-height:0; line-height:1.07; border-radius:5px; }
+  .bf-screen.bf-draft.paired .cv[data-trigger] .cv-front .cv-top { position:absolute; left:6px; bottom:7px; width:23%; height:auto; min-height:0; font-size:9px; }
+  .bf-screen.bf-draft.paired .cv[data-trigger] .cv-win { margin-bottom:12px; }
+  .bf-screen.bf-draft.paired .cv .cv-face { box-shadow:inset 0 0 0 3px var(--c),0 3px #0a0920; }
+  .bf-screen.bf-draft.paired .cv .cv-back { padding:6px; gap:2px; }
+  .bf-screen.bf-draft.paired .cv .cv-back-txt { font-size:14px; }
+}

@@ -43,7 +43,8 @@ try {
       await p.bringToFront();
       console.log(label,'local practice bundle loaded');
       await p.locator('#btn-play').waitFor();
-      assert.match(await p.locator('#bf-practice').innerText(), /not verified/i);
+      assert.equal(await p.locator('#difficulty:visible legend').innerText(), 'Practice');
+      assert.match(await p.locator('#open-practice').getAttribute('data-bf-tip') ?? '', /unranked.*no transactions/i);
       await press(p.locator('#open-collection'));
       await press(p.locator('#open-library'));
       await p.locator('#card-library[open]').waitFor();
@@ -56,14 +57,14 @@ try {
       assert.deepEqual([...failed.entries()],[],'Local assets must load before the draft');
       assert.equal(await p.locator('.bf-kit').count(),0);
       for (const [i, cat] of order.entries()) {
-        const row = p.locator('.bf-draft[data-category="'+cat.toLowerCase()+'"]:not(.dealing)');
+        const row = p.locator('.bf-draft:not(.locked):not(.dealing)').filter({has:p.locator('.cv-'+cat.toLowerCase())});
         await row.waitFor({timeout:120000});
         // Wait for the asynchronous fullscreen entry to finish before simulating a rotation.
         if (touch && i === 0) await p.evaluate(async()=>{if (document.fullscreenElement) await document.exitFullscreen();});
         if (touch) await p.setViewportSize(viewport);
         await p.waitForFunction(() => Number(document.querySelector('.bf-timer b')?.textContent) > 0);
         assert.match(await row.locator('.bf-stage-tag b').innerText(),new RegExp('ROUND '+rounds[i]+' / 6'));
-        const cards = row.locator('.bf-cards .cv');
+        const cards = row.locator('.bf-cards .cv-'+cat.toLowerCase());
         const names = await cards.locator('.cv-name').allTextContents();
         assert.equal(names.length, counts[i], `${cat}: ${names}`);
         const index = names.findIndex(n => extras.has(n));
@@ -90,9 +91,9 @@ try {
         });
         assert.ok(clearAward,label+' selection mark must leave point value visible');
         await shot(`pick-${i+1}`);
-        await press(lock);
         console.log(label, rounds[i], cat, cat==='UPGRADE'?family:names[Math.max(0,index)]);
-        if (rounds[i+1] === rounds[i]) continue;
+        if (rounds[i+1] === rounds[i]) { assert.ok(await lock.isDisabled()); continue; }
+        await press(lock);
         if (touch) {
           await p.locator('#rotate').waitFor();
           await p.setViewportSize({width:844,height:390});

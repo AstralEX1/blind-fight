@@ -20,7 +20,7 @@ export function startDocs({offline}: Catalog): string {
     <div><h3>${title}</h3>${copy}</div></li>`;
   return `<p class="docs-lead">Highest score after <strong>${S.rounds} rounds</strong> wins.</p>
     <ol class="docs-steps">
-      ${step('mis_skeet','Build round by round',`<p>Pick a mission first, then add a weakness and a twist. Each matching mission KO earns <b class="bf-score">+${S.missionKill} points</b>. Both missions share a limit of ${S.missionCap} KOs.</p>`)}
+      ${step('mis_skeet','Build round by round',`<p>Pick one card from each hand, then lock in once per round. Each matching mission KO earns <b class="bf-score">+${S.missionKill} points</b>. Both missions share a limit of ${S.missionCap} KOs.</p>`)}
       ${step('vul_glass_jaw','Protect your weakness',`<p id="guide-weakness">Choose a KO to avoid. Each match against your weakness <b class="bf-cost">costs you ${S.vulnHit} points</b>.</p>`)}
       ${step('upg_shockwave','Win the round',`<p>Win two fights for <b class="bf-score">+${S.roundWin} points</b>. Stack powers and watch your secret twist resolve in round 6.</p>`)}
     </ol>
@@ -39,7 +39,7 @@ export function startDocs({offline}: Catalog): string {
 
 export function scoringDocs({offline}: Catalog): string {
   const schedule = [
-    offline ? ['Mission', 'Your first mission starts scoring.'] : ['Mission + weakness', 'Choose your mission first. Your weakness is active now.'],
+    offline ? ['Mission', 'Your first mission starts scoring.'] : ['Mission + weakness', 'Choose both cards together. Your weakness is active now.'],
     offline ? ['Weakness + twist','Avoid the chosen KO. Your twist affects the final score.'] : ['Twist','Your first mission starts scoring. Pick a secret scoring rule.'],
     ['Weakness II', 'Plan your replacement weakness for round 4.'],
     ['Mission II + power', 'Your second weakness takes over. Plan your next mission and add a public power.'],
@@ -72,7 +72,7 @@ export function controlsDocs(): string {
   const keyboard = `<section><h3>Keyboard &amp; mouse</h3><dl class="docs-input">${keys.map(([key, text]) => `<dt><kbd>${key}</kbd></dt><dd>${text}</dd>`).join('')}</dl></section>`;
   const touch = `<section><h3>Touch</h3><dl><dt>Left stick</dt><dd>Move. Hold up for repeated jumps or down to drop.</dd>
     <dt>Aim</dt><dd>Press to target your rival and attack. Hold for melee or automatic fire.</dd><dt>Jump</dt><dd>Tap again in midair or near a wall.</dd>
-    <dt>Block</dt><dd>Defend and trigger active skills.</dd><dt>Draft</dt><dd>Tap to select, then tap Lock In.</dd></dl></section>`;
+    <dt>Block</dt><dd>Defend and trigger active skills.</dd><dt>Draft</dt><dd>Tap one card in each hand, then tap Lock In.</dd></dl></section>`;
   return (document.body.classList.contains('touch') ? touch+keyboard : keyboard+touch) +
     '<p>Tap a card in your build to inspect its effect. The pause button is available during local bot fights.</p>';
 }

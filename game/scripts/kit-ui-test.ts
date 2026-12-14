@@ -57,7 +57,7 @@ try {
   const slots=page.locator('.bf-build-path');
   assert.equal(await slots.locator('[data-pick]').count(),8);
   assert.equal(await slots.locator('[data-starter]').count(),0);
-  const cards=page.locator('.bf-cards .cv');
+  const cards=page.locator('.bf-cards .cv-vulnerability');
   assert.equal(await cards.count(),3);
   assert.deepEqual(await cards.locator('.cv-num').allTextContents(),['−2','−2','−2']);
   for(const c of await cards.all()){

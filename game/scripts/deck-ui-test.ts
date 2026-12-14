@@ -56,8 +56,11 @@ try {
   await page.evaluate(()=>document.fonts.ready);
   await shot(page,'shuffle');
   assert.equal(await page.locator('.bf-kit').count(),0);
-  const schedule=['mission','vulnerability','intrigue','vulnerability','mission','upgrade','curse','upgrade'];
-  for (const [i,kind] of schedule.entries()) {
+  const schedule=[['mission'],['vulnerability','intrigue'],['vulnerability'],['mission','upgrade'],['curse'],['upgrade']];
+  let i = 0;
+  for (const kinds of schedule) {
+    const kind = kinds[0];
+    const paired = kinds.length === 2;
     const row=page.locator('.bf-draft:not(.dealing)');
     await row.locator('.bf-cards .cv-' + kind + ':enabled').first().waitFor({timeout:12000});
     await page.waitForFunction(()=>Number(document.querySelector('.bf-timer b')?.textContent)>1);
@@ -86,24 +89,31 @@ try {
     }
     const die = row.getByRole('button',{name:'Pick a random card'});
     await die.click({timeout:3500});
-    const roll = row.locator('.bf-cards .cv.is-picked');
+    const roll = row.locator('.bf-cards').first().locator('.cv.is-picked');
     const rolled = await roll.getAttribute('data-hotkey');
+    if (paired) {
+      assert.ok(await row.locator('.bf-lock').isDisabled());
+      await die.click();
+      assert.equal(await roll.getAttribute('data-hotkey'),rolled);
+      assert.equal(await row.locator('.bf-cards .cv.is-picked').count(),2);
+    }
     await die.click();
     assert.notEqual(await roll.getAttribute('data-hotkey'),rolled,'Another roll changes the preview without locking');
     assert.equal(await row.locator('.bf-lock:enabled').count(),1);
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('2');
-    assert.equal(await row.locator('.bf-cards .cv.is-picked').getAttribute('data-hotkey'),'2');
-    if (kind === 'upgrade') {
+    assert.equal(await roll.getAttribute('data-hotkey'),'2');
+    if (kinds.includes('upgrade')) {
       assert.equal(await row.locator('.bf-cards .cv-upgrade').count(),4);
       await page.keyboard.press('5');
-      assert.equal(await row.locator('.bf-cards .cv.is-picked').getAttribute('data-hotkey'),'2');
+      assert.equal(await roll.getAttribute('data-hotkey'),'2');
+      if (paired) assert.equal(await row.locator('.cv-upgrade.is-picked').getAttribute('data-hotkey'),'5');
     }
-    assert.equal(await build.locator('.current.preview').count(),1);
-    const publicPick = kind === 'upgrade' || kind === 'curse';
-    assert.ok(await row.locator('.bf-forecast').isVisible());
+    assert.equal(await build.locator('.current.preview').count(),kinds.length);
+    const publicPick = kinds.includes('upgrade') || kind === 'curse';
+    assert.equal(await row.locator('.bf-forecast:visible').count(),kinds.length);
     if(publicPick){
-      assert.equal(await row.locator('.bf-forecast b').textContent(),kind === 'upgrade' ? 'You' : 'Rival');
+      assert.equal(await row.locator('.bf-forecast b').textContent(),kind === 'curse' ? 'Rival' : 'You');
       assert.match(await row.locator('.bf-forecast strong').textContent() ?? '',/^→ .+/);
     }
     for (const [width,height] of dims) {
@@ -125,7 +135,8 @@ try {
         const preview=node.querySelector('.bf-forecast')?.getBoundingClientRect();
         if(preview)for(const child of node.querySelectorAll('.bf-forecast > *')){
           const r=child.getBoundingClientRect();
-          if(r.left < 0 || r.right > innerWidth || r.bottom > rect('.bf-body').top + 2) problems.push('forecast clipped');
+          const cards=child.closest('.bf-hand')?.querySelector('.bf-cards') ?? node.querySelector('.bf-body')!;
+          if(r.left < 0 || r.right > innerWidth || r.bottom > cards.getBoundingClientRect().top + 2) problems.push('forecast clipped');
         }
         if(rect('.bf-body').bottom > rect('.bf-foot').top+1) problems.push('body/footer');
         const lock=rect('.bf-lock');
@@ -138,25 +149,30 @@ try {
     await page.setViewportSize({width:1366,height:768});
     if(i%2) await page.keyboard.press('Enter');
     else await row.locator('.bf-lock').click();
-    if (kind==='upgrade' || kind==='curse') {
-      const mine=row.locator('.cv.my-pick'), bot=row.locator('.cv.bot-pick');
+    if (paired) {
+      await row.locator('.bf-pocket.landed').first().waitFor();
+      assert.equal(await build.locator('.bf-build-label b').textContent(),(i+1)+' / 8');
+    }
+    if (publicPick) {
+      const mine=row.locator('.cv.my-pick:not(.cv-secret)'), bot=row.locator('.cv.bot-pick');
       await bot.waitFor();
       assert.equal(await bot.getAttribute('data-rival'),'BOT');
       await page.waitForTimeout(1050);
       assert.ok(await mine.isVisible() && await bot.isVisible(),'both public choices stay visible');
-      await shot(page,'both-'+i);
+      // Do not encode a full-page PNG here: on busy runners it outlasts the reveal.
     }
     // The public reveal leaves only a short window between landing and countdown.
     // Observe visibility and progress on the same animation frame, before unmount.
-    const landing = await page.waitForFunction(() => {
+    const landing = await page.waitForFunction(count => {
       const path = document.querySelector('.bf-draft:not(.dealing) .bf-build-path');
-      const slot = path?.querySelector('.landed');
+      const slot = path?.querySelectorAll('.landed')[count-1];
       if (!slot || !slot.checkVisibility() || !slot.getBoundingClientRect().width || !slot.getBoundingClientRect().height) return false;
       return path!.querySelector('.bf-build-label b')!.textContent;
-    }, undefined, {timeout:2400, polling:'raf'});
-    assert.equal(await landing.jsonValue(),(i+1)+' / 8');
+    }, kinds.length, {timeout:2400, polling:'raf'});
+    assert.equal(await landing.jsonValue(),(i+kinds.length)+' / 8');
     if(i===0) await shot(page, 'landed');
-    console.log('pick', i+1,kind,'verified');
+    console.log('pick', i+1,kinds,'verified');
+    i += kinds.length;
   }
   await page.locator('#bf-skip:enabled').click();
   await page.locator('.bf-settle.done').waitFor({timeout:12000});
@@ -189,22 +205,23 @@ try {
   // Use the actual standard deal, including its fifth client-side option.
   await page.goto(app.resolvedUrls!.local[0] + 'fixture.html?standard');
   const draft = page.locator('.bf-draft:not(.locked):not(.dealing)');
-  for (const kind of schedule.slice(0,5)) {
-    await draft.locator('.bf-cards .cv-' + kind + ':enabled').first().click();
+  for (const kinds of [['mission','vulnerability'],['intrigue'],['vulnerability']]) {
+    for (const kind of kinds) await draft.locator('.bf-cards .cv-' + kind + ':enabled').first().click();
     await draft.locator('.bf-lock.ready').click();
   }
+  await draft.locator('.cv-mission').first().click();
   const powers = draft.locator('.bf-cards .cv-upgrade:enabled');
   await powers.nth(4).waitFor();
   assert.equal(await powers.count(),5);
-  await page.keyboard.press('5');
+  await page.keyboard.press('9');
   assert.equal(await powers.nth(4).getAttribute('aria-pressed',{timeout:1500}),'true');
   assert.equal(await draft.locator('.bf-lock.ready:enabled').count(),1);
   assert.equal(await page.evaluate(() => (window as any).flow.model.match.upgrades[0].length),0);
   await shot(page,'standard-fifth-preview');
   await page.keyboard.press('Enter');
-  await page.locator('.bf-draft.locked .cv-upgrade.my-pick[data-hotkey="5"]').waitFor();
+  await page.locator('.bf-draft.locked .cv-upgrade.my-pick[data-hotkey="9"]').waitFor();
   assert.equal(await page.evaluate(() => (window as any).flow.model.match.upgrades[0].length),1);
-  console.log('PASS key 5 previews the fifth standard power; only Enter commits it');
+  console.log('PASS key 9 previews the fifth standard power; only Enter commits it');
   assert.deepEqual(errors,[]);
   console.log('PASS 8 choices, 6 layouts, deck inspection, landing cues, local verdict');
 } finally { await browser.close(); await app.close(); }

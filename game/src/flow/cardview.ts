@@ -132,7 +132,7 @@ export interface CardViewOpts {
   kit?: StarterId;
   /** Show the sealed back. */
   sealed?: boolean;
-  /** Keyboard shortcut for a draft pick (1–5). */
+  /** Keyboard shortcut for a draft pick, numbered across hands. */
   hotkey?: number;
   /** Compact size for HUD / settlement use. */
   mini?: boolean;

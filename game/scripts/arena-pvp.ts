@@ -16,7 +16,7 @@ const screenshot = (p: Page, name: string) => p.screenshot({path:output+'/'+name
 async function open(i: number) {
   const ctx = await browser.newContext(i ? {viewport:{width:844,height:390},hasTouch:true,isMobile:true} : {viewport:{width:1366,height:768}});
   const page = await ctx.newPage();
-  // Keep autoplay for the eight drafts only. Ready needs an explicit Playwright click per seat.
+  // Keep autoplay for the six draft screens only. Ready needs an explicit Playwright click per seat.
   await page.addInitScript(() => document.addEventListener('click', e => {
     if (!e.isTrusted && (e.target as HTMLElement)?.id === 'btn-lobby-ready') e.stopImmediatePropagation();
   },true));

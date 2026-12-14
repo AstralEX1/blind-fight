@@ -31,19 +31,18 @@ export function cardBack(): string {
 }
 
 export class BuildRail {
-  private readonly current: number;
+  private current: number;
   private readonly offset: number;
   private progress(): string {
-    return `${this.current + Number(this.landed) + this.offset} / ${steps.length + this.offset}`;
+    return `${this.current + this.offset} / ${steps.length + this.offset}`;
   }
   private readonly slots: HTMLButtonElement[];
   private detail: HTMLElement | null = null;
   private anchor: HTMLButtonElement | null = null;
   private readonly events = new AbortController();
-  private landed = false;
 
   constructor(private nav: HTMLElement, private model: FlowModel, round: number, kind: CardCategory | 'fight',
-    private sound: (key: string) => void, final = false) {
+    private sound: (key: string) => void, final = false, handCount = 1) {
     this.current = final ? steps.length : kind === 'fight' ? steps.filter(([r,c]) => (isSecretCategory(c) ? pickRound(r,model.offline) : r) <= round).length
       : steps.findIndex(([r,c]) => r === round && c === kind);
     const starter = model.match?.starters?.[0];
@@ -70,11 +69,12 @@ export class BuildRail {
       const label = cat === 'curse' ? categoryLabel(cat, model.offline) : name;
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = `bf-pocket cat-${cat} ${i < this.current ? 'held' : i === next ? 'current' : 'later'}`;
+      const active = next >= 0 && i >= next && i < next + handCount;
+      b.className = `bf-pocket cat-${cat} ${i < this.current ? 'held' : active ? 'current' : 'later'}`;
       b.dataset.pick = String(i);
       b.disabled = true;
       b.setAttribute('aria-label', `Pick ${i+1+this.offset}, round ${pickedAt}, ${label}`);
-      b.innerHTML = `<span class="bf-pocket-art">${i === next ? '+' : i + 1 + this.offset}</span><span class="bf-pocket-name">${label}</span>`;
+      b.innerHTML = `<span class="bf-pocket-art">${active ? '+' : i + 1 + this.offset}</span><span class="bf-pocket-name">${label}</span>`;
       if (i === next) b.setAttribute('aria-current','step');
       b.addEventListener('click', () => this.inspect(i));
       rail.append(b);
@@ -95,7 +95,7 @@ export class BuildRail {
 
   refresh(): void {
     this.slots.forEach((b,i) => {
-      if (i >= this.current && !(this.landed && i === this.current)) return;
+      if (i >= this.current) return;
       const id = heldId(this.model,i);
       const c = id ? DISPLAY_CARDS[id] : undefined;
       const [round, cat, label] = steps[i];
@@ -103,7 +103,7 @@ export class BuildRail {
       b.classList.toggle('retired',expired);
       if (c && this.model.offline && POWER[c.id]) b.dataset.family = POWER[c.id].family;
       b.classList.toggle('sealed',!c);
-      b.disabled = !c || i === this.current;
+      b.disabled = !c;
       const name = c ? cardName(c) : 'Sealed';
       const status = expired ? 'Replaced' : cat === 'curse' ? 'Sent to rival' : label;
       if (b.disabled) b.removeAttribute('aria-expanded');
@@ -114,9 +114,9 @@ export class BuildRail {
     });
   }
 
-  preview(id: string): void {
+  preview(id: string, hand = 0): void {
     this.close();
-    const b = this.slots[this.current];
+    const b = this.slots[this.current + hand];
     const c = DISPLAY_CARDS[id];
     b.classList.add('preview');
     if (this.model.offline && POWER[id]) b.dataset.family = POWER[id].family;
@@ -188,9 +188,10 @@ export class BuildRail {
     }
     await wait(calm ? 160 : 290);
     if (!slot.isConnected) return;
-    this.landed = true;
-    slot.classList.remove('preview');
-    slot.classList.add('landed');
+    this.current++;
+    slot.removeAttribute('aria-current');
+    slot.classList.remove('preview', 'current');
+    slot.classList.add('landed', 'held');
     this.nav.querySelector('.bf-build-label b')!.textContent = this.progress();
     this.refresh();
     this.sound('card_land');

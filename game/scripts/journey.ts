@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
 const FAST = process.env.JOURNEY_FAST === '1';
-const EXPECT_ORDER = ['MISSION', 'WEAKNESS', 'TWIST', 'WEAKNESS II', 'MISSION II', 'POWER', 'CURSE', 'POWER'];
+const EXPECT_ORDER = ['MISSION', 'WEAKNESS + TWIST', 'WEAKNESS II', 'MISSION II + POWER', 'DEBUFF', 'POWER'];
 
 let failed = 0;
 function check(name: string, ok: boolean, info = ''): void {
@@ -66,7 +66,7 @@ const INIT = () => {
     const sc = document.querySelector('.bf-screen');
     const kind = sc?.matches('.bf-draft:not(.dealing)') ? 'draft' : sc?.matches('.dealing') ? 'dealing'
       : sc?.matches('.bf-shuffle') ? 'shuffle' : sc?.matches('.bf-count') ? 'count' : sc?.matches('.bf-settle') ? 'settle' : '';
-    const title = sc?.querySelector('h2')?.textContent ?? '';
+    const title = sc ? Array.from(sc.querySelectorAll('h2'), h => h.textContent).join(' + ') : '';
     const key = kind + '|' + title;
     if (kind && key !== lastKey && !(kind === 'settle' && lastKey.startsWith('settle|'))) log.push({ t: (performance.now() - t0) / 1000, kind, title });
     lastKey = kind ? key : '';
@@ -237,7 +237,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
       const fullyVisible = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
       return {
         fit: ['.bf-verdict', '.bf-ledger', '.bf-sbtns'].every(fullyVisible),
-        local: document.querySelector('#bf-verify')!.textContent === 'Simulated ledger - not on chain' && (document.querySelector('#bf-receipt') as HTMLElement).hidden,
+        local: document.querySelector('#bf-verify')!.textContent === 'Local score · Not verified · Not on chain' && (document.querySelector('#bf-receipt') as HTMLElement).hidden,
         score: document.querySelector('#bf-score-summary')!.textContent ?? '',
       };
     });
@@ -259,7 +259,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
   const all = [...errors, ...j.ce];
   const r: RunResult = { name: cfg.name, ok: done, totalS, fightS: fightMs / 1000, order, verdict: j.verdict, errors: all, maxIdle: j.idle.max, idleWhere: j.idle.where, shots: seen.size };
   check(`${cfg.name}: result screen reached`, done, `${totalS.toFixed(1)} s`);
-  check(`${cfg.name}: eight drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
+  check(`${cfg.name}: six drafts in order, then settlement`, JSON.stringify(order) === JSON.stringify(EXPECT_ORDER) && settle, order.join(' > ') + (settle ? ' > SETTLEMENT' : ''));
   check(`${cfg.name}: verdict shown`, cfg.verdict ? j.verdict.includes('YOU ' + cfg.verdict) : /YOU (WIN|LOSE)/.test(j.verdict), j.verdict);
   check(`${cfg.name}: no console error / unhandled rejection`, all.length === 0, all.slice(0, 3).join(' | '));
   check(`${cfg.name}: no waiting state without motion > 2 s`, j.idle.max <= 2, `max ${j.idle.max.toFixed(2)} s ${j.idle.where}`);

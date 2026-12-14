@@ -1,7 +1,7 @@
 // PvP journey: two real browsers play a full six-round match through a lobby link (Playwright, headless).
 //   npm run test:journey:pvp
 //   A: desktop 1920x1080 creates the room. B: phone landscape 844x390 with touch joins by the invite link.
-//   Checks: eight drafts in order on both, consistent win/loss or draw on both, no secret pick of the other seat in any
+//   Checks: six drafts in order on both, consistent win/loss or draw on both, no secret pick of the other seat in any
 //   WebSocket frame before settlement, no console errors, a socket drop of B in round 3 that resumes, and a second run
 //   where B closes its tab in round 2 and A gets the forfeit screen. Starts its own room server and Vite on free ports
 //   and stops both at the end. Screenshots: game/test-artifacts/pvp-*.png.
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test-artifacts');
 mkdirSync(OUT, { recursive: true });
-const EXPECT_ORDER = ['MISSION', 'WEAKNESS', 'TWIST', 'WEAKNESS II', 'MISSION II', 'POWER', 'CURSE', 'POWER'];
+const EXPECT_ORDER = ['MISSION + WEAKNESS', 'TWIST', 'WEAKNESS II', 'MISSION II + POWER', 'CURSE', 'POWER'];
 const ONLY = (process.env.PVP_RUN ?? '').split(',').filter(Boolean);
 
 let failed = 0;
@@ -63,7 +63,7 @@ const INIT = () => {
   setInterval(() => {
     const sc = document.querySelector('.bf-screen');
     const isDraft = !!sc?.matches('.bf-draft:not(.dealing)');
-    const cat = isDraft ? (sc!.querySelector('h2')?.textContent ?? '') : '';
+    const cat = isDraft ? Array.from(sc!.querySelectorAll('.bf-head h2'), h => h.textContent).join(' + ') : '';
     if (cat && cat !== last) drafts.push(cat);
     last = cat || (sc ? last : '');
   }, 100);
@@ -196,7 +196,7 @@ async function fullMatch(browser: Browser, web: string): Promise<void> {
   for (const s of sides) await shot(s, 'result');
   st = await Promise.all(sides.map((s) => stateOf(s.page)));
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
-  for (let i = 0; i < 2; i++) check(`${sides[i].name}: eight drafts in order`, JSON.stringify(st[i].drafts) === JSON.stringify(EXPECT_ORDER), st[i].drafts.join(' > '));
+  for (let i = 0; i < 2; i++) check(`${sides[i].name}: six drafts in order`, JSON.stringify(st[i].drafts) === JSON.stringify(EXPECT_ORDER), st[i].drafts.join(' > '));
   const v = st.map((x) => x.verdict).sort().join(' / ');
   check('full match: verdicts agree on both seats', v === 'YOU LOSE / YOU WIN' || v === 'DRAW / DRAW', `${v} after ${mins} min`);
   check('reconnect in round 3: B resumed its seat and the match went on', dropped && resumed && !!st[1].verdict, `dropped ${dropped}, socket opens ${st[1].opens}, verdict on B: ${st[1].verdict}`);

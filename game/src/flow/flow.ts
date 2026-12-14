@@ -9,7 +9,7 @@ import type { Seat, SecretLedger } from '../sim/ledger';
 import type { SecretKind } from '../sim/sim-chain-ledger';
 import { rememberResult } from '../chain/receipt-link';
 import { FlowModel } from './model';
-import { FlowView, type ViewHost } from './view';
+import { FlowView, type DraftHand, type ViewHost } from './view';
 
 /** PvP: the room's side of a draft. Secret picks never pass through here: only "locked". */
 export interface RemoteDraft {
@@ -96,32 +96,58 @@ export class Flow {
       m = model.match;
       if (!m) throw new Error('match setup failed');
     }
-    const category = m.category;
+    // In R4–6 the due secret is already planned. Submit it first so Match
+    // opens the real public hand (including any kit or bonus options).
+    if (m.doubleDraft) {
+      await this.submitDraft(model);
+      if (model !== this.model) return;
+    }
+    const hands: DraftHand[] = [];
+    for (const [key, cat] of PRIVATE_BUILD) {
+      if (pickRound(key, model.offline) === round && !model.planned.has(key)) {
+        hands.push({ key, cat, ids:m.privateHand(key, cat), secs:30 });
+      }
+    }
+    if (m.doubleDraft) {
+      // FAST-START: the match opened on the secret deal. A public hand may still be on its way from the relayer.
+      const pending = model.ledger.publicPending?.() ?? null;
+      if (pending) {
+        await this.view.dealing(m.category, round, pending, worldName);
+        if (model !== this.model) return;
+      }
+      m.syncShown();
+      hands.push({ cat:m.category, ids:m.shown(), secs:COMBAT_DRAFT_TIMEOUT_S });
+    }
+    const picks = await this.view.chooseMany(hands, round, worldName);
+    if (model !== this.model) return;
+    for (const [i, hand] of hands.entries()) {
+      if (hand.key === undefined) continue;
+      const { slot } = picks[i];
+      model.planned.set(hand.key, hand.ids[slot]);
+      await this.view.beatSecretPick({ slot, cat:hand.cat, hand:i });
+      if (model !== this.model) return;
+    }
+    await this.submitDraft(model, m.doubleDraft ? picks.at(-1)?.slot : undefined);
+    if (model !== this.model) return;
+    const status = document.getElementById('fight-status');
+    if (status) status.textContent = `Round ${round}. 3, 2, 1.`;
+    await this.view.countdown(worldName, worldLine);
+    if (model !== this.model) return;
+    if (this.remote) {
+      this.remote.go(round);
+      this.view.waitLine('Waiting for your rival…');
+    }
+  }
+
+  /** One protocol step, not one screen. Only submit the private slot due now. */
+  private async submitDraft(model: FlowModel, publicSlot?: number): Promise<void> {
+    const m = model.match!;
+    const { round, category } = m;
     const remote = this.remote;
     const secret = category !== 'upgrade' && category !== 'curse';
-    // Only present this intermission's choices. The contract still accepts
-    // each private slot at its original deadline. Never send a planned ID.
-    if (secret) for (const [key, cat] of PRIVATE_BUILD) {
-      if (pickRound(key, model.offline) !== round || model.planned.has(key)) continue;
-      const hand = m.privateHand(key, cat);
-      const pick = await this.view.choose({ cat, round, key, ids:hand, secs:30, worldName });
-      if (model !== this.model) return;
-      model.planned.set(key, hand[pick.slot]);
-      await this.view.beatSecretPick({ slot:pick.slot, cat });
-      if (model !== this.model) return;
-    }
-    // FAST-START: the match opened on the secret deal. A public hand may still be on its way from the relayer.
-    const pending = secret ? null : model.ledger.publicPending?.() ?? null;
-    if (pending) {
-      await this.view.dealing(category, round, pending, worldName);
-      if (model !== this.model) return;
-    }
-    if (!secret) m.syncShown();
     const ids = m.shown();
-    const choice = secret ? { slot: ids.indexOf(model.planned.get(m.secretSlot)!) }
-      : await this.view.choose({ cat:category, round, ids, secs:COMBAT_DRAFT_TIMEOUT_S, worldName });
-    if (model !== this.model) return;
-    if (choice.slot < 0) throw new Error('Missing card in the private build');
+    const choice = { slot: secret ? ids.indexOf(model.planned.get(m.secretSlot)!) : publicSlot ?? -1 };
+    if (choice.slot < 0) throw new Error('Missing draft choice');
     const evStart = m.events.length;
     if (secret && round !== 3) model.lockSecret(category as SecretKind, m.secretSlot, ids[choice.slot]);
     // D5 has an absolute lock deadline. Queue this player's encrypted choice immediately,
@@ -149,15 +175,6 @@ export class Flow {
     }
     if (model !== this.model) return;
     model.combatChanged();
-    if (m.phase === 'draft') return this.draft(worldName, worldLine);
-    const status = document.getElementById('fight-status');
-    if (status) status.textContent = `Round ${round}. 3, 2, 1.`;
-    await this.view.countdown(worldName, worldLine);
-    if (model !== this.model) return;
-    if (remote) {
-      remote.go(round);
-      this.view.waitLine('Waiting for your rival…');
-    }
   }
 
   /** One finished battle of the live Arena fight. Returns the round winner or null while the round goes on. */
