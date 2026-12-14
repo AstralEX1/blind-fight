@@ -78,7 +78,7 @@ export interface ChainPort {
   readonly address: Hex;
   /** Production ports check the chain and deployment before funding, resume or sending. */
   assertCompatible?(): Promise<void>;
-  balance(): Promise<bigint>;
+  balance(block?: number): Promise<bigint>;
   /** Current max fee per gas the wallet would pay (wei). */
   gasPrice(): Promise<bigint>;
   latestBlock(): Promise<number>;
@@ -184,7 +184,9 @@ export interface ClientOptions {
   /** Gas budget of one full match for the usable-balance gate (default 45M; a recorded bot match used 31.7M). */
   matchGas?: bigint;
   /** Tops the burner up (server-side sponsor). Called when the balance is below the usable amount. */
-  funder?: (address: Hex, needWei: bigint) => Promise<void>;
+  funder?: (address: Hex, needWei: bigint) => Promise<void | { txHash?: Hex }>;
+  /** The public browser reconciles an ambiguous send instead of replacing it. */
+  safeStart?: boolean;
   /** Wait for a funder top-up to arrive (default 120 s). */
   fundingWaitMs?: number;
   /** Poll interval for state waits (including PvP picks). Default 3 s. */
@@ -261,6 +263,10 @@ interface Saved {
   matchId?: string;
   pads?: PickPads;
   startBlock?: number;
+  grant?: Hex | "pending" | "credited";
+  grantBlock?: number;
+  /** Set immediately before a wallet handoff, even if the response hash is lost. */
+  sending?: string;
   hashes: Record<string, Hex>;
   picks: Record<number, number>;
   reports: Record<number, { winner: number; words: number[]; sigs?: [Hex, Hex] }>;
@@ -354,6 +360,13 @@ export class BlindFightClient {
   }
   get matchId(): string | undefined {
     return this.saved.matchId;
+  }
+  get grantHash(): Hex | undefined {
+    const hash = this.saved.grant;
+    return hash && hash !== "pending" && hash !== "credited" ? hash : undefined;
+  }
+  get pendingStart(): boolean {
+    return !!(this.saved.grant || this.saved.sending || this.saved.hashes.setup || this.saved.matchId);
   }
   /** Owner-only bot cosmetics. Recomputed on resume, never emitted or saved with the match. */
   get chestDraw(): ChestDraw | undefined {
@@ -502,6 +515,12 @@ export class BlindFightClient {
         run: async () => {
           if (this.port.assertCompatible) await this.rpc(() => this.port.assertCompatible!());
           const m = await this.view();
+          if (this.opts.safeStart && s.mode === "bot" &&
+              (s.seat !== 0 || !s.pads || num(m.mode) !== Mode.Bot || m.seatA.toLowerCase() !== this.address.toLowerCase() ||
+               num(m.phase) !== PHASE.Active || num(m.drafted) !== 0 || num(m.reportsDone) !== 0 ||
+               Object.keys(s.picks).length || Object.keys(s.reports).length)) {
+            throw new NonRetryable("saved start no longer matches this seat");
+          }
           const phase = num(m.phase);
           const reportsDone = num(m.reportsDone);
           const drafted = num(m.drafted);
@@ -697,18 +716,24 @@ export class BlindFightClient {
         // Get the recovery marker during funding. No transaction is possible until the
         // balance and deployment have passed and the marker has been persisted.
         const marker = fresh ? this.rpc(() => this.port.latestBlock()).catch(() => undefined) : undefined;
+        // A previous wallet handoff is read-only, even if it spent the remaining gas.
+        if (this.opts.safeStart && (this.saved.sending === "setup" || this.saved.hashes.setup)) {
+          const found = await this.findSetup(fn);
+          if (found.receipt) return found.receipt;
+          throw new NonRetryable("setup has not been confirmed");
+        }
         await this.ensureFunds();
         if (this.saved.matchId) return this.synthetic("setup");
         this.saved.startBlock ??= (await marker) ?? await this.rpc(() => this.port.latestBlock());
         this.persist();
         // Only a previous attempt can have lost a receipt or even the broadcast hash.
-        const recovery = fresh ? undefined : await this.findSetup(fn);
+        const recovery = fresh || this.opts.safeStart ? undefined : await this.findSetup(fn);
         if (recovery?.receipt) return recovery.receipt;
         this.requireConsent();
         const enc = await this.relay(() => this.encrypted());
         const args = mode === "bot" ? [enc.handles, enc.proof] : [seatB, enc.handles, enc.proof];
         const opts = recovery?.nonce === undefined ? undefined : { nonce: recovery.nonce };
-        const hash = await this.send(fn, args, opts);
+        const hash = await this.send(fn, args, opts, "setup");
         this.ev.emit("tx.progress", { operation: fn, hash, status: "submitted" });
         await this.rememberTx("setup", hash, recovery?.nonce);
         this.ev.emit("match.setupSent", { hash });
@@ -745,8 +770,19 @@ export class BlindFightClient {
       }
     }
     const list = await this.rpc(() => this.port.matchesCreated(this.saved.startBlock ?? 0));
-    const mine = list[list.length - 1];
+    const mine = this.opts.safeStart
+      ? list.find(m => prev ? m.hash.toLowerCase() === prev.toLowerCase() : m.block > (this.saved.startBlock ?? 0))
+      : list[list.length - 1];
     if (mine) {
+      if (this.opts.safeStart) {
+        const match = await this.rpc(() => this.port.readAt<MatchViewLite>(mine.block, "getMatch", [mine.id]));
+        if (num(match.mode) !== Mode.Bot || match.seatA.toLowerCase() !== this.address.toLowerCase()) {
+          throw new NonRetryable("unexpected setup seat");
+        }
+        delete this.saved.sending;
+        this.saved.hashes.setup = mine.hash;
+        this.observeReceipt(fn, mine.hash, undefined, { hash: mine.hash, blockNumber: mine.block, events: [] });
+      }
       this.saved.matchId = mine.id.toString();
       this.persist();
       return { receipt: { hash: mine.hash, blockNumber: mine.block, events: [] } };
@@ -758,6 +794,7 @@ export class BlindFightClient {
     try {
       receipt = await this.receipt(fn, prev, undefined, Math.min(this.t.receiptMs, 12_000));
     } catch {
+      if (this.opts.safeStart) throw new NonRetryable("setup receipt pending");
       return { nonce: await this.replacementNonce("setup", prev) };
     }
     this.takeMatchId(receipt);
@@ -781,12 +818,16 @@ export class BlindFightClient {
     });
   }
 
-  /** Usable balance = max fee per gas x match gas (x2 headroom for fee moves during the match). */
+  /** The sponsor targets two full budgets. Accept one at the *current* max fee:
+   * small quote changes after mining must not invalidate an adequate grant. */
   private funds(): Promise<{ bal: bigint; need: bigint }> {
     // Prewarm and setup can request this simultaneously. Never cache a completed
     // reading across a sponsor transfer, a retry or a change in gas price.
     this.checkingFunds ??= this.rpc(() => Promise.all([this.port.balance(), this.port.gasPrice()]))
-      .then(([bal, gp]) => ({ bal, need: gp * (this.opts.matchGas ?? 45_000_000n) * 2n }))
+      .then(([bal, gp]) => {
+        if (gp <= 0n) throw new Error("missing gas quote");
+        return { bal, need: gp * (this.opts.matchGas ?? 45_000_000n) * (this.opts.safeStart ? 1n : 2n) };
+      })
       .finally(() => { this.checkingFunds = undefined; });
     return this.checkingFunds;
   }
@@ -800,22 +841,67 @@ export class BlindFightClient {
       this.port.assertCompatible && this.rpc(() => this.port.assertCompatible!()),
     ]);
     let { bal, need } = funds;
-    if (bal >= need || this.stop.signal.aborted) return;
-    if (this.opts.funder) {
-      this.ev.emit("funding.requested", { address: this.port.address, needWei: (need - bal).toString() });
+    if (this.stop.signal.aborted) return;
+    if (bal >= need && !this.saved.grant) return;
+    if (this.opts.funder || this.saved.grant) {
+      this.ev.emit("funding.requested", { address: this.port.address, needWei: (need > bal ? need - bal : 0n).toString() });
       this.requireConsent();
-      await withTimeout(this.opts.funder(this.port.address, need - bal), this.t.rpcMs * 2, "funder");
       const until = Date.now() + (this.opts.fundingWaitMs ?? 120_000);
+      if (!this.saved.grant && this.opts.funder) {
+        // A dropped HTTP response does not prove the sponsor did not send.
+        this.saved.grant = "pending";
+        this.persist();
+        try {
+          const grant = await withTimeout(this.opts.funder(this.port.address, need - bal),
+            Math.min(this.t.rpcMs * 2, until - Date.now()), "funder");
+          this.saved.grant = grant?.txHash ?? "credited";
+          this.persist();
+        } catch (error) {
+          if (error instanceof NonRetryable || !this.opts.safeStart) {
+            delete this.saved.grant;
+            this.persist();
+            throw error;
+          }
+          // Still poll: the transfer may land without an HTTP acknowledgement.
+        }
+      }
       let polls = 0;
       while (Date.now() < until) {
         this.requireConsent();
-        ({ bal, need } = await this.funds());
-        if (bal >= need) {
-          this.ev.emit("session.ready", { address: this.port.address, funded: true, balanceWei: bal.toString(), needWei: need.toString() });
-          return;
+        const bounded = <T>(p: Promise<T>) => withTimeout(p, Math.max(1, Math.min(this.t.rpcMs, until - Date.now())), "grant");
+        try {
+          const hash = this.grantHash;
+          if (hash && !this.saved.grantBlock) {
+            const rc = await bounded(this.port.receiptOf(hash)).catch(() => null);
+            if (rc && (typeof rc === "string" || isMinedRevert(rc))) {
+              delete this.saved.grant;
+              this.persist();
+              throw new NonRetryable("sponsor transfer reverted");
+            }
+            if (rc && rc.hash.toLowerCase() === hash.toLowerCase() && Number.isSafeInteger(rc.blockNumber) && rc.blockNumber > 0) {
+              // Wait for this RPC to serve the transfer block. Do not trust the
+              // HTTP amount or an old block alone as proof of spendable funds.
+              const atBlock = await bounded(this.port.balance(rc.blockNumber)).catch(() => null);
+              if (atBlock !== null) {
+                this.seen(rc.blockNumber);
+                this.saved.grantBlock = rc.blockNumber;
+                this.persist();
+              }
+            }
+          }
+          ({ bal, need } = await bounded(this.funds()));
+          if (bal >= need) {
+            delete this.saved.grant;
+            delete this.saved.grantBlock;
+            this.persist();
+            this.ev.emit("session.ready", { address: this.port.address, funded: true, balanceWei: bal.toString(), needWei: need.toString() });
+            return;
+          }
+        } catch (error) {
+          if (error instanceof NonRetryable) throw error;
         }
-        // A sponsored receipt may reach the browser RPC slightly later than the server.
-        await this.sleep(this.opts.pollMs ?? (++polls <= 4 ? 1000 : 3000));
+        const delay = this.opts.pollMs ?? (++polls <= 4 ? 1000 : 3000);
+        await this.sleep(Math.max(0, Math.min(delay, until - Date.now())));
       }
     }
     this.ev.emit("funding.needed", { address: this.port.address, balanceWei: bal.toString(), needWei: need.toString() });
@@ -825,6 +911,7 @@ export class BlindFightClient {
   // ---------------------------------------------------------------- internals: tx with reconciliation
 
   private async rememberTx(key: string, hash: Hex, replacement?: number) {
+    if (this.saved.sending === key) delete this.saved.sending;
     this.saved.hashes[key] = hash;
     if (this.saved.nonces) delete this.saved.nonces[key];
     this.persist(); // Preserve the hash even if the nonce lookup is interrupted.
@@ -849,10 +936,30 @@ export class BlindFightClient {
     return this.opts.cooperativePvp === true && this.mode === "pvp";
   }
 
-  private send(fn: TxOperation, args: readonly unknown[], opts?: { gasMultiplier?: number; nonce?: number }) {
+  private async send(fn: TxOperation, args: readonly unknown[], opts?: { gasMultiplier?: number; nonce?: number }, key?: string) {
     this.requireConsent();
-    const options = this.cooperative ? { ...opts, beforeSend: () => this.requireConsent() } : opts;
-    return this.rpc(() => this.port.send(fn, args, options));
+    if (!this.opts.safeStart || !key) {
+      const options = this.cooperative ? { ...opts, beforeSend: () => this.requireConsent() } : opts;
+      return this.rpc(() => this.port.send(fn, args, options));
+    }
+    let active = true;
+    const beforeSend = () => {
+      this.requireConsent();
+      if (!active) throw new NonRetryable("preparation timed out");
+      this.saved.sending = key;
+      try {
+        this.store.setItem(this.key, JSON.stringify(this.saved));
+      } catch {
+        delete this.saved.sending;
+        throw new NonRetryable("cannot save transaction marker");
+      }
+    };
+    try {
+      return await this.rpc(() => this.port.send(fn, args, { ...opts, beforeSend }));
+    } finally {
+      // A timed-out estimate must not hand a write to the wallet later.
+      active = false;
+    }
   }
 
   /** Poll only until the grace period expires. After that the ordinary tx lane takes
@@ -932,6 +1039,7 @@ export class BlindFightClient {
     };
     const confirmed = await reconcile(!prev);
     if (confirmed) return confirmed;
+    if (this.opts.safeStart && this.saved.sending === key) throw new NonRetryable("transaction outcome unknown");
     let replaceNonce: number | undefined;
     if (prev) {
       const r = await this.peekReceipt(fn, prev, o.round);
@@ -943,6 +1051,7 @@ export class BlindFightClient {
         } catch {
           const landed = await reconcile();
           if (landed) return landed;
+          if (this.opts.safeStart) throw new NonRetryable("transaction receipt pending");
           // R2-4: not mined in time. Check the nonce before any resend.
           replaceNonce = await this.replacementNonce(key, prev);
         }
@@ -952,7 +1061,7 @@ export class BlindFightClient {
     let hash: Hex;
     try {
       const sendOpts = { ...(bumps ? { gasMultiplier: 1 + 0.5 * bumps } : {}), ...(replaceNonce !== undefined ? { nonce: replaceNonce } : {}) };
-      hash = await this.send(fn, args, Object.keys(sendOpts).length ? sendOpts : undefined);
+      hash = await this.send(fn, args, Object.keys(sendOpts).length ? sendOpts : undefined, key);
     } catch (e) {
       if (e instanceof Cancelled) throw e;
       if (!this.cooperative && o.doneOnError?.test(errMessage(e))) return this.synthetic(key);

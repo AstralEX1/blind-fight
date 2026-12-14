@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ChainLedger, sponsorFunder, type LedgerClient } from '../src/chain/chain-ledger';
+import { MemoryStore } from '../src/chain/sdk/burner';
 import { BlindFightClient, type ChainPort, type EventMap, type EventName, type JobInfo } from '../src/chain/sdk/sdk';
 import type { ChainEvent } from '../src/sim/sim-chain-ledger';
 
@@ -149,3 +150,42 @@ test('only an exhausted read for the active private pick stops its spinner', asy
   assert.deepEqual(screens(events), []);
   ledger.dispose();
 });
+
+for (const reason of ['pending', 'unavailable', 'missing-receipt'] as const) {
+  test(`browser ${reason}: check and reload never request another grant or mint a match`, async t => {
+    const store = new MemoryStore();
+    const hash = '0x' + 'a'.repeat(64);
+    let requests = 0, receipts = 0, sends = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      requests++;
+      return Response.json(reason === 'missing-receipt' ? { status: 'funded', txHash: hash } : { status: 'denied', reason });
+    });
+    for (let load = 0; load < 2; load++) {
+      const port = {
+        address: cfg.address, latestBlock: async () => 10,
+        balance: async () => 0n, gasPrice: async () => 100n,
+        encrypt8: async () => ({ handles: [], proof: '0x' }),
+        receiptOf: async (h: string) => { assert.equal(h, hash); receipts++; return null; },
+        send: async () => { sends++; throw new Error('unexpected write'); },
+      } as unknown as ChainPort;
+      const client = new BlindFightClient(port, {
+        store, safeStart: true, pollMs: 2, fundingWaitMs: 35, pads: () => [0, 1, 2, 1, 1],
+        funder: sponsorFunder('https://sponsor.invalid', undefined),
+      });
+      const { ledger, events } = observe(async () => client);
+      await tick();
+      await client.whenIdle();
+      assert.deepEqual(screens(events), ['funding']);
+      assert(ledger.checkOnly);
+      assert(ledger.retry());
+      assert(!ledger.retry());
+      await client.whenIdle();
+      assert.deepEqual(screens(events), ['funding', 'ok', 'funding']);
+      assert.equal(requests, 1);
+      assert.equal(sends, 0);
+      assert.equal(ledger.grantHash, reason === 'missing-receipt' ? hash : undefined);
+      ledger.dispose();
+    }
+    if (reason === 'missing-receipt') assert(receipts >= 2);
+  });
+}

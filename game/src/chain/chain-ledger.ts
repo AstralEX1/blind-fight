@@ -10,6 +10,7 @@ import type { ChestDraw } from '../loot/fhe';
 import type { ChainConfig } from './config';
 import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
+import { currentStart, finishStart, openStart, startAction, startState, type StartSlot } from './saved-start';
 import { NonRetryable } from './sdk/queue';
 import type { BlindFightClient, CardRef, ChainPort, EventMap, EventName, JobInfo } from './sdk/sdk';
 
@@ -38,27 +39,31 @@ function sessionPort(cfg: ChainConfig) {
 }
 
 // The SDK client is shared by the ledger and the signed-report coordinator.
-// A fresh match slot avoids inheriting an unfinished session after a reload.
-export async function newChainClient(cfg: ChainConfig, cooperativePvp = false): Promise<BlindFightClient> {
+// Only a bot startup may reuse its slot. A duel requires fresh room consent.
+export async function newChainClient(cfg: ChainConfig, cooperativePvp = false, expected?: StartSlot): Promise<BlindFightClient> {
   if (entering) await entering.catch(() => undefined);
   const { port, sdk, store } = await sessionPort(cfg);
   if (!port.assertCompatible) throw new Error('SDK does not support D5');
   await port.assertCompatible();
-  if (cooperativePvp && port.sessionOwner && !await port.sessionOwner()) throw new Error('Session in use');
-  const storeKey = `${cfg.address}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const owner = !port.sessionOwner || await port.sessionOwner();
+  if (cooperativePvp && !owner) throw new Error('Session in use');
+  const slot = !cooperativePvp && owner ? openStart(cfg.address, port.address, store, expected) : undefined;
+  if (slot) startState(slot, store); // Do not overwrite a malformed journal.
+  const storeKey = slot?.key ?? `${cfg.address}:${crypto.randomUUID()}`;
   return new sdk.BlindFightClient(port, { store, storeKey, cooperativePvp, timeouts: browserTimeouts,
-    funder: sponsorFunder(cfg.sponsorUrl, cfg.invite), fundingWaitMs: 180_000 });
+    safeStart: !cooperativePvp, funder: sponsorFunder(cfg.sponsorUrl, cfg.invite), fundingWaitMs: cooperativePvp ? 180_000 : 75_000 });
 }
 
-/** An explicit denial is final for this click. A temporary outage can still use the SDK's retry policy. */
-export function sponsorFunder(url: string | undefined, invite: string | undefined): ((address: Hex, needWei: bigint) => Promise<void>) | undefined {
+/** Only explicit pre-send denials permit another request. A 200 can also mean pending. */
+export function sponsorFunder(url: string | undefined, invite: string | undefined) {
   if (!url) return undefined;
   const endpoint = `${url.replace(/\/+$/, '')}/fund`;
-  return async (address) => {
+  return async (address: Hex, _needWei: bigint): Promise<{ txHash?: Hex }> => {
     const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address, invite: invite ?? '' }) });
-    const r = (await res.json().catch(() => null)) as { status?: string; reason?: string } | null;
-    if (r?.status === 'denied') throw new NonRetryable('sponsor denied');
+    const r = (await res.json().catch(() => null)) as { status?: string; reason?: string; txHash?: Hex } | null;
+    if (r?.status === 'denied' && r.reason !== 'pending' && r.reason !== 'unavailable') throw new NonRetryable('sponsor denied');
     if (!res.ok || (r?.status !== 'funded' && r?.status !== 'already-funded')) throw new Error('sponsor unavailable');
+    return { txHash: r.txHash && /^0x[0-9a-f]{64}$/i.test(r.txHash) && !/^0x0+$/i.test(r.txHash) ? r.txHash : undefined };
   };
 }
 
@@ -89,7 +94,7 @@ function jobLabel(l: string): string {
 }
 
 /** The part of BlindFightClient this ledger drives (tests pass a fake through ChainLedgerOptions.client). */
-export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending'>>;
+export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending' | 'matchId' | 'resume' | 'pendingStart' | 'grantHash'>>;
 
 export interface ChainLedgerOptions {
   /** Test seam: build the client without the SDK modules (default: a BlindFightClient over the page's burner port). */
@@ -137,10 +142,21 @@ export class ChainLedger implements FlowLedger {
   private wins: [number, number] = [0, 0];
   private lastWinner: Seat = 0;
 
+  private slot?: StartSlot;
+  get grantHash() { return this.client?.grantHash; }
+  get checkOnly(): boolean {
+    return this.retryOpen === 'locked' || !!this.client?.pendingStart || !!this.matchId || !!this.txs.length ||
+      (!this.client && !!this.slot);
+  }
+  async savedAction() { return this.slot && startAction(this.slot); }
+
   constructor(private cfg: ChainConfig, private opts: ChainLedgerOptions = {}) {
     this.contract = cfg.address;
     if (opts.duel && !opts.client) throw new Error('Duel requires a paired client');
-    if (!opts.client) hintChainAssets();
+    if (!opts.client) {
+      this.slot = currentStart(cfg.address);
+      hintChainAssets();
+    }
   }
 
   /** Only a deliberate Play or Rematch starts a session, requests gas or sends a transaction. */
@@ -168,7 +184,7 @@ export class ChainLedger implements FlowLedger {
     this.clientP.catch(() => {
       if (!this.client) this.retryOpen = 'preflight';
       this.emit({ t: 'chain.fail', reason: 'tx', label: 'session',
-        error: 'Cannot verify Blind Fight v5 on Sepolia. Check the connection or deployment. No gas requested.' });
+        error: this.slot ? 'Cannot verify the saved session. Keep this tab open and check again.' : 'Cannot verify Blind Fight v5 on Sepolia. Check the connection or deployment. No gas requested.' });
     });
   }
 
@@ -179,7 +195,8 @@ export class ChainLedger implements FlowLedger {
   }
 
   private async start(): Promise<LedgerClient> {
-    const client = this.opts.client ? await this.opts.client() : await newChainClient(this.cfg);
+    const client = this.opts.client ? await this.opts.client() : await newChainClient(this.cfg, false, this.slot);
+    if (!this.opts.client) this.slot = currentStart(this.cfg.address);
     if (this.opts.duel && !Object.is(this.opts.duel.client, client)) throw new Error('Duel client mismatch');
     if (this.disposed) throw new Error('disposed');
     this.client = client;
@@ -199,8 +216,11 @@ export class ChainLedger implements FlowLedger {
       stop?.();
       notify(draw);
     });
-    client.prewarm();
-    if (!this.opts.duel) client.createMatch();
+    if (!this.opts.duel && client.matchId && client.resume) client.resume();
+    else {
+      client.prewarm();
+      if (!this.opts.duel) client.createMatch();
+    }
     return client;
   }
 
@@ -301,6 +321,7 @@ export class ChainLedger implements FlowLedger {
         break;
       }
       case 'match.setupSent': this.emit({ t: 'match.setupSent' }); break;
+      case 'match.resumed':
       case 'match.created': {
         this.matchId = String(p.matchId);
 
@@ -406,7 +427,7 @@ export class ChainLedger implements FlowLedger {
         // Deduplicate funding.needed only within this attempt. A second denial needs its own Retry.
         if (!(funding && this.fundingPrompt)) {
           this.emit({ t: 'chain.fail', reason: funding ? 'funding' : 'tx', label: jobLabel(f.label),
-            error: funding ? 'Gas funding was not confirmed. Retry or play locally.' : 'Unable to confirm this step. Retry to check again.' });
+            error: funding ? 'Gas funding was not confirmed.' : 'Unable to confirm this step.' });
         }
         break;
       }
@@ -502,6 +523,7 @@ export class ChainLedger implements FlowLedger {
     delete this.visible[kind];
     this.emit({ t: 'pick.queued', kind, round });
     c.submitPick(round, slot);
+    if (this.slot) finishStart(this.cfg.address, this.slot);
   }
 
   async lockBot(): Promise<void> { /* the contract draws the independent bot choices */ }

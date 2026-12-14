@@ -38,6 +38,16 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
   box-shadow:0 4px #0e092a, inset 0 2px #ffffff14; color:#fff9ed;
   font:400 clamp(17px,2.3vw,32px)/1.13 var(--bf-display); text-shadow:0 2px #100d29;
 }
+.bf-deal-stage time { font:900 .82em/1 var(--bf-sans); font-variant-numeric:tabular-nums; color:#82ffdb; }
+.bf-spar-load nav { display:flex; gap:6px; margin-top:4px; }
+#screen-start #bf-resume {
+  position:absolute; right:0; bottom:calc(100% + 12px); min-height:44px; padding:8px 20px;
+  color:#fff; background:#352760; border:2px solid #82ffdb; border-radius:14px; box-shadow:0 4px #100e29;
+  font:400 clamp(18px,2.5vmin,26px)/1 var(--bf-display); cursor:pointer;
+}
+@media (max-width:590px) and (orientation:portrait) {
+  #screen-start #bf-resume { left:0; width:100%; }
+}
 .bf-deal-stage strong { font:inherit; text-wrap:balance; text-align:center; }
 .bf-deal-stage i { display:grid; place-items:center; width:1.4em; flex:none; }
 .bf-deal-stage .bf-back-art {

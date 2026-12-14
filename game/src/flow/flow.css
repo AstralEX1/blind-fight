@@ -223,7 +223,10 @@
 }
 
 /* ---------- chain mode (src/chain): failure screen, draw verdict, result box ---------- */
-.bf-fail { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(8, 9, 14, .86); }
+dialog.bf-fail { width:min(560px,calc(100% - 32px)); padding:0; margin:auto; border:0; border-radius:14px; background:#191b26; color:#fff; }
+.bf-fail::backdrop { background:rgba(8,9,14,.86); }
+.bf-fail .btn { min-height:44px; }
+.bf-fail .btn:focus-visible, #bf-resume:focus-visible { outline:3px solid #82ffdb; outline-offset:4px; }
 .bf-fail-in { width: min(560px, 100%); display: grid; gap: 12px; justify-items: center; text-align: center; padding: 22px 20px; border-radius: 14px; background: #191b26; box-shadow: 0 0 0 2px var(--bad), 0 18px 40px rgba(0, 0, 0, .5); animation: bf-in .3s ease-out both; }
 .bf-fail-in h2 { margin: 0; color: var(--bad); font: 400 clamp(22px, 4vw, 32px)/1.1 'Lilita One', sans-serif; letter-spacing: 1px; }
 .bf-fail-in p { margin: 0; color: #dfe2f0; font: 500 15px/1.45 'Rubik', sans-serif; }

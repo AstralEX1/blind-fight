@@ -8,8 +8,19 @@ export function warmupTx(model: FlowModel) {
   return tx && ['createBotMatch', 'createPvP', 'joinPvP', 'publishPublicDeals'].includes(tx.operation) ? tx : undefined;
 }
 
+export function fundingSeconds(model: FlowModel, now = performance.now() / 1000): number | null {
+  if (model.setup.sent || model.setup.created || warmupTx(model)) return null;
+  const log = model.ledger.log;
+  for (let i = log.length - 1; i >= 0; i--) {
+    const { e, at } = log[i];
+    if (e.t === 'chain.ok' || (e.t === 'chain.startup' && e.stage === 'funded')) return null;
+    if (e.t === 'chain.startup' && e.stage === 'funding') return Math.max(0, Math.floor(now - at));
+  }
+  return null;
+}
+
 /** Initial funding and encryption race. Show the current dependency, never a made-up ETA. */
-export function warmupStage(model: FlowModel): string {
+export function warmupStage(model: FlowModel, elapsed = fundingSeconds(model)): string {
   const tx = warmupTx(model);
   if (tx?.status === 'failed') return 'Transaction failed';
   if (tx?.status === 'unknown') return 'Rechecking receipt';
@@ -19,7 +30,7 @@ export function warmupStage(model: FlowModel): string {
   if (model.setup.sent) return 'Confirming on Sepolia';
   const saw = (stage: Extract<ChainEvent, { t: 'chain.startup' }>['stage']) =>
     model.ledger.log.some(({ e }) => e.t === 'chain.startup' && e.stage === stage);
-  if (saw('funding') && !saw('funded')) return 'Covering gas fees';
+  if (elapsed !== null) return elapsed >= 45 ? 'Still waiting for test gas' : 'Waiting for test gas…';
   if (saw('encrypted')) return 'Sending to Sepolia';
   if (saw('encrypting')) return 'Encrypting your deal';
   return 'Connecting to Sepolia';

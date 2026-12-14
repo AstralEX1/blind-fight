@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ChainLedger, browserTimeouts } from '../src/chain/chain-ledger';
-import { verificationStage, warmupStage } from '../src/flow/chain-wait';
+import { MemoryStore } from '../src/chain/sdk/burner';
+import { openStart, startState } from '../src/chain/saved-start';
+import { fundingSeconds, verificationStage, warmupStage } from '../src/flow/chain-wait';
 import type { FlowModel } from '../src/flow/model';
 import { publicDeals } from '../src/chain/sdk/blindfight';
 import { BlindFightClient, type ChainPort } from '../src/chain/sdk/sdk';
@@ -17,11 +19,12 @@ function latch() {
   return { ready, release };
 }
 
-function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: boolean; staleRead?: boolean; missingHandles?: boolean } = {}) {
+function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: boolean; staleRead?: boolean; missingHandles?: boolean;
+  grantLag?: boolean; safeStart?: boolean; noLog?: boolean; store?: MemoryStore; wrongSeat?: boolean } = {}) {
   const gate = latch(), proof = latch(), grant = latch(), marker = latch();
   const calls: string[] = [];
   const creationBlock = 110;
-  let funded = false, reads = 0;
+  let funded = false, reads = 0, receipts = 0, postGrant = 0;
   const pools = publicDeals(5);
   const port = {
     address,
@@ -31,15 +34,26 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
       await gate.ready;
       if (options.wrongChain) throw new NonRetryable('wrong network');
     },
-    balance: async () => { calls.push('balance'); return funded ? 200_000_000n : 0n; },
-    gasPrice: async () => { calls.push('fee'); return 1n; },
+    balance: async (block?: number) => {
+      calls.push(block ? 'balance-' + block : 'balance');
+      if (!funded) return 0n;
+      if (!options.grantLag) return 200_000_000n;
+      // Sponsor quoted 1,000,000 wei. A 10% fee increase broke the old 2x gate.
+      return block || ++postGrant >= 3 ? 90_000_000_000_000n : 0n;
+    },
+    receiptOf: async (tx: string) => {
+      calls.push('read-' + tx);
+      return ++receipts < 2 ? null : { hash: tx, blockNumber: 105, events: [] };
+    },
+    gasPrice: async () => { calls.push('fee'); return options.grantLag ? 1_100_000n : 1n; },
     latestBlock: async () => { calls.push('block'); await marker.ready; return 100; },
     matchesCreated: async (block: number) => {
       calls.push('recover-' + block);
-      return [{ id: 1n, block: creationBlock, hash }];
+      return options.noLog ? [] : [{ id: 1n, block: creationBlock, hash }];
     },
     encrypt8: async () => { calls.push('proof'); await proof.ready; return { handles: [], proof: '0x' }; },
-    send: async (fn: string) => {
+    send: async (fn: string, _args: unknown[], opts?: { beforeSend?: () => void }) => {
+      opts?.beforeSend?.();
       calls.push('send-' + fn);
       if (options.lostHash) throw new Error('connection lost after broadcast');
       return hash;
@@ -53,7 +67,8 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
         calls.push('view-' + block);
         if (++reads === 1 && options.staleRead) throw new Error('node behind the receipt block');
         if (reads === 1 && options.missingHandles) return { secretSeed: '0x00', publicSeed: '0x00' };
-        return { secretSeed: '0x01', publicSeed: '0x02', dealsPublished: true, publicSeedClear: 5 };
+        return { mode: 1, phase: 2, seatA: options.wrongSeat ? '0x02' : address, drafted: 0, reportsDone: 0,
+          secretSeed: '0x01', publicSeed: '0x02', dealsPublished: true, publicSeedClear: 5 };
       }
       if (fn === 'upgradePool') return args[1] === 3 ? pools.upgrade3 : pools.upgrade5;
       if (fn === 'cursePool') return pools.curse;
@@ -68,7 +83,11 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
       client = new BlindFightClient(port, {
         timeouts: browserTimeouts,
         pads: () => [0, 1, 2, 1, 1],
-        funder: async () => { calls.push('grant'); await grant.ready; funded = true; },
+        safeStart: options.safeStart, store: options.store, pollMs: 1,
+        funder: async () => {
+          calls.push('grant'); await grant.ready; funded = true;
+          if (options.grantLag) return { txHash: hash };
+        },
         policies: { tx: { maxAttempts: 2, delayMs: () => 0 }, decrypt: { maxAttempts: 2, delayMs: () => 0 } },
       });
       return client;
@@ -183,4 +202,82 @@ test('players see a delayed receipt, then normal progress resumes after a replac
   assert.match(verificationStage(model), /rechecking/i);
   ledger.txs.push({ operation: 'finalize', hash, status: 'confirmed', block: 5 });
   assert.doesNotMatch(verificationStage(model), /rechecking/i);
+});
+
+test('one mined grant covers the full current budget despite fee drift and a stale balance', async () => {
+  const g = game({ safeStart: true, grantLag: true });
+  g.ledger.activate();
+  await g.finish();
+  assert.equal(g.count('grant'), 1);
+  assert.equal(g.count('read-' + hash), 2);
+  assert.equal(g.count('balance-105'), 1);
+  assert.equal(g.count('balance'), 4, 'did not send based on the historical balance alone');
+  assert.equal(g.count('send-createBotMatch'), 1);
+  assert.equal(g.ledger.matchId, '1');
+  g.ledger.dispose();
+});
+
+test('a missing broadcast hash and an empty log stay read-only across checks and reload', async () => {
+  const store = new MemoryStore();
+  const g = game({ safeStart: true, lostHash: true, noLog: true, store });
+  g.ledger.activate();
+  await g.finish();
+  assert(g.ledger.checkOnly);
+  assert(g.ledger.retry());
+  assert(!g.ledger.retry());
+  await g.finish();
+  assert.equal(g.count('send-createBotMatch'), 1);
+  assert.equal(g.ledger.matchId, null);
+  g.ledger.dispose();
+  const h = game({ safeStart: true, store });
+  h.ledger.activate();
+  await h.finish();
+  assert.equal(h.count('grant'), 0);
+  assert.equal(h.count('send-createBotMatch'), 0);
+  assert.equal(h.ledger.matchId, '1');
+  h.ledger.dispose();
+});
+
+test('a saved pre-draft seat resumes the same deal, not a new match or a different seat', async () => {
+  const store = new MemoryStore();
+  const g = game({ safeStart: true, store });
+  g.ledger.activate();
+  await g.finish();
+  g.ledger.dispose();
+  for (const wrongSeat of [true, false]) {
+    const h = game({ safeStart: true, store, wrongSeat });
+    h.ledger.activate();
+    await h.finish();
+    assert.equal(h.count('grant'), 0);
+    assert.equal(h.count('send-createBotMatch'), 0);
+    assert.equal(h.count('proof'), 0);
+    assert.equal(h.ledger.matchId, wrongSeat ? null : '1');
+    assert.equal(h.count('private-deal'), wrongSeat ? 0 : 1);
+    h.ledger.dispose();
+  }
+});
+
+test('a saved slot requires the same account, pads and a pre-draft bot journal', () => {
+  const store = new MemoryStore();
+  const slot = openStart(address, address, store);
+  assert.equal(openStart(address, address, store).key, slot.key);
+  assert.throws(() => openStart(address, '0x02', store));
+  const key = `blindfight.match.v5:${slot.key}:${address}`;
+  const state = { v: 5, seat: 0, mode: 'bot', matchId: '22', pads: [0, 1, 2, 3, 4] };
+  store.setItem(key, JSON.stringify(state));
+  assert.equal(startState(slot, store), 'resume');
+  for (const change of [{ pads: [] }, { picks: { 1: 0 } }, { reports: { 1: {} } }, { matchId: undefined, grant: 'pending' }]) {
+    store.setItem(key, JSON.stringify({ ...state, ...change }));
+    assert.equal(startState(slot, store), 'check');
+  }
+});
+
+test('funding uses a monotonic elapsed clock and resets after recovery', () => {
+  const ledger = new ChainLedger({ address }, { client: async () => { throw Error('offline'); } });
+  const model = { setup: {}, ledger } as unknown as FlowModel;
+  ledger.log.push({ at: 12, e: { t: 'chain.startup', stage: 'funding' } });
+  assert.equal(warmupStage(model, fundingSeconds(model, 56.99)), 'Waiting for test gas…');
+  assert.equal(warmupStage(model, fundingSeconds(model, 57)), 'Still waiting for test gas');
+  ledger.log.push({ at: 60, e: { t: 'chain.ok' } });
+  assert.equal(fundingSeconds(model, 62), null);
 });

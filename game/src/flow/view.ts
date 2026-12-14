@@ -2,6 +2,7 @@
 // chain chip, banners, hint ticker, settlement. It only reads FlowModel state and never waits on the ledger.
 // Every element that waits for the chain carries [data-waiting] and a running CSS animation (the journey test checks it).
 import { BOT_PRACTICE_LABEL, PVP_LABEL, cardRule } from '../match-config';
+import { ChainLedger } from '../chain/chain-ledger';
 import { ETHERSCAN, practiceUrl } from '../chain/config';
 import { offerDuelEntry } from '../league/mission-cup';
 import { rememberResult, resultLink } from '../chain/receipt-link';
@@ -29,7 +30,7 @@ import './battle.css';
 import { paintRead, readHeadline, trigger } from './read-panel';
 import './read.css';
 import './result.css';
-import { RoundRecap, type PlayHighlight, verificationStage, warmupStage, warmupTx } from './chain-wait';
+import { fundingSeconds, RoundRecap, type PlayHighlight, verificationStage, warmupStage, warmupTx } from './chain-wait';
 import './chain-wait.css';
 import { TransactionChip, shortHash, txName, TX_STATE } from './transactions';
 
@@ -146,8 +147,13 @@ export class FlowView {
       <div class="bf-spar-load">
         <div class="bf-deal-stage" role="status" aria-atomic="true" data-waiting>
           <i aria-hidden="true">${cardBack().repeat(3)}</i><strong></strong>
+          <time aria-hidden="true" hidden></time>
         </div>
         <a hidden target="_blank" rel="noopener noreferrer">View transaction <code></code> ↗</a>
+        <nav hidden aria-label="While you wait">
+          <a target="_blank" rel="noopener noreferrer" href="${esc(practiceUrl(location.href))}">Practice ↗</a>
+          <a target="_blank" rel="noopener noreferrer" href="/?receipt=1&amp;contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&amp;tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755">Verified match ↗</a>
+        </nav>
       </div>
       <div class="bf-spar-tip"><b>TIP</b><span></span></div>
       <div class="bf-spar-keys">${keys.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>`;
@@ -166,9 +172,22 @@ export class FlowView {
       const tx = warmupTx(model);
       s.inert = !!model.chainFail;
       stage.toggleAttribute('data-waiting', !model.chainFail && tx?.status !== 'failed');
-      update(stage.querySelector('strong')!, warmupStage(model));
-      link.hidden = !tx;
-      if (!tx) return;
+      const elapsed = fundingSeconds(model);
+      update(stage.querySelector('strong')!, warmupStage(model, elapsed));
+      const clock = stage.querySelector('time')!;
+      clock.hidden = elapsed === null;
+      if (elapsed !== null) update(clock, `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`);
+      s.querySelector('nav')!.hidden = elapsed === null || elapsed < 15;
+      const grant = model.ledger instanceof ChainLedger && model.ledger.grantHash;
+      link.hidden = !tx && !grant;
+      if (!tx) {
+        if (grant) {
+          link.href = ETHERSCAN + '/tx/' + grant;
+          link.querySelector('code')!.textContent = shortHash(grant);
+          link.setAttribute('aria-label', 'View gas transfer on Sepolia Etherscan');
+        }
+        return;
+      }
       link.href = ETHERSCAN + '/tx/' + tx.hash;
       link.querySelector('code')!.textContent = shortHash(tx.hash);
       link.setAttribute('aria-label', `${txName(tx)} · ${TX_STATE[tx.status]} · View on Sepolia Etherscan`);
@@ -179,7 +198,8 @@ export class FlowView {
       if (!model.chainFail && !document.hidden) update(tip, WARMUP_TIPS[++index % WARMUP_TIPS.length]);
     }, 6000);
     const off = model.on(e => { if (e.t === 'chain') paint(); });
-    this.endChoice = () => { off(); window.clearInterval(timer); };
+    const elapsedTimer = window.setInterval(() => { if (!model.chainFail && !document.hidden) paint(); }, 1000);
+    this.endChoice = () => { off(); window.clearInterval(timer); window.clearInterval(elapsedTimer); };
     paint();
   }
 
@@ -208,6 +228,19 @@ export class FlowView {
     this.bannerBusy = false;
     this.offModel = model.on((e) => this.onModel(e));
     this.paintTitle();
+    document.getElementById('bf-resume')?.remove();
+    if (!model.pvp && !model.started && model.ledger instanceof ChainLedger) {
+      void model.ledger.savedAction().then(action => {
+        const play = document.getElementById('btn-play');
+        if (!action || !play || this.model !== model || model.started) return;
+        const resume = document.createElement('button');
+        resume.id = 'bf-resume';
+        resume.type = 'button';
+        resume.textContent = action === 'resume' ? 'Resume match' : 'Check again';
+        resume.onclick = () => { if (!model.started) play.click(); };
+        play.before(resume);
+      });
+    }
     this.paintChip();
     this.paintHud();
   }
@@ -316,28 +349,54 @@ export class FlowView {
 
   // ---------- chain failure screen ----------
 
-  /** Chain mode: a blocking failure (no gas, failed tx, burner locked by another tab) covers the screen with Retry and
-   *  Play practice instead. It closes on its own when a retry is accepted (model.chainFail = null). */
+  /** Keep the current attempt mounted. Escape must not drop the player into a paused arena. */
   private paintFail(): void {
     const f = this.model?.chainFail ?? null;
     this.paintChip();
-    let el = this.root.querySelector<HTMLElement>('.bf-fail');
-    if (!f) { el?.remove(); return; }
-    if (!el) { el = document.createElement('div'); el.className = 'bf-fail'; el.setAttribute('role', 'alertdialog'); this.root.append(el); }
-    const head = f.reason === 'funding' ? 'NO SEPOLIA GAS' : f.reason === 'locked' ? 'MATCH OPEN IN ANOTHER TAB' : 'CONNECTION LOST';
+    let el = this.root.querySelector<HTMLDialogElement>('dialog.bf-fail');
+    if (!f) {
+      if (!el) return;
+      el.close();
+      el.remove();
+      if (this.screen && document.activeElement === document.body) {
+        this.screen.inert = false;
+        this.screen.tabIndex = -1;
+        this.screen.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!el) {
+      el = document.createElement('dialog');
+      el.className = 'bf-fail';
+      el.setAttribute('aria-labelledby', 'bf-fail-title');
+      el.setAttribute('aria-describedby', 'bf-fail-why');
+      el.oncancel = event => { event.preventDefault(); el?.querySelector('button')?.focus(); };
+      this.root.append(el);
+    }
+    const check = f.reason === 'locked' || this.model.setup.sent || this.model.setup.created ||
+      (this.model.ledger instanceof ChainLedger && this.model.ledger.checkOnly) ||
+      (f.reason === 'tx' && f.label !== 'session');
+    const head = f.reason === 'funding' ? 'Test gas unavailable' : f.reason === 'locked' ? 'Match open in another tab' : 'Checking Sepolia';
     const why = f.reason === 'funding'
-      ? 'Check your invite or retry when sponsored gas is available. Confirmed transactions stay on chain.'
-      : f.reason === 'locked'
-        ? 'Close the other tab and retry.'
-        : f.label === 'session' ? 'The match has not started. Retry the connection or play locally.'
-        : `The step "${esc(f.label)}" could not be confirmed. The game is paused.`;
-    el.innerHTML = `<div class="bf-fail-in"><h2>${head}</h2><p>${why}</p><p class="bf-fail-err"><small>${esc(f.error.slice(0, 180))}</small></p>
-      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry">RETRY</button><a class="btn alt" data-a="practice" href="${esc(practiceUrl(location.href))}">SOLO PRACTICE</a></div>
-      <p class="bf-practice">Practice runs locally.</p></div>`;
-    el.querySelector('[data-a="retry"]')!.addEventListener('click', () => {
+      ? check ? 'We could not confirm enough test gas. Check the same request again.' : 'The sponsor could not cover this match. No match was sent.'
+      : f.reason === 'locked' ? 'Return to the other tab to continue your match.'
+      : f.label === 'session' ? f.error : 'This step is not confirmed. Your game is paused.';
+    el.innerHTML = `<div class="bf-fail-in"><h2 id="bf-fail-title">${head}</h2><p id="bf-fail-why">${esc(why)}</p>
+      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry" autofocus>${check ? 'Check again' : 'Retry'}</button>
+      <a class="btn alt" data-a="practice" target="_blank" rel="noopener noreferrer" href="${esc(practiceUrl(location.href))}">Practice</a></div>
+      <p class="bf-practice">Practice opens in a new tab.</p></div>`;
+    const action = el.querySelector('button')!;
+    action.onclick = () => {
+      if (!el?.open || action.disabled || this.model.chainFail !== f) return;
+      action.disabled = true;
       this.host.sound('ui_click');
-      if (!this.model.retryChain()) location.reload();
-    });
+      if (!this.model.retryChain()) {
+        action.disabled = false;
+        action.focus({ preventScroll: true });
+      }
+    };
+    if (!el.open) el.showModal();
+    action.focus({ preventScroll: true });
   }
 
   // ---------- chain chip ----------

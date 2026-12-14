@@ -166,7 +166,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
 
   return {
     address,
-    balance: () => publicClient.getBalance({ address }),
+    balance: (block) => publicClient.getBalance({ address, blockNumber: block === undefined ? undefined : BigInt(block) }),
     async gasPrice() {
       const f = await publicClient.estimateFeesPerGas();
       return f.maxFeePerGas ?? f.gasPrice ?? 0n;
