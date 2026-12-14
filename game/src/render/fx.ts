@@ -299,7 +299,7 @@ export class Fx {
   shot(p: 0 | 1, mx: number, my: number, a: number, recoil: number, weapon: WeaponId = 'pistol'): void {
     if (weapon === 'grenade' || !WEAPONS[weapon].projectile) return;
     const heavy = weapon === 'shotgun';
-    const auto = weapon === 'uzi' || weapon === 'minigun';
+    const auto = weapon === 'uzi' || weapon === 'minigun' || weapon === 'akimboUzi' || weapon === 'm4';
     const col = vivid(this.pc(p));
     this.flKind[p] = weapon;
     this.flFresh[p] = true;
@@ -331,7 +331,7 @@ export class Fx {
       this.burst(mx + ca * 6, my + sa * 6, auto ? 1 : 3, { color: mix(col, 0xffffff, 0.35), speed: 520, dir: a, spread: 0.9, size: 1.4, life: 0.2, drag: 5, kind: 'spark', add: true });
       if (!auto) this.burst(mx + ca * 4, my + sa * 4, 3, { color: 0xffffff, speed: 300, dir: a, spread: 1.2, size: 1, life: 0.22, drag: 4, kind: 'spark', add: true });
     }
-    if (weapon === 'pistol' && !compact) {
+    if ((weapon === 'pistol' || weapon === 'akimbo') && !compact) {
       const bs = 44;
       this.add({ x: mx + ca * 10, y: my + sa * 10, vx: ca * 1250, vy: sa * 1250, size: bs, life: 0.055, color: mix(col, 0xf3fb08, 0.6), kind: 'muz', drag: 0, rot: a });
       this.add({ x: mx + ca * 14, y: my + sa * 14, vx: ca * 1250, vy: sa * 1250, size: bs * 0.9, life: 0.07, color: col, kind: 'glow2', drag: 0, add: true, asp: 0.8 });
@@ -1300,11 +1300,11 @@ export class Fx {
         const col = vivid(this.pc(p));
         if (kind === 'shotgun' && t < 0.48) continue; // wedge gives way to the four travelling streaks
         const up = Math.max(0, Math.min(1, (-Math.sin(a) - 0.6) / 0.35));
-        const natural = (kind === 'sniper' ? 1.65 : kind === 'pistol' ? 0.86 : 0.8) * sc;
+        const natural = (kind === 'sniper' ? 1.65 : kind === 'pistol' || kind === 'akimbo' ? 0.86 : 0.8) * sc;
         const length = natural - up * Math.max(0, natural - 0.27);
         const widthScale = sc * (1 - up * 0.32);
         this.put(L_A, F.glow2, m.x, m.y, 0, 1.1 * widthScale, 1.1 * widthScale, mix(col, 0xffc040, 0.4), 0.85 * t);
-        if (kind === 'pistol') {
+        if (kind === 'pistol' || kind === 'akimbo') {
           this.put(L_N, F.muzzle, m.x, m.y, a, length, 0.72 * widthScale, 0xffda51, t);
         } else {
           const width = kind === 'sniper' ? 0.24 : kind === 'shotgun' ? 0.38 : 0.68;

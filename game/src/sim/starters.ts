@@ -1,6 +1,6 @@
 // Practice-only equipment. The player's public choice persists across battles.
 // Its charge and any borrowed item belong to the current World, never to Stats.
-import { COLS, GUN, ITEM, MOVE, PUNCH, ROWS, TILE, WEAPONS, magazine, type WeaponId } from './constants';
+import { COLS, GUN, ITEM, MOVE, PAIRS, PUNCH, ROWS, TILE, WEAPONS, magazine, type WeaponId } from './constants';
 import { K, kindAt } from './map';
 import { standable } from './nav';
 import { bodyHit } from './props';
@@ -71,12 +71,27 @@ export function canCollect(p: Player, item: GunItem): boolean {
   if (item.kind === 'health') return p.hp < p.stats.maxHp && p.invulnT <= 0;
   if (item.kind === 'boost') return !!p.stats.starter && !p.boosted;
   if (p.stats.starter) return !!p.usingStarter && !((item.waitForExit ?? 0) & (1 << p.id));
-  // The pistol and the Mender's Charm give way to any other item.
-  return !p.weapon || ((p.weapon === 'pistol' || p.weapon === 'charm') && item.kind !== p.weapon);
+  if (!p.weapon) return true;
+  // A second pistol or uzi makes the pair.
+  if (PAIRS[p.weapon] && item.kind === p.weapon) return true;
+  // The pistols and the Mender's Charm give way to any other item.
+  return (p.weapon === 'pistol' || p.weapon === 'akimbo' || p.weapon === 'charm') && item.kind !== p.weapon
+    && !(p.weapon === 'akimbo' && item.kind === 'pistol');
 }
 
-const early: readonly WeaponId[] = ['pistol', 'sword', 'uzi', 'shotgun', 'chainsaw', 'swordShield', 'hammer', 'spear', 'club', 'charm', 'phalanx', 'axe', 'flail', 'halberd'];
-const late: readonly WeaponId[] = ['sniper', 'minigun', 'rocket', 'grenade', 'spear', 'shotgun', 'venom', 'storm', 'summoner', 'crossbow'];
+// Each practice pool is split into equal ranged and melee halves (one random draw picks the half and the item).
+const early = {
+  ranged: ['pistol', 'akimbo', 'uzi', 'shotgun', 'm4', 'crossbow', 'venom'],
+  melee: ['sword', 'chainsaw', 'swordShield', 'hammer', 'spear', 'club', 'charm', 'phalanx', 'axe', 'flail', 'halberd'],
+} as const satisfies Record<string, readonly WeaponId[]>;
+const late = {
+  ranged: ['sniper', 'minigun', 'rocket', 'grenade', 'shotgun', 'storm', 'summoner', 'akimboUzi', 'turret', 'm4'],
+  melee: ['spear', 'hammer', 'club', 'axe', 'flail', 'halberd'],
+} as const satisfies Record<string, readonly WeaponId[]>;
+function half(pool: { ranged: readonly WeaponId[]; melee: readonly WeaponId[] }, r: number): WeaponId {
+  const list = r < 0.5 ? pool.ranged : pool.melee;
+  return list[Math.min(list.length - 1, Math.floor((r < 0.5 ? r * 2 : (r - 0.5) * 2) * list.length))];
+}
 
 /** On roofed arenas a sky drop may land on a sealed roof. The one-jump nav
  * graph also misses double-jump crossings. Prefer a central open landing in
@@ -122,7 +137,7 @@ export function practiceDrop(w: World, first: WeaponId, random: () => number): G
   // The fourth slot is often the catch-up bolt. Odd slots give stalled
   // fights a heavy item from about 8.4s, without replacing the first loan.
   const pool = w.time >= 8 && n >= 3 && n % 2 === 1 ? late : early;
-  return pool[Math.floor(random() * pool.length)];
+  return half(pool, random());
 }
 
 export function practiceDropInterval(time: number, first: boolean, featured: boolean): number {

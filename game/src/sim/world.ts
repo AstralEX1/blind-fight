@@ -6,7 +6,7 @@ import { hopDistances, standable } from './nav';
 import { Body, BodyKind, HazardSrc, blastAt, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, playerHazards, punchBody, stepProps, tryWalkPush } from './props';
 import { PROP } from './constants';
 import { fieldsPre, gatePlayer, stepFields } from './fields';
-import { S6, WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
+import { PAIRS, S6, WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
 import { bladeMeets, firstDrop, fireWeapon, projectileBlast, rollWeapon, shoulderY, stepGrenade, tossWeapon } from './weapons';
 
 import { LOAN_SECONDS, activeStarter, attackCooldown, canCollect, chargeDue, equipStarter, indoorDrops, practiceDrop, practiceDropInterval, reloadDuration } from './starters';
@@ -153,9 +153,11 @@ export interface Bullet {
   boomDmg: number;
   /** S6 world objects: age (s) before the next allowed hit (flail, minion). */
   hitT?: number;
-  /** Flail: start angle (rad) and spin direction (+1/-1). */
+  /** Flail: start angle (rad) and spin direction (+1/-1). Turret: barrel angle and facing. */
   a0?: number;
   dir?: number;
+  /** Turret: rival hits left before it breaks. */
+  hp?: number;
 }
 
 export type SimEvent =
@@ -172,6 +174,9 @@ export type SimEvent =
   | { t: 'block'; p: 0 | 1; x: number; y: number }
   | { t: 'blocked'; p: 0 | 1; x: number; y: number }
   | { t: 'decoyHit'; owner: 0 | 1; by: 0 | 1; x: number; y: number }
+  | { t: 'turretShot'; owner: 0 | 1; x: number; y: number; a: number }
+  | { t: 'turretHit'; owner: 0 | 1; by: 0 | 1; x: number; y: number }
+  | { t: 'turretBreak'; owner: 0 | 1; x: number; y: number }
   | { t: 'reflect'; p: 0 | 1; x: number; y: number }
   | { t: 'edge'; p: 0 | 1; side: EdgeSide; x: number; y: number; dmg: number }
   | { t: 'edgeBounce'; p: 0 | 1; side: EdgeSide; x: number; y: number }
@@ -936,7 +941,7 @@ function meleeAim(w: World, p: Player): number | null {
   return angle;
 }
 
-const AIM_ASSIST_GUNS = new Set<WeaponId>(['pistol', 'shotgun', 'sniper', 'uzi']);
+const AIM_ASSIST_GUNS = new Set<WeaponId>(['pistol', 'shotgun', 'sniper', 'uzi', 'akimbo', 'akimboUzi', 'm4']);
 
 function gunAim(w: World, p: Player, weapon: WeaponId): number {
   if (!AIM_ASSIST_GUNS.has(weapon)) return p.aim;
@@ -1137,13 +1142,22 @@ function pickUp(w: World, ev: SimEvent[]): void {
       ev.push({ t: 'boost', p: p.id, x: g.x, y: g.y });
       continue;
     }
+    // A second pistol or uzi turns the held one into the pair; the new magazine adds to the rounds left.
+    // A practice starter kit is not a loose gun: a pistol drop is a plain loan there.
+    const pair = p.weapon && PAIRS[p.weapon] && g.kind === p.weapon && !(p.stats.starter && p.usingStarter) ? PAIRS[p.weapon]! : null;
     if (p.stats.starter) { p.usingStarter = false; p.loanT = LOAN_SECONDS; }
-    p.weapon = g.kind;
-    p.ammo = magazine(g.kind, p.stats);
+    if (pair) {
+      const left = p.reloadT > 0 ? 0 : p.ammo;
+      p.weapon = pair;
+      p.ammo = Math.min(magazine(pair, p.stats), left + magazine(g.kind, p.stats));
+    } else {
+      p.weapon = g.kind;
+      p.ammo = magazine(g.kind, p.stats);
+    }
     p.reloadT = 0;
     p.cooldown = Math.max(p.cooldown, 0.15);
 
-    ev.push({ t: 'pickup', p: p.id, x: g.x, y: g.y, weapon: g.kind });
+    ev.push({ t: 'pickup', p: p.id, x: g.x, y: g.y, weapon: pair ?? g.kind });
   }
 }
 

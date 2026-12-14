@@ -1,4 +1,4 @@
-import { MOVE, S6, WORLD_H, WORLD_W, TILE, WEAPONS } from './constants';
+import { MOVE, S6, TURRET, WORLD_H, WORLD_W, TILE, WEAPONS } from './constants';
 import { explosiveThreat, grenadeAim, safeRecoil, weaponAim } from './bot-weapons';
 import { shoulderY } from './weapons';
 import { K, kindAt, lineOfSight, solidAt } from './map';
@@ -109,7 +109,7 @@ export class Bot {
     // Practice bots contest the first charge with any kit. Only detour for nearby
     // temporary gear, especially once the starter is powered.
     let gun: GunItem | null = null;
-    if (me.stats.starter || !me.weapon || me.weapon === 'pistol' || me.weapon === 'charm') {
+    if (me.stats.starter || !me.weapon || me.weapon === 'pistol' || me.weapon === 'akimbo' || me.weapon === 'uzi' || me.weapon === 'charm') {
       let best = Infinity;
       for (const g of w.guns) {
         if (!canCollect(me, g)) continue;
@@ -221,7 +221,7 @@ export class Bot {
         }
         continue;
       }
-      if (b.kind === 'minion' || b.kind === 'flail' || b.kind === 'cloud' || b.kind === 'storm') continue;
+      if (b.kind === 'minion' || b.kind === 'flail' || b.kind === 'cloud' || b.kind === 'storm' || b.kind === 'turret') continue;
       if (explosiveThreat(me, b)) {
         mx = Math.sign(me.x - b.x) || this.strafe;
         if (me.x < 90 || me.x > WORLD_W - 90) mx = Math.sign(WORLD_W / 2 - me.x);
@@ -287,7 +287,7 @@ export class Bot {
         && !me.prevFire && me.cooldown <= dt && me.punchT <= 0;
       return out;
     }
-    if (weapon && (weapon.projectile === 'flail' || weapon.projectile === 'storm' || weapon.projectile === 'minion')) {
+    if (weapon && (weapon.projectile === 'flail' || weapon.projectile === 'storm' || weapon.projectile === 'minion' || weapon.projectile === 'turret')) {
       // Casts: weaponAim divides by projectile speed (0 here), so aim directly.
       const losS = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
       this.seenT = losS ? this.seenT + dt : 0;
@@ -300,8 +300,9 @@ export class Bot {
         out.fire = losS && ready && this.seenT > this.skill.reaction && dist > 70 && Math.abs(dx) < 250 && foe.grounded && dy > -60;
       } else {
         out.aim = (Math.atan2(dy, dx) || 0) + this.err;
-        const range = weapon.projectile === 'flail' ? S6.flailR + 50 : 420;
-        out.fire = losS && ready && this.seenT > this.skill.reaction * 0.75 && dist < range;
+        const range = weapon.projectile === 'flail' ? S6.flailR + 50 : weapon.projectile === 'turret' ? TURRET.range - 60 : 420;
+        // A turret is placed at the feet: deploy it on the ground with the rival in view.
+        out.fire = losS && ready && this.seenT > this.skill.reaction * 0.75 && dist < range && (weapon.projectile !== 'turret' || me.grounded);
       }
       return out;
     }

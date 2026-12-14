@@ -19,6 +19,8 @@ import { reduceShakeEnabled } from './camera';
 // Every look uses the same stickman rig. A Skin is retained as visual metadata and team colour only.
 
 const ITEM_CLEARANCE: Partial<Record<WeaponId, number>> = { chainsaw: 18, hammer: 21, swordShield: 21, club: 16, axe: 26, halberd: 26, crossbow: 22, summoner: 16, storm: 12 };
+/** Pair guns are drawn as two single guns, one in each hand. */
+const PAIR_BASE: Partial<Record<WeaponId, WeaponId>> = { akimbo: 'pistol', akimboUzi: 'uzi' };
 const swings = (id: WeaponId) => id === 'sword' || id === 'swordShield' || id === 'hammer' || id === 'club' || id === 'axe' || id === 'halberd';
 
 // ---- tuning constants -------------------------------------------------------------------------
@@ -106,6 +108,8 @@ export class FighterView {
   gunDir = 0;
   private pumpT = 0;
   private weaponPop: WeaponId = 'pistol';
+  /** Pair guns: the last shot came from the off hand. */
+  private offHand = false;
   private weaponPopT = 0;
   private weaponText: Phaser.GameObjects.Text | null = null;
   time = 0;
@@ -367,12 +371,17 @@ export class FighterView {
   }
 
   private twoHanded(kind: WeaponId): boolean {
-    return this.twoHand || kind === 'chainsaw' || kind === 'hammer' || kind === 'club' || kind === 'axe' || kind === 'storm' || kind === 'summoner' || kind === 'halberd' || kind === 'crossbow' || kind === 'minigun' || kind === 'shotgun' || kind === 'sniper' || kind === 'rocket';
+    return this.twoHand || kind === 'chainsaw' || kind === 'hammer' || kind === 'club' || kind === 'axe' || kind === 'storm' || kind === 'summoner' || kind === 'halberd' || kind === 'crossbow' || kind === 'm4' || kind === 'turret' || kind === 'minigun' || kind === 'shotgun' || kind === 'sniper' || kind === 'rocket';
+  }
+
+  /** Pair guns alternate hands; call once per shot before `muzzle`. */
+  nextHand(kind: WeaponId): void {
+    this.offHand = PAIR_BASE[kind] ? !this.offHand : false;
   }
 
   /** Visual muzzle position (front end of the gun block), for muzzle flash alignment. */
   muzzle(kind: WeaponId = 'pistol'): { x: number; y: number } {
-    const h = this.rig.pts[PT.HAND_A];
+    const h = this.rig.pts[this.offHand && PAIR_BASE[kind] ? PT.HAND_B : PT.HAND_A];
     const l = WEAPON_ART[kind].tip;
     const a = this.gunAng();
     const x = h.x + Math.cos(a) * l;
@@ -591,7 +600,12 @@ export class FighterView {
 
     // Off arm: swings against the legs while running, raised in the air, fore-grip with two hands.
     let bx: number; let by: number;
-    if (heavy) {
+    if (PAIR_BASE[p.weapon]) {
+      // Pair guns: the off hand points the second gun along the aim, clearly lower and a little behind.
+      const sh = shoulder + f * 0.5;
+      const offReach = reach * 0.86 - (this.offHand ? this.kick.x * 0.5 : 0);
+      bx = ch.x + Math.cos(sh) * offReach; by = ch.y + Math.sin(sh) * offReach + 5;
+    } else if (heavy) {
       const gap = ARM * 0.95 - this.kick.x * 0.7 - reach;
       bx = gripX + Math.cos(ga) * gap; by = gripY + Math.sin(ga) * gap + 1.5;
     } else {
@@ -849,7 +863,15 @@ export class FighterView {
         const o = P[PT.HAND_B];
         drawPhalanxShield(g, o.x + this.face * 4, o.y, 1, white);
       }
-      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish, motion, true);
+      const pairBase = PAIR_BASE[p.weapon];
+      if (pairBase && !limp) {
+        // The second gun sits in the off hand, drawn behind the main one.
+        const o = P[PT.HAND_B];
+        drawWeapon(g, pairBase, o.x, o.y, ang, 1, this.face, white, this.look?.finish, motion, true);
+        g.fillStyle(col, 1);
+        g.fillCircle(o.x, o.y, w * 0.67);
+      }
+      drawWeapon(g, pairBase ?? p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish, motion, true);
       if (!limp && this.heavyWind > 0 && this.punchAge < this.heavyWind) {
         // Wind-up cue: a ring closes on the hammer head and lands on the hit frame.
         const k = this.punchAge / this.heavyWind;

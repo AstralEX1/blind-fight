@@ -1,10 +1,11 @@
-import { DT, GUN, MOVE, WEAPONS, type WeaponId } from './constants';
+import { DT, GUN, MOVE, WEAPONS, isMeleeWeapon, type WeaponId } from './constants';
 import { lineOfSight, solidAt } from './map';
 import { blastAt, bodyAtPoint } from './props';
 import { activeStarter, equipStarter, reloadDuration } from './starters';
 import { capsuleDist, rand, type Bullet, type Player, type SimEvent, type World } from './world';
 import type { Stats } from './constants';
 import { isS6Kind, spawnS6 } from './s6-weapons';
+import { deployTurret } from './turret';
 
 const featured = new Map<string, WeaponId>([
   ['Bookends','shotgun'], ['Footprints','chainsaw'], ['Turnstile','uzi'],
@@ -13,11 +14,21 @@ const featured = new Map<string, WeaponId>([
 export function firstDrop(name: string): WeaponId { return featured.get(name) ?? 'pistol'; }
 
 const kinds = Object.keys(WEAPONS) as WeaponId[];
-const weight = kinds.reduce((sum, k) => sum + WEAPONS[k].weight, 0);
+const melee = kinds.filter(isMeleeWeapon);
+const ranged = kinds.filter(k => !isMeleeWeapon(k));
+const total = (list: readonly WeaponId[]) => list.reduce((sum, k) => sum + WEAPONS[k].weight, 0);
+const meleeWeight = total(melee), rangedWeight = total(ranged);
+/** Chance of one weapon in a standard drop: half the drops are melee, half ranged; weights split each half. */
+export function dropChance(k: WeaponId): number {
+  return 0.5 * WEAPONS[k].weight / (isMeleeWeapon(k) ? meleeWeight : rangedWeight);
+}
+/** One draw from the world RNG (the stream position stays the same as before the class split). */
 export function rollWeapon(w: World): WeaponId {
-  let r = rand(w) * weight;
-  for (const k of kinds) if ((r -= WEAPONS[k].weight) < 0) return k;
-  return 'pistol';
+  const r = rand(w);
+  const list = r < 0.5 ? melee : ranged;
+  let left = (r < 0.5 ? r * 2 : (r - 0.5) * 2) * total(list);
+  for (const k of list) if ((left -= WEAPONS[k].weight) < 0) return k;
+  return list[list.length - 1];
 }
 
 export function shoulderY(p: Player): number { return p.y + GUN.shoulderY * p.hh / MOVE.hh; }
@@ -25,6 +36,16 @@ export function shoulderY(p: Player): number { return p.y + GUN.shoulderY * p.hh
 export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[], shotAim = p.aim): void {
   const a = WEAPONS[weapon];
   if (!a.projectile) return;
+  if (a.projectile === 'turret') {
+    // Deploy: the turret is placed at the feet (a new one replaces the old). Nothing is thrown when empty.
+    deployTurret(w, p);
+    p.ammo--;
+    p.cooldown = a.cooldown;
+    p.sinceShot = 0;
+    ev.push({ t: 'shot', p: p.id, weapon, x: p.x, y: shoulderY(p), a: shotAim, recoil: 0 });
+    if (p.ammo === 0) { p.weapon = null; p.spinT = 0; equipStarter(p); }
+    return;
+  }
   if (a.projectile === 'flail' || a.projectile === 'storm' || a.projectile === 'minion') {
     // S6 casts: one world object (or a pair of minions), no recoil, no extra-shot fan.
     spawnS6(w, p, weapon, shotAim);
@@ -71,9 +92,11 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
   p.ammo--;
   p.cooldown = starter?.cooldown ?? a.cooldown;
   p.sinceShot = 0;
-  const rechargeable = !!starter || (weapon === 'pistol' && !p.stats.starter);
+  // The pistol and its pair reload forever in standard fights; other items are thrown away when empty.
+  const handgun = weapon === 'pistol' || weapon === 'akimbo';
+  const rechargeable = !!starter || (handgun && !p.stats.starter);
   if (rechargeable && p.ammo === 0) p.reloadT = reloadDuration(p);
-  const k = (weapon === 'pistol' && p.grounded ? a.recoil * 0.35 : a.recoil) * p.stats.recoilMul;
+  const k = (handgun && p.grounded ? a.recoil * 0.35 : a.recoil) * p.stats.recoilMul;
   if (weapon === 'minigun') {
     const backward = -(p.vx * recoilC + p.vy * recoilS);
     const push = Math.min(k, Math.max(0, 650 - backward));
@@ -85,7 +108,7 @@ export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[]
     if (p.vy < 0) p.grounded = false;
   } else {
     p.vx -= recoilC * k;
-    if (weapon === 'pistol') {
+    if (handgun) {
       if (!p.grounded) p.vy -= recoilS * k * 0.6;
     } else {
       p.vy -= recoilS * k;

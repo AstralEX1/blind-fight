@@ -141,10 +141,11 @@ export const PUNCH = {
 };
 
 export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword' | 'spear' | 'chainsaw' | 'swordShield' | 'hammer'
-  | 'club' | 'charm' | 'phalanx' | 'venom' | 'axe' | 'flail' | 'storm' | 'summoner' | 'halberd' | 'crossbow';
-/** pouch: venom bag that bursts into a cloud; cloud/storm/flail/minion: world objects modelled as bullets (snapshot copies bullets).
+  | 'club' | 'charm' | 'phalanx' | 'venom' | 'axe' | 'flail' | 'storm' | 'summoner' | 'halberd' | 'crossbow'
+  | 'akimbo' | 'akimboUzi' | 'm4' | 'turret';
+/** pouch: venom bag that bursts into a cloud; cloud/storm/flail/minion/turret: world objects modelled as bullets (snapshot copies bullets).
  * bolt: the crossbow's heavy bolt (an ordinary flying shot that ignores a front guard and pins the rival). */
-export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown' | 'pouch' | 'cloud' | 'storm' | 'flail' | 'minion' | 'bolt';
+export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown' | 'pouch' | 'cloud' | 'storm' | 'flail' | 'minion' | 'bolt' | 'turret';
 
 interface Weapon {
   name: string; ammo: number; cooldown: number; weight: number;
@@ -207,6 +208,35 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   halberd: { name: 'HALBERD', ammo: 7, cooldown: 0.8, weight: 1, projectile: null, speed: 0, gravity: 0, life: 0, damage: 30, knock: 600, recoil: 0, muzzle: 112, reach: 112, meleeRadius: 14, dash: 110, recoveryPull: 20, windup: 0.2, swingSlow: 0.6, hook: 560, vertMul: 0.1, lift: 140, range: [55, 125] },
   // One heavy bolt, long reload. It ignores a front guard and pins the rival briefly (S6.boltPin).
   crossbow: { name: 'CROSSBOW', ammo: 4, cooldown: 1.25, weight: 1, projectile: 'bolt', speed: 1500, gravity: 140, life: 1.2, damage: 38, knock: 320, recoil: 80, muzzle: 40, range: [120, 640] },
+  // Pair weapons: picking up a second pistol (or uzi) while holding one turns it into the pair.
+  // Shots alternate hands (render only); the sim fires from the same shoulder point.
+  akimbo: { name: 'AKIMBO PISTOLS', ammo: 6, cooldown: 0.17, weight: 1.6, projectile: 'bullet', speed: GUN.bulletSpeed, gravity: GUN.bulletGravity, life: GUN.life, damage: 24, knock: 260, recoil: 120, muzzle: GUN.muzzle, spread: 0.035, range: [180, 400] },
+  akimboUzi: { name: 'AKIMBO UZIS', ammo: 40, cooldown: 0.05, weight: 1, projectile: 'bullet', speed: 1250, gravity: 520, life: GUN.life, damage: 7, knock: 100, recoil: 30, muzzle: 34, rapid: true, spread: 0.11, range: [110, 290] },
+  // Accurate full-auto rifle: slower than the uzi, but flatter, faster rounds that keep their line at range.
+  m4: { name: 'M4', ammo: 20, cooldown: 0.12, weight: 1.8, projectile: 'bullet', speed: 1900, gravity: 200, life: GUN.life, damage: 14, knock: 200, recoil: 70, muzzle: 48, rapid: true, spread: 0.025, range: [200, 520] },
+  // One deploy: the turret lands at your feet and fires at the rival (TURRET.*). Rival hits destroy it.
+  turret: { name: 'TURRET', ammo: 1, cooldown: 0.5, weight: 1, projectile: 'turret', speed: 1300, gravity: MOVE.gravity, life: 7, damage: 9, knock: 140, recoil: 0, muzzle: 30, range: [140, 520] },
+};
+
+/** Two equal spawn classes: ranged guns and casts, and melee (hand-held, including the flail and the charm). */
+export function isMeleeWeapon(kind: WeaponId): boolean {
+  const p = WEAPONS[kind].projectile;
+  return p === null || p === 'flail';
+}
+
+/** Picking up the same single gun again turns it into the pair. */
+export const PAIRS: Partial<Record<WeaponId, WeaponId>> = { pistol: 'akimbo', uzi: 'akimboUzi' };
+
+/** Deployed turret (first pass: not in sources: chosen). */
+export const TURRET = {
+  halfW: 11, halfH: 13, // body box around the centre
+  headY: -8, // barrel pivot above the centre
+  warm: 0.5, // s from landing to the first shot
+  interval: 0.38, // s between shots
+  range: 520, // px to the rival
+  hp: 3, // rival hits that destroy it
+  spread: 0.04, // rad of random error per shot
+  ahead: 30, // px in front of the owner where it is placed
 };
 
 /** World-object timings for the S6 kinds (first pass: not in sources: chosen). */
@@ -224,6 +254,7 @@ const PRACTICE_AMMO: Record<WeaponId, number> = {
   pistol: 6, shotgun: 6, sniper: 5, uzi: 32, minigun: 80, rocket: 3, grenade: 4,
   sword: 18, spear: 10, chainsaw: 28, swordShield: 16, hammer: 9,
   club: 8, charm: 5, phalanx: 13, venom: 4, axe: 9, flail: 6, storm: 4, summoner: 4, halberd: 9, crossbow: 5,
+  akimbo: 10, akimboUzi: 52, m4: 26, turret: 2,
 };
 
 export function magazine(kind: WeaponId, stats: Stats): number {

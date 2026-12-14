@@ -177,6 +177,10 @@ const gearNotes: Record<WeaponId, string> = {
   summoner: 'Call two small imps that run at your rival. One hit of anything destroys an imp.',
   halberd: 'The longest melee reach. A slow chop whose hook pulls your rival toward you.',
   crossbow: 'One heavy bolt, then a long reload. It goes through a front guard and pins your rival briefly.',
+  akimbo: 'Two pistols fire in turn, twice as often. Pick up a second pistol to get them.',
+  akimboUzi: 'Two uzis spray while you hold attack. Pick up a second uzi to get them.',
+  m4: 'A steady automatic rifle: fast, flat shots that stay accurate at range.',
+  turret: 'Place it at your feet. It shoots at your rival while it can see them. Three hits or one melee hit break it.',
 };
 
 // Match the rules shown by the practice draft, including how multipliers stack.

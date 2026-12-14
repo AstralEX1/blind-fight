@@ -8,8 +8,9 @@ import { shoulderY } from './weapons';
 import { bulletMods } from './weapons';
 import { capsuleDist, healLeech, kill, type Bullet, type Player, type SimEvent, type World } from './world';
 import type { KillCause } from './killfacts';
+import { hurtTurret, stepTurret, turretTouches } from './turret';
 
-const S6_KINDS = new Set<ProjectileKind>(['pouch', 'cloud', 'storm', 'flail', 'minion']);
+const S6_KINDS = new Set<ProjectileKind>(['pouch', 'cloud', 'storm', 'flail', 'minion', 'turret']);
 export function isS6Kind(k: ProjectileKind): boolean { return S6_KINDS.has(k); }
 
 const reach = (p: Player, extra: number) => MOVE.hw * p.stats.bodyScale + extra;
@@ -104,6 +105,7 @@ export function stepS6(w: World, b: Bullet, ev: SimEvent[]): boolean {
     case 'storm': return stepStorm(w, b, ev);
     case 'flail': return stepFlail(w, b, ev);
     case 'minion': return stepMinion(w, b, ev);
+    case 'turret': return stepTurret(w, b, ev);
     default: return true;
   }
 }
@@ -236,9 +238,14 @@ function stepMinion(w: World, b: Bullet, ev: SimEvent[]): boolean {
   return true;
 }
 
-/** A melee swing or a flail ball destroys rival minions it touches. */
+/** A melee swing or a flail ball destroys rival minions and turrets it touches. */
 export function slayMinions(w: World, by: 0 | 1, x: number, y: number, r: number, ev: SimEvent[]): void {
   for (const m of w.bullets) {
+    if (m.kind === 'turret' && m.owner !== by && m.life > 0 && (m.hp ?? 1) > 0 && turretTouches(m, x, y, r)) {
+      hurtTurret(m, Infinity);
+      ev.push({ t: 'turretHit', owner: m.owner, by, x: m.x, y: m.y });
+      continue;
+    }
     if (m.kind !== 'minion' || m.owner === by || m.life <= 0) continue;
     if (Math.abs(m.x - x) > S6.minionHalfW + r || Math.abs(m.y - y) > S6.minionHalfH + r) continue;
     m.life = -1;
@@ -246,10 +253,15 @@ export function slayMinions(w: World, by: 0 | 1, x: number, y: number, r: number
   }
 }
 
-/** Ordinary shots: a rival's active storm column eats them, a rival minion trades with them. */
+/** Ordinary shots: a rival's active storm column eats them, a rival minion trades with them, a rival turret takes a hit. */
 export function s6Intercepts(w: World, b: Bullet, ev: SimEvent[]): boolean {
   for (const o of w.bullets) {
     if (o.owner === b.owner || o === b) continue;
+    if (o.kind === 'turret' && o.life > 0 && (o.hp ?? 1) > 0 && turretTouches(o, b.x, b.y, b.r)) {
+      hurtTurret(o, 1);
+      ev.push({ t: 'turretHit', owner: o.owner, by: b.owner, x: b.x, y: b.y });
+      return true;
+    }
     if (stormActive(o) && o.life > 0 && inColumn(o, b.x, b.y, b.r)) {
       ev.push({ t: 'impact', x: b.x, y: b.y, nx: 0, ny: -1, owner: b.owner });
       return true;

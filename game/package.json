@@ -22,7 +22,7 @@
     "test:journey": "tsx scripts/journey.ts",
     "test:scanner": "node --import tsx scripts/scanner-test.ts",
     "test:hammer": "tsx --test scripts/hammer-test.ts",
-    "test:weapons": "tsx --test scripts/weapons-s6-test.ts",
+    "test:weapons": "tsx --test scripts/weapons-s6-test.ts scripts/more-weapons-test.ts",
     "test:home": "tsx scripts/home-ui-test.ts",
     "test:docs": "tsx scripts/docs-ui-test.ts",
     "test:loot": "tsx --test scripts/loot-test.ts scripts/finishes-test.ts",

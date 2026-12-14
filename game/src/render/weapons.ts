@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { S6, WEAPONS, type WeaponId } from '../sim/constants';
+import { S6, TURRET, WEAPONS, type WeaponId } from '../sim/constants';
 import { solidAt, type MapData } from '../sim/map';
 import type { Bullet, Player } from '../sim/world';
 import { CanvasGfx, type Gfx } from './alien/gfx';
@@ -32,6 +32,11 @@ export const WEAPON_ART: Record<WeaponId, { color: number; tip: number; center: 
   summoner: { color: 0xb9a6ff, tip: 66, center: 26 },
   halberd: { color: 0x67ccff, tip: 100, center: 42 },
   crossbow: { color: 0xff9877, tip: 38, center: 14 },
+  // Pair guns, rifle and turret (not on the approved concept sheet yet: first-pass art).
+  akimbo: { color: 0xffcc68, tip: 16, center: 5 },
+  akimboUzi: { color: 0xb2ff97, tip: 16, center: 4 },
+  m4: { color: 0x9fd0ff, tip: 46, center: 12 },
+  turret: { color: 0xff7aa8, tip: 26, center: 8 },
 };
 
 /** Half width (px) of the dark outline under the S6 weapon parts (concept sheet: 4.6 px stroke painted under the fill). */
@@ -184,6 +189,29 @@ export function drawWeapon(g: Gfx, kind: WeaponId, x: number, y: number, a: numb
     case 'uzi':
       poly(edge, [-10,-8,13,-8,13,-3,16,-3,16,2,9,2,9,15,1,15,1,5,-8,5]);
       panel(-8,-6,19,7); box(accent,2,-5,8,3); box(shade,3,4,4,9);
+      break;
+    case 'akimbo':
+    case 'akimboUzi': {
+      // Loose pair (pickup and icons): the back gun is offset up and behind; held pairs draw two single guns.
+      const one = kind === 'akimbo' ? 'pistol' : 'uzi';
+      const back = point(-5, -9);
+      drawWeapon(g, one, back.x, back.y, a, scale, flip, white, finishId, motion, held);
+      drawWeapon(g, one, x, y, a, scale, flip, white, finishId, motion, held);
+      break;
+    }
+    case 'm4':
+      // Stock, receiver with a carry rail, magazine, handguard and a thin barrel.
+      poly(edge, [-22,-6,-8,-6,-6,-9,24,-9,24,-4,40,-4,40,1,24,1,22,4,10,4,10,14,3,14,3,4,-3,4,-3,12,-10,12,-9,4,-22,6]);
+      panel(-19,-4,12,6); panel(-5,-7,27,6);
+      box(shade,4,3,5,10); box(accent,8,-7,14,2.5); box(metal,24,-2.5,15,2);
+      box(edge,-1,-13,14,4); box(accent,0,-12,12,2);
+      break;
+    case 'turret':
+      // Folded turret: tripod legs, a box body with a status light and a short barrel.
+      poly(edge,[-12,16,-3,0,3,0,12,16,8,17,0,5,-8,17]);
+      box(edge,-10,-12,22,14); panel(-8,-10,18,10);
+      box(edge,10,-8,16,6); box(metal,11,-6.5,14,3);
+      circle(white ? edge : accent,-2,-5,2.6);
       break;
     case 'minigun':
       circle(edge,2,8,12); circle(metal,2,8,9); circle(accent,2,8,5); circle(shade,2,8,2);
@@ -390,7 +418,7 @@ export function drawBolt(g: Gfx, x: number, y: number, dx: number, dy: number, s
   g.fillStyle(0xff9877, 1); tri(P(-35, -3.6), P(-30, 0), P(-35, 3.6));
 }
 
-export function drawSpecialProjectiles(g: Graphics, bullets: readonly Bullet[], owners?: readonly Player[]): void {
+export function drawSpecialProjectiles(g: Graphics, bullets: readonly Bullet[], owners?: readonly Player[], ownerColors: readonly [number, number] = [0xea726d, 0x6cb1d4]): void {
   for (const b of bullets) {
     if (b.kind === 'thrown') drawWeapon(g, b.weapon, b.x, b.y, b.life * 18 + b.id, 0.72);
     if (b.kind === 'grenade') {
@@ -480,6 +508,29 @@ export function drawSpecialProjectiles(g: Graphics, bullets: readonly Bullet[], 
         }
       }
       drawFlailBall(g, b.x, b.y, b.age * 8, 0.95);
+    }
+    if (b.kind === 'turret') {
+      // Deployed turret: owner-coloured base on a tripod, a barrel that tracks the rival, a fading life bar.
+      const fade = Math.min(1, b.life / 0.3), col = ownerColors[b.owner];
+      const hw = TURRET.halfW, hh = TURRET.halfH, hx = b.x, hy = b.y + TURRET.headY, a = b.a0 ?? 0;
+      g.lineStyle(3, 0x100f20, fade);
+      g.lineBetween(hx, hy, b.x - hw, b.y + hh); g.lineBetween(hx, hy, b.x + hw, b.y + hh); g.lineBetween(hx, hy, b.x, b.y + hh);
+      g.lineStyle(1.6, 0x8d93ad, fade);
+      g.lineBetween(hx, hy, b.x - hw, b.y + hh); g.lineBetween(hx, hy, b.x + hw, b.y + hh);
+      const c = Math.cos(a), s = Math.sin(a);
+      g.lineStyle(7, 0x100f20, fade); g.lineBetween(hx, hy, hx + c * 20, hy + s * 20);
+      g.lineStyle(3.5, 0x9aa1bd, fade); g.lineBetween(hx, hy, hx + c * 19, hy + s * 19);
+      g.fillStyle(0x100f20, fade); g.fillCircle(hx, hy, 9.5);
+      g.fillStyle(col, fade); g.fillCircle(hx, hy, 7.2);
+      const warm = (b.hitT ?? 0) - b.age;
+      g.fillStyle(0xffffff, warm > 0 ? 0.4 * fade : 0.95 * fade); g.fillCircle(hx + c * 3, hy + s * 3, 2.4);
+      const left = Math.max(0, b.life / WEAPONS.turret.life), hp = (b.hp ?? TURRET.hp) / TURRET.hp;
+      g.fillStyle(0x100f20, 0.6 * fade); g.fillRect(b.x - 12, b.y - hh - 12, 24, 3);
+      g.fillStyle(col, 0.85 * fade); g.fillRect(b.x - 12, b.y - hh - 12, 24 * left, 3);
+      for (let k = 0; k < TURRET.hp; k++) {
+        g.fillStyle(k < Math.round(hp * TURRET.hp) ? 0xffffff : 0x3a3d52, fade);
+        g.fillRect(b.x - 7 + k * 5.5, b.y - hh - 18, 3.5, 3.5);
+      }
     }
     if (b.kind === 'minion') {
       // Knee-high violet stick imp (concept: a 0.62-scale fighter with a soft glow and a dark visor).

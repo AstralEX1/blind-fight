@@ -113,6 +113,7 @@ const SHOT_SFX: Record<WeaponId, string> = {
   swordShield: 'sword_swing', hammer: 'swing', chainsaw: 'saw_cut',
   club: 'swing', charm: 'pickup', phalanx: 'sword_swing', venom: 'grenade_throw', axe: 'sword_swing',
   flail: 'swing', storm: 'laser_fire', summoner: 'throw', halberd: 'swing', crossbow: 'shot_sniper',
+  akimbo: 'shot_light', akimboUzi: 'shot_rifle', m4: 'shot_rifle', turret: 'throw',
 };
 // Extra sound of a hazard hit by source (on top of the body hit).
 const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
@@ -1275,7 +1276,13 @@ export class Arena extends Phaser.Scene {
       this.camRig.event(e, this.me); // local and remote impulses follow the actual PvP seat
       switch (e.t) {
         case 'shot': {
+          if (e.weapon === 'turret') {
+            // Deploy: no muzzle flash, a short placing sound.
+            this.audio.play('throw', { volume: 0.3, pitch: 0.8 });
+            break;
+          }
           const view = this.views[e.p];
+          view.nextHand(e.weapon); // pair guns fire from alternate hands
           const m = view.muzzle(e.weapon);
           this.fx.shot(e.p, m.x, m.y, e.a, e.recoil, e.weapon);
           view.onShot(e.recoil, e.a, e.weapon);
@@ -1347,6 +1354,24 @@ export class Arena extends Phaser.Scene {
         case 'decoyHit':
           this.fx.ring(e.x, e.y, 0xffffff, 34, 0.22);
           this.fx.glow(e.x, e.y, PALETTE.p[e.owner].main, 46, 0.24);
+          break;
+        case 'turretShot': {
+          const col = PALETTE.p[e.owner].main, c = Math.cos(e.a), s = Math.sin(e.a);
+          this.fx.burst(e.x + c * 4, e.y + s * 4, 3, { color: 0xffd23a, speed: 600, dir: e.a, spread: 0.4, size: 1.5, life: 0.1, drag: 6, kind: 'spark', add: true });
+          this.fx.glow(e.x + c * 6, e.y + s * 6, col, 26, 0.06);
+          this.fx.light(e.x + c * 10, e.y + s * 10, 70, col, 0.4, 0.08);
+          this.audio.play('shot_light', { volume: 0.18, pitch: 1.25 });
+          break;
+        }
+        case 'turretHit':
+          this.fx.burst(e.x, e.y, 5, { color: 0xffffff, speed: 380, dir: -Math.PI / 2, spread: 2.6, size: 1.6, life: 0.16, drag: 5, kind: 'spark', add: true });
+          this.audio.play('hit_wall', { volume: 0.28, pitch: 1.3 });
+          break;
+        case 'turretBreak':
+          this.fx.ring(e.x, e.y, 0xffffff, 40, 0.25);
+          this.fx.glow(e.x, e.y, PALETTE.p[e.owner].main, 52, 0.25);
+          this.fx.burst(e.x, e.y, 10, { color: 0xc9cde0, speed: 420, dir: -Math.PI / 2, spread: 2.4, size: 2.2, life: 0.4, drag: 3, kind: 'spark' });
+          this.audio.play('hit_wall', { volume: 0.4, pitch: 0.7 });
           break;
         case 'edge':
           this.fx.edge(e.x, e.y, PALETTE.p[e.p].main);
@@ -1578,7 +1603,7 @@ export class Arena extends Phaser.Scene {
     const lead = this.rounds[0] === this.rounds[1] ? -1 : this.rounds[0] > this.rounds[1] ? 0 : 1;
     drawPickups(g, this.world, this.phaseT);
     const shots = this.world.bullets;
-    drawSpecialProjectiles(g, shots, this.world.players);
+    drawSpecialProjectiles(g, shots, this.world.players, [PALETTE.p[0].main, PALETTE.p[1].main]);
     this.flow.view.updateEquipment(this.world.players, this.me);
     FighterView.drawPair(g, this.views, this.shown(0), this.shown(1), this.phaseT, lead, this.me);
     drawSkills(g, this.world, [PALETTE.p[0].main, PALETTE.p[1].main], this.world.time);
