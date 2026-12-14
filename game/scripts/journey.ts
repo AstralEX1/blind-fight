@@ -243,7 +243,7 @@ async function playMatch(base: string, cfg: RunCfg): Promise<RunResult> {
     });
     if (cfg.viewport.width === 1920) check(`${cfg.name}: verdict, table and buttons fit without scrolling`, result.fit);
     check(`${cfg.name}: simulated result, no receipt`, result.local);
-    if (cfg.tied) check(`${cfg.name}: 3-3 tiebreak copy`, /Fights 3 – 3\..*tie/i.test(result.score), result.score);
+    if (cfg.tied) check(`${cfg.name}: 3-3 tiebreak copy`, /Rounds 3–3\..*tie/i.test(result.score), result.score);
   }
   const size = `${cfg.viewport.width}x${cfg.viewport.height}`;
   const fit = j.layouts[size];

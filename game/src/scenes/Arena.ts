@@ -45,6 +45,7 @@ import { canApplyTrackpadAssist } from '../sim/aim-assist';
 import { LocalInput } from '../input';
 import { Ui } from '../ui/ui';
 import { CARDS, type Card } from '../sim/cards';
+import { SCORING } from '../sim/carddata';
 import { NetClient, inviteLink } from '../net/client';
 import type { BattleEnd, FightInfo } from '../net/session';
 import { MirrorLedger, flipPair, flipRecord } from '../net/pvp';
@@ -627,21 +628,26 @@ export class Arena extends Phaser.Scene {
   /** The killing blow just landed: announcer word, kill dim and ROUNDS score circles (all timing in CSS / ui.ts). endBattle() books the score later. */
   private beginEnd(selfOut = false): void {
     const w = winnerOf(this.world);
+    const double = this.world.players.every(p => !p.alive);
+    const target = RULES.battlesPerRound;
     const n = this.battle[w] + 1;
-    const full = n >= RULES.battlesPerRound;
-    const match = full && this.flow.round >= this.flow.rounds;
-    const frac = (v: number) => Math.min(1, v / RULES.battlesPerRound);
-    const before: [number, number] = [frac(this.battle[0]), frac(this.battle[1])];
+    const role = w === this.me ? 'YOU' : this.net ? 'RIVAL' : 'BOT';
+    // A simultaneous KO can go to the first scorer. Never project a winner from the tie seed.
+    const full = !double && n >= target;
+    const score = (p: number) => this.rounds[p] + Number(full && p === w);
+    const label = double ? 'DOUBLE KO' : `${role} · ${full ? `R${this.flow.round} +${SCORING.roundWin}` : `${n}/${target}`}`;
+    const before: [number, number] = [this.battle[0] / target, this.battle[1] / target];
     const after: [number, number] = [...before];
-    after[w] = frac(n);
+    after[w] = n / target;
+    if (double) after[1 - w] += 1 / target;
     this.ui.announce(PALETTE.p[w].css, w === this.me, selfOut);
     // The dim + score circles wait until the death explosion has peaked (it would be hidden under the dim otherwise).
     this.pendingEnd = {
       winner: w,
       colors: [PALETTE.p[0].css, PALETTE.p[1].css],
-      names: [this.fighterName(0), this.fighterName(1)],
-      before, after,
-      label: match ? 'MATCH' : full ? 'ROUND' : RULES.battlesPerRound === 2 ? 'HALF' : 'POINT',
+      before, after, label,
+      rounds: full ? `Rounds ${score(this.me)}–${score(1 - this.me)}` : '',
+      event: double ? '' : selfOut ? 'Fall' : this.world.kills.length ? 'KO' : 'Time',
     };
   }
 
@@ -1171,6 +1177,12 @@ export class Arena extends Phaser.Scene {
       if (this.phaseT > LIVE_BATTLE_TIMEOUT_S) this.timeoutBattle();
     }
     if (this.phase === 'dying' && this.pendingEnd && this.phaseT > END_DIM_AT) {
+      if (this.pendingEnd.rounds) {
+        // The round card and HUD must show the same total during the booking delay.
+        const wins = [...this.rounds];
+        wins[this.pendingEnd.winner]++;
+        this.ui.setScore(wins, [0, 0], RULES);
+      }
       this.ui.roundEnd(this.pendingEnd);
       this.pendingEnd = null;
     }

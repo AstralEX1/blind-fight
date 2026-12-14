@@ -85,7 +85,12 @@ body:has(.bf-warmup, .bf-settle.is-replaying) #hud,
 .bf-round-recap nav { pointer-events:auto; }
 .bf-screen.bf-settle.is-replaying::before { display:none; }
 .bf-settle.is-replaying .bf-settle-in { display:contents; }
-.bf-settle.is-replaying .bf-settle-in > :not(.bf-sbtns, #bf-verify) { display:none; }
+.bf-settle.is-replaying .bf-settle-in > :not(.bf-sbtns, #bf-verify, .bf-sub),
+.bf-settle.is-replaying #bf-score-summary { display:none; }
+.bf-settle.is-replaying .bf-sub {
+  position:absolute; left:var(--hud-side); top:calc(var(--hud-top) + max(55px,7vh));
+  background:#16132eed; border-radius:8px; z-index:1;
+}
 .bf-settle.is-replaying .bf-round-recap { display:block; }
 .bf-replay-round span { letter-spacing:.12em; }
 .bf-replay-round span::before {

@@ -36,6 +36,17 @@ export function paintRead(el: HTMLElement, m: FlowModel, round: number) {
   const canRead = !m.pvp || sealed;
   const reset = round === 4;
   const active = !!read?.tested;
+  // The draft preview replaces the rule, never this owner-only clue.
+  const clue = el.closest('.bf-draft')?.querySelector<HTMLButtonElement>('.bf-clue');
+  if (clue) {
+    const hits = row?.state === 'ready' ? row.bits.map(hit => hit ? 'Hit' : 'Miss').join(' · ') : '';
+    const state = reset ? 'New weakness' : !row || row.state === 'unavailable' ? 'Unavailable'
+      : row.state === 'pending' ? 'Checking…' : hits || 'No KO';
+    const action = active ? link || trigger(read.commonMask) || readHeadline(read) : '';
+    clue.querySelector('span')!.textContent = [sealed ? 'Your clue' : 'Simulated clue', state, action].filter(Boolean).join(' · ');
+    clue.dataset.bfTip = reset ? 'The new weakness starts in round 4. Earlier clues no longer apply.'
+      : `Round ${prev}. A hit means your KO matched a rival weakness. A miss rules out those conditions. Open the read for details.`;
+  }
   const heading = active ? 'RIVAL READ' : !canRead ? 'YOUR BUILD' : reset ? 'NEW READ' : 'WEAKNESS';
   const compact = active ? `READ ${read.candidates.length}/3` : 'HINTS +';
   const text = active ? readHeadline(read)

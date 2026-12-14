@@ -123,7 +123,7 @@ try {
       const button = await p.locator('#bf-again').boundingBox();
       assert.ok(button && button.y >= 0 && button.y+button.height<=p.viewportSize()!.height+1,'Replay must be visible without scrolling');
       assert.ok(await p.locator('#bf-receipt').isHidden());
-      assert.match(await p.locator('#bf-score-summary').innerText(),/^Rounds \d+ – \d+\./);
+      assert.match(await p.locator('#bf-score-summary').innerText(),/^Rounds \d+–\d+\./);
       const verdict = await p.locator('.bf-verdict b').innerText();
       assert.match(verdict, /^(YOU WIN|YOU LOSE|DRAW)$/);
       const totals = [];

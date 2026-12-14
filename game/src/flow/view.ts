@@ -566,7 +566,7 @@ export class FlowView {
     const s = this.mount('bf-shuffle');
     const touch = matchMedia('(pointer: coarse)').matches;
     const actions = touch ? [['Left stick', 'Move'], ['Hold up', 'Jump'], ['Down', 'Crouch'], ['Aim', 'Attack'], ['Shield', 'Block / skill']]
-      : [['A D', 'Move'], ['Space', 'Jump'], ['S', 'Crouch'], ['Click', 'Attack'], ['Shift', 'Block / skill']];
+      : [['A D', 'Move'], ['Space', 'Jump'], ['S', 'Crouch'], ['Click / J', 'Attack'], ['Shift', 'Block / skill']];
     s.innerHTML = `<div class="bf-shuffle-art" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="--i:${i};--side:${i % 2 ? 1 : -1}">${cardBack()}</i>`).join('')}</div>
       <h2>SHUFFLING</h2><p>${this.simulated ? 'Win rounds, pick powers and complete private missions · Simulated scoring' : 'Sepolia · Encrypted deal'}</p>
       <div class="bf-controls">${actions.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>`;
@@ -609,6 +609,8 @@ export class FlowView {
     const kit = this.model.match?.starters?.[0];
     if (practice) s.classList.add('practice-hand');
     const key = o.key ?? round;
+    // No weakness in practice R1. Classic rooms never return private clues.
+    const clues = round > (practice ? 2 : 1) && (!this.model.pvp || !this.simulated);
     const seal = this.simulated ? (this.model.pvp ? 'PRIVATE · ROOM' : 'PRIVATE · SIMULATED') : 'FHE · ENCRYPTED SCORING';
     const replacement = (cat === 'vulnerability' && key === 4) || (cat === 'mission' && key === 5);
     const title = categoryLabel(cat, practice).toUpperCase() + (replacement ? ' II' : '');
@@ -621,12 +623,14 @@ export class FlowView {
       <header class="bf-head">
         <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? lockIcon() + ' ' + seal : 'PUBLIC'}</div>
         <h2>${title}</h2>
+        ${clues ? `<button class="bf-clue" type="button" data-tip-button>
+          <svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span></span></button>` : ''}
         <p class="bf-rule"><span class="bf-caption">${rule}</span></p>
       </header>
       <div class="bf-body">
         <div class="bf-side">
           <div class="bf-draw-pile" aria-hidden="true"><i>${cardBack()}</i><i>${cardBack()}</i><i>${cardBack()}</i></div>
-          <aside class="bf-ticker" aria-label="${secret ? 'Draft tip' : 'Hints from the last fight'}"></aside>
+          <aside class="bf-ticker" aria-label="${secret && !clues ? 'Draft tip' : 'Hints from the last fight'}"></aside>
         </div>
         <div class="bf-cards" role="group" aria-label="Choose a card"></div>
       </div>
@@ -663,7 +667,7 @@ export class FlowView {
     });
     s.addEventListener('pointerdown', e => { if (tk.classList.contains('open') && !tk.contains(e.target as Node)) toggleHints(); });
     tk.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
-    this.tickerRound = secret ? 0 : round - 1;
+    this.tickerRound = secret && !clues ? 0 : round - 1;
     const row = s.querySelector('.bf-cards') as HTMLElement;
     const opp = s.querySelector('#bf-opp') as HTMLElement;
     const btn = s.querySelector('.bf-lock') as HTMLButtonElement;
@@ -705,7 +709,7 @@ export class FlowView {
     this.dealFromPile(s);
     this.paintTicker();
     this.ticks.add(this.tickerTick);
-    if (!secret) this.model.visibleHints.add(round - 1);
+    if (this.tickerRound) this.model.visibleHints.add(this.tickerRound);
 
     return new Promise<DraftChoice>((resolve) => {
       let sel = -1;
@@ -1004,15 +1008,16 @@ export class FlowView {
 
     const tips = PRACTICE_TIPS;
     const lead = o.wins[0] === o.wins[1] ? null : o.wins[0] > o.wins[1] ? 0 : 1;
-    const fightScore = `${m.offline ? 'Rounds' : 'Fights'} ${o.wins[0]} – ${o.wins[1]}.`;
+    const roundScore = `Rounds ${o.wins[0]}–${o.wins[1]}.`;
     const stageLabels = ['Report queued', 'Report received', 'Cards scored', 'Result ready'];
     this.closePop();
     const row = (id: string, label: string, pub = false) =>
       `<tr data-row="${id}"><th>${label}</th><td data-c="${id}0" class="${pub ? 'pub' : 'cipher'}"></td><td data-c="${id}1" class="${pub ? 'pub' : 'cipher'}"></td></tr>`;
     s.innerHTML = `
       <div class="bf-settle-in">
-        <h2 id="bf-settle-title">${local ? 'COUNTING POINTS' : 'CHECKING THE SCORE'}</h2>
-        <p class="bf-sub" id="bf-score-summary">${fightScore} ${lead === null ? 'Fight points are tied.' : 'Adding the secret points.'}</p>
+        <h2 id="bf-settle-title">Scoring secret cards…</h2>
+        <p class="bf-sub"><span id="bf-score-summary">${roundScore}</span>
+          <a data-public-receipt target="_blank" rel="noopener noreferrer" hidden>Receipt ↗</a></p>
         <div class="bf-verdict" id="bf-verdict" role="status" hidden></div>
         ${m.pvp ? '<p id="league-shift" class="cup-shift" role="status" hidden></p>' : ''}
         <nav ${local ? '' : 'hidden'} class="bf-build-path" aria-label="Your final build"></nav>
@@ -1026,7 +1031,7 @@ export class FlowView {
         </div>
         <div class="bf-sbtns">
           <button class="btn alt" id="bf-skip" type="button" disabled ${local ? '' : 'hidden'}>SKIP</button>
-          <button class="btn alt" id="bf-receipt" type="button" aria-controls="bf-chain" aria-expanded="false" ${local ? 'hidden' : ''}>RECEIPT</button>
+          <button class="btn alt" id="bf-receipt" type="button" aria-controls="bf-chain" aria-expanded="false" ${local ? 'hidden' : ''}>TRANSACTIONS</button>
           ${m.pvp ? '<button class="btn alt" id="league-home" type="button">MENU</button>' : ''}
           <button class="btn" id="bf-again" type="button" hidden>${m.pvp ? 'REMATCH' : 'PLAY AGAIN'}</button>
           ${!m.pvp && local && o.changeSettings ? '<button class="btn alt" id="bf-settings" type="button" hidden>MENU</button>' : ''}
@@ -1104,13 +1109,15 @@ export class FlowView {
         this.recap = new RoundRecap(s, this.host.replay, m, !calm && !matchMedia('(orientation: portrait)').matches);
       }
     }
+    const proof = q<HTMLAnchorElement>('[data-public-receipt]');
     const updateLink = () => {
       if (local || !m.chainMatch) return;
       const tx = m.ledger.txs?.find(t => t.operation === 'settle' && t.status === 'confirmed');
       const url = resultLink(m.chainMatch, m.settlementHash ?? tx?.hash);
       rememberResult(url);
-      const a = receipt.querySelector<HTMLAnchorElement>('[data-public-receipt]');
-      if (a) a.href = url;
+      proof.href = url;
+      proof.dataset.bfTip = 'Checks the on-chain result, not the fight simulation.';
+      proof.hidden = false;
     };
     updateLink();
     againBtn.addEventListener('click', () => {
@@ -1195,11 +1202,11 @@ export class FlowView {
       } else if (L && !m.draw) {
         const tied = L.total[0] === L.total[1];
         explanation = lead === null
-          ? (tied ? 'The final fight breaks the points tie.' : 'Secret points break the fight tie.')
-          : lead !== m.outcome ? 'Secret points overturn the fight score.'
-          : tied ? 'Fight wins break the points tie.' : 'The fight lead holds after secret points.';
+          ? (tied ? 'The final round breaks the points tie.' : 'Secret points break the tie.')
+          : lead !== m.outcome ? 'Secret points overturn the round lead.'
+          : tied ? 'Round wins break the points tie.' : 'The round lead holds after secret points.';
       }
-      q<HTMLElement>('#bf-score-summary').textContent = [fightScore, explanation].filter(Boolean).join(' ');
+      q<HTMLElement>('#bf-score-summary').textContent = [roundScore, explanation].filter(Boolean).join(' ');
     };
 
     const reveal = async () => {
@@ -1227,7 +1234,7 @@ export class FlowView {
           : lead === null ? 'Secret points break the tie.'
           : lead !== win ? 'Secret cards turned the match around.'
           : local && !m.pvp && L ? practiceHighlight(L,win) : 'Secret points didn’t change the winner.';
-        q<HTMLElement>('#bf-score-summary').textContent = fightScore + ' ' + decider;
+        q<HTMLElement>('#bf-score-summary').textContent = roundScore + ' ' + decider;
         // Only the simulated ledger discloses both complete rows here. Never infer an unavailable score.
         if (local && L) {
           const recap = q<HTMLElement>('.bf-recap');
@@ -1256,6 +1263,12 @@ export class FlowView {
       verdictEl.className = `bf-verdict ${draw ? 'draw' : youWin ? 'win' : 'lose'}`;
       verdictEl.innerHTML = `<b>${draw ? 'DRAW' : youWin ? 'YOU WIN' : 'YOU LOSE'}</b>`;
       q<HTMLElement>('#bf-settle-title').textContent = 'MATCH RESULT';
+      if (m.offline) {
+        proof.textContent = 'Example receipt #4 ↗';
+        proof.href = '?scanner=4';
+        proof.dataset.bfTip = 'Public example in Scanner. This practice match is local and has no receipt.';
+        proof.hidden = false;
+      }
       if (youWin && !calm) {
         const sparks = h('span', 'bf-victory');
         sparks.setAttribute('aria-hidden', 'true');
@@ -1283,7 +1296,7 @@ export class FlowView {
         verify.classList.add('ok');
       }
       q<HTMLElement>('#bf-result-practice').hidden = local && !m.pvp;
-      if (receipt.hidden && document.activeElement !== receiptBtn) (sealedPvp ? q<HTMLElement>('#league-home') : againBtn).focus({ preventScroll: true });
+      if (receipt.hidden && document.activeElement !== receiptBtn && document.activeElement !== proof) (sealedPvp ? q<HTMLElement>('#league-home') : againBtn).focus({ preventScroll: true });
     };
     const poll = () => {
       for (const l of m.ledger.log) {
@@ -1331,7 +1344,7 @@ export class FlowView {
       <h3>SEPOLIA${cm ? ` · MATCH #${esc(cm.id)}` : ''}</h3>
       <p>${cm ? `Contract ${a(`${ETHERSCAN}/address/${cm.contract}`, short(cm.contract))}` : ''}${cm?.burner ? ` · Player ${a(`${ETHERSCAN}/address/${cm.burner}`, short(cm.burner))}` : ''}</p>
       <p>${m.pvp ? 'Both players signed the rounds. The contract scored encrypted picks.' : 'Your secret picks stay encrypted during play. The browser reports the fights. The contract checks the score.'}</p>
-      ${cm ? '<p><a data-public-receipt target="_blank" rel="noopener noreferrer">Check this match without a wallet ↗</a> · ' + a('?scanner=' + encodeURIComponent(cm.id), 'Match scanner ↗') + '</p>' : ''}
+      ${cm ? `<p>${a('?scanner=' + encodeURIComponent(cm.id), 'Match scanner ↗')}</p>` : ''}
       <ul class="bf-txs"></ul>`;
     const list = box.querySelector('.bf-txs')!;
     for (const tx of m.ledger.txs ?? []) {

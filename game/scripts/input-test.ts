@@ -69,6 +69,17 @@ function localChecks(): void {
   check('Menu entry hides and releases all controls immediately', touchUi.hidden && idle());
   start();
   check('An immediate round restart carries no stale input', !touchUi.hidden && idle());
+  send(win, 'keydown', { code: 'KeyJ' });
+  input.consume();
+  const heldFire = input.read(0, 0, 0, undefined, () => 1.25);
+  check('Hold J for the same rival aim as the touch pad', heldFire.fire && heldFire.aim === 1.25);
+  send(win, 'keyup', { code: 'KeyJ' });
+  check('Release J to stop attacking', idle());
+  send(win, 'keydown', { code: 'KeyJ' });
+  send(win, 'keyup', { code: 'KeyJ' });
+  check('A short J tap survives until the simulation tick', read().fire);
+  input.consume();
+  check('A tap is consumed once', idle());
   doc.hidden = true;
   send(doc, 'visibilitychange');
   send(win, 'keydown', { code: 'KeyF' });

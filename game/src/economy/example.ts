@@ -5,6 +5,8 @@ import { ETHERSCAN } from '../chain/config';
 import { cleanStake, quote } from './types';
 import { checkExample } from './check-example';
 import './example.css';
+import { installTooltips } from '../ui/tooltips';
+import '../ui/semantics.css';
 
 async function showExample() {
   const first = new URLSearchParams(location.search).get('duel') === '8';
@@ -33,16 +35,16 @@ async function showExample() {
           <p>The contract generated an encrypted draw. Both seats had to play without seeing it.</p>
           ${link('Accept 100 and seal jackpot','Stake locked')} ${link('Join D5','Second player joined')}</div></section>
         <section><i>2</i><div><h2>Six signed rounds</h2>
-          <p id="combat" role="status">Replaying both CPU players locally…</p>
-          <p class="caution" ${record.mapReproducible ? 'hidden' : ''}>The first test used an outdated map. The signatures are valid, but the public map gives different fights.</p>
+          <p id="combat" role="status">Checking replay…</p>
+          <p class="caution" ${record.mapReproducible ? 'hidden' : ''}>The first test used an outdated map. The public map gives different fights.</p>
           ${link('Publish public deals','Map')} ${link('Settle D5','Final score')}</div></section>
         <section><i>3</i><div><h2>${record.bonus ? 'Jackpot won' : 'Jackpot carried over'}</h2>
           <p>Draw <b>${record.roll.toLocaleString('en-US')}</b> · Hit below ${q.threshold}. The contract froze ${record.initialJackpot + q.jackpot} credits before it revealed the number.</p>
-          ${link('Resolve duel','Prize frozen')} ${link('Prove jackpot','Verified roll')}</div></section>
+          ${link('Resolve duel','Prize frozen')} ${link('Prove jackpot','Draw transaction')}</div></section>
       </div>
       <div id="check">
         <button type="button">Check Sepolia</button>
-        <span id="chain" role="status">Saved receipt · No wallet required</span>
+        <span id="chain" role="status">Saved receipt</span>
       </div>
       <p id="cup" hidden></p>
       <details><summary>Encrypted draw and match data</summary>
@@ -58,7 +60,17 @@ async function showExample() {
   document.body.append(main);
   const get = (selector: string) => main.querySelector<HTMLElement>(selector)!;
   const combat = get('#combat');
-  const button = main.querySelector('button')!;
+  installTooltips();
+  const button = main.querySelector<HTMLButtonElement>('#check > button')!;
+  const tag = (label: string, tip: string) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'proof-tag';
+    el.textContent = label;
+    el.dataset.tipButton = '';
+    el.dataset.bfTip = tip;
+    return el;
+  };
   const chain = get('#chain');
   const cup = get('#cup');
   const rpc = createPublicClient({chain:sepolia,transport:http('https://ethereum-sepolia-rpc.publicnode.com',
@@ -66,12 +78,15 @@ async function showExample() {
   async function check() {
     button.disabled = true;
     chain.dataset.state = 'checking';
-    chain.textContent = 'Checking receipts and access to the draw…';
+    chain.textContent = 'Checking draw…';
     cup.hidden = true;
     try {
       const proof = await checkExample(rpc,record);
       chain.dataset.state = 'verified';
-      chain.textContent = `Verified · ${proof.rounds} rounds · Same draw sealed in block ${proof.lockedBlock} and opened in ${proof.revealBlock}.`;
+      chain.replaceChildren(
+        tag('Draw verified', `The same draw was sealed in block ${proof.lockedBlock} and opened in ${proof.revealBlock}. This does not verify combat.`),
+        tag(`${proof.rounds} signed reports`, 'Both seats signed the round reports. Replay is a separate local check.'),
+      );
       if (proof.championSlot !== null) {
         cup.textContent = (proof.championSlot ? 'Clan ' + proof.championSlot + ' won the Cup.' : 'The Cup ended in a tie.') +
           ' Season awards · A +' + proof.awards[0] + ' · B +' + proof.awards[1] + ' credits.';
@@ -79,7 +94,7 @@ async function showExample() {
       }
     } catch {
       chain.dataset.state = 'unverified';
-      chain.textContent = 'Could not verify against Sepolia. This is the saved receipt. Try again or inspect the linked transactions.';
+      chain.replaceChildren(tag('Draw unverified', 'Could not check Sepolia. Retry or inspect the linked transactions.'), 'Saved receipt');
     } finally { button.disabled = false; button.textContent = 'Check again'; }
   }
   button.onclick = () => void check();
@@ -87,7 +102,10 @@ async function showExample() {
   try {
     const { replayExample } = await import('./replay');
     const result = await replayExample(record);
-    combat.textContent = `${result.publicSeedRoundsMatched}/6 rounds matched the public map. ${result.simulationRoundsMatched}/6 matched the recorded CPU seed.`;
+    combat.replaceChildren(
+      tag(`${result.publicSeedRoundsMatched}/6 public map`, 'Rounds that match when replayed with the published map seed.'),
+      tag(`${result.simulationRoundsMatched}/6 recorded replay`, 'Rounds that match the signed reports using the recorded CPU seed. This does not verify the draw.'),
+    );
   } catch {
     combat.textContent = 'The local replay could not confirm the recorded fights.';
   }

@@ -369,17 +369,24 @@ export class Ui {
    * ROUNDS round end: the map dims to ~22 % within 50 ms, two score circles pop in player colours (0.15 -> 1.2 -> 1.0), the
    * fills animate from `before` to `after` (0..1 of the round), thin text names the winner. All timing is CSS (style.css, `.show`).
    */
-  roundEnd(o: { winner: 0 | 1; colors: [string, string]; names: [string, string]; before: [number, number]; after: [number, number]; label: string }): void {
+  roundEnd(o: { winner: 0 | 1; colors: [string, string]; event: string; rounds: string; before: [number, number]; after: [number, number]; label: string }): void {
     clearTimeout(this.clearT);
     const root = $('#roundend');
     root.style.setProperty('--wc', o.colors[o.winner]);
-    $('#re-text').textContent = `${o.label} ${o.names[o.winner]}`.trim();
+    const text = $('#re-text');
+    text.textContent = o.label;
+    if (o.rounds) {
+      const score = document.createElement('small');
+      score.textContent = o.rounds;
+      text.append(score);
+    }
+    $('#fight-status').textContent = [o.event, o.label.replace(/\bR(\d+)/, 'Round $1'), o.rounds].filter(Boolean).join('. ');
     root.classList.remove('show');
     const fills: HTMLElement[] = [];
     for (const p of [0, 1]) {
       const c = $(`#re-c${p}`);
       c.style.setProperty('--pc', o.colors[p]);
-      c.classList.toggle('win', p === o.winner);
+      c.classList.toggle('win', o.after[p] > o.before[p]);
       const f = c.firstElementChild as HTMLElement;
       f.style.transition = 'none';
       f.style.width = `${Math.round(o.before[p] * 100)}%`;
@@ -402,6 +409,7 @@ export class Ui {
     clearTimeout(this.bannerT);
     $('#world-banner').hidden = true;
     restart($('#fight-pop .ann-word'), 'go');
+    $('#fight-status').textContent = 'Fight!';
   }
 
   /**

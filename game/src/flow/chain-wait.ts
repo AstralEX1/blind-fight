@@ -44,15 +44,16 @@ export class RoundRecap {
 
   constructor(private screen: HTMLElement, private play: PlayHighlight, model: FlowModel, auto: boolean) {
     const match = model.match!;
-    const [you, bot] = match.wins;
+    const [you, other] = match.wins;
+    const rival = model.pvp ? 'RIVAL' : 'BOT';
     this.el.className = 'bf-round-recap';
     this.el.innerHTML = `
       <div class="bf-replay-head">
         <div class="bf-replay-round"><span>HIGHLIGHTS</span><b></b></div>
-        <div class="bf-round-count"><span>YOU</span><b>${you} – ${bot}</b><span>BOT</span><small>ROUNDS WON</small></div>
+        <div class="bf-round-count"><span>YOU</span><b>${you}–${other}</b><span>${rival}</span><small>Rounds won · Scoring secret cards…</small></div>
       </div>
       <nav aria-label="Watch round highlights">${match.roundWinners.map((seat, i) => {
-        const name = seat === 0 ? 'YOU' : 'BOT';
+        const name = seat === 0 ? 'YOU' : rival;
         return `<button type="button" data-replay-round="${i + 1}" aria-label="Replay round ${i + 1}, won by ${name}" aria-pressed="false" class="${seat ? 'rival' : 'own'}">
           <span>R${i + 1}</span><b>${name}</b><i></i></button>`;
       }).join('')}</nav>`;
@@ -71,7 +72,7 @@ export class RoundRecap {
 
   private select(round: number): void {
     if (!this.play(round)) { this.hide(); return; }
-    // Keep the receipt button and the scrollable panel in sync when jumping back to the reel.
+    // Keep the transactions button and the scrollable panel in sync when jumping back to the reel.
     this.screen.querySelector<HTMLElement>('#bf-chain')!.hidden = true;
     this.screen.querySelector('#bf-receipt')!.setAttribute('aria-expanded', 'false');
     this.current = round;

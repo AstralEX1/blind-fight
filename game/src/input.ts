@@ -4,7 +4,7 @@ import { inputPointerSource, pointerAimAngle, shouldSuppressTouchPointer } from 
 
 const JUMP = new Set(['KeyW', 'Space', 'ArrowUp']);
 const BLOCK = new Set(['ShiftLeft', 'ShiftRight', 'KeyF', 'KeyE']);
-const KEYS = new Set([...JUMP, ...BLOCK, 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+const KEYS = new Set([...JUMP, ...BLOCK, 'KeyJ', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 
 // A native cursor stays under the pointer even if a frame stalls. The dark keyline works on snow and sky.
 const marks = 'M15 3v5m0 14v5M3 15h5m14 0h5';
@@ -130,7 +130,7 @@ export class LocalInput {
     this.mouseShot = null;
   }
 
-  get isTouchAimActive(): boolean { return this.touch.aim || this.taps.has('aim'); }
+  get isTouchAimActive(): boolean { return this.touch.aim || this.taps.has('aim') || this.down('KeyJ'); }
   private get acceptingInput(): boolean { return this.mode !== 'off' && !document.hidden; }
 
   private jumpHeld(): boolean {

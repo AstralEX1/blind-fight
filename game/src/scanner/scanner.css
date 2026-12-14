@@ -62,6 +62,7 @@ aside { padding: 6px; overflow-y: auto; max-height: 568px; scrollbar-width: thin
 .seat b { font-size: 16px; font: 16px 'Titan One'; margin-top: 3px; }
 .seat .face { border: 2px solid currentColor; margin-bottom: 3px; width: 72px; height: 72px; transform: rotate(-5deg); box-shadow: 0 0 0 4px #100f2c,0 7px 0 #0c0c25,0 0 24px color-mix(in srgb,currentColor 35%,transparent); }
 .mid { grid-area: 1/2; }
+.mid .settlement { min-height:28px; color:#abdeff; font-size:12px; font-weight:750; text-decoration:underline; text-underline-offset:3px; }
 .victory { color: var(--primary); font-size: 16px; font-weight: 760; font: 19px 'Titan One'; letter-spacing: -.025em; transform: skew(-5deg) rotate(-3deg); text-shadow: 0 2px #ad5529,0 4px #110d2a; }
 .score { font: 400 50px/1.1 'Titan One'; letter-spacing: -.06em; font-size: 53px; line-height: 1.2; text-shadow: 0 4px #110e2e; }
 .score i { font-style: normal; color: var(--muted); font-size: .72em; vertical-align: 8%; }
