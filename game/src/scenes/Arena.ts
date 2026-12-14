@@ -586,12 +586,12 @@ export class Arena extends Phaser.Scene {
   /** Eased crop window (0..1 per axis) and the viewport it was measured for; null snaps on the next frame. */
   private touchCrop: { x: number; y: number; vx: number; vy: number; w: number; h: number } | null = null;
 
-  private frameTouchArena(dt: number): void {
+  private frameTouchArena(dt: number, displayed?: readonly Player[]): void {
     const width = window.innerWidth, height = window.visualViewport?.height ?? window.innerHeight;
     if (width < height || !height) return;
     const cam = this.cameras.main;
     const scale = Math.max(width / cam.width, height / cam.height);
-    const me = this.world.players[this.me], rival = this.world.players[1 - this.me];
+    const bodies = displayed ?? this.world.players; const me = bodies[this.me], rival = bodies[1 - this.me];
     const x = (p: Player) => cam.width / 2 + (p.x - cam.scrollX - cam.width / 2) * cam.zoom;
     const y = (p: Player) => cam.height / 2 + (p.y - cam.scrollY - cam.height / 2) * cam.zoom;
     const tx = cropFocus(cam.width, width / scale, x(me), x(rival), (MOVE.hw + 8) * cam.zoom);
@@ -1192,6 +1192,11 @@ export class Arena extends Phaser.Scene {
       if (r.steps) this.input2.consume();
       const pred = this.net.session.pred;
       if (pred && pred.world !== this.world && this.phase !== 'over' && this.phase !== 'pick') this.world = pred.world;
+      if (r.preview && pred?.world === this.world && this.phase === 'fight') {
+        // A quiet, short glint. Sound, recoil, damage and hit-stop wait for confirmation.
+        const target = this.shown(this.me === 0 ? 1 : 0);
+        this.fx.glow(target.x, target.y, 0xffffff, 16, 0.075);
+      }
       if (r.events.length) this.handleEvents(r.events);
       if (this.netLater.length && !(this.phase === 'dying' && this.holdingEnd())) this.netLater.shift()!();
       this.netHud();
@@ -1231,8 +1236,10 @@ export class Arena extends Phaser.Scene {
     if (this.sys.settings.visible !== showArena) this.scene.setVisible(showArena);
     if (covered) return;
 
-    this.camRig.present(realDt, this.phase === 'dying');
-    if (this.input2.isTouch && inBattle && this.phase !== 'dying') this.frameTouchArena(realDt);
+    const displayed = this.net && this.net.session.pred?.world === this.world
+      ? [this.shown(0), this.shown(1)] : undefined;
+    this.camRig.present(realDt, this.phase === 'dying', displayed);
+    if (this.input2.isTouch && inBattle && this.phase !== 'dying') this.frameTouchArena(realDt, displayed);
     const simDt = this.camRig.hitStop > 0 ? 0 : realDt * this.camRig.timeScale;
     this.fx.update(simDt);
     this.views[0].update(this.shown(0), this.world.map, simDt);
@@ -1242,7 +1249,7 @@ export class Arena extends Phaser.Scene {
     this.fieldView.sync(this.world, simDt);
     this.ambient.update(realDt);
     this.light.setPlayerColors(PALETTE.p[0].main, PALETTE.p[1].main);
-    this.light.update(realDt, this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
+    this.light.update(realDt, displayed ?? this.world.players, this.camRig.mapOffsetY, this.world.map, this.world.lavaY);
     this.light.propShadows(this.world.props, this.camRig.mapOffsetY); // moving parts cast wedges from the same light
 
     if (this.phase === 'fight' && DEV_FIGHT_RESULT && this.phaseT > 1.7) {
@@ -1295,7 +1302,16 @@ export class Arena extends Phaser.Scene {
   // ---------- events → juice ----------
 
   private handleEvents(events: SimEvent[]): void {
-    for (const e of contactEvents(events)) {
+    for (const event of contactEvents(events)) {
+      // Network contacts can arrive well behind the visible body. Keep the full
+      // confirmed effect on that body without writing into the server event.
+      let e = event;
+      if (this.net && this.net.session.pred?.world === this.world && (event.t === 'hit' || event.t === 'punchHit')) {
+        const target = this.shown(event.p);
+        const dx = event.x - target.x, dy = event.y - target.y;
+        const scale = Math.min(1, target.hh / Math.max(1, Math.hypot(dx, dy)));
+        e = { ...event, x: target.x + dx * scale, y: target.y + dy * scale };
+      }
       this.camRig.event(e, this.me); // local and remote impulses follow the actual PvP seat
       switch (e.t) {
         case 'shot': {

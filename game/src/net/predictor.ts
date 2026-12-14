@@ -13,8 +13,9 @@ import { quantize, unpackInput, type WireInput, packInput } from './protocol';
 
 /** Corrections larger than this snap at once (a teleport-sized error, e.g. a missed respawn or knockback). */
 export const SNAP_PX = 160;
-/** Time constant of the visual smoothing of a correction (s). */
-export const SMOOTH_S = 0.1;
+// At high latency a normal direction change can invalidate a long opponent extrapolation.
+// Still snap discontinuities instead of sliding across the arena.
+const REMOTE_SNAP_PX = 360;
 
 export interface Correction { tick: number; local: number; remote: number }
 
@@ -29,6 +30,11 @@ export class Predictor {
   remoteIn: PlayerInput = { ...IDLE_INPUT };
   /** Last authoritative server tick applied. */
   serverTick = 0;
+  private arrival?: number;
+  private jitter = 0;
+  private direction = 0;
+  private turnRisk = 0;
+  private confirmedX = 0;
   /** Visual offsets (px) per seat, added to the drawn position; they decay to 0. */
   off: [{ x: number; y: number }, { x: number; y: number }] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   /** Applied input log of this fight from the server, per seat (for the report replay). */
@@ -62,7 +68,20 @@ export class Predictor {
   }
 
   /** Apply an authoritative snapshot, replay unconsumed inputs, smooth the visible error. */
-  onSnapshot(s: SnapIn): Correction {
+  onSnapshot(s: SnapIn, now?: number): Correction {
+    // Compare delivery gaps with the actual number of ticks in each message.
+    if (now !== undefined && this.arrival !== undefined) {
+      const gap = now - this.arrival - (s.k - this.serverTick) * 1000 / 60;
+      this.jitter = Math.max(this.jitter, Math.min(1, Math.abs(gap) / 60));
+    }
+    this.arrival = now;
+    // Recent changes of direction make a long straight-line extrapolation less reliable.
+    for (const input of s.ri) {
+      const mx = input[0];
+      if (Math.abs(mx) < 20) continue;
+      if (this.direction * mx < 0) this.turnRisk = 1;
+      this.direction = Math.sign(mx);
+    }
     const w = this.world;
     const before = w.players.map((p) => ({ x: p.x, y: p.y }));
     this.log[this.you].push(...s.mi);
@@ -70,6 +89,7 @@ export class Predictor {
     this.pending = this.pending.filter((p) => p.seq > s.a);
     if (s.ri.length) this.remoteIn = unpackInput(s.ri[s.ri.length - 1]);
     applyWorld(w, s.w, this.template, this.crate0);
+    this.confirmedX = w.players[1 - this.you].x;
     this.serverTick = s.k;
     // The last applied remote input carries its edge flag already consumed by the server.
     this.remoteIn = { ...this.remoteIn, jumpPressed: false };
@@ -83,8 +103,16 @@ export class Predictor {
       const m = Math.hypot(dx, dy);
       mag[i] = m;
       const isLocal = i === this.you;
-      if (m > SNAP_PX || !p.alive) { this.off[i].x = 0; this.off[i].y = 0; if (m > SNAP_PX) isLocal ? this.stats.snapsLocal++ : this.stats.snapsRemote++; }
-      else { this.off[i].x += dx; this.off[i].y += dy; }
+      const o = this.off[i];
+      o.x += dx;
+      o.y += dy;
+      // Include previous corrections: several snapshots can arrive in one render frame.
+      const limit = isLocal ? SNAP_PX : REMOTE_SNAP_PX;
+      const snap = Math.hypot(o.x, o.y) > limit;
+      if (snap || !p.alive) {
+        o.x = o.y = 0;
+        if (snap) isLocal ? this.stats.snapsLocal++ : this.stats.snapsRemote++;
+      }
     }
     const local = mag[this.you], remote = mag[1 - this.you];
     this.stats.corrLocal.push(local);
@@ -94,9 +122,28 @@ export class Predictor {
 
   /** Per render frame: exponential decay of the visual offsets. */
   decay(dt: number): void {
-    const k = Math.exp(-dt / SMOOTH_S);
-    for (const o of this.off) {
-      o.x *= k; o.y *= k;
+    // Pending 60 Hz inputs measure actual prediction lead, including network stalls.
+    // Keep the local body responsive. Give large remote corrections more time, then
+    // shorten the tail as the displayed body approaches its predicted position.
+    const lead = Math.min(1, this.pending.length / 14);
+    this.jitter *= Math.exp(-dt / 0.25);
+    this.turnRisk *= Math.exp(-dt / 0.35);
+    for (const i of [0, 1] as const) {
+      const o = this.off[i];
+      const p = this.world.players[i];
+      if (!p.alive) { o.x = o.y = 0; continue; }
+      const distance = Math.hypot(o.x, o.y);
+      const tau = i === this.you
+        ? 0.04 + 0.04 * Math.min(1, distance / 100)
+        : 0.045 + 0.02 * lead + 0.025 * this.jitter + 0.065 * Math.min(1, distance / 220);
+      const k = Math.exp(-dt / tau);
+      // Trim only unconfirmed running distance. Never reverse input, alter collisions
+      // or extrapolate past a confirmed change of direction.
+      const travel = p.x - this.confirmedX;
+      const running = i !== this.you && p.lockT <= 0 && travel * this.remoteIn.mx > 0 && p.vx * this.remoteIn.mx > 0;
+      const trim = running ? Math.max(-24, Math.min(24, travel * 0.25)) * this.turnRisk * lead : 0;
+      o.x = o.x * k - trim * (1 - k);
+      o.y *= k;
       if (Math.abs(o.x) < 0.05) o.x = 0;
       if (Math.abs(o.y) < 0.05) o.y = 0;
     }

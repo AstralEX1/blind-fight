@@ -238,9 +238,9 @@ export class CameraRig {
   }
 
   /** Living players' positions for the follow. */
-  private players(): Player[] {
+  private players(displayed?: readonly Player[]): Player[] {
     if (this.mapT < 1) return []; // keep the arena framed while the new map scrolls in
-    return (this.world()?.players ?? []).filter((p) => p.alive && fin(p.x) && fin(p.y));
+    return (displayed ?? this.world()?.players ?? []).filter((p) => p.alive && fin(p.x) && fin(p.y));
   }
 
   /** Displace the camera by `amount` px along (dirx, diry) in one frame; the spring brings it back. */
@@ -393,7 +393,7 @@ export class CameraRig {
   }
 
   /** Compose the frame after sim events, so recoil, muzzle and impact are visible together. */
-  present(dt: number, dying: boolean): void {
+  present(dt: number, dying: boolean, displayed?: readonly Player[]): void {
     if (this.reduce) {
       this.cam.setZoom(VIEW_SCALE);
       this.cam.centerOn(WORLD_W / 2, WORLD_H / 2);
@@ -418,7 +418,7 @@ export class CameraRig {
     const e = this.zoomT * this.zoomT * (3 - 2 * this.zoomT);
     // Reserve room for both silhouettes, the overhead gauges and the next landing. Fit immediately on
     // sudden separations (springs, gates). Zooming back in still uses the gentle follow time constant.
-    const pl = this.players();
+    const pl = this.players(displayed);
     let left = WORLD_W, top = WORLD_H, right = 0, bottom = 0;
     if (pl.length > 0 && !dying) {
       let mx = 0, my = 0;

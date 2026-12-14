@@ -21,6 +21,10 @@ import type { MapData } from '../sim/map';
 
 /** Event kinds caused by the local player that the client shows from its own prediction (instant feedback). */
 const LOCAL_KINDS = new Set(['shot', 'throw', 'jump', 'land', 'reload', 'block']);
+// A tentative touch is visual only. It never enters the confirmed event stream.
+function predictsContact(events: SimEvent[], you: 0 | 1): boolean {
+  return events.some(e => (e.t === 'hit' || e.t === 'punchHit') && e.by === you && e.p !== you);
+}
 const validAddress = (x: unknown): x is string =>
   typeof x === 'string' && /^0x[\da-f]{40}$/i.test(x) && !/^0x0{40}$/i.test(x);
 const validId = (id: string) => typeof id === 'string' && /^[1-9]\d{0,77}$/.test(id) && BigInt(id) < 1n << 256n;
@@ -96,6 +100,7 @@ export class NetSession {
   rttSamples: number[] = [];
   private acc = 0;
   private lastNow = -1;
+  private lastContact = -Infinity;
   private fightStartAt = 0;
   private batch: WireInput[] = [];
   private batchSeq = 0;
@@ -328,6 +333,7 @@ export class NetSession {
         this.batch = [];
         this.batchSeq = 1;
         this.serverEv = [];
+        this.lastContact = -Infinity;
         this.lastSnap = null;
         this.fightStartAt = now + m.introS * 1000;
         this.phase = m.introS > 0 ? 'intro' : 'fight';
@@ -341,7 +347,7 @@ export class NetSession {
         if (!w) return; // a delta without a base: wait for the next full state
         this.lastSnap = w;
         // applyWorld copies one level only; the sim must never mutate the delta base.
-        const c = this.pred.onSnapshot({ ...m, w: structuredClone(w) });
+        const c = this.pred.onSnapshot({ ...m, w: structuredClone(w) }, now);
         this.corr.local.push(c.local);
         this.corr.remote.push(c.remote);
         if (m.ev) for (const e of m.ev) if (!(LOCAL_KINDS.has(e.t) && 'p' in e && e.p === this.you)) this.serverEv.push(e);
@@ -431,7 +437,8 @@ export class NetSession {
    * Per render frame. `inp` is sampled once per frame; fixed 60 Hz steps run as time allows (jumpPressed only
    * on the first). Returns the events to show this frame: own events from prediction, the rest from the server.
    */
-  frame(now: number, inp: PlayerInput): { steps: number; events: SimEvent[] } {
+  frame(now: number, inp: PlayerInput): { steps: number; events: SimEvent[]; preview?: boolean } {
+    let preview = false;
     const dt = this.lastNow < 0 ? 0 : Math.min(0.1, (now - this.lastNow) / 1000);
     this.lastNow = now;
     if (now - this.lastPing > 1000) { this.lastPing = now; this.send({ t: 'ping', c: now }); }
@@ -462,6 +469,7 @@ export class NetSession {
         this.lastStepSeq = r.seq;
         for (const e of r.events) if (LOCAL_KINDS.has(e.t) && 'p' in e && e.p === this.you) out.push(e);
         if (live) {
+          preview ||= predictsContact(r.events, this.you);
           this.sentKeys.add(provKey(r.wire));
           this.batch.push(r.wire);
           if (this.batch.length >= this.inputBatch) this.flush();
@@ -470,7 +478,11 @@ export class NetSession {
       this.pred.decay(dt);
     }
     if (this.serverEv.length) { out.push(...this.serverEv); this.serverEv = []; }
-    return { steps, events: out };
+    // A burst of snapshots or repeated prediction of the same contact gets one glint.
+    if (predictsContact(out, this.you)) this.lastContact = now;
+    preview = preview && now - this.lastContact >= 90;
+    if (preview) this.lastContact = now;
+    return { steps, events: out, preview };
   }
 
   private flush(): void {
