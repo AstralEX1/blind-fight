@@ -1,4 +1,5 @@
 @import './lobby.css';
+@import './showdown-motion.css';
 
 :root {
   --bf-night:#11112b; --bf-ink:#0b0b20; --bf-paper:#fff9e9; --bf-yellow:#ffda49;

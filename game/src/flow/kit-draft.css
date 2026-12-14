@@ -52,10 +52,6 @@
   margin:3.7cqi; display:grid; align-items:center; justify-items:center; position:relative;
   color:var(--kit); font:1000 clamp(10px,5.1cqi,18px)/1 var(--bf-sans); letter-spacing:.14em; text-transform:uppercase; height:10cqi;
 }
-.bf-kit-top kbd {
-  position:absolute; left:0; display:grid; place-items:center; color:#17142f; background:var(--stock);
-  width:10cqi; height:10cqi; border-radius:28%; font:400 clamp(10px,5.8cqi,20px)/1 var(--bf-display); letter-spacing:0;
-}
 .bf-kit-picture {
   display:grid; place-items:center; isolation:isolate; margin:0 3.6cqi; position:relative;
   min-height:0; flex:1; border-radius:3cqi; container-type:size; overflow:hidden;
@@ -120,4 +116,3 @@
   .bf-kit,.bf-kits .kit-art { animation:none; transition:none; }
 }
 .bf-calm .bf-kit,.bf-calm .bf-kits .kit-art { animation:none; transition:none; }
-@media (pointer:coarse) { .bf-kit-top kbd { visibility:hidden; } }

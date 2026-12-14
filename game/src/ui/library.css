@@ -86,7 +86,7 @@
 .library-front { width:100%; height:100%; touch-action:pan-y; cursor:grab; }
 .library-front:active { cursor:grabbing; }
 #card-library .library-view.cv { --cw:var(--paper); width:100%; height:100%; display:block; pointer-events:none; transform:none; margin:0; animation:none; }
-#card-library .cv-key:empty,#card-library .cv-cap { display:none; }
+#card-library .cv-cap { display:none; }
 #card-library .library-show :is(.library-next,.library-prev) { position:absolute; left:0; top:calc(50% - 33px); width:clamp(38px,10cqw,54px); height:auto; aspect-ratio:1; }
 #card-library .library-show .library-next { left:auto; right:0; }
 #card-library :is(.library-next,.library-prev)::before { content:""; width:10px; height:10px; border:solid currentColor; border-width:4px 4px 0 0; transform:translateX(2px) rotate(-135deg); }

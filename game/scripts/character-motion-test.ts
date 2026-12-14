@@ -18,6 +18,28 @@ function actor() {
   return { p, v };
 }
 
+test('idle guard keeps both knees apart and both feet planted in either direction', () => {
+  for (const face of [1, -1]) {
+    const { v, p } = actor();
+    p.aim = face === 1 ? 0 : Math.PI;
+    const state = structuredClone(p);
+    for (let frame = 0; frame < 240; frame++) {
+      v.update(p, map, 1 / 60);
+      if (frame < 60) continue;
+      const q = v.rig.pts;
+      const hip = q[PT.PELVIS];
+      assert.ok(q[PT.KNEE_L].x < hip.x && q[PT.KNEE_R].x > hip.x);
+      assert.ok(q[PT.KNEE_R].x - q[PT.KNEE_L].x > 8);
+      assert.ok(q[PT.FOOT_R].x - q[PT.FOOT_L].x > 16);
+      for (const foot of [q[PT.FOOT_L], q[PT.FOOT_R]]) {
+        assert.ok(Math.abs(foot.y - floor) < 0.25);
+        assert.ok(Math.abs(foot.x - p.x) + DIM.line / 2 <= MOVE.hw + 0.1);
+      }
+    }
+    assert.deepEqual(p, state);
+  }
+});
+
 test('jump, landing and immediate rebound never teleport the drawn pose', () => {
   const { p, v } = actor();
   p.grounded = false;

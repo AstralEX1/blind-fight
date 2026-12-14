@@ -55,9 +55,7 @@ try {
       const hints = document.querySelector('.bf-ticker h3')!.getBoundingClientRect();
       if (hints.left < area.left - 1 || hints.right > area.right + 1) issues.push(`Hints ${hints.left} outside ${area.left}..${area.right}`);
       const face = document.querySelector('.cv.is-picked .cv-front')!;
-      const key = face.querySelector('.cv-key')!.getBoundingClientRect();
-      const lock = face.querySelector('.cv-lock')!.getBoundingClientRect();
-      if (key.right > lock.left) issues.push(`Hotkey ends at ${key.right}, lock starts at ${lock.left}`);
+      if (face.querySelector('.cv-key')) issues.push('Selected card shows a pick number');
       const score = face.querySelector('.cv-num')!.getBoundingClientRect();
       const flip = face.closest('.cv-flip')!;
       const badge = getComputedStyle(flip, '::after');
@@ -140,6 +138,7 @@ try {
       const rules = face.querySelector('.cv-text')!.getBoundingClientRect();
       const top = face.querySelector('.cv-top')!;
       const problems: string[] = [];
+      if (top.querySelector('.cv-key')) problems.push('Public card shows a pick number');
       if (tag && tag.height && tag.bottom > rules.top && tag.top < rules.bottom) problems.push('Skill tag covers rules');
       if (top.scrollWidth > top.clientWidth + 1) problems.push('Public card header overflows');
       return problems;

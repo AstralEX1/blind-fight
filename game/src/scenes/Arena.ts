@@ -179,6 +179,7 @@ export class Arena extends Phaser.Scene {
   private practicePause!: PracticePause;
   private phaseT = 0;
   private rotate = document.getElementById('rotate')!;
+  private hiddenForRotation = false;
   private battle = [0, 0];
   private rounds = [0, 0];
   private lastInput: PlayerInput = IDLE_INPUT;
@@ -650,7 +651,12 @@ export class Arena extends Phaser.Scene {
   private shown(i: 0 | 1) {
     const p = this.world.players[i];
     const o = this.net?.session.pred?.off[i];
-    return o && (o.x || o.y) ? { ...p, x: p.x + o.x, y: p.y + o.y } : p;
+    const view = o && (o.x || o.y) ? { ...p, x: p.x + o.x, y: p.y + o.y } : p;
+    // Before the first tick, grounded is still false. Draw a guard, not a mid-jump tuck, on solid spawns.
+    if (this.world.time === 0 && !p.grounded && tileSolid(this.world.map, Math.floor(p.x / TILE), Math.floor((p.y + p.hh) / TILE))) {
+      return { ...view, grounded: true };
+    }
+    return view;
   }
 
   private applyNetLooks(): void {
@@ -1038,7 +1044,17 @@ export class Arena extends Phaser.Scene {
     this.rotate.hidden = !rotate;
     const canPause = this.phase === 'fight' && !this.net && !AUTOPLAY && !this.bot0 &&
       !this.flow.model.pvp && this.flow.model.ledger.kind === 'simulated';
-    if (this.practicePause.update(canPause) || rotate || this.flow.model.chainFail) { this.stopInput(); return; }
+    const paused = this.practicePause.update(canPause);
+    // Only the rotate prompt is opaque. Keep Phaser ticking and restore the world behind pause.
+    const hideForRotation = rotate && !this.net && this.flow.model.offline && this.flow.model.ledger.kind === 'simulated';
+    if (hideForRotation && this.sys.settings.visible) {
+      this.scene.setVisible(false);
+      this.hiddenForRotation = true;
+    } else if (!hideForRotation && this.hiddenForRotation) {
+      this.hiddenForRotation = false;
+      if (inBattle) this.scene.setVisible(true);
+    }
+    if (paused || rotate || this.flow.model.chainFail) { this.stopInput(); return; }
     this.phaseT += realDt;
 
     // Idle moments (menu, card pick): build the backdrop textures of the worlds one part per 50 ms, so a round start never has to.

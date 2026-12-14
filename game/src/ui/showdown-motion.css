@@ -1,0 +1,73 @@
+/* BLIND FIGHT showdown motion. Pair with showdown.svg inlined inside an HTML .showdown parent.
+   Gentle joint pivots only: origins are SVG user-space points (viewBox 0 0 1000 820).
+   Classes that repeat on several layers share one animation, so outline, fill and shoe move as one limb.
+   The .art-cards drift lives in title.css. */
+.showdown [class*="bfsd-"] { transform-box:view-box; }
+
+/* Blue: shoulder, hips, jab shoulder, scarf knot and head wrap tail. */
+.showdown .bfsd-b-arm   { transform-origin:283px 459px; }
+.showdown .bfsd-b-lega  { transform-origin:273px 490px; }
+.showdown .bfsd-b-legb  { transform-origin:278px 490px; }
+.showdown .bfsd-b-jab   { transform-origin:344px 448px; }
+.showdown .bfsd-b-scarf { transform-origin:315px 421px; }
+.showdown .bfsd-b-tail  { transform-origin:248px 343px; }  /* inside the rotated head group */
+
+/* Red: hip, knee, back shoulder, guard shoulder, kicking hip, scarf knot and crown band. */
+.showdown .bfsd-r-thigh { transform-origin:746px 404px; }
+.showdown .bfsd-r-shin  { transform-origin:684px 482px; }
+.showdown .bfsd-r-arm   { transform-origin:761px 362px; }
+.showdown .bfsd-r-guard { transform-origin:728px 330px; }
+.showdown .bfsd-r-kick  { transform-origin:742px 404px; }
+.showdown .bfsd-r-scarf { transform-origin:741px 317px; }
+.showdown .bfsd-r-crown { transform-origin:722px 185px; } /* inside the rotated head group */
+
+.showdown .bfsd-g1 { transform-origin:425px 62px; }
+.showdown .bfsd-g2 { transform-origin:98px 378px; }
+.showdown .bfsd-g3 { transform-origin:823px 659px; }
+.showdown .bfsd-g4 { transform-origin:934px 528px; }
+.showdown .bfsd-g5 { transform-origin:520px 388px; }
+.showdown .bfsd-g6 { transform-origin:311px 620px; }
+.showdown .bfsd-g7 { transform-origin:805px 227px; }
+
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.bf-calm) .showdown :is(.bfsd-b-arm,.bfsd-b-lega,.bfsd-b-legb,.bfsd-b-jab,.bfsd-b-scarf,.bfsd-b-tail,
+    .bfsd-r-thigh,.bfsd-r-shin,.bfsd-r-arm,.bfsd-r-guard,.bfsd-r-kick,.bfsd-r-scarf,.bfsd-r-crown) {
+    animation:var(--bfsd-name) var(--bfsd-time,2.6s) ease-in-out var(--bfsd-delay,0s) infinite alternate both;
+  }
+  :root:not(.bf-calm) .showdown .bfsd-b-arm   { --bfsd-name:bfsd-b-arm;   --bfsd-time:2.4s; }
+  :root:not(.bf-calm) .showdown .bfsd-b-lega  { --bfsd-name:bfsd-b-lega;  --bfsd-time:2.8s; }
+  :root:not(.bf-calm) .showdown .bfsd-b-legb  { --bfsd-name:bfsd-b-legb;  --bfsd-time:2.8s; --bfsd-delay:-1.1s; }
+  :root:not(.bf-calm) .showdown .bfsd-b-jab   { --bfsd-name:bfsd-jab;     --bfsd-time:1.6s; }
+  :root:not(.bf-calm) .showdown .bfsd-b-scarf { --bfsd-name:bfsd-b-scarf; --bfsd-time:1.3s; }
+  :root:not(.bf-calm) .showdown .bfsd-b-tail  { --bfsd-name:bfsd-b-tail;  --bfsd-time:1.1s; --bfsd-delay:-.4s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-thigh { --bfsd-name:bfsd-r-thigh; --bfsd-time:2.8s; --bfsd-delay:-.6s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-shin  { --bfsd-name:bfsd-r-shin;  --bfsd-time:2.8s; --bfsd-delay:-.9s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-arm   { --bfsd-name:bfsd-r-arm;   --bfsd-time:2.5s; --bfsd-delay:-.3s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-guard { --bfsd-name:bfsd-r-guard; --bfsd-time:2.1s; --bfsd-delay:-1s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-kick  { --bfsd-name:bfsd-kick;    --bfsd-time:1.6s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-scarf { --bfsd-name:bfsd-r-scarf; --bfsd-time:1.25s; --bfsd-delay:-.5s; }
+  :root:not(.bf-calm) .showdown .bfsd-r-crown { --bfsd-name:bfsd-r-crown; --bfsd-time:2.2s; --bfsd-delay:-.8s; }
+  :root:not(.bf-calm) .showdown .bfsd-glint   { animation:bfsd-glint 2.4s ease-in-out infinite both; }
+  :root:not(.bf-calm) .showdown .bfsd-g2 { animation-delay:-.6s; }
+  :root:not(.bf-calm) .showdown .bfsd-g3 { animation-delay:-1.3s; }
+  :root:not(.bf-calm) .showdown .bfsd-g4 { animation-delay:-1.9s; }
+  :root:not(.bf-calm) .showdown .bfsd-g5 { animation-delay:-.9s; animation-duration:1.8s; }
+  :root:not(.bf-calm) .showdown .bfsd-g6 { animation-delay:-1.6s; }
+  :root:not(.bf-calm) .showdown .bfsd-g7 { animation-delay:-.2s; animation-duration:2s; }
+}
+
+/* The jab and the kick share one beat, so the glove and the shoe stay aligned at the impact. */
+@keyframes bfsd-jab     { from { transform:rotate(-.8deg); } to { transform:rotate(.6deg); } }
+@keyframes bfsd-kick    { from { transform:rotate(.7deg); } to { transform:rotate(-.6deg); } }
+@keyframes bfsd-b-arm   { from { transform:rotate(-3deg); } to { transform:rotate(2.5deg); } }
+@keyframes bfsd-b-lega  { from { transform:rotate(-2deg); } to { transform:rotate(2deg); } }
+@keyframes bfsd-b-legb  { from { transform:rotate(2deg); } to { transform:rotate(-2.5deg); } }
+@keyframes bfsd-b-scarf { from { transform:rotate(-2deg) skewX(2deg); } to { transform:rotate(3deg) skewX(-2deg); } }
+@keyframes bfsd-b-tail  { from { transform:rotate(-5deg); } to { transform:rotate(4deg); } }
+@keyframes bfsd-r-thigh { from { transform:rotate(-2.5deg); } to { transform:rotate(2deg); } }
+@keyframes bfsd-r-shin  { from { transform:rotate(-3deg); } to { transform:rotate(3.5deg); } }
+@keyframes bfsd-r-arm   { from { transform:rotate(2.5deg); } to { transform:rotate(-3deg); } }
+@keyframes bfsd-r-guard { from { transform:rotate(-2deg); } to { transform:rotate(2.5deg); } }
+@keyframes bfsd-r-scarf { from { transform:rotate(3deg) skewY(-2deg); } to { transform:rotate(-2.5deg) skewY(2deg); } }
+@keyframes bfsd-r-crown { from { transform:rotate(-3deg); } to { transform:rotate(2.5deg); } }
+@keyframes bfsd-glint   { 0%,100% { transform:scale(.72); opacity:.62; } 45% { transform:scale(1.12); opacity:1; } }

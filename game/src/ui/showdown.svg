@@ -54,7 +54,7 @@
     <path opacity=".4" d="M1 326 346 363l-121 43ZM622 46l102-98-52 95ZM948 499l-185-38 108-8ZM995 50 839 208l119-75ZM102 644l140-68-24 27Z"/>
   </g>
   <path fill="#ffc62c" d="m185 82 11 28 29 10-29 9-11 29-10-29-27-9 27-10ZM904 254l8 23 25 8-25 7-8 22-6-22-23-7 23-8Z"/>
-  <g fill="#fff4bc"><use href="#bf-glint" x="425" y="62"/><use href="#bf-glint" x="98" y="378"/><use href="#bf-glint" x="823" y="659"/><use href="#bf-glint" x="934" y="528"/></g>
+  <g fill="#fff4bc"><use class="bfsd-glint bfsd-g1" href="#bf-glint" x="425" y="62"/><use class="bfsd-glint bfsd-g2" href="#bf-glint" x="98" y="378"/><use class="bfsd-glint bfsd-g3" href="#bf-glint" x="823" y="659"/><use class="bfsd-glint bfsd-g4" href="#bf-glint" x="934" y="528"/></g>
   <g class="art-cards">
     <use href="#bf-card" color="#7d60ef" transform="translate(269 194) rotate(-34) scale(.72)"/>
     <use href="#bf-card" color="#ff5969" transform="translate(855 142) rotate(29) scale(.54)"/>
@@ -71,20 +71,30 @@
   <path fill="#fffce0" d="m519 347 14-57 18 54 51-36-25 54 70 2-67 31 67 20-79-3 15 59-40-31-3 94-26-101-62 67 35-83-57 18 55-42-70-8 69-7-23-54Z"/>
   <g stroke="#100f2c" stroke-linecap="round" stroke-linejoin="round">
     <g class="art-blue">
-      <!-- Cyan dash. Back arm, trailing leg, planted leg, hips and ribcage. -->
-      <path d="M283 459 225 528 142 515M278 490 361 548 295 635M273 490 228 581 143 613M282 502 335 422" stroke-width="48"/>
-      <path d="M283 459 225 528 142 515M278 490 361 548 295 635" stroke="#087bdc" stroke-width="29"/>
-      <path d="M273 490 228 581 143 613M282 502 335 422" stroke="#19cdfd" stroke-width="29"/>
-      <path d="m277 495-53 78-74 30M294 494l52-78" stroke="#94ffff" stroke-width="7"/>
-      <use href="#bf-shoe" color="#06bcf7" transform="translate(140 612) rotate(67) scale(.74)"/>
-      <use href="#bf-shoe" color="#078beb" transform="translate(289 633) rotate(32) scale(.73)"/>
-      <path d="M161 495 153 538l-23-3c-16 16-47 7-47-12q-13-30 17-35l19-1q14-19 23-2Z" fill="url(#bf-cyan)" stroke-width="9"/>
-      <path d="m129 491-12 12 7 10m12-18-6 11" stroke-width="6"/>
+      <!-- Cyan dash. Back arm, trailing leg, planted leg, hips and ribcage. Limb classes repeat across layers so outlines and fills pivot together. -->
+      <path class="bfsd-b-arm" d="M283 459 225 528 142 515" stroke-width="48"/>
+      <path class="bfsd-b-legb" d="M278 490 361 548 295 635" stroke-width="48"/>
+      <path class="bfsd-b-lega" d="M273 490 228 581 143 613" stroke-width="48"/>
+      <path d="M282 502 335 422" stroke-width="48"/>
+      <path class="bfsd-b-arm" d="M283 459 225 528 142 515" stroke="#087bdc" stroke-width="29"/>
+      <path class="bfsd-b-legb" d="M278 490 361 548 295 635" stroke="#087bdc" stroke-width="29"/>
+      <path class="bfsd-b-lega" d="M273 490 228 581 143 613" stroke="#19cdfd" stroke-width="29"/>
+      <path d="M282 502 335 422" stroke="#19cdfd" stroke-width="29"/>
+      <path class="bfsd-b-lega" d="m277 495-53 78-74 30" stroke="#94ffff" stroke-width="7"/>
+      <path d="M294 494l52-78" stroke="#94ffff" stroke-width="7"/>
+      <g class="bfsd-b-lega"><use href="#bf-shoe" color="#06bcf7" transform="translate(140 612) rotate(67) scale(.74)"/></g>
+      <g class="bfsd-b-legb"><use href="#bf-shoe" color="#078beb" transform="translate(289 633) rotate(32) scale(.73)"/></g>
+      <g class="bfsd-b-arm">
+        <path d="M161 495 153 538l-23-3c-16 16-47 7-47-12q-13-30 17-35l19-1q14-19 23-2Z" fill="url(#bf-cyan)" stroke-width="9"/>
+        <path d="m129 491-12 12 7 10m12-18-6 11" stroke-width="6"/>
+      </g>
       <path d="m275 456 41-54 47 34-56 68-49-16Z" fill="#164fb4" stroke-width="10"/>
       <path d="M303 433l29 14-21 3 3 14-26 7 16-16-1-7-15 3Z" fill="#8cfaff" stroke="none"/>
       <!-- Gold scarf catches the draft. -->
-      <path d="M315 421Q173 350 98 438l60-16-32 36q64-50 150-17l-68 11 24 12-30 16q68-8 122-46Z" fill="#ffb528" stroke-width="9"/>
-      <path d="M291 412Q206 380 133 420q72-50 158-8Z" fill="#fff58b" stroke="none"/>
+      <g class="bfsd-b-scarf">
+        <path d="M315 421Q173 350 98 438l60-16-32 36q64-50 150-17l-68 11 24 12-30 16q68-8 122-46Z" fill="#ffb528" stroke-width="9"/>
+        <path d="M291 412Q206 380 133 420q72-50 158-8Z" fill="#fff58b" stroke="none"/>
+      </g>
       <path d="M324 414 351 445M317 428l26 12" stroke-width="32"/><path d="M324 414 351 445M317 428l26 12" stroke="#ffcf36" stroke-width="16"/>
       <!-- Head, wrap and the cut eye slits. -->
       <g transform="rotate(15 321 349)">
@@ -93,35 +103,43 @@
         <path d="M247 348q50-7 138-10l11 23q-5 26-22 32l-71 4q-29-10-56-49Z" fill="#171437" stroke-width="7"/>
         <path d="m307 355 41 14q-23 29-41-14Zm57 14 22-20q5 35-22 20Z" fill="white" stroke="none"/>
         <path d="m257 345 20 11m-8-12 13 6" stroke="#514587" stroke-width="4"/>
-        <path d="M248 343q-62-50-87-36l45 23-25 3q22 16 67 10Z" fill="#1883d3" stroke-width="8"/>
+        <g class="bfsd-b-tail"><path d="M248 343q-62-50-87-36l45 23-25 3q22 16 67 10Z" fill="#1883d3" stroke-width="8"/></g>
       </g>
       <!-- Foreshortened arm with a padded comic mitt. -->
-      <path d="m344 448 58 2 52-47" stroke-width="51"/><path d="m344 448 58 2 52-47" stroke="#14c8ff" stroke-width="31"/>
-      <path d="m347 441 57 1 44-39" stroke="#a2feff" stroke-width="6"/>
-      <g transform="rotate(-14 459 402)">
-        <path d="M407 406q-4-34 22-47l52-3q32 1 30 32l-6 26q-9 18-40 22l-35 1Z" fill="url(#bf-cyan)" stroke-width="11"/>
-        <path d="m411 382-26 10 14 50 27-5Z" stroke-width="9" fill="#1f65cc"/>
-        <path d="M424 372q-9 7-8 24l19 5 10-7m14-30-4 18m28-20-6 19" stroke-width="7"/>
-        <path d="M432 368h16m25-1h8" stroke="white" stroke-width="5"/>
+      <g class="bfsd-b-jab">
+        <path d="m344 448 58 2 52-47" stroke-width="51"/><path d="m344 448 58 2 52-47" stroke="#14c8ff" stroke-width="31"/>
+        <path d="m347 441 57 1 44-39" stroke="#a2feff" stroke-width="6"/>
+        <g transform="rotate(-14 459 402)">
+          <path d="M407 406q-4-34 22-47l52-3q32 1 30 32l-6 26q-9 18-40 22l-35 1Z" fill="url(#bf-cyan)" stroke-width="11"/>
+          <path d="m411 382-26 10 14 50 27-5Z" stroke-width="9" fill="#1f65cc"/>
+          <path d="M424 372q-9 7-8 24l19 5 10-7m14-30-4 18m28-20-6 19" stroke-width="7"/>
+          <path d="M432 368h16m25-1h8" stroke="white" stroke-width="5"/>
+        </g>
       </g>
     </g>
-    <!-- Coral flying kick. -->
+    <!-- Coral flying side kick. -->
     <g class="art-red">
-      <path d="m738 399 90 38 55-67M761 362l79-36 43-16" stroke-width="49"/>
-      <path d="m738 399 90 38 55-67M761 362l79-36 43-16" stroke="#df2366" stroke-width="30"/>
-      <path d="m781 407 44 17 47-61" stroke="#ff8398" stroke-width="6"/>
-      <use href="#bf-shoe" color="#fa4067" transform="translate(881 371) rotate(208) scale(.76)"/>
-      <path d="m853 290 44-20q44-1 42 31c5 26-17 42-47 31q-24 13-28-6Z" fill="url(#bf-red)" stroke-width="10"/>
-      <path d="m888 298-7 13 10 18M875 292l-6 11M908 292l12-3" stroke-width="6"/>
+      <!-- Tucked trailing leg: knee forward, heel folded under the hip. -->
+      <g class="bfsd-r-thigh"><path d="M746 404 680 478" stroke-width="49"/><g class="bfsd-r-shin"><path d="M680 478 733 526" stroke-width="49"/></g></g>
+      <g class="bfsd-r-thigh"><path d="M746 404 680 478" stroke="#df2366" stroke-width="30"/><g class="bfsd-r-shin"><path d="M680 478 733 526" stroke="#df2366" stroke-width="30"/></g></g>
+      <g class="bfsd-r-thigh"><path d="M729 416 667 474" stroke="#ff8398" stroke-width="6"/><g class="bfsd-r-shin"><path d="M671 488 716 521" stroke="#ff8398" stroke-width="6"/><use href="#bf-shoe" color="#fa4067" transform="translate(733 526) rotate(-42) scale(-.76 .76)"/></g></g>
+      <g class="bfsd-r-arm">
+        <path d="M761 362l79-36 43-16" stroke-width="49"/>
+        <path d="M761 362l79-36 43-16" stroke="#df2366" stroke-width="30"/>
+        <path d="m853 290 44-20q44-1 42 31c5 26-17 42-47 31q-24 13-28-6Z" fill="url(#bf-red)" stroke-width="10"/>
+        <path d="m888 298-7 13 10 18M875 292l-6 11M908 292l12-3" stroke-width="6"/>
+      </g>
       <path d="m741 396 4-70" stroke-width="51"/>
       <path d="M727 311q-14 68-25 78l64 27 8-77Z" fill="#ee3673" stroke-width="11"/>
       <path d="m713 364 51 32 2-14-46-31Zm9-25 47 28-1-12-41-24Z" fill="#ff9e82" stroke="none"/>
-      <path d="m728 330-62 37-45-60" stroke-width="43"/>
-      <path d="m728 330-62 37-45-60" stroke="#f43b61" stroke-width="25"/>
-      <path d="m598 314-14-14q-8-21 4-30 2-19 26-19 31-1 25 24 19 7 1 31l-28 13Z" fill="url(#bf-red)" stroke-width="9"/>
-      <path d="M634 278q-14-7-18 6l4 13m-15-37v16m-14-7 1 10" stroke-width="6"/>
+      <g class="bfsd-r-guard">
+        <path d="m728 330-62 37-45-60" stroke-width="43"/>
+        <path d="m728 330-62 37-45-60" stroke="#f43b61" stroke-width="25"/>
+        <path d="m598 314-14-14q-8-21 4-30 2-19 26-19 31-1 25 24 19 7 1 31l-28 13Z" fill="url(#bf-red)" stroke-width="9"/>
+        <path d="M634 278q-14-7-18 6l4 13m-15-37v16m-14-7 1 10" stroke-width="6"/>
+      </g>
       <!-- Coral scarf and crown. -->
-      <path d="M741 317q87-66 153-42l-22 7 53 4q-111 0-144 56Z" fill="#ffd33b" stroke-width="9"/>
+      <g class="bfsd-r-scarf"><path d="M741 317q87-66 153-42l-22 7 53 4q-111 0-144 56Z" fill="#ffd33b" stroke-width="9"/></g>
       <path d="M715 314l51 18" stroke-width="32"/><path d="M715 314l51 18" stroke="#ffe055" stroke-width="14"/>
       <g transform="rotate(22 718 246)">
         <circle cx="718" cy="246" r="73" fill="url(#bf-red)" stroke-width="12"/>
@@ -129,17 +147,22 @@
         <path d="M644 225l68 15 70-8-21 33-30 14-86-12Z" fill="#191134" stroke-width="8"/>
         <path d="m653 235 20 19q-25 14-20-19Zm33 21 49-12q-18 34-49 12Z" fill="white" stroke="none"/>
         <path d="M746 241l24-1-11 9" stroke="#623863" stroke-width="4"/>
-        <path d="m666 185-14-61 46 27 22-57 24 55 45-31-12 67Z" stroke-width="10" fill="#ffb622"/>
-        <path d="m675 167-8-22 34 18 20-40 18 38 32-21-5 23Z" fill="#fff073" stroke="none"/>
-        <path d="M671 185h106" stroke-width="20"/><path d="M675 184h99" stroke="#ffdd46" stroke-width="8"/>
-        <path d="m721 144 12 17-11 13-13-13Z" fill="#ff4263" stroke-width="5"/>
+        <g class="bfsd-r-crown">
+          <path d="m666 185-14-61 46 27 22-57 24 55 45-31-12 67Z" stroke-width="10" fill="#ffb622"/>
+          <path d="m675 167-8-22 34 18 20-40 18 38 32-21-5 23Z" fill="#fff073" stroke="none"/>
+          <path d="M671 185h106" stroke-width="20"/><path d="M675 184h99" stroke="#ffdd46" stroke-width="8"/>
+          <path d="m721 144 12 17-11 13-13-13Z" fill="#ff4263" stroke-width="5"/>
+        </g>
       </g>
-      <path d="m740 404-64 8-86-13" stroke-width="54"/>
-      <path d="m740 404-64 8-86-13" stroke="#fd4466" stroke-width="34"/>
-      <path d="m732 394-60 7-67-11" stroke="#ff9994" stroke-width="7"/>
-      <use href="#bf-shoe" color="#ff5268" transform="translate(596 397) rotate(94) scale(1.04)"/>
+      <!-- Leading leg: one long, nearly straight line into the impact. -->
+      <g class="bfsd-r-kick">
+        <path d="M742 404 670 407 592 399" stroke-width="54"/>
+        <path d="M742 404 670 407 592 399" stroke="#fd4466" stroke-width="34"/>
+        <path d="M732 394 670 397 606 391" stroke="#ff9994" stroke-width="7"/>
+        <use href="#bf-shoe" color="#ff5268" transform="translate(596 397) rotate(94) scale(1.04)"/>
+      </g>
     </g>
   </g>
-  <g fill="#fffdf0"><use href="#bf-glint" x="520" y="388"/><use href="#bf-glint" x="311" y="620"/><use href="#bf-glint" x="805" y="227"/></g>
+  <g fill="#fffdf0"><use class="bfsd-glint bfsd-g5" href="#bf-glint" x="520" y="388"/><use class="bfsd-glint bfsd-g6" href="#bf-glint" x="311" y="620"/><use class="bfsd-glint bfsd-g7" href="#bf-glint" x="805" y="227"/></g>
   <g fill="#ffd735"><path d="m380 235 12 42-35-34ZM453 104l15 55-33-23ZM758 509l33 17-3 27ZM532 732l-8-74 22 39ZM847 484l97 18-65 9ZM110 243l65 49-44-9Z"/></g>
 </svg>

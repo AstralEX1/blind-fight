@@ -48,12 +48,15 @@ export class BodyMotion {
     this.breath = Math.sin(2.7 * time + seed) * (1 - stride * 0.75) * this.strength;
     this.swing = stride * this.direction * Math.sin(this.phase - 0.42);
     this.roll = this.drift * (0.05 + this.air * 0.095) - this.swing * 0.085 * this.strength;
-    this.bob = stride * (Math.cos(this.phase * 2 - 0.65) * 1.65 - 0.3) * this.strength;
+    // Settle the hips over a wider guard. The rear foot reaches back a little farther
+    // so that the lead knee can flex without pulling the rear knee across the torso.
+    const guard = (1 - crouch) * (1 - this.run);
+    this.bob = 1.25 * guard * (1 - this.air) + stride * (Math.cos(this.phase * 2 - 0.65) * 1.65 - 0.3) * this.strength;
 
     for (let i = 0; i < 2; i++) {
       const q = this.feet[i], sign = i ? 1 : -1;
       const fold = Math.max(0, sign * lift);
-      const stance = sign * (6 + crouch * 4);
+      const stance = sign * (9 + crouch) - this.turn * 0.8 * (1 - crouch);
       const groundX = mix(stance, sign * reach * radius * this.direction, this.run);
       const groundY = -fold * fold * this.run * (12.5 + this.drift * 1.8);
       const lead = (1 + sign * this.turn) / 2;

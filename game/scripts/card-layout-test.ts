@@ -55,7 +55,7 @@ try {
             }
             if(box('.cv-text').bottom>outer.bottom-2)errors.push(name+' rule outside card');
             if(!find('.cv-art')||box('.cv-art').height<22)errors.push(name+' art too small');
-            if(box('.cv-key').right>box('.cv-cat').left+1)errors.push(name+' number overlaps category');
+            if(/[0-9]/.test(find('.cv-top').textContent))errors.push(name+' shows a pick number');
             const footer=find('.cv-award');
             if (!footer) errors.push(name+' needs a visible outcome');
             else {

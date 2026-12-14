@@ -114,18 +114,10 @@
 .bf-screen.bf-draft .bf-cards .cv.dim { opacity:.29; filter:none; }
 .bf-draft .bf-cards .cv.deal .cv-flip { transition:transform 260ms var(--bf-travel); }
 .bf-draft .bf-cards .cv .cv-cap { display:none; }
-/* Non-power hands already name the category above the row. Put the key on the
-   illustration itself so each face leads with art and its unique condition. */
-.bf-draft:not(.dealing) .cv:not([data-trigger]) .cv-front .cv-top {
-  position:absolute; inset:7cqi 7cqi auto; z-index:1; pointer-events:none;
-}
-.bf-draft .cv:not([data-trigger]) .cv-top .cv-cat { visibility:hidden; }
+/* Non-power hands already name the category above the row. */
+.bf-draft .cv:not([data-trigger]) .cv-front .cv-top { display:none; }
 .bf-draft .cv .cv-front .cv-lock { visibility:hidden; }
-.bf-draft .cv:not([data-trigger]) .cv-top .cv-key { box-shadow:0 .16em #171431,0 0 0 1.5px #171431; }
 .bf-draft .cv:not([data-trigger]) .cv-art { width:min(78cqh,62cqw); height:min(78cqh,62cqw); }
-@media (pointer:coarse) {
-  .bf-draft .cv-key { visibility:hidden; }
-}
 .bf-draft .cv.bot-pick::before { content:attr(data-rival); z-index:6; }
 .bf-draft .cv.my-pick::after { z-index:6; }
 .bf-screen.bf-draft .cv :is(.cv-front,.cv-back)::after { animation:none; }
