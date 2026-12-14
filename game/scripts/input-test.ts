@@ -164,6 +164,7 @@ async function desktop(page: Page): Promise<void> {
     return input.aim === Math.PI && !input.fire;
   }));
   await page.locator('#choose-mode').click();
+  await page.locator('#home-modes #btn-friend').click();
   await page.locator('#btn-join-code').click();
   const code = page.locator('#lobby-code-in');
   await code.pressSequentially('wasdfe');
@@ -470,7 +471,7 @@ async function browserChecks(): Promise<void> {
   const { chromium } = await import('playwright');
   const { createServer } = await import('vite');
   const app = await createServer({
-    cacheDir: 'test-artifacts/controls/vite',
+    envDir: false, cacheDir: 'test-artifacts/controls/vite',
     server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   });
   await app.listen();
@@ -487,7 +488,8 @@ async function browserChecks(): Promise<void> {
           failed.push('Unexpected external request');
           return route.abort();
         });
-        // The lobby-input test needs the normal title. A room is never joined.
+        // Keep Create room local: exercise the code input without contacting a room server.
+        await page.routeWebSocket('**/*', () => {});
         await page.goto(url + '?lat=0&nolf&seed=642');
         await page.waitForFunction(() => !!(window as any).__arena);
         await page.evaluate(() => (window as any).__arena.game.loop.sleep());

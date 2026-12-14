@@ -41,7 +41,7 @@ try {
     assert.equal(await page.locator('#rated-starts').isVisible(),false);
     assert.equal(await page.locator('#difficulty').isVisible(),practice);
     assert.equal(await page.locator('#choose-mode').isVisible(),!practice);
-    assert.equal(await page.locator('#bf-mode').isVisible(),!practice);
+    assert.ok(await page.locator('#bf-mode').isHidden());
     assert.equal(await page.locator('#open-scanner').getAttribute('href'),'?scanner');
     assert.equal(await page.locator('#btn-jackpot').isVisible(),!practice);
     await page.hover('#open-options');
@@ -113,6 +113,7 @@ try {
     await page.click('.library-close');
     if (!practice) {
       await page.click('#choose-mode');
+      assert.ok(await page.locator('#home-modes[open] #bf-mode').isVisible());
       await page.click('#btn-friend');
       await page.click('#btn-join-code');
       await page.fill('#lobby-code-in','abc');

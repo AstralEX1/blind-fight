@@ -127,11 +127,18 @@ try {
   if (width === 1440) for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 680 });
     await page.evaluate(() => document.fonts.ready);
-    const fits = await page.locator('#open-collection, #choose-mode, #btn-play, #open-options, #btn-jackpot, #bf-mode, #open-scanner').evaluateAll(buttons => buttons.length === 7 && buttons.every(b => {
+    const fits = await page.locator('#open-collection, #choose-mode, #btn-play, #open-options, #btn-jackpot, #open-scanner').evaluateAll(buttons => buttons.length === 6 && buttons.every(b => {
       const box = b.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
     }));
     assert.ok(fits, 'Title actions fit at ' + width);
+    assert(await page.locator('#bf-mode').isHidden());
+    await page.click('#choose-mode');
+    assert(await page.locator('#home-modes[open] #bf-mode').evaluate(b => {
+      const box = b.getBoundingClientRect();
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    }));
+    await page.keyboard.press('Escape');
     await page.click('#open-options');
     const rooms = page.locator('#home-options[open] #room-league');
     assert.equal(await rooms.innerText().then(t => t.toLowerCase()), 'room league & clans');

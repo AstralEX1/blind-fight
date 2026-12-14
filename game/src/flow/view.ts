@@ -332,9 +332,9 @@ export class FlowView {
     const mode = document.querySelector<HTMLAnchorElement>('#bf-mode');
     if (mode) {
       mode.hidden = this.model.pvp;
-      mode.href = this.model.offline ? '/' : '/?practice=1&lat=0';
-      mode.textContent = this.model.offline ? '← MAIN MENU' : 'SOLO PRACTICE ↗';
-      mode.dataset.bfTip = this.model.offline ? 'Return to standard play' : 'Practice locally against a bot.';
+      mode.href = this.model.offline ? '/' : '?practice=1&lat=0';
+      mode.textContent = this.model.offline ? '← MAIN MENU' : 'Practice';
+      mode.dataset.bfTip = this.model.offline ? 'Return to standard play' : 'Six rounds against a bot. No transactions.';
     }
     const play = document.getElementById('btn-play');
     if (play && !this.model.pvp) {
