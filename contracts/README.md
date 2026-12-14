@@ -4,7 +4,7 @@ The [D5 contract](https://sepolia.etherscan.io/address/0xaD0CC4A0b0EF11CB869F211
 
 ## Live check
 
-The [first public game](https://play.31-77-204-20.sslip.io/?receipt=1&contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) completed eight picks and six fights. A second browser verified the settlement at [block 12325777](https://sepolia.etherscan.io/tx/0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) without a wallet. All 17 game transactions returned successful receipts. [Public transaction hashes and gas measurements](docs/d5-match.json) include the final disclosure.
+The [first public game](https://blindfight.xyz/?receipt=1&contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) completed eight picks and six fights. A second browser verified the settlement at [block 12325777](https://sepolia.etherscan.io/tx/0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) without a wallet. All 17 game transactions returned successful receipts. [Public transaction hashes and gas measurements](docs/d5-match.json) include the final disclosure.
 
 ## Code and trust model
 

@@ -26,7 +26,7 @@ import { DuelLobby, duelConfig } from '../chain/duel-lobby';
 import { COLS, DT, MOVE, ROWS, S6, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, kindAt, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, practiceBotSeed, subSeed, worldOfMap } from '../sim/worlds';
-import { MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
+import { ATLAS, MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
 import { PropView } from '../render/props';
 import { FieldView } from '../render/fields';
 import { AmbientFx } from '../render/ambient';
@@ -210,10 +210,24 @@ export class Arena extends Phaser.Scene {
   }
 
   preload(): void {
+    const loading = document.getElementById('bf-load');
+    const bar = loading?.querySelector('progress');
+    if (loading && bar) {
+      loading.querySelector('p')!.textContent = 'Loading arena…';
+      const report = (value: number) => { if (value < 1) bar.value = value; };
+      this.load.on(Phaser.Loader.Events.PROGRESS, report);
+      this.load.once(Phaser.Loader.Events.COMPLETE, () => this.load.off(Phaser.Loader.Events.PROGRESS, report));
+    }
     preloadKenney(this);
   }
 
   create(): void {
+    // Phaser enters create even if a file failed. Stop before autoplay or optional audio.
+    if (this.load.totalFailed || Object.values(ATLAS).some(key => !this.textures.exists(key))) {
+      (window as Window & { retryBoot?: () => void }).retryBoot?.();
+      this.scene.stop();
+      return;
+    }
     this.camRig = new CameraRig(this.cameras.main);
     // Audio loads in the background; the game never waits for it.
     preloadSfx(this);
@@ -330,6 +344,7 @@ export class Arena extends Phaser.Scene {
     const invite = OFFLINE ? '' : (PARAMS.get('lobby') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (invite) { this.lobbyCode = invite; this.ui.showLobbyGuest(''); }
     else this.ui.showStart();
+    document.getElementById('bf-load')?.remove();
     // ?autoplay=1 (tests): the bot match starts by itself; with &pvp=host it opens a PvP room instead.
     if (AUTOPLAY && !invite) window.setTimeout(() => (document.getElementById(!OFFLINE && PARAMS.get('pvp') === 'host' ? 'btn-friend' : 'btn-play') as HTMLButtonElement).click(), 400);
     if (AUTOPLAY && invite) window.setTimeout(() => (document.getElementById('btn-lobby-join') as HTMLButtonElement)?.click(), 600);
@@ -1062,6 +1077,11 @@ export class Arena extends Phaser.Scene {
   private rotateInert: HTMLElement[] = [];
   private setRotatePrompt(show: boolean): void {
     if (!show) this.rotateConfirm.close();
+    else {
+      // Rotation stops local simulation, not the room clock (including FHE Duel).
+      this.rotate.querySelector('#rotate-title')!.textContent = this.net ? 'Turn your phone' : 'Fight paused';
+      this.rotate.querySelector('#rotate-text')!.textContent = this.net ? 'The fight is still running.' : 'Turn your phone to continue.';
+    }
     this.rotate.hidden = !show;
     this.rotateInert.forEach(el => { el.inert = false; });
     this.rotateInert = [];

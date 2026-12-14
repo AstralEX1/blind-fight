@@ -37,6 +37,7 @@ installFastFill();
 const q = new URLSearchParams(location.search);
 // ?gallery=1: alien skin gallery (any build); ?rig=1: stickman rig sandbox (dev only).
 const scene = q.has('gallery') ? [GalleryScene] : import.meta.env.DEV && q.has('rig') ? [RigScene] : [Arena];
+export const loadingArena = scene[0] === Arena;
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -48,6 +49,8 @@ const game = new Phaser.Game({
   roundPixels: false,
   powerPreference: 'high-performance',
   autoMobileTextures: false,
+  // Reuse native PNG preloads. Blob XHRs would request the same sheets again.
+  loader: { imageLoadType: 'HTMLImageElement' },
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { activePointers: 3 },
   fps: { target: 60 },

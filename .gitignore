@@ -9,6 +9,7 @@ game/test-artifacts/
 
 # Development tools and local reports
 .codegraph/
+.cache/
 .DS_Store
 .worktrees/
 practice/dist/

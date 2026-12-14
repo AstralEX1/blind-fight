@@ -7,6 +7,9 @@ import path from 'node:path';
 // Optional gitignored Landfall SFX set: its index.json is inlined so the game never requests files that are absent.
 const lfIndex = '../assets/landfall/sfx/index.json';
 const lf = existsSync(lfIndex) ? readFileSync(lfIndex, 'utf8') : 'null';
+// Optional gitignored Stick Fight OST (the 6 main songs). Absent in clean checkouts, so release builds keep CC0 music.
+const lfMusic = ['01_stick_fight', '02_stick_around', '03_stick_it_to_the_man', '04_stick_it', '05_sticky_situation', '06_stuck_in_the_middle']
+  .map((n) => `landfall/music/stickfight_${n}.ogg`).filter((p) => existsSync(`../assets/${p}`));
 
 // Chain mode (src/chain): the Zama SDK encrypt worker is served at /encrypt.worker.js from node_modules (dev) and
 // emitted into dist/ (build). Under Vite the SDK's own worker spawn breaks and the ZK proof would run on the main
@@ -53,7 +56,7 @@ function omitLocalRelayer(): Plugin {
 // Only public deployment coordinates belong in the read-only scanner.
 const d5 = require('../contracts/deployments/sepolia/BlindFight.json');
 export default defineConfig({
-  define: { __LANDFALL_SFX__: lf, __D5_DEPLOYMENT__: JSON.stringify({address:d5.address, block:d5.receipt.blockNumber}) },
+  define: { __LANDFALL_SFX__: lf, __LANDFALL_MUSIC__: JSON.stringify(lfMusic), __D5_DEPLOYMENT__: JSON.stringify({address:d5.address, block:d5.receipt.blockNumber}) },
   publicDir: '../assets',
   plugins: [omitLocalRelayer(), encryptWorker()],
   server: { port: 5180, host: true, headers },

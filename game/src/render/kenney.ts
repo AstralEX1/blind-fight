@@ -90,6 +90,8 @@ export function preloadKenney(scene: Phaser.Scene): void {
   scene.load.atlasXML(ATLAS.tiles, `${BASE}/spritesheet_tiles.png`, `${BASE}/spritesheet_tiles.xml`);
   scene.load.atlasXML(ATLAS.other, `${BASE}/spritesheet_other.png`, `${BASE}/spritesheet_other.xml`);
   scene.load.atlasXML(ATLAS.items, `${BASE}/spritesheet_items.png`, `${BASE}/spritesheet_items.xml`);
+  // Only the legacy renderer reads the bitmap layers. Keep its fallback for new themes.
+  if (!OLD_BG && Object.values(THEMES).every(theme => theme.bd)) return;
   for (let s = 1; s <= 4; s++) {
     for (const layer of ['background', 'tiles', 'hills']) scene.load.image(`k_set${s}_${layer}`, `${BASE}/bg/set${s}_${layer}.png`);
   }

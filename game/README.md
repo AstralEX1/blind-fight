@@ -40,6 +40,10 @@ Win two fights for a round worth +4. The first three matching KOs across both mi
 
 ### Local checks
 
+The startup screen preloads the three required image and XML pairs while the engine downloads. It shows arena progress until the menu is ready. Failed downloads show Retry. The warm-up bar indicates waiting, not a network completion estimate. In portrait, local play pauses but room time continues.
+
+Run `sh ../deploy/build-client.sh` from a clean `game/` checkout, then `node --import tsx scripts/boot-ui-test.ts` and `npm run test:home -- --preview`. Inspect `test-artifacts/boot/` for progress and recovery captures. These checks do not measure Sepolia latency. After publishing, check the public menu and Practice again.
+
 Run in `game/` with the existing dependencies and a local Playwright Chromium browser.
 
 ```sh

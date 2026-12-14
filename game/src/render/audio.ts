@@ -37,10 +37,16 @@ const CARD_GAIN: Record<string,number> = {
   card_hover: 1.65, card_deal: 1.8, card_pick: 2, card_shuffle: .86,
   card_tick: .26, card_slide: .34, card_land: .38, coin_stake: .72, ui_error: .6,
 };
-const MUSIC = [
+declare const __LANDFALL_MUSIC__: string[] | undefined;
+const CC0_MUSIC = [
   { key: 'music_battle_loop_8bit', path: 'music/battle_loop_8bit.ogg' },
   { key: 'music_action_boss_145bpm', path: 'music/action_boss_145bpm.ogg' },
 ];
+// The Stick Fight OST is used only when the gitignored pack was present at build time; ?nolf forces CC0.
+const LF_MUSIC = (typeof __LANDFALL_MUSIC__ === 'undefined' ? [] : __LANDFALL_MUSIC__)
+  .map((path) => ({ key: `music_${path.split('/').pop()!.replace('.ogg', '')}`, path }));
+const NO_LF = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nolf');
+const MUSIC = LF_MUSIC.length && !NO_LF ? LF_MUSIC : CC0_MUSIC;
 
 // Keep generic weapon and map cues usable without any optional asset packs.
 // Empty values are intentionally silent.
@@ -59,7 +65,8 @@ export function preloadSfx(scene: Phaser.Scene): void {
     for (let i = 1; i <= n; i++) scene.load.audio(`${name}_${i}`, `sfx/${name}_${i}.${extension}`);
   }
   for (const name of SINGLE) scene.load.audio(name, `sfx/${name}.ogg`);
-  for (const track of MUSIC) scene.load.audio(track.key, track.path);
+  // Boot loads one track; the next one streams in while the current one plays.
+  scene.load.audio(MUSIC[0].key, MUSIC[0].path);
 }
 
 export class Audio {
@@ -133,6 +140,11 @@ export class Audio {
       this.playNextMusic();
     });
     sound.play();
+    const upcoming = MUSIC[(next + 1) % MUSIC.length];
+    if (!this.scene.cache.audio.exists(upcoming.key)) {
+      this.scene.load.audio(upcoming.key, upcoming.path);
+      if (!this.scene.load.isLoading()) this.scene.load.start();
+    }
   }
 
   private onMusicLoaded = (): void => {

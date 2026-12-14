@@ -1,6 +1,6 @@
 # BLIND FIGHT
 
-[Play the current release](https://play.31-77-204-20.sslip.io/) · [Read match 1](https://play.31-77-204-20.sslip.io/?receipt=1&contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) · [D5 on Sepolia](https://sepolia.etherscan.io/address/0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B)
+[Play the current release](https://blindfight.xyz/) · [Read match 1](https://blindfight.xyz/?receipt=1&contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) · [D5 on Sepolia](https://sepolia.etherscan.io/address/0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B)
 
 One client serves the game and public receipts. The primary branch is `AstralEX1/blind-fight` on `main`. The earlier mirror receives no releases.
 
@@ -10,9 +10,9 @@ One client serves the game and public receipts. The primary branch is `AstralEX1
 - **PvP → Matchmaking** finds a rival. **PvP → Create room** supports links, codes and QR codes. Matchmaking and Classic rooms check commitments after round six. The room server records eligible cup results.
 - **PvP → Create room → FHE Duel**, when enabled, uses two browser accounts on Sepolia. Both players must confirm. A private KO clue can rule out weaknesses and highlight a mission that fits the same KO. Only you can open your own score. Open **TX** to inspect your transactions. [How the encrypted duel works](contracts/docs/COOPERATIVE.md).
 - **Jackpot** is an inactive preview. There are no rated starts and no Jackpot credit. **Menu → Room league & clans** is the destination for the separate legacy monthly PvP board in the updated menu. Earlier D5 builds link to it from **Jackpot → Standings**. Optional room credits have no cash value and require both players’ consent. See [room rules and storage](server/LEAGUE.md).
-- **[Practice](https://play.31-77-204-20.sslip.io/?practice=1&lat=0)** lets you choose Easy, Normal or Hard. It runs locally without a wallet or room. Both fighters start empty-handed. Shared equipment drops during play.
+- **[Practice](https://blindfight.xyz/?practice=1&lat=0)** lets you choose Easy, Normal or Hard. It runs locally without a wallet or room. Both fighters start empty-handed. Shared equipment drops during play.
 - **Collection** groups Cards, Chests and Customize. Open **Menu → Docs** for scoring, arenas and controls. [Your collection](game/CHESTS.md) stays in this browser.
-- **[Duel 10](https://play.31-77-204-20.sslip.io/?duel=10)** is a read-only Sepolia example. The optional Duel Arena and Mission Cup contracts are disabled for live play in this build.
+- **[Duel 10](https://blindfight.xyz/?duel=10)** is a read-only Sepolia example. The optional Duel Arena and Mission Cup contracts are disabled for live play in this build.
 - **History** opens the read-only D5 Scanner. Use `?scanner=10` for a specific match. The winner comes from settlement. Round reports, the public deal, accounts and blocks link to Sepolia Etherscan. **Builds** shows up to 100 locally recorded combat builds from settled matches and the reproducible Duel 10 replay. Other matches show the available public cards. Private picks are never archived.
 - **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
 
