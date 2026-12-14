@@ -42,7 +42,7 @@ export function kitDraft(screen: HTMLElement, host: ViewHost, seed: number) {
     ${STARTERS.map((id,i)=>{
       const [base,boost] = STARTER_PROFILES[id];
       return `<button type="button" class="bf-kit" data-kit="${id}" aria-pressed="false" style="--i:${i}">
-        <span class="bf-kit-top"><kbd>${i+1}</kbd>${FOCUS[id]}</span>
+        <span class="bf-kit-top">${FOCUS[id]}</span>
         <span class="bf-kit-picture">${starterIcon(id)}</span>
         <strong>${starterName(id)}</strong>
         <p>${traits[id]}</p>

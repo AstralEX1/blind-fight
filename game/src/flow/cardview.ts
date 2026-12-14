@@ -131,7 +131,7 @@ export interface CardViewOpts {
   kit?: StarterId;
   /** Show the sealed back. */
   sealed?: boolean;
-  /** Key shown on the card (1–5). */
+  /** Keyboard shortcut for a draft pick (1–5). */
   hotkey?: number;
   /** Compact size for HUD / settlement use. */
   mini?: boolean;
@@ -196,15 +196,13 @@ export class CardView {
     const emblem = SECRET[this.category] ? `<span class="cv-lock" aria-hidden="true">${lockIcon()}</span>` : '';
     const award = st ? `<span class="cv-award bf-${awardTone(c.category,c.id,st.num)}"><span class="cv-num">${esc(st.num)}</span>${st.unit ? `<small>${st.unit}</small>` : ''}</span>` : '';
     this.front.innerHTML = `
-      <span class="cv-top"><span class="cv-key"></span><span class="cv-cat">${esc(type)}</span>${trigger}${emblem}</span>
+      <span class="cv-top"><span class="cv-cat">${esc(type)}</span>${trigger}${emblem}</span>
       <span class="cv-win">${cardIcon(c.id)}</span>
       <span class="cv-name" style="--n:${name.length}">${esc(name)}</span>
       <span class="cv-text"><span class="cv-rule">${cardMarkup(rule,c.category,c.id)}</span></span>
       ${award}`;
     if (power) this.el.dataset.family = power.family;
     else delete this.el.dataset.family;
-    const k = this.el.dataset.hotkey;
-    (this.front.querySelector('.cv-key') as HTMLElement).textContent = k ? k : '';
   }
   private sync(): void {
     this.el.classList.toggle('is-sealed', this._sealed);
