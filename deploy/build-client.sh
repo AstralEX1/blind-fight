@@ -7,8 +7,12 @@ if [ -e assets/landfall ] && [ -n "$(find assets/landfall -type f ! -path 'asset
   echo 'Only assets/landfall/music/stickfight_01..06 may be present when building the public client.' >&2
   exit 1
 fi
-VITE_BLINDFIGHT_ADDRESS="$(node -p "require('./contracts/deployments/sepolia/BlindFight.json').address")"
-export VITE_BLINDFIGHT_ADDRESS
+# New matches (bot, Secret League, sealed duels) run on BlindFightV6. History, Scanner and ?duel=8/10 stay on D5
+# (BlindFight.json, read at build time by vite.config.ts).
+VITE_BLINDFIGHT_ADDRESS="$(node -p "require('./contracts/deployments/sepolia/BlindFightV6.json').address")"
+VITE_SECRET_LEAGUE_ADDRESS="$(node -p "require('./contracts/deployments/sepolia/SecretLeague.json').address")"
+export VITE_BLINDFIGHT_ADDRESS VITE_SECRET_LEAGUE_ADDRESS
+export VITE_SECRET_LEAGUE_API=https://blindfight.xyz
 # The public D5 client includes only read-only historical tournament examples.
 export VITE_DUEL_ARENA=
 export VITE_MISSION_CUP=

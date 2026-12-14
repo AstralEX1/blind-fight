@@ -16,25 +16,39 @@
     "startSeasonTx": null,
     "flow": {
       "pickFaction": {
-        "tx": "0xa32c30d5faf6bb4849701b9d9b4a3483a4b6d0c9b0b388a80db2f17c05789275",
-        "block": 12335075,
-        "gas": "1745535",
-        "faction": 1
+        "tx": "0x7cbe2e863ba94ec38591e2594ad867e233b2b947fbba87c1cfd3cda406d3b7bc",
+        "block": 12335155,
+        "gas": "1427321",
+        "faction": 2
       },
       "createBotMatch": {
-        "tx": "0x48e1342af74b904a5747da30f121e7e34e23606eb2e00023163e05f383868fd9",
-        "block": 12335077,
-        "gas": "4641556",
-        "matchId": "1"
+        "tx": "0xbef692870be66cfeb1c5fa4f594de23c9b5e3ecdbaa13c84ec09a8e41970a0ed",
+        "block": 12335157,
+        "gas": "4543652",
+        "matchId": "2"
       },
       "startRated": {
-        "tx": "0xf00472ba573373cfc18d10c3185163ea9a8925e9cc0c12a11e6c9492c641899f",
-        "block": 12334425,
+        "tx": "0xaec7548ab7d50e2a20e0c5a57d4badcc0d0f48f1edeb82b91d168aaee1e10d3e",
+        "block": 12335158,
         "gas": "271257"
       },
       "settleCredit": null,
       "revealDay": null,
       "publishDay": null
+    },
+    "dayResult0": {
+      "published": true,
+      "pts": [
+        0,
+        0,
+        0
+      ],
+      "counts": [
+        0,
+        1,
+        0
+      ],
+      "check": "MISMATCH"
     }
   },
   "live": {

@@ -90,7 +90,8 @@ async function play(leagueAddr: string) {
   const start = Number(await league.seasonStart());
   if (start === 0) throw new Error("Rehearsal season not started");
   const [day, active] = await league.currentDay();
-  if (!active || Number(day) !== 0) throw new Error(`Expected active day 0, got day ${day} active ${active}`);
+  // REHEARSAL_ANY_DAY=1 lets a later day of a running rehearsal season be played (publish then reads that day).
+  if (!active || (Number(day) !== 0 && process.env.REHEARSAL_ANY_DAY !== "1")) throw new Error(`Expected active day 0, got day ${day} active ${active}`);
   console.log(`[${sec()}s] league ${leagueAddr} game ${gameAddr} player ${player.address} seasonStart ${start} dayEnd0 ${await league.dayEnd(0)}`);
   await fhevm.initializeCLIApi();
 
