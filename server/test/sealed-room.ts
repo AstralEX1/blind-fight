@@ -9,7 +9,7 @@ import { setImmediate as flush, setTimeout as delay } from 'node:timers/promises
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { CARDS, killsHash, publicDeals, reportDomain, reportTypes } from '../../game/src/chain/sdk/blindfight';
-import { RECONNECT_S, type ClientMsg, type ServerMsg } from '../../game/src/net/protocol';
+import { RECONNECT_S, SIM_REV, type ClientMsg, type ServerMsg } from '../../game/src/net/protocol';
 import { addressOf, boundIds, newBurner, signDigest, typedDigest } from '../../game/src/net/sign';
 import type { FightReport } from '../../game/src/net/report';
 import { DT } from '../../game/src/sim/constants';
@@ -344,20 +344,20 @@ test('loopback cutover: inactive league, private invites on V6 only, never on le
 
   const off = await openServer(false);
   const blocked = await off();
-  blocked.send({ t: 'create', name: 'A', sealed: true });
+  blocked.send({ t: 'create', sim: SIM_REV, name: 'A', sealed: true });
   assert.equal((await blocked.receive('err')).code, 'bad-msg');
-  blocked.send({ t: 'create', name: 'A' });
+  blocked.send({ t: 'create', sim: SIM_REV, name: 'A' });
   assert.equal((await blocked.receive('lobby')).sealed, undefined);
   const connect = await openServer(true);
   const a = await connect(), b = await connect();
-  a.send({ t: 'queue', sealed: true } as unknown as ClientMsg);
+  a.send({ t: 'queue', sim: SIM_REV, sealed: true } as unknown as ClientMsg);
   assert.equal((await a.receive('err')).code, 'bad-msg');
-  a.send({ t: 'create', name: 'A', sealed: zero } as unknown as ClientMsg);
+  a.send({ t: 'create', sim: SIM_REV, name: 'A', sealed: zero } as unknown as ClientMsg);
   assert.equal((await a.receive('err')).code, 'bad-msg');
-  a.send({ t: 'create', name: 'A', sealed: true });
+  a.send({ t: 'create', sim: SIM_REV, name: 'A', sealed: true });
   const invite = await a.receive('lobby');
   assert.equal(invite.sealed, v6);
-  b.send({ t: 'join', code: invite.code, name: 'B' });
+  b.send({ t: 'join', sim: SIM_REV, code: invite.code, name: 'B' });
   for (const client of [a, b]) assert.equal((await client.receive('lobby')).sealed, v6);
   a.send({ t: 'ready' });
   assert.equal((await a.receive('err')).code, 'bad-msg');

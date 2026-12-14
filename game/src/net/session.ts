@@ -10,7 +10,7 @@ import { BATTLES_TO_WIN_ROUND, ROUNDS } from '../sim/match';
 import { mapOf } from './pvp';
 import { secretKey } from './pvp-ledger';
 import { Predictor } from './predictor';
-import { INPUT_BATCH, isWireInput, unpackInput } from './protocol';
+import { INPUT_BATCH, SIM_REV, isWireInput, unpackInput } from './protocol';
 import type { ClientMsg, DraftCat, Score, SeatInfo, ServerMsg, WireInput } from './protocol';
 import { buildReport, MAX_KILLS, roundReport, sameReport, type FightReport } from './report';
 import { boundIds, signReport, validDuelChallenge } from './sign';
@@ -135,19 +135,19 @@ export class NetSession {
   queue(look?: unknown): void {
     this.expectSealed = false;
     this.phase = 'lobby';
-    this.send({ t: 'queue', look, addr: this.signer?.addr });
+    this.send({ t: 'queue', look, addr: this.signer?.addr, sim: SIM_REV });
   }
   create(name: string, look?: unknown, sealed = false): void {
     this.expectSealed = sealed;
     this.phase = 'lobby';
-    this.send(sealed ? { t: 'create', name, look, sealed: true } : { t: 'create', name, look, addr: this.signer?.addr });
+    this.send(sealed ? { t: 'create', name, look, sealed: true, sim: SIM_REV } : { t: 'create', name, look, addr: this.signer?.addr, sim: SIM_REV });
   }
   join(code: string, name: string, look?: unknown): void {
     this.phase = 'lobby';
-    this.send({ t: 'join', code, name, look, addr: this.signer?.addr });
+    this.send({ t: 'join', code, name, look, addr: this.signer?.addr, sim: SIM_REV });
   }
   resume(): void {
-    if (this.code && this.token) this.send({ t: 'resume', code: this.code, token: this.token });
+    if (this.code && this.token) this.send({ t: 'resume', code: this.code, token: this.token, sim: SIM_REV });
   }
   ready(choice?: number | string, duelProof?: string): void {
     if (this.rejected) return;

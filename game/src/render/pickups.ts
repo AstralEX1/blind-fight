@@ -70,7 +70,7 @@ export function drawPickups(g: Phaser.GameObjects.Graphics, w: World, time: numb
       drawBolt(g, x, y, pulse);
       continue;
     }
-    const art = WEAPON_ART[it.kind];
+    const art = WEAPON_ART[it.kind] ?? WEAPON_ART.pistol; // never crash on an unknown id
     g.lineStyle(2, art.color, 0.45 + 0.35 * pulse);
     g.strokeCircle(x, y, ITEM.halfW + 9 + pulse * 3);
     drawWeapon(g, it.kind, x - art.center * 0.72, y, -0.13, 0.72);

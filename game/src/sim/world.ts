@@ -158,6 +158,8 @@ export interface Bullet {
   dir?: number;
   /** Turret: rival hits left before it breaks. */
   hp?: number;
+  /** Turret: resting on a tile, a one-way ledge or a body. */
+  landed?: boolean;
 }
 
 export type SimEvent =

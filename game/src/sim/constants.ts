@@ -215,7 +215,7 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   // Accurate full-auto rifle: slower than the uzi, but flatter, faster rounds that keep their line at range.
   m4: { name: 'M4', ammo: 20, cooldown: 0.12, weight: 1.8, projectile: 'bullet', speed: 1900, gravity: 200, life: GUN.life, damage: 14, knock: 200, recoil: 70, muzzle: 48, rapid: true, spread: 0.025, range: [200, 520] },
   // One deploy: the turret lands at your feet and fires at the rival (TURRET.*). Rival hits destroy it.
-  turret: { name: 'TURRET', ammo: 1, cooldown: 0.5, weight: 1, projectile: 'turret', speed: 1300, gravity: MOVE.gravity, life: 7, damage: 9, knock: 140, recoil: 0, muzzle: 30, range: [140, 520] },
+  turret: { name: 'TURRET', ammo: 1, cooldown: 0.5, weight: 1, projectile: 'turret', speed: 1300, gravity: MOVE.gravity, life: 7, damage: 9, knock: 140, recoil: 0, muzzle: 30, range: [140, 420] }, // bots close in below TURRET.range - 60 before deploying
 };
 
 /** Two equal spawn classes: ranged guns and casts, and melee (hand-held, including the flail and the charm). */

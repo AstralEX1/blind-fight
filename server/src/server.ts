@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { DT } from '../../game/src/sim/constants';
 import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
+import { SIM_REV, SIM_REV_TEXT } from '../../game/src/net/protocol';
 import { boundIds } from '../../game/src/net/sign';
 import { Room, isSealedAddress, type Conn } from './room';
 import { League } from './league';
@@ -132,6 +133,10 @@ wss.on('connection', (ws) => {
     if (m.t === 'ping') { conn.send({ t: 'pong', c: Number(m.c) || 0, srv: Date.now() }); return; }
     if (!room) {
       if (m.t === 'identify' || m.t === 'proof' || m.t === 'league') { identity.handle(m); return; }
+      if ((m.t === 'create' || m.t === 'join' || m.t === 'queue' || m.t === 'resume') && m.sim !== SIM_REV) {
+        fail(m.t === 'resume' ? 'bad-token' : 'bad-msg', SIM_REV_TEXT);
+        return;
+      }
       if (m.t === 'create' || m.t === 'join' || m.t === 'queue') {
         if ('sealed' in m && (m.t !== 'create' || m.sealed !== true || !isSealedAddress(SEALED_GAME_ADDRESS))) {
           fail('bad-msg', 'Sealed play is unavailable. It needs a configured Sepolia invitation.');

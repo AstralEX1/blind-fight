@@ -1,13 +1,17 @@
 // Deployable turret: a world object modelled as a Bullet of kind 'turret' (the netcode snapshot copies bullets).
 // It stands where it lands and fires ordinary bullets at the rival while it can see them.
 // All values: first pass, not in sources: chosen (TURRET in constants.ts).
-import { DT, TURRET, WEAPONS, WORLD_H, WORLD_W } from './constants';
-import { lineOfSight, solidAt } from './map';
+import { COLS, DT, ITEM, ROWS, TILE, TURRET, WEAPONS, WORLD_H, WORLD_W, baseStats } from './constants';
+import { K, kindAt, lineOfSight, solidAt } from './map';
 import { bodyAtPoint } from './props';
 import { bulletMods } from './weapons';
 import { rand, type Bullet, type Player, type SimEvent, type World } from './world';
 
 const solid = (w: World, x: number, y: number) => solidAt(w.map, x, y) || bodyAtPoint(w, x, y) !== null;
+/** Turret shots ignore cards: neither their bonuses nor their penalties apply (it is placed equipment). */
+const PLAIN = bulletMods(baseStats(), false);
+/** A solid tile or a one-way ledge in the turret's column at row r (the same rule as loose gear). */
+const supported = (w: World, c: number, r: number) => r >= 0 && r < ROWS && c >= 0 && c < COLS && (w.map.solid[r * COLS + c] === 1 || kindAt(w.map, c, r) === K.SOFT);
 
 /** Barrel pivot of a standing turret. */
 export function turretHead(b: Bullet): { x: number; y: number } {
@@ -26,9 +30,9 @@ export function deployTurret(w: World, p: Player): void {
   w.bullets.push({
     id: w.nextBulletId++, owner: p.id, kind: 'turret', weapon: 'turret', x, y, vx: 0, vy: 0,
     gravity: a.gravity, bounces: 0, bounced: false, life: a.life,
-    ...bulletMods(p.stats, false),
-    r: TURRET.halfW, damage: a.damage * p.stats.damageMul, knock: a.knock * p.stats.knockMul,
-    a0: dir > 0 ? 0 : Math.PI, dir, hitT: TURRET.warm, hp: TURRET.hp,
+    ...PLAIN,
+    r: TURRET.halfW, damage: a.damage, knock: a.knock,
+    a0: dir > 0 ? 0 : Math.PI, dir, hitT: Infinity, hp: TURRET.hp, landed: false,
   });
 }
 
@@ -39,13 +43,28 @@ export function stepTurret(w: World, b: Bullet, ev: SimEvent[]): boolean {
     ev.push({ t: 'turretBreak', owner: b.owner, x: b.x, y: b.y });
     return false;
   }
-  if (b.y > Math.min(WORLD_H, w.lavaY) + TURRET.halfH || b.x < -20 || b.x > WORLD_W + 20) return false;
-  // Vertical only (gravity was applied by stepBullets): land on tiles and bodies.
-  const hw = TURRET.halfW, hh = TURRET.halfH;
-  const ny = b.y + b.vy * DT;
-  if (b.vy > 0 && (solid(w, b.x - hw + 1, ny + hh) || solid(w, b.x + hw - 1, ny + hh))) b.vy = 0;
-  else if (b.vy < 0 && (solid(w, b.x - hw + 1, ny - hh) || solid(w, b.x + hw - 1, ny - hh))) b.vy = 0;
-  else b.y = ny;
+  // Lava reaches the barrel: the turret is gone (it never fires from under the surface).
+  if (b.y + TURRET.headY >= w.lavaY) { ev.push({ t: 'turretBreak', owner: b.owner, x: b.x, y: b.y }); return false; }
+  if (b.y > WORLD_H + TURRET.halfH || b.x < -20 || b.x > WORLD_W + 20) return false;
+  // Vertical only (stepBullets added gravity to vy). Lands like loose gear: tiles, one-way ledges and bodies.
+  const hh = TURRET.halfH, col = Math.floor(b.x / TILE);
+  if (b.landed) {
+    const under = bodyAtPoint(w, b.x, b.y + hh + 1);
+    if (under && Math.abs(under.y - under.hh - (b.y + hh)) < 2.5) { b.y = under.y - under.hh - hh; b.vy = 0; }
+    else if (supported(w, col, Math.floor((b.y + hh + 1) / TILE))) b.vy = 0;
+    else b.landed = false;
+  }
+  if (!b.landed) {
+    b.vy = Math.min(ITEM.maxFall, b.vy);
+    const b0 = b.y + hh, b1 = b0 + b.vy * DT, r = Math.floor(b1 / TILE);
+    const top = bodyAtPoint(w, b.x, b1);
+    if (b.vy >= 0 && top && b0 <= top.y - top.hh + 2) { b.y = top.y - top.hh - hh; b.landed = true; }
+    else if (b.vy >= 0 && supported(w, col, r) && b0 <= r * TILE + 0.01 && b1 >= r * TILE) { b.y = r * TILE - hh; b.landed = true; }
+    else if (b.vy < 0 && solid(w, b.x, b.y - hh + b.vy * DT)) b.vy = 0;
+    else b.y += b.vy * DT;
+    if (b.landed) { b.vy = 0; b.hitT = b.age + TURRET.warm; } // warm-up counts from landing
+  }
+  if (!b.landed) return true; // never fires in the air
 
   const foe = w.players[b.owner === 0 ? 1 : 0];
   if (!foe.alive) return true;
@@ -66,7 +85,7 @@ export function stepTurret(w: World, b: Bullet, ev: SimEvent[]): boolean {
   w.bullets.push({
     id: w.nextBulletId++, owner: b.owner, kind: 'bullet', weapon: 'turret', x: mx, y: my,
     vx: c * a.speed, vy: s * a.speed, gravity: 0, bounces: 0, bounced: false, life: 1.2,
-    ...bulletMods(owner.stats, false),
+    ...PLAIN,
     damage: b.damage, knock: b.knock,
   });
   ev.push({ t: 'turretShot', owner: b.owner, x: mx, y: my, a: shot });

@@ -2,7 +2,7 @@
 // The netcode snapshot already copies w.bullets, so these need no new world arrays.
 // All timings: first pass, not in sources: chosen. Balance waits for Alex.
 import { DT, MOVE, S6, WEAPONS, WORLD_H, WORLD_W, type ProjectileKind, type WeaponId } from './constants';
-import { solidAt } from './map';
+import { lineOfSight, solidAt } from './map';
 import { bodyAtPoint } from './props';
 import { shoulderY } from './weapons';
 import { bulletMods } from './weapons';
@@ -241,7 +241,8 @@ function stepMinion(w: World, b: Bullet, ev: SimEvent[]): boolean {
 /** A melee swing or a flail ball destroys rival minions and turrets it touches. */
 export function slayMinions(w: World, by: 0 | 1, x: number, y: number, r: number, ev: SimEvent[]): void {
   for (const m of w.bullets) {
-    if (m.kind === 'turret' && m.owner !== by && m.life > 0 && (m.hp ?? 1) > 0 && turretTouches(m, x, y, r)) {
+    if (m.kind === 'turret' && m.owner !== by && m.life > 0 && (m.hp ?? 1) > 0 && turretTouches(m, x, y, r)
+      && lineOfSight(w.map, w.players[by].x, w.players[by].y, m.x, m.y)) { // no breaking it through a wall
       hurtTurret(m, Infinity);
       ev.push({ t: 'turretHit', owner: m.owner, by, x: m.x, y: m.y });
       continue;

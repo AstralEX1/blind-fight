@@ -23,7 +23,8 @@ for (let i = 0; i < battles; i++) {
       for (const g of w.guns) if (!seen.has(g.id)) { seen.add(g.id); add(spawned, g.kind); }
       for (const e of ev) {
         if (e.t === 'pickup') add(picked, e.weapon);
-        if (e.t === 'kill') add(killsBy, String(w.players[e.by]?.weapon ?? 'none'));
+        // Weapon in the killer's hand at the death (not always the damage source, e.g. after a turret deploy).
+        if (e.t === 'death') add(killsBy, e.selfOut ? 'self-out' : String(w.players[e.by]?.weapon ?? 'none'));
       }
       if (!w.players[0].alive || !w.players[1].alive) break;
     }

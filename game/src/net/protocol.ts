@@ -23,6 +23,15 @@ export const GO_S = 30;
 /** Seconds a disconnected seat keeps its place before the opponent wins by forfeit. */
 export const RECONNECT_S = 30;
 
+/**
+ * Simulation revision. The server refuses create/join/queue/resume from a client with another revision, so an
+ * open tab from an older build never receives weapons or state it cannot simulate or draw. Change it whenever the
+ * sim, its random pools or the snapshot meaning change.
+ */
+export const SIM_REV = 'w2-more-weapons';
+/** Text shown to a client whose build is older or newer than the server's. */
+export const SIM_REV_TEXT = 'Blind Fight was updated. Reload the page to play.';
+
 /** [mx*100, flags, aim*1000]. flags: 1 jumpHeld, 2 jumpPressed, 4 fire, 8 block, 16 crouch. Integers only. */
 export type WireInput = [number, number, number];
 
@@ -52,13 +61,13 @@ function wrapAngle(a: number): number {
 // ---------- client -> server ----------
 export type ClientMsg =
   | LeagueRequest
-  | { t: 'queue'; look?: unknown; addr?: string }
+  | { t: 'queue'; look?: unknown; addr?: string; sim?: string }
   /** Create a lobby. `name` is the fighter's display name, `look` an opaque cosmetic blob (visual only). */
-  | { t: 'create'; name: string; look?: unknown; addr?: string; sealed?: true }
+  | { t: 'create'; name: string; look?: unknown; addr?: string; sealed?: true; sim?: string }
   /** Join a lobby by code (from the invite link). */
-  | { t: 'join'; code: string; name: string; look?: unknown; addr?: string }
+  | { t: 'join'; code: string; name: string; look?: unknown; addr?: string; sim?: string }
   /** Resume a seat after a dropped connection. */
-  | { t: 'resume'; code: string; token: string }
+  | { t: 'resume'; code: string; token: string; sim?: string }
   /** Inputs for ticks s, s+1, ... (client tick numbers, see `Hello.k0`). */
   | { t: 'in'; n: number; s: number; i: WireInput[] }
   /** Echo the current pairing. A nonzero choice requires the same rival.

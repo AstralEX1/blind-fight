@@ -115,3 +115,106 @@ test('the turret expires after its life and never shoots its owner', () => {
   assert.equal(p.hp, hp);
   assert.ok(!w.bullets.some(b => b.kind === 'turret'));
 });
+
+// Review fixes (Astra review of 21e579e).
+function turretOn(rows: string[], px: number, py: number, qx: number) {
+  const w = makeWorld(withRules(parseMap('Test', rows), {}), [baseStats(), baseStats()], 3);
+  w.nextGunT = Infinity;
+  const [p, q] = w.players;
+  p.x = px; p.y = py; q.x = qx; q.y = py;
+  return { w, p, q };
+}
+const blank = () => { const r = Array.from({ length: ROWS }, () => '.'.repeat(COLS)); r[2] = '..A' + '.'.repeat(COLS - 6) + 'B..'; return r; };
+
+test('a turret dropped above a one-way ledge rests on it and fires only after landing', () => {
+  const rows = blank();
+  rows[8] = '.'.repeat(8) + '='.repeat(16) + '.'.repeat(8);
+  rows[17] = '#'.repeat(COLS);
+  const { w, p } = turretOn(rows, 600, 200, 900);
+  p.vy = 0;
+  w.bullets.push({ id: w.nextBulletId++, owner: 0, kind: 'turret', weapon: 'turret', x: 600, y: 200, vx: 0, vy: 0,
+    gravity: WEAPONS.turret.gravity, bounces: 0, bounced: false, life: 7, damage: 9, knock: 140, reflected: false, r: 11, age: 0,
+    growRate: 0, growCap: 0, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0, drill: false, boomR: 0, boomDmg: 0,
+    a0: 0, dir: 1, hitT: Infinity, hp: TURRET.hp, landed: false });
+  const t = w.bullets.at(-1)!;
+  const log: SimEvent[] = [];
+  let firstShotY = NaN;
+  for (let i = 0; i < 90; i++) {
+    const ev = step(w, [IDLE_INPUT, IDLE_INPUT]);
+    if (Number.isNaN(firstShotY) && ev.some(e => e.t === 'turretShot')) firstShotY = t.y;
+    log.push(...ev);
+  }
+  assert.equal(t.landed, true);
+  assert.ok(Math.abs(t.y + TURRET.halfH - 8 * 40) < 0.5, `rests on the ledge, bottom ${t.y + TURRET.halfH}`);
+  if (!Number.isNaN(firstShotY)) assert.ok(Math.abs(firstShotY - t.y) < 0.5, 'no shot before landing');
+});
+
+test('turret shots ignore cards: no damage penalty, no extra effects', () => {
+  const w = arena(), [p, q] = w.players;
+  for (let i = 0; i < 60; i++) step(w, [IDLE_INPUT, IDLE_INPUT]);
+  p.stats.damageMul = 0.65; p.stats.knockMul = 2; p.stats.burnDps = 9; p.stats.bounces = 3;
+  q.x = p.x + 300;
+  p.weapon = 'turret'; p.ammo = 1;
+  tick(w, 1, true);
+  const t = w.bullets.find(b => b.kind === 'turret')!;
+  assert.equal(t.damage, WEAPONS.turret.damage);
+  let shot: typeof t | undefined;
+  for (let i = 0; i < 120 && !shot; i++) { step(w, [IDLE_INPUT, IDLE_INPUT]); shot = w.bullets.find(b => b.weapon === 'turret' && b.kind === 'bullet'); }
+  assert.ok(shot);
+  assert.equal(shot.damage, WEAPONS.turret.damage);
+  assert.equal(shot.knock, WEAPONS.turret.knock);
+  assert.equal(shot.burnDps, 0);
+  assert.equal(shot.bounces, 0);
+});
+
+test('a melee swing does not break a turret through a solid wall', async () => {
+  const { slayMinions } = await import('../src/sim/s6-weapons');
+  const rows = blank();
+  rows[12] = '#'.repeat(COLS);
+  for (let r = 6; r < 12; r++) rows[r] = rows[r].slice(0, 10) + '#' + rows[r].slice(11);
+  const { w } = turretOn(rows, 300, 400, 470);
+  w.players[0].x = 380; w.players[0].y = 440; w.players[1].x = 470; w.players[1].y = 440;
+  w.bullets.push({ id: w.nextBulletId++, owner: 0, kind: 'turret', weapon: 'turret', x: 395, y: 467, vx: 0, vy: 0,
+    gravity: 0, bounces: 0, bounced: false, life: 7, damage: 9, knock: 140, reflected: false, r: 11, age: 0,
+    growRate: 0, growCap: 0, burnDps: 0, burnTime: 0, slowMul: 1, slowTime: 0, drill: false, boomR: 0, boomDmg: 0,
+    a0: 0, dir: 1, hitT: Infinity, hp: TURRET.hp, landed: true });
+  const ev: SimEvent[] = [];
+  slayMinions(w, 1, 405, 467, 30, ev);
+  assert.ok(!ev.some(e => e.t === 'turretHit'), 'wall blocks the swing');
+  w.players[1].x = 430; // same side, clear line
+  for (let r = 6; r < 12; r++) w.map.solid[r * COLS + 10] = 0;
+  slayMinions(w, 1, 405, 467, 30, ev);
+  assert.ok(ev.some(e => e.t === 'turretHit'));
+});
+
+test('a turret is removed when lava reaches its barrel', async () => {
+  const { stepTurret } = await import('../src/sim/turret');
+  const w = arena(), [p, q] = w.players;
+  for (let i = 0; i < 60; i++) step(w, [IDLE_INPUT, IDLE_INPUT]);
+  q.x = p.x + 300;
+  p.weapon = 'turret'; p.ammo = 1;
+  tick(w, 30, true);
+  const t = w.bullets.find(b => b.kind === 'turret')!;
+  const ev: SimEvent[] = [];
+  w.lavaY = t.y + TURRET.headY + 1; // barrel just above the surface: still standing
+  assert.equal(stepTurret(w, t, ev), true);
+  w.lavaY = t.y + TURRET.headY - 1; // barrel under the surface (players would burn too, so step it alone)
+  assert.equal(stepTurret(w, t, ev), false);
+  assert.ok(ev.some(e => e.t === 'turretBreak'));
+  assert.ok(!ev.some(e => e.t === 'turretShot'));
+});
+
+test('an Easy bot with a turret deploys it instead of waiting out the battle', async () => {
+  const { Bot, BOT_PRESETS } = await import('../src/sim/bot');
+  const w = arena(1), [p, q] = w.players;
+  for (let i = 0; i < 30; i++) step(w, [IDLE_INPUT, IDLE_INPUT]);
+  p.x = 300; q.x = 780;
+  p.weapon = 'turret'; p.ammo = 1;
+  const bot = new Bot(0, 1, BOT_PRESETS.easy);
+  let deployed = false;
+  for (let i = 0; i < 60 * 20 && !deployed; i++) {
+    step(w, [bot.think(w, 1 / 60), IDLE_INPUT]);
+    deployed = w.bullets.some(b => b.kind === 'turret');
+  }
+  assert.ok(deployed);
+});

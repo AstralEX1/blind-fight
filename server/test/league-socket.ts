@@ -10,7 +10,7 @@ import WebSocket from 'ws';
 import { identityMessage } from '../../game/src/league/identity';
 import type { LeagueAction, LeagueRequest } from '../../game/src/league/types';
 import { hex } from '../../game/src/net/sign';
-import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
+import { SIM_REV, SIM_REV_TEXT, type ClientMsg, type ServerMsg } from '../../game/src/net/protocol';
 
 const host = '127.0.0.1';
 const look = { skin: 'blue', solarCrown: true }; // The profile has not earned this.
@@ -87,13 +87,13 @@ test('league profiles, private rooms and public matchmaking over WebSocket', { t
   }
   async function queue(sign: Device) {
     const client = await connect(sign);
-    client.send({ t: 'queue', look });
+    client.send({ t: 'queue', sim: SIM_REV, look });
     return { ...client, lobby: await client.receive('lobby') };
   }
 
   const a = device(), b = device(), c = device(), d = device();
   const guest = await connect();
-  guest.send({ t: 'queue', look });
+  guest.send({ t: 'queue', sim: SIM_REV, look });
   assert.equal((await guest.receive('err')).code, 'bad-msg');
   guest.send({ t: 'league', action: { op: 'view' } });
   await guest.receive('league-error');
@@ -127,12 +127,24 @@ test('league profiles, private rooms and public matchmaking over WebSocket', { t
   assert.deepEqual(Object.keys(profile.fighter).sort(), ['career','contribution','player','prizes']);
   assert.ok(!/identity|signature|wallet|address|activity|extension|matchId|recent|rival|publicKey|nonce/i.test(JSON.stringify(profile.fighter)));
 
+  // A tab from another build (no or a different sim revision) is told to reload and never gets a room.
+  for (const sim of [undefined, 'w1']) {
+    const stale = await connect(a);
+    stale.send({ t: 'create', name: 'Old Tab', look, ...(sim ? { sim } : {}) } as ClientMsg);
+    const refused = await stale.receive('err');
+    assert.equal(refused.code, 'bad-msg');
+    assert.equal(refused.text, SIM_REV_TEXT);
+    stale.send({ t: 'resume', code: 'ABCD', token: 'x' } as ClientMsg);
+    assert.equal((await stale.receive('err')).text, SIM_REV_TEXT);
+    stale.close();
+  }
+
   // A private invitation can pair teammates. The authenticated name and skin come from the server.
   const privateHost = await connect(a), privateGuest = await connect(b);
-  privateHost.send({ t: 'create', name: 'Local Name', look });
+  privateHost.send({ t: 'create', sim: SIM_REV, name: 'Local Name', look });
   const invite = await privateHost.receive('lobby');
   assert.equal((await request(d, { op: 'view' })).waiting, 0, 'invited players stay out of public queue counts');
-  privateGuest.send({ t: 'join', code: invite.code, name: 'Local Name', look });
+  privateGuest.send({ t: 'join', sim: SIM_REV, code: invite.code, name: 'Local Name', look });
   assert.equal((await privateGuest.receive('lobby')).seat, 1);
   const paired = await privateHost.receive('lobby');
   assert.deepEqual(paired.seats.map(s => s?.name), ['Alex', 'Bea']);
@@ -144,7 +156,7 @@ test('league profiles, private rooms and public matchmaking over WebSocket', { t
   assert.equal(first.lobby.seat, 0);
   assert.ok(!first.lobby.seats[1]);
   const inviteOnly = await connect(c);
-  inviteOnly.send({ t: 'join', code: first.lobby.code, name: 'Cyra', look });
+  inviteOnly.send({ t: 'join', sim: SIM_REV, code: first.lobby.code, name: 'Cyra', look });
   assert.equal((await inviteOnly.receive('err')).code, 'no-lobby');
   inviteOnly.close();
 
