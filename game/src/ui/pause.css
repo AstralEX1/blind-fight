@@ -73,3 +73,7 @@ body #world-chip:has(#pause-fight:not([hidden])) {
   :root:not(.bf-calm) #practice-pause[open] { animation:pause-open 170ms var(--bf-out); }
 }
 @keyframes pause-open { from { opacity:0; transform:translateY(9px) scale(.977); } }
+/* Keep the visible pause glyph compact and extend its target down from the top edge. */
+body #world-chip:has(#pause-fight:not([hidden])) { overflow:visible; }
+#pause-fight { position:relative; }
+#pause-fight::before { content:""; position:absolute; width:44px; height:44px; top:-1px; right:-1px; }

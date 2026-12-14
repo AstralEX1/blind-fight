@@ -681,8 +681,8 @@ export class Arena extends Phaser.Scene {
     if (OFFLINE) return;
     this.netClose(false);
     const host = !code;
-    const search = () => this.ui.showLobbyNote('FINDING A RIVAL', 'Win +10 · Loss −6', 'Searching…', true);
-    if (ranked) search();
+    const typed = !host && !document.getElementById('lobby-code-row')!.hidden;
+    if (ranked) this.ui.searchForRival();
     else if (host) this.ui.showLobbyHost('', 'Connecting…');
     const net = new NetClient({
       lobby: (c, seat, seats, sealed) => {
@@ -719,7 +719,7 @@ export class Arena extends Phaser.Scene {
           }
           showLeagueLobby(c, seat, seats);
           if (AUTOPLAY && !seats[seat]?.ready) window.setTimeout(() => (document.getElementById('btn-lobby-ready') as HTMLButtonElement)?.click(), 600);
-        } else if (ranked) { this.netPaired = false; search(); }
+        } else if (ranked) { this.netPaired = false; this.ui.searchForRival(); }
         else if (host || this.netPaired) {
           this.ui.showLobbyHost(inviteLink(c), this.netPaired ? 'Rival left. Waiting…' : 'Waiting for your friend…', c);
           if (this.duelRoom) document.getElementById('lobby-title')!.textContent = 'SEALED DUEL';
@@ -773,7 +773,9 @@ export class Arena extends Phaser.Scene {
       error: (code, text) => {
         if (this.net !== net) return;
         if (this.duelRoom || wantDuel) { this.failDuel(text); return; }
-        if (!this.pvpKey) {
+        if (!this.pvpKey && typed && !this.netPaired) {
+          this.ui.showLobbyCode(code === 'no-lobby' ? 'Room not found. Check the code.' : text);
+        } else if (!this.pvpKey) {
           this.ui.showLobbyGuest('');
           document.getElementById('btn-lobby-join')!.hidden = true;
           this.ui.lobbyStatus(text, false);
@@ -790,7 +792,12 @@ export class Arena extends Phaser.Scene {
       if (st === 'failed' && this.duelRoom) { this.failDuel('Room connection lost.'); return; }
       if (st === 'lost' && this.phase !== 'over') this.ui.netStatus('Connection lost. Reconnecting…', true);
       else if (st === 'open') { if (!this.peerAwayUntil) this.ui.netStatus(''); }
-      else if (st === 'failed') { this.ui.netStatus('Could not reach the game server.', true); this.ui.lobbyStatus('Could not reach the game server.', false); }
+      else if (st === 'failed') {
+        const message = 'Could not reach the game server.';
+        if (typed && !this.pvpKey && !this.netPaired) this.ui.showLobbyCode(message);
+        else if (ranked && !this.pvpKey) this.ui.showLobbyNote('MATCHMAKING', '', message, false);
+        else { this.ui.netStatus(message, true); this.ui.lobbyStatus(message, false); }
+      }
     };
     this.net = net;
     this.applyNetLooks();

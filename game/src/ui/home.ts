@@ -1,28 +1,25 @@
-// A mode change never starts a match. The two Play buttons keep the existing solo
-// and ranked handlers, including the explicit Sepolia opt-in and the offline guard.
+import { cup } from '../league/emblems';
+import { chainConfig } from '../chain/config';
+
+const PLAY_LABEL = 'PLAY';
+
 export function initHome(click: () => void): void {
   const home = document.querySelector<HTMLElement>('#screen-start')!;
   const button = (id: string) => home.querySelector<HTMLButtonElement>('#' + id)!;
-  const mode = button('choose-mode');
-  const solo = button('choose-solo');
-  const ranked = button('choose-ranked');
-  const difficulty = home.querySelector<HTMLSelectElement>('#difficulty')!;
-  const modes = home.querySelector<HTMLDialogElement>('#home-modes')!;
-
-  function chooseRanked(yes: boolean) {
-    if (yes && (ranked.hidden || button('btn-ranked').hidden)) return;
-    home.classList.toggle('ranked-ready', yes);
-    solo.setAttribute('aria-pressed', String(!yes));
-    ranked.setAttribute('aria-pressed', String(yes));
-    home.querySelector('#mode-name')!.textContent = yes ? 'RANKED' : solo.textContent;
-    home.querySelector('#mode-detail')!.textContent = yes ? '1v1' : difficulty.selectedOptions[0].text;
-    mode.dataset.bfTip = yes ? 'Change mode' : 'Change mode or difficulty';
-    modes.close();
-    click();
-  }
-  solo.onclick = () => chooseRanked(false);
-  ranked.onclick = () => chooseRanked(true);
-  difficulty.onchange = () => chooseRanked(false);
+  const practice = new URLSearchParams(location.search).has('practice');
+  button('choose-mode').hidden = practice;
+  home.querySelector<HTMLElement>('#bf-mode')!.hidden = practice;
+  const jackpot = button('btn-jackpot');
+  jackpot.hidden = practice;
+  jackpot.insertAdjacentHTML('afterbegin', cup);
+  // League owns its launcher label and balance. Keep those out of the preview.
+  button('standings').onclick = () => button('btn-league').click();
+  home.querySelector<HTMLElement>('#home-back')!.hidden = !practice;
+  home.querySelector<HTMLElement>('#difficulty')!.hidden = !practice;
+  const play = button('btn-play');
+  play.textContent = PLAY_LABEL;
+  play.dataset.bfTip = chainConfig(location.search)
+    ? 'Start a bot match with Sepolia transactions.' : 'Six rounds against a bot. No transactions.';
 
   for (const trigger of home.querySelectorAll<HTMLButtonElement>('button[aria-controls^="home-"]')) {
     const dialog = home.querySelector<HTMLDialogElement>('#' + trigger.getAttribute('aria-controls'))!;
@@ -38,7 +35,7 @@ export function initHome(click: () => void): void {
       if (e.target === dialog) {
         const r = dialog.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
-      } else if (!e.target.closest('[data-dismiss], #bf-guide, #btn-join-code, #btn-friend, .collection-choices button')) return;
+      } else if (!e.target.closest('[data-dismiss], #bf-guide, #choose-ranked, #btn-friend, #standings, .collection-choices button')) return;
       // Close before the destination opens so the browser restores the right focus on Back.
       dialog.close();
       if (e.target === dialog || e.target.closest('[data-dismiss]')) click();
