@@ -1,7 +1,7 @@
 // Offline starter rules use the real simulation at its fixed timestep.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { baseStats, COLS, DT, GUN, ITEM, magazine, TILE, WEAPONS, type Stats, type WeaponId } from '../src/sim/constants';
+import { baseStats, COLS, DT, GUN, ITEM, magazine, PUNCH, TILE, WEAPONS, type Stats, type WeaponId } from '../src/sim/constants';
 import { makeBattleWorld } from '../src/sim/fight-runner';
 import { parseMap } from '../src/sim/map';
 import { IDLE_INPUT, step, type GunItem, type PlayerInput, type World } from '../src/sim/world';
@@ -183,7 +183,8 @@ test('each kind of loan returns to the same kit after five seconds or after the 
       const ev = step(w, [input({fire: true}), IDLE_INPUT]);
       if (WEAPONS[item].projectile === null) {
         assert.equal(p.usingStarter, false, 'the last swing must still use the borrowed item');
-        tick(w, 8);
+        // Wait out the item's own wind-up (the hammer swings slower than PUNCH.windup).
+        tick(w, Math.ceil((WEAPONS[item].windup ?? PUNCH.windup) / DT) + 3);
       } else {
         assert.ok(ev.some(e=>e.t==='shot' && e.weapon===item), 'last shot should fire');
       }

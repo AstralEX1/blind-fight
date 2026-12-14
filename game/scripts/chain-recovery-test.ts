@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ChainLedger, sponsorFunder, type LedgerClient } from '../src/chain/chain-ledger';
 import { MemoryStore } from '../src/chain/sdk/burner';
-import { BlindFightClient, type ChainPort, type EventMap, type EventName, type JobInfo } from '../src/chain/sdk/sdk';
+import { BlindFightClient, MinedRevert, type ChainPort, type EventMap, type EventName, type JobInfo } from '../src/chain/sdk/sdk';
 import type { ChainEvent } from '../src/sim/sim-chain-ledger';
 
 const cfg = { address: '0x0000000000000000000000000000000000000001' as const };
@@ -204,6 +204,164 @@ test('late gas cannot turn a double Check into a send; explicit continuation wor
   assert.deepEqual([requests, sends], [1, 1]);
   ledger.dispose();
 });
+
+const journalKey = `blindfight.match.v5:default:${cfg.address}`;
+const fastSleep = (ms: number) => new Promise<void>(r => setTimeout(r, Math.min(ms, 1)));
+
+for (const retries of ['default', 1] as const)
+for (const outcome of ['lost response', 'no hash', 'missing receipt', 'wrong revert'] as const) {
+  test(`${outcome} (${retries} tx attempts): late balance, Continue, failed estimate and reload keep one request`, async () => {
+    const store = new MemoryStore();
+    const hash = `0x${'a'.repeat(64)}` as const;
+    let funded = false, requests = 0, estimates = 0, sends = 0;
+    const port = {
+      address: cfg.address, latestBlock: async () => 10,
+      balance: async () => funded ? 100_000_000n : 0n, gasPrice: async () => 1n,
+      encrypt8: async () => ({ handles: [], proof: '0x' }),
+      receiptOf: async () => outcome === 'wrong revert' ? new MinedRevert(`0x${'b'.repeat(64)}`, 11, false) : null,
+      send: async (_fn: string, _args: unknown[], opts: { beforeSend(): void }) => {
+        estimates++;
+        if (funded) throw Error('estimate failed before handoff');
+        opts.beforeSend(); sends++; throw Error('unexpected send');
+      },
+    } as unknown as ChainPort;
+    const load = () => new BlindFightClient(port, {
+      store, safeStart: true, verifyStart: () => {}, pollMs: 1, fundingWaitMs: 35,
+      // Default: the production policy (three tx attempts). Only the backoff sleep is shortened.
+      pads: () => [0, 1, 2, 1, 1], ...(retries === 1 ? { policies: { tx: { maxAttempts: 1 } } } : { sleep: fastSleep }),
+      funder: async () => {
+        requests++;
+        if (outcome === 'lost response') throw Error('lost response');
+        return outcome === 'no hash' ? {} : { txHash: hash };
+      },
+    });
+    const client = load();
+    const { ledger } = observe(async () => client);
+    await tick(); await client.whenIdle();
+    assert(ledger.checkOnly);
+    funded = true;
+    assert(ledger.check());
+    await tick(); await client.whenIdle();
+    assert(!ledger.checkOnly);
+    assert.deepEqual([requests, estimates, sends], [1, 0, 0]);
+    assert(ledger.retry());
+    await tick(); await client.whenIdle();
+    const pending = ledger.checkOnly;
+    ledger.dispose();
+    funded = false;
+    const reloaded = load();
+    const next = observe(async () => reloaded);
+    await tick(); await reloaded.whenIdle();
+    console.log(outcome, retries, { requests, estimates, sends, pending });
+    assert.deepEqual({ requests, estimates, sends }, { requests: 1, estimates: retries === 1 ? 1 : 3, sends: 0 });
+    assert(pending && next.ledger.checkOnly);
+    assert.equal(reloaded.grantHash, outcome === 'lost response' || outcome === 'no hash' ? undefined : hash);
+    // The persisted journal itself keeps the unresolved request. Balance alone never clears it.
+    const saved = JSON.parse(store.getItem(journalKey)!);
+    assert.equal(saved.grant, outcome === 'lost response' ? 'pending' : outcome === 'no hash' ? 'credited' : hash);
+    assert.equal(saved.grantBlock, undefined);
+    assert.equal(saved.sending, undefined);
+    // A Check on the reloaded, underfunded session stays read-only.
+    assert(next.ledger.retry());
+    await tick(); await reloaded.whenIdle();
+    assert.deepEqual({ requests, sends }, { requests: 1, sends: 0 });
+    assert(next.ledger.checkOnly);
+    next.ledger.dispose();
+  });
+}
+
+test('a sponsor revert on the live queue needs a separate deliberate Retry for the next request', async () => {
+  const store = new MemoryStore();
+  const hash = `0x${'a'.repeat(64)}` as const;
+  let requests = 0, sends = 0, revert = true;
+  const port = {
+    address: cfg.address, latestBlock: async () => 10,
+    balance: async () => 0n, gasPrice: async () => 1n,
+    encrypt8: async () => ({ handles: [], proof: '0x' }),
+    receiptOf: async () => revert ? new MinedRevert(hash, 11, false) : null,
+    send: async () => { sends++; throw Error('unexpected send'); },
+  } as unknown as ChainPort;
+  const client = new BlindFightClient(port, {
+    store, safeStart: true, verifyStart: () => {}, pollMs: 1, fundingWaitMs: 35, sleep: fastSleep,
+    pads: () => [0, 1, 2, 1, 1], funder: async () => { requests++; return { txHash: hash }; },
+  });
+  const { ledger, events } = observe(async () => client);
+  await tick(); await client.whenIdle();
+  const fails = events.flatMap(e => e.t === 'chain.fail' ? [e.label] : []);
+  assert.deepEqual(fails, ['sponsor-reverted']);
+  assert.deepEqual({ requests, sends }, { requests: 1, sends: 0 });
+  assert.equal(JSON.parse(store.getItem(journalKey)!).grant, undefined);
+  assert(!ledger.checkOnly);
+  revert = false;
+  assert(ledger.retry());
+  await tick(); await client.whenIdle();
+  assert.deepEqual({ requests, sends }, { requests: 2, sends: 0 });
+  ledger.dispose();
+});
+
+// Receipt reconciliation writes the journal. A throwing or silently ignored write
+// leaves memory and storage apart: stop on Storage unavailable, never offer Retry.
+for (const step of ['sponsor receipt', 'sponsor revert', 'setup revert', 'sponsor response'] as const)
+for (const fault of ['throw', 'silent'] as const) {
+  test(`${step}: a ${fault} storage failure during reconciliation fails closed`, async () => {
+    const grant = `0x${'a'.repeat(64)}` as const, setupHash = `0x${'b'.repeat(64)}` as const;
+    let broken = false;
+    const store = new class extends MemoryStore {
+      setItem(key: string, value: string) {
+        if (!broken) return super.setItem(key, value);
+        if (fault === 'throw') throw Error('quota exceeded');
+      }
+    }();
+    let requests = 0, sends = 0;
+    const port = {
+      address: cfg.address, latestBlock: async () => 10,
+      balance: async (block?: number) => {
+        if (block !== undefined && step === 'sponsor receipt') broken = true;
+        return step === 'setup revert' ? 100_000_000n : 0n;
+      },
+      gasPrice: async () => 1n,
+      encrypt8: async () => ({ handles: [], proof: '0x' }),
+      receiptOf: async (h: string) => {
+        assert.equal(h, grant);
+        if (step === 'sponsor revert') { broken = true; return new MinedRevert(grant, 11, false); }
+        return step === 'sponsor receipt' ? { hash: grant, blockNumber: 11, events: [] } : null;
+      },
+      send: async (_fn: string, _args: unknown[], opts: { beforeSend(): void }) => {
+        opts.beforeSend(); sends++;
+        return setupHash;
+      },
+      waitReceipt: async (h: string) => {
+        assert.equal(h, setupHash);
+        broken = true;
+        throw new MinedRevert(setupHash, 12, false);
+      },
+    } as unknown as ChainPort;
+    const client = new BlindFightClient(port, {
+      store, safeStart: true, verifyStart: () => {}, pollMs: 1, fundingWaitMs: 35, sleep: fastSleep,
+      pads: () => [0, 1, 2, 1, 1],
+      funder: async () => {
+        requests++;
+        if (step === 'sponsor response') broken = true;
+        return { txHash: grant };
+      },
+    });
+    const { ledger, events } = observe(async () => client);
+    await tick(); await client.whenIdle();
+    const fails = events.flatMap(e => e.t === 'chain.fail' ? [e.label] : []);
+    console.log(step, fault, fails, { requests, sends });
+    assert.equal(fails.at(-1), 'storage', String(fails));
+    assert(!fails.includes('setup') && !fails.includes('sponsor-reverted'), 'no write-capable Retry');
+    assert.equal(ledger.retry(), false);
+    assert.equal(ledger.retry(), false);
+    await tick(); await client.whenIdle();
+    assert.deepEqual({ requests, sends }, { requests: step === 'setup revert' ? 0 : 1, sends: step === 'setup revert' ? 1 : 0 });
+    const saved = JSON.parse(store.getItem(journalKey)!);
+    // The last good journal still records the unresolved write.
+    if (step === 'setup revert') assert.equal(saved.hashes.setup ?? saved.sending, saved.hashes.setup ? setupHash : 'setup');
+    else assert(saved.grant === 'pending' || saved.grant === grant, saved.grant);
+    ledger.dispose();
+  });
+}
 
 for (const reason of ['pending', 'unavailable', 'missing-receipt', 'lost-response'] as const) {
   test(`browser ${reason}: check and reload never request another grant or mint a match`, async t => {

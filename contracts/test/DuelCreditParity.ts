@@ -55,7 +55,7 @@ describe("D5 match to league credit", function () {
     const league = new League(":memory:", now, (db: unknown) => {
       credits = new DuelCredits(db, contract, verifier, now);
       return {};
-    });
+    }, { legacyRanking: true }); // S6: pins the retired Cup ladder for historical D5 duel parity
     try {
       const players = [league.identify("local-a"), league.identify("local-b")];
       league.request(players[0], { op: "create", name: "North" });

@@ -813,7 +813,7 @@ export class BlindFightClient {
         delete this.saved.sending;
         this.saved.hashes.setup = mine.hash;
         this.saved.matchId = mine.id.toString();
-        this.persist();
+        this.save("setup receipt");
         return { receipt: rc };
       }
       this.saved.matchId = mine.id.toString();
@@ -838,7 +838,7 @@ export class BlindFightClient {
     const created = rc.events.find((e) => e.name === "MatchCreated");
     if (!created) throw new Error("MatchCreated not in receipt");
     this.saved.matchId = BigInt(created.args.id as bigint | number | string).toString();
-    this.persist();
+    this.save("setup receipt");
   }
 
   /** PvP seat A: wait until seat B joined (the deal is drawn at join), then start the deal reveals. */
@@ -889,11 +889,11 @@ export class BlindFightClient {
           throw new NonRetryable("cannot save sponsor request marker");
         }
         this.verifySession();
+        let answered = false, grant: { txHash?: Hex } | void = undefined;
         try {
-          const grant = await withTimeout(this.opts.funder(this.port.address, need - bal),
+          grant = await withTimeout(this.opts.funder(this.port.address, need - bal),
             Math.min(this.t.rpcMs * 2, until - Date.now()), "funder");
-          this.saved.grant = grant?.txHash ?? "credited";
-          this.persist();
+          answered = true;
         } catch (error) {
           if (error instanceof NonRetryable || !this.opts.safeStart) {
             delete this.saved.grant;
@@ -901,6 +901,10 @@ export class BlindFightClient {
             throw error;
           }
           // Still poll: the transfer may land without an HTTP acknowledgement.
+        }
+        if (answered) {
+          this.saved.grant = grant?.txHash ?? "credited";
+          this.save("sponsor response"); // The saved "pending" marker still blocks a second request.
         }
       }
       let polls = 0;
@@ -913,8 +917,12 @@ export class BlindFightClient {
             const rc = await bounded(this.port.receiptOf(hash)).catch(() => null);
             if (rc && typeof rc !== "string" && rc.hash.toLowerCase() === hash.toLowerCase() && Number.isSafeInteger(rc.blockNumber) && rc.blockNumber > 0) {
               if (isMinedRevert(rc)) {
+                if (this.opts.safeStart) this.verifySession();
                 delete this.saved.grant;
-                this.persist();
+                if (!this.persist() && this.opts.safeStart) {
+                  this.saved.grant = hash;
+                  throw new NonRetryable("cannot save sponsor receipt");
+                }
                 throw new NonRetryable("sponsor transfer reverted");
               }
               // Wait for this RPC to serve the transfer block. Do not trust the
@@ -923,16 +931,20 @@ export class BlindFightClient {
               if (atBlock !== null) {
                 this.seen(rc.blockNumber);
                 this.saved.grantBlock = rc.blockNumber;
-                this.persist();
+                this.save("sponsor receipt");
               }
             }
           }
           ({ bal, need } = await bounded(this.funds()));
           if (bal >= need) {
             if (checkOnly) return; // Keep the grant until explicit continuation rechecks the balance.
-            delete this.saved.grant;
-            delete this.saved.grantBlock;
-            this.persist();
+            // Balance permits setup, but does not identify the transfer. Keep an
+            // unresolved request across failed preparation, queue retries and reload.
+            if (!this.opts.safeStart || (this.grantHash && this.saved.grantBlock)) {
+              delete this.saved.grant;
+              delete this.saved.grantBlock;
+              this.save("sponsor receipt");
+            }
             this.ev.emit("session.ready", { address: this.port.address, funded: true, balanceWei: bal.toString(), needWei: need.toString() });
             return;
           }
@@ -1165,7 +1177,8 @@ export class BlindFightClient {
       if (this.saved.nonces) delete this.saved.nonces.setup;
       delete this.saved.sending;
       delete this.saved.startBlock;
-      this.persist();
+      // Retry may only follow a journal that records the revert. Otherwise stop on storage.
+      this.save("setup receipt");
       throw new NonRetryable("setup reverted");
     }
   }
@@ -1658,6 +1671,11 @@ export class BlindFightClient {
       this.journal = undefined; // A failed save cannot be repaired by overwriting a different attempt.
       return false;
     }
+  }
+
+  /** Receipt reconciliation in safe-start mode fails closed when the journal and memory diverge. */
+  private save(what: string) {
+    if (!this.persist() && this.opts.safeStart) throw new NonRetryable(`cannot save ${what}`);
   }
 
   private sleep(ms: number) {

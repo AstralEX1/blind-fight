@@ -67,10 +67,12 @@
   padding:0 clamp(12px,1.5vmin,18px) 0 7px; font-size:clamp(13px,1.9vmin,20px);
   color:#fff6ce; gap:.38em;
 }
+/* Jackpot stays the most prominent tile at the top (Alex, ask 54). */
+#screen-start #btn-jackpot { border-color:#ffd451; background:linear-gradient(166deg,#6a4f9a,#3b2a6b 85%); }
 #screen-start #btn-jackpot .lg-cup { height:2.25em; width:2.25em; filter:drop-shadow(0 2px 0 #161139); }
 .launch-bar {
   position:absolute; bottom:var(--foot); left:var(--left); right:var(--right); margin:auto;
-  display:grid; grid-template-columns:minmax(100px,.9fr) 1.3fr 1.9fr; grid-template-rows:minmax(0,1fr); height:var(--bar); max-width:min(91vw,102vh,1000px);
+  display:grid; grid-template-columns:minmax(100px,.8fr) 1.1fr 1.1fr 1.75fr; grid-template-rows:minmax(0,1fr); height:var(--bar); max-width:min(93vw,118vh,1120px);
   align-items:stretch; gap:clamp(12px,2vmin,24px);
 }
 #screen-start #open-collection {
@@ -83,11 +85,28 @@
   border:2px solid var(--bf-ink); border-radius:24px; background:#fa3f69;
   font:400 14px/1 var(--bf-display); box-shadow:0 2px var(--bf-ink);
 }
-#screen-start #choose-mode {
-  flex-direction:column; gap:1px; font-size:clamp(13px,2.3vmin,24px); text-wrap:balance; text-shadow:0 .105em #130e35;
-  background:linear-gradient(135deg,#373577,#252052); border-color:#767cd4;
+#screen-start :is(#choose-mode,#open-practice) {
+  flex-direction:column; gap:1px; font-size:clamp(13px,2.1vmin,22px); text-wrap:balance; text-shadow:0 .105em #130e35;
+  background:linear-gradient(135deg,#373577,#252052); border-color:#767cd4; text-align:center; text-decoration:none;
 }
-#choose-mode svg { width:min(42%,calc(var(--bar) * .54)); min-height:0; filter:drop-shadow(0 3px #110b30); }
+#screen-start #open-practice { background:linear-gradient(135deg,#25476f,#1d2c55); border-color:#5fa8d8; }
+:is(#choose-mode,#open-practice) svg { width:min(42%,calc(var(--bar) * .5)); min-height:0; filter:drop-shadow(0 3px #110b30); }
+.home-league { display:flex; gap:10px; }
+#screen-start #btn-board {
+  height:clamp(46px,7.3vmin,69px); border-radius:15px; padding:0 clamp(12px,1.5vmin,18px); gap:.45em;
+  font-size:clamp(13px,1.9vmin,20px); color:var(--bf-sky); box-shadow:inset 0 2px #ffffff15,0 4px var(--bf-ink);
+}
+/* No pick yet: the dot shows the three faction colours; after a pick, --fc is that faction. */
+#btn-board i { width:.95em; height:.95em; border-radius:50%; border:2px solid var(--bf-ink); background:var(--fc,conic-gradient(#ff5d6c 0 120deg,#53a8ff 0 240deg,#ffd84a 0)); box-shadow:0 0 0 2px #8a7be1,0 2px 0 2px var(--bf-ink); }
+#btn-board small { padding:3px 7px; border-radius:9px; background:#13103a; color:var(--bf-yellow); font:900 .62em/1 var(--bf-sans); letter-spacing:.04em; }
+#btn-board small:empty { display:none; }
+/* Mobile is out of scope for S6; this only keeps the top row from colliding on narrow screens. */
+@media (max-width:600px) {
+  .home-league { gap:6px; }
+  #screen-start #btn-board { padding:0; aspect-ratio:1; justify-content:center; }
+  #btn-board span, #btn-board small { display:none; }
+  #btn-board i { width:1.1em; height:1.1em; }
+}
 #screen-start #home-back { height:clamp(46px,7.3vmin,69px); padding-inline:12px; text-decoration:none; font-size:14px; }
 .launch-bar:has(#difficulty:not([hidden])) { grid-template-columns:minmax(100px,.73fr) 1.82fr 1.55fr; }
 #difficulty {
@@ -102,9 +121,11 @@
 #difficulty input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
 #difficulty label:has(:checked) { background:#234b60; border-color:var(--bf-sky); color:var(--bf-sky); text-decoration:underline 2px; text-underline-offset:4px; }
 #difficulty label:has(:focus-visible) { outline:3px solid var(--bf-yellow); outline-offset:1px; }
-#rated-starts { position:absolute; inset-inline-end:0; bottom:calc(100% + 12px); font:900 14px/1.4 var(--bf-sans); }
+#rated-starts {
+  position:absolute; inset-inline-end:0; bottom:calc(100% + 12px); display:flex; align-items:center; gap:8px;
+  padding:5px 12px; border-radius:12px; background:var(--bf-night); font:900 14px/1.4 var(--bf-sans);
+}
 #rated-starts > div { display:flex; gap:4px; }
-#rated-starts i { width:12px; height:6px; background:var(--bf-muted); border-radius:2px; }
 #screen-start .home-play {
   color:#23152e; border:3px solid #fff5a4; background:linear-gradient(167deg,#fff193 0%,#ffdf4a 36%,#ffcc28 85%);
   box-shadow:inset 0 4px #fffac350,inset 0 -5px #ffab27,0 5px #e77a27,0 9px 0 var(--bf-ink);
@@ -239,12 +260,12 @@ body:has(#screen-start:not([hidden])) .bf-chip:not(.busy,.err) { display:none; }
   #screen-start { --bar:clamp(60px,8.5vh,80px); --foot:max(4.2vh,calc(env(safe-area-inset-bottom) + 14px)); }
   #screen-start .showdown { inset:calc(var(--head) + 16vh) 0 calc(var(--foot) + 2 * var(--bar) + 10px); }
   #screen-start .logo { top:calc(var(--head) + 10.2vh); font-size:min(13.7vw,9vh); }
-  .launch-bar { grid-template-columns:1fr 1fr; grid-template-rows:minmax(0,1fr) minmax(0,1.06fr); height:calc(2 * var(--bar) + 15px); gap:16px 11px; }
+  .launch-bar { grid-template-columns:1fr 1fr 1fr; grid-template-rows:minmax(0,1fr) minmax(0,1.06fr); height:calc(2 * var(--bar) + 15px); gap:16px 11px; }
   #screen-start .home-play { grid-column:1 / -1; font-size:clamp(30px,4.45vh,40px); }
   #screen-start #open-collection { font-size:clamp(12px,2.6vw,13px); }
   .stack-icon { margin-top:-8%; }
-  #screen-start #choose-mode { font-size:clamp(13px,3.8vw,19px); }
-  #choose-mode svg { width:36px; }
+  #screen-start :is(#choose-mode,#open-practice) { font-size:clamp(11px,3.3vw,17px); }
+  :is(#choose-mode,#open-practice) svg { width:30px; }
   .launch-bar:has(#difficulty:not([hidden])) { grid-template-columns:minmax(94px,1fr) 1.9fr; }
   #difficulty { gap:4px; }
 }

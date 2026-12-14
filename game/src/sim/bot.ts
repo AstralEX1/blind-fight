@@ -1,5 +1,6 @@
-import { MOVE, WORLD_H, WORLD_W, TILE, WEAPONS } from './constants';
+import { MOVE, S6, WORLD_H, WORLD_W, TILE, WEAPONS } from './constants';
 import { explosiveThreat, grenadeAim, safeRecoil, weaponAim } from './bot-weapons';
+import { shoulderY } from './weapons';
 import { K, kindAt, lineOfSight, solidAt } from './map';
 import { bfs, cellFeet, cellX, jumpRows, landing, standable } from './nav';
 import { GunItem, PlayerInput, World } from './world';
@@ -55,6 +56,8 @@ export class Bot {
   private prevJump = false;
   private climbT = 0;
   private hiddenT = 0;
+  /** s a melee weapon has been inside its band but out of reach (height gap): then walk a path to the foe. */
+  private reachT = 0;
   private path: { c: number; r: number }[] | null = null;
   private pathT = 0;
   private decided = new Set<number>();
@@ -91,7 +94,7 @@ export class Bot {
     const [near, far] = weapon?.range ?? [0, 45]; // not in sources: chosen
     if (Math.abs(dx) > far) mx = Math.sign(dx);
     else if (Math.abs(dx) < near) mx = -Math.sign(dx) || this.strafe;
-    else mx = this.skill.calm || weapon?.projectile === null ? 0 : this.strafe * 0.8;
+    else mx = this.skill.calm || weapon?.projectile === null || weapon?.projectile === 'flail' ? 0 : this.strafe * 0.8;
     if (me.reloadT > 0) mx = -Math.sign(dx) || mx; // back off while reloading
     // Stay away from the screen edges (they hurt).
     if (me.x < 90 && mx < 0) mx = 1;
@@ -106,7 +109,7 @@ export class Bot {
     // Practice bots contest the first charge with any kit. Only detour for nearby
     // temporary gear, especially once the starter is powered.
     let gun: GunItem | null = null;
-    if (me.stats.starter || !me.weapon || me.weapon === 'pistol') {
+    if (me.stats.starter || !me.weapon || me.weapon === 'pistol' || me.weapon === 'charm') {
       let best = Infinity;
       for (const g of w.guns) {
         if (!canCollect(me, g)) continue;
@@ -121,6 +124,11 @@ export class Bot {
     const inFists = !me.weapon && foe.alive && dist < punchReach + 14;
     const atMelee = me.stats.starter && (!weapon || weapon.projectile === null) && foe.alive && dist < punchReach;
     const goGun = !!gun && !atMelee && !(inFists && !foe.weapon);
+    // A melee weapon inside its spacing band can still be out of reach when the foe stands on another level.
+    // Without this the bot holds still until the timeout tie: close in, then follow a path like for a hidden foe.
+    const outOfReach = !!weapon && weapon.projectile === null && !weapon.heal && foe.alive && dist > punchReach && Math.abs(dx) <= far;
+    this.reachT = outOfReach ? this.reachT + dt : 0;
+    if (outOfReach && Math.abs(dx) >= near && me.reloadT <= 0 && !(me.x < 90 && dx < 0) && !(me.x > WORLD_W - 90 && dx > 0)) mx = Math.sign(dx) || mx;
     if (goGun && gun) {
       this.pathT -= dt;
       const mc = Math.floor(me.x / TILE);
@@ -133,7 +141,7 @@ export class Bot {
         if (!this.path && gun.landed) this.skipGun.set(gun.id, w.time + 4); // no way up from here: go for the foe instead
       }
     }
-    if ((this.hiddenT > 0.8 && foe.alive && !goGun) || (goGun && this.path && this.path.length > 1)) {
+    if (((this.hiddenT > 0.8 || this.reachT > 0.8) && foe.alive && !goGun) || (goGun && this.path && this.path.length > 1)) {
       if (!goGun) {
         this.pathT -= dt;
         const mc = Math.floor(me.x / TILE);
@@ -203,6 +211,17 @@ export class Bot {
       }
     }
     for (const b of w.bullets) {
+      // S6 area objects: walk out of a rival poison cloud or storm column (warning or active).
+      if (b.owner !== this.me && (b.kind === 'cloud' || b.kind === 'storm')) {
+        const half = b.kind === 'cloud' ? b.r + MOVE.hw + 12 : S6.stormHalfW + MOVE.hw + 16;
+        const inY = b.kind === 'cloud' ? Math.abs(me.y - b.y) < b.r + me.hh : me.y - me.hh < b.y && me.y + me.hh > b.y - S6.stormH;
+        if (inY && Math.abs(me.x - b.x) < half) {
+          mx = Math.sign(me.x - b.x) || this.strafe;
+          if (me.x < 90 || me.x > WORLD_W - 90) mx = Math.sign(WORLD_W / 2 - me.x);
+        }
+        continue;
+      }
+      if (b.kind === 'minion' || b.kind === 'flail' || b.kind === 'cloud' || b.kind === 'storm') continue;
       if (explosiveThreat(me, b)) {
         mx = Math.sign(me.x - b.x) || this.strafe;
         if (me.x < 90 || me.x > WORLD_W - 90) mx = Math.sign(WORLD_W / 2 - me.x);
@@ -230,7 +249,7 @@ export class Bot {
     }
     // Stuck (hanging on a wall, bouncing in a nook): while walking toward a gun or a hidden foe and not getting anywhere, drop the path and wander for a moment.
     if (Math.hypot(me.x - this.anchorX, me.y - this.anchorY) > 50) { this.anchorX = me.x; this.anchorY = me.y; this.stuckT = 0; }
-    else if (goGun || this.hiddenT > 0.3) this.stuckT += dt;
+    else if (goGun || this.hiddenT > 0.3 || this.reachT > 0.8) this.stuckT += dt;
     if (this.stuckT > 2 && this.unstickT <= 0) {
       this.unstickT = 0.8 + this.r() * 0.8;
       this.unstickDir = me.wallDir !== 0 ? -me.wallDir : this.r() < 0.5 ? -1 : 1;
@@ -260,18 +279,48 @@ export class Bot {
       this.err = (this.r() * 2 - 1) * this.skill.aimError;
       this.errT = 0.25 + this.r() * 0.3;
     }
+    if (weapon?.heal) {
+      // Mender's Charm: channel a heal only when hurt and the rival is far or out of sight.
+      const losC = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
+      out.aim = Math.atan2(dy, dx) || 0;
+      out.fire = me.hp < me.stats.maxHp * 0.65 && (!foe.alive || dist > 200 || !losC)
+        && !me.prevFire && me.cooldown <= dt && me.punchT <= 0;
+      return out;
+    }
+    if (weapon && (weapon.projectile === 'flail' || weapon.projectile === 'storm' || weapon.projectile === 'minion')) {
+      // Casts: weaponAim divides by projectile speed (0 here), so aim directly.
+      const losS = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
+      this.seenT = losS ? this.seenT + dt : 0;
+      const ready = !me.prevFire && me.cooldown <= dt && me.reloadT <= dt && this.r() < this.skill.fire;
+      if (weapon.projectile === 'storm') {
+        // The column drops where the aim ray meets the floor: aim just under the rival's feet, led by the warning time.
+        const fx = foe.x + foe.vx * S6.stormWarn * this.skill.lead, fy = foe.y + foe.hh + 4;
+        const aim = Math.atan2(fy - shoulderY(me), fx - me.x);
+        out.aim = Number.isFinite(aim) ? aim + this.err : me.aim;
+        out.fire = losS && ready && this.seenT > this.skill.reaction && dist > 70 && Math.abs(dx) < 250 && foe.grounded && dy > -60;
+      } else {
+        out.aim = (Math.atan2(dy, dx) || 0) + this.err;
+        const range = weapon.projectile === 'flail' ? S6.flailR + 50 : 420;
+        out.fire = losS && ready && this.seenT > this.skill.reaction * 0.75 && dist < range;
+      }
+      return out;
+    }
     if (!weapon || weapon.projectile === null) {
-      out.aim = Math.atan2(foe.y - (me.y - 20), foe.x - me.x) + this.err; // not in sources: chosen (apply the difficulty aim error to melee too)
+      // A heavy swing (hammer) lands after its wind-up: aim and range-check where the foe will be by then.
+      const wind = weapon?.windup ?? 0;
+      const fx = foe.x + (foe.vx - me.vx) * wind * this.skill.lead, fy = foe.y + (foe.vy - me.vy) * wind * this.skill.lead * 0.5;
+      const reachDist = wind ? Math.hypot(fx - me.x, fy - me.y) : dist;
+      out.aim = Math.atan2(fy - (me.y - 20), fx - me.x) + this.err; // not in sources: chosen (apply the difficulty aim error to melee too)
       const los0 = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
       this.seenT = los0 ? this.seenT + dt : 0;
-      out.fire = los0 && dist < punchReach && this.seenT > this.skill.reaction * 0.75
+      out.fire = los0 && dist < punchReach && reachDist < punchReach && this.seenT > this.skill.reaction * 0.75
         && (!weapon || (!me.prevFire && me.cooldown <= dt)) && this.r() < this.skill.fire;
       return out;
     }
     const lob = me.weapon === 'grenade' ? grenadeAim(w, me, foe, this.skill.lead) : null;
     out.aim = lob === null ? weaponAim(w, me, foe, this.skill.lead, this.err) : lob + this.err;
     // not in sources: chosen (blast clearance and range limit include real projectile travel).
-    const max = me.weapon === 'shotgun' ? 260 : me.weapon === 'grenade' ? Infinity : 900;
+    const max = me.weapon === 'shotgun' ? 260 : me.weapon === 'venom' ? 460 : me.weapon === 'grenade' ? Infinity : 900;
     const min = me.weapon === 'rocket' ? weapon.blast! + 30 : 0;
     const los = foe.alive && lineOfSight(w.map, me.x, me.y, foe.x, foe.y);
     this.seenT = los ? this.seenT + dt : 0;

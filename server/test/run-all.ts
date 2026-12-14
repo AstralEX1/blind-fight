@@ -21,6 +21,7 @@ run('determinism.ts', '--ticks=600');
 run('unit.ts');
 run('league.ts');
 run('league-socket.ts');
+run('secret-league.ts');
 run('verdict.ts');
 run('sealed-room.ts');
 run('sealed-match.ts');

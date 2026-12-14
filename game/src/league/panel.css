@@ -46,7 +46,7 @@
 #bf-league .lg-time { gap:5px; margin-left:auto; color:#ebe4ff; font-size:14px; white-space:nowrap; }
 #bf-league .lg-time .lg-icon { width:16px; }
 #bf-league .lg-main { display:flex; gap:12px; flex-direction:column; min-height:0; padding:14px var(--pad); }
-#bf-league nav { display:grid; gap:7px; grid-template-columns:repeat(3,minmax(0,1fr)) auto; }
+#bf-league nav { display:grid; gap:7px; grid-template-columns:repeat(2,minmax(0,1fr)) auto; }
 #bf-league nav [data-tab] { background:#14112e85; color:#bcb7e4; border-color:var(--line); font:400 clamp(14px,2.5vw,18px)/1.1 var(--bf-display); padding:10px 3px; }
 #bf-league nav [aria-pressed=true] { color:white; background:#7553de; border-color:#b39aff; box-shadow:inset 0 -3px #5539bc; }
 #bf-league input { background:#12102e; color:var(--bf-paper); font:800 16px/1.2 var(--bf-sans); border:1px solid #756ca9; border-radius:12px; padding:10px 12px; min-width:0; width:100%; user-select:text; touch-action:manipulation; }
@@ -222,7 +222,7 @@ body:has(#screen-lobby:not([hidden])) .bf-chip { display:none; }
   #bf-league .lg-load { min-height:164px; }
   #screen-lobby .lg-seat { font-size:11px; }
 }
-#bf-league header h2 { white-space:nowrap; }
+#bf-league header h2 { white-space:nowrap; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 @media (max-width:360px) {
   #bf-league header h2 { font-size:20px; }
   #bf-league header:has([data-action=back]) .lg-time { visibility:hidden; width:0; }

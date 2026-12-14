@@ -38,16 +38,20 @@ try {
     await p.goto(origin+(practice?'?practice=1&lat=0&nolf':'?nolf'));
     await p.locator('#btn-play').waitFor({timeout:60000});
     await p.evaluate(()=>document.fonts.ready);
-    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?8:6);
+    // S6 home: PLAY (Secret League), PLAY VS FRIENDS (matchmaking), PRACTICE, plus Jackpot and the league board.
+    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),8);
     assert.equal(await p.getByRole('link',{name:'History'}).getAttribute('href'), '?scanner');
     assert.equal(await p.locator('#open-scanner').innerText(),'HISTORY');
     if (!practice) {
-      const trigger = p.getByRole('button',{name:'PLAY VS FRIEND',exact:true});
+      const trigger = p.getByRole('button',{name:'PLAY VS FRIENDS',exact:true});
       assert.equal(await trigger.getAttribute('id'),'choose-mode');
       assert.ok(await trigger.locator('svg[aria-hidden="true"]').isVisible());
+      assert.equal(await p.getByRole('link',{name:'PRACTICE',exact:true}).getAttribute('href'),'?practice=1&lat=0');
     }
     assert.equal(await p.locator('#btn-jackpot').isVisible(),!practice);
+    assert.equal(await p.locator('#btn-board').isVisible(),!practice);
     assert.equal(await p.locator('#choose-mode').isVisible(),!practice);
+    assert.equal(await p.locator('#open-practice').isVisible(),!practice);
     const mode = p.locator('#home-modes .mode-list a#bf-mode');
     assert.ok(await mode.isHidden());
     assert.equal(await mode.evaluate(el=>el.hidden),practice);
@@ -81,22 +85,25 @@ try {
       await inspect(String(width));
       if (!practice) {
         const layout = await p.locator('.launch-bar > :visible:is(button,a)').evaluateAll(items=>{
-          const [collection,friend,play] = items.map(el=>el.getBoundingClientRect());
-          const label = items[1].querySelector('span')!;
-          const text = label.getBoundingClientRect();
+          const [collection,friend,practiceTile,play] = items.map(el=>el.getBoundingClientRect());
+          const fits = [items[1],items[2]].every((tile,i)=>{
+            const label = tile.querySelector('span')!, text = label.getBoundingClientRect(), box = [friend,practiceTile][i];
+            return parseFloat(getComputedStyle(label).fontSize)>=11 && text.left>=box.left-1 && text.right<=box.right+1 && text.bottom<=box.bottom;
+          });
           return {
             ids:items.map(el=>el.id),
-            fits:parseFloat(getComputedStyle(label).fontSize)>=12 && text.left>=friend.left && text.right<=friend.right && text.bottom<=friend.bottom,
-            aligned:collection.top===friend.top && collection.right<friend.left && play.width>Math.max(collection.width,friend.width),
-            stacked:play.top>friend.bottom && play.left===collection.left && play.right===friend.right,
-            single:play.top===friend.top && play.left>friend.right,
+            fits,
+            aligned:collection.top===friend.top && friend.top===practiceTile.top && collection.right<friend.left && friend.right<practiceTile.left
+              && play.width>Math.max(collection.width,friend.width),
+            stacked:play.top>friend.bottom && play.left===collection.left && play.right===practiceTile.right,
+            single:play.top===friend.top && play.left>practiceTile.right,
           };
         });
-        assert.deepEqual(layout.ids,['open-collection','choose-mode','btn-play']);
+        assert.deepEqual(layout.ids,['open-collection','choose-mode','open-practice','btn-play']);
         assert.ok(layout.fits && layout.aligned && (width<=590 && width<=height ? layout.stacked : layout.single),'Launch bar at '+width);
       }
       if (practice && width !== 390) continue;
-      for (const id of [...(practice ? [] : ['home-modes','home-jackpot']),'home-collection','home-options']) {
+      for (const id of [...(practice ? [] : ['home-board','home-jackpot']),'home-collection','home-options']) {
         const trigger=p.locator('[aria-controls="'+id+'"]');
         await trigger.tap();
         const sheet=p.locator('#'+id+'[open]');
@@ -107,28 +114,15 @@ try {
         await sheet.waitFor({state:'hidden'});
       }
     }
-    if (!practice) await p.locator('#choose-mode').click();
-    assert.equal(await p.locator('#choose-ranked').isVisible(),!practice);
-    assert.equal(await p.locator('#btn-friend').isVisible(),!practice);
+    // PLAY VS FRIENDS goes straight to matchmaking; room creation and codes are not on home.
+    assert.equal(await p.locator('#choose-ranked:visible, #btn-friend:visible, #home-modes[open]').count(),0);
     if (!practice) {
-      assert.equal(await p.locator('#modes-heading').innerText(),'PLAY VS FRIEND');
-      assert.deepEqual(await p.locator('#home-modes .mode-list > :visible').allTextContents(),['Matchmaking','Create room','Practice']);
-      assert.equal(await p.getByRole('link',{name:/^practice$/i}).getAttribute('id'),'bf-mode');
-      const tip = p.locator('#home-modes #bf-paper-tip');
-      const hint = 'Six rounds against a bot. No transactions.';
-      await mode.hover();
-      assert.equal(await tip.textContent(),hint);
+      assert.equal(await p.locator('#choose-mode').getAttribute('aria-controls'),null);
+      await p.locator('#open-practice').hover();
+      assert.equal(await p.locator('#bf-paper-tip').textContent(),'Bot match with a difficulty choice. Unranked. No transactions.');
       await p.mouse.move(0,0);
-      await p.keyboard.press('Escape');
-      assert.ok(await p.locator('#choose-mode').evaluate(el=>el===document.activeElement));
-      await p.keyboard.press('Enter');
-      for (const id of ['choose-ranked','btn-friend','bf-mode']) {
-        await p.keyboard.press('Tab');
-        assert.equal(await p.evaluate(()=>document.activeElement?.id),id);
-      }
-      assert.equal(await tip.textContent(),hint);
-      await p.keyboard.press('Shift+Tab');
-      await p.locator('#choose-ranked').click();
+      await p.locator('#choose-mode').click();
+      assert.equal(await p.locator('#home-modes[open]').count(),0);
       assert.ok(await p.locator('#btn-ranked').isVisible());
       assert.ok(await p.locator('#btn-play').isHidden());
       await shot('ranked');
@@ -155,10 +149,8 @@ try {
       await p.locator('.bf-draft').waitFor();
       assert.equal(await p.locator('.home-sheet[open]').count(),0);
     } else {
-      await p.locator('#choose-mode').tap();
-      await mode.tap();
-      assert.equal(await p.locator('#home-modes #bf-paper-tip').textContent(),'Six rounds against a bot. No transactions.');
-      await mode.tap();
+      await p.locator('#open-practice').tap();
+      if (!p.url().includes('practice')) await p.locator('#open-practice').tap();
       await p.waitForURL(origin+'?practice=1&lat=0');
       await p.locator('#home-back').waitFor();
       assert.ok(await p.locator('#difficulty').isVisible());

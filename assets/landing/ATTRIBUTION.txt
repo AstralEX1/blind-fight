@@ -1,0 +1,27 @@
+BLIND FIGHT
+
+Game footage, card designs, interface, chest animation and wordmark by the BLIND FIGHT team.
+Gameplay was captured from a local BLIND FIGHT PvP room with two scripted clients.
+The Final Gambit reveal and Secret League season are illustrated for the trailer.
+
+Music
+“8bit Action Boss Battle” by MintoDog, CC0 1.0
+https://opengameart.org/content/8bit-action-boss-battle
+
+Sound effects
+Kenney (Kenney Vleugels), CC0 1.0
+https://kenney.nl/assets/digital-audio
+https://kenney.nl/assets/impact-sounds
+https://kenney.nl/assets/interface-sounds
+https://kenney.nl/assets/sci-fi-sounds
+https://kenney.nl/assets/ui-audio
+
+Icons
+Icons by Lorc, Delapouite, sbed, John Colburn, Carl Olsen and Caro Asercion from game-icons.net (CC BY 3.0).
+Additional icons by Skoll. Icons were cropped, recoloured and integrated into the game artwork.
+https://game-icons.net
+https://creativecommons.org/licenses/by/3.0/
+
+Typography
+Titan One by Rodrigo Fuenzalida and Nunito by The Nunito Project Authors, SIL Open Font License 1.1.
+See OFL-Nunito.txt and OFL-TitanOne.txt.

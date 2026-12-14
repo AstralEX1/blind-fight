@@ -38,7 +38,7 @@ function setup(t: TestContext) {
       db = source;
       credits = new DuelCredits(db, game, verifier, () => now);
       return {open() { stakeOps++; },finish(_f,_v,a) {stakeOps++;return a;}};
-    });
+    }, { legacyRanking: true });
   };
   open();
   t.after(() => { league.close(); rmSync(dir,{recursive:true, force:true}); });

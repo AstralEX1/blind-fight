@@ -48,7 +48,7 @@ async function profile(width:number, height:number) {
   const p = await ctx.newPage();
   p.setDefaultTimeout(15000);
   p.on('pageerror', e => errors.push(e.name));
-  await p.goto(web);
+  await p.goto(web + '?rooms'); // Room creation left the home menu (S6); `?rooms` is its deep link.
   // Allow a cold Vite compile and first texture upload. Keep the shorter UI interaction timeout.
   await p.waitForSelector('#btn-jackpot:visible', {timeout:60000});
   return p;
@@ -60,7 +60,7 @@ async function standings(p:Page) {
   assert.equal(await preview.locator('#standings, #btn-league, .lg-time, .lg-row').count(), 0);
   await preview.locator('[data-dismiss]').click();
   await p.click('#open-options');
-  await p.getByRole('button', {name:'Room league & clans',exact:true}).click();
+  await p.getByRole('button', {name:'Profile & clans',exact:true}).click();
   assert.equal(await p.locator('.home-sheet[open]').count(),0);
   await idle(p);
 }
@@ -122,8 +122,8 @@ try {
   await action(b,'[data-action=back]');
   assert.equal(await b.inputValue('[data-op=search] input'),'Nova');
   assert.equal(await b.locator('.lg-row').count(),1);
-  await action(b,'[data-tab=Season]');
-  await shot(b,'mobile-season');
+  // Secret League is the only ranking: no Season tab, cup scores, ranks or monthly countdown.
+  assert.equal(await b.locator('#bf-league [data-tab=Season], #bf-league .lg-score, #bf-league .lg-rank, #bf-league .lg-time').count(),0);
   await b.click('.lg-close');
   await a.click('.lg-close');
   await b.setViewportSize({width:844,height:390});
@@ -163,32 +163,17 @@ try {
   await b.click('#btn-lobby-cancel');
   await a.click('#btn-lobby-cancel');
   await stop();
-  // Exercise a real season change using only this suite's disposable store.
-  const now = new Date();
-  const month = Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1);
-  const league = new League(db, () => month+1000);
-  const ids = [1,2];
+  // Fill this suite's disposable store with enough fighters to scroll. Matches record no cups or prizes any more.
+  const league = new League(db);
   for (const name of ['Umbra','Mochi','Orbit','Cinder','Kite','Eclipse','Starlight','Blitz','Two Moons','Quartz']) {
     const id = league.identify('browser-fixture-' + name);
     league.request(id,{op:'rename',name});
     if (id <= 4) league.request(id,{op:'create',name:id === 3 ? 'Drifters' : 'The Eclipse'});
     else if (id < 11) league.request(id,{op:'join',clanId: id % 4 + 1});
-    ids.push(id);
   }
-  for (const id of ids.slice(1)) league.finish(league.start([1,id]),{reason:'settled',winner:0,rounds:6});
-  // Backdate only this fixture's season marker so the real rooms clock can close a completed month.
-  // Production never reads client-provided dates.
+  const award = league.finish(league.start([1,3]),{reason:'settled',winner:0,rounds:6});
+  assert.deepEqual(award.map(x => x.delta),[0,0]);
   league.close();
-  const { DatabaseSync } = await import('node:sqlite');
-  const fixture = new DatabaseSync(db);
-  fixture.prepare('UPDATE season SET month=?').run(new Date(month-1).toISOString().slice(0,7));
-  fixture.close();
-  const second = new League(db);
-  assert.equal(second.request(1,{op:'view'}).prizes.length,1);
-  for (const id of ids) for (const rival of ids.slice(id)) {
-    second.finish(second.start([id,rival]),{reason:'settled',winner:(id+rival)%5===0?1:0,rounds:6});
-  }
-  second.close();
   rooms = await launchRooms();
   await a.reload();
   await standings(a);
@@ -196,8 +181,7 @@ try {
   await shot(a,'fighters');
   await action(a,'.lg-self');
   assert.equal(await a.textContent('.lg-profile h3'),'Nova');
-  assert.equal(await a.locator('.lg-record dd').count(),8);
-  assert.equal(await a.locator('.lg-recent .lg-line').count(),5);
+  assert.equal(await a.locator('.lg-record, .lg-meter, .lg-earned, [data-action=equip]').count(),0);
   await shot(a,'profile');
   await action(a,'[data-action=back]');
   const before = await a.locator('.lg-scroll').evaluate(x => x.scrollTop=x.scrollHeight-x.clientHeight);
@@ -210,22 +194,12 @@ try {
   await action(a,'[data-tab=Clans]');
   await shot(a,'clans');
   await action(a,'.lg-row.lg-you');
-  assert.equal(await a.locator('.lg-banners svg').count(),1);
-  await shot(a,'banner');
+  assert.equal(await a.locator('.lg-banners, .lg-record').count(),0);
   await action(a,'[data-action=back]');
-  await action(a,'[data-tab=Season]');
-  await action(a,'[data-action=equip]');
-  assert.equal(await a.textContent('[data-action=equip]'),'Unequip');
-  await shot(a,'season');
-  await action(a,'[data-action=rules]');
-  await a.locator('.lg-rules').waitFor();
-  await action(a,'[data-action=back]');
-  await a.locator('#league-mission').scrollIntoViewIfNeeded();
-  await shot(a,'mission-cup');
+  await action(a,'[data-tab=Fighters]');
   await a.click('.lg-close');
   await a.reload();
   await standings(a);
-  assert.equal(await a.locator('.lg-you .solar-crown').count(),1);
   for (const [width,height] of [[844,390],[390,844],[320,568]]) {
     await a.setViewportSize({width,height});
     await shot(a,'fighters-' + width);
@@ -244,14 +218,12 @@ try {
   await action(a,'[data-action=back]');
   await action(a,'[data-tab=Clans]');
   await shot(a,'clans-320');
-  await action(a,'[data-tab=Season]');
-  await shot(a,'season-320');
   assert.ok(await a.locator('.lg-scroll').evaluate(el => el.scrollWidth <= el.clientWidth+1));
   await a.goto(web+'?practice=1');
   await a.waitForSelector('#btn-play:visible');
   assert.equal(await a.locator('#btn-league').isVisible(),false);
   assert.deepEqual(errors,[]);
-  console.log('PASS League browser · rename, join, leave, roster, search, queue, season, reward, reload, phone, practice');
+  console.log('PASS League browser · rename, join, leave, roster, search, queue, no Cups standings, reload, phone, practice');
 } finally {
   await browser.close();
   await app.close();

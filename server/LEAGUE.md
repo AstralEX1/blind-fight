@@ -1,5 +1,18 @@
 # League and clans
 
+> **S6 Secret League (current).** Secret League on Sepolia is the only ranking. Classic, Ranked and FHE duel results
+> no longer write cups, room standings, careers or clan contributions (`League.finish` returns `unranked/friendly`), and
+> the monthly Cup rollover is off. Old cups, prizes, Solar Crown, clans, credits, chests and history stay readable;
+> credit stakes still settle on the room winner. The sections below describe the retired ladder; its code path is kept
+> only behind the test option `new League(file, clock, extend, { legacyRanking: true })`.
+>
+> - `src/secret-league.ts`: read-only JSON-RPC `eth_call` reader (env `SECRET_LEAGUE_ADDRESS`, `SECRET_LEAGUE_RPC`, fallback
+>   `SEALED_RESULTS_RPC`), refreshed every 60 s, served at `GET /api/secret-league` → `{season, days, jackpot}`.
+> - `src/gems.ts`: league action `{op:'wallet', address, signature, nonce}` links one burner per profile. The burner signs
+>   (EIP-191) `BLIND FIGHT / secret league / wallet / v1 / <nonce>` where nonce is this connection's identity challenge.
+>   After the season close the pure `jackpot()` (1,250 in-game Gems: 600/300/100 by ascending faction population, 250 Overall,
+>   floor splits) is written once to `gem_awards`; linked profiles get `gems.balance`, unlinked addresses collect on link.
+
 Run `npm --prefix game run dev:pvp` from the repository root with the game and room dependencies installed. Open the displayed URL in two separate browser profiles or on two devices. Two tabs sharing the same storage share a fighter. Full offline practice at `?practice=1` never connects to the league.
 
 ## Playing

@@ -124,7 +124,9 @@ test('all ranged drops keep firing on hold and stop immediately on release', () 
   }
 });
 test('the arena pool contains only conventional gear',()=>{
-  assert.deepEqual(Object.keys(WEAPONS).sort(),['pistol','shotgun','sniper','uzi','minigun','rocket','grenade','sword','spear','chainsaw','swordShield','hammer'].sort());
+  assert.deepEqual(Object.keys(WEAPONS).sort(),['pistol','shotgun','sniper','uzi','minigun','rocket','grenade','sword','spear','chainsaw','swordShield','hammer',
+    // S6 (owner approved in random drops in all modes)
+    'club','charm','phalanx','venom','axe','flail','storm','summoner','halberd','crossbow'].sort());
 });
 
 test('sword and shield softens a frontal shot only, leaving rear hits at full damage', () => {

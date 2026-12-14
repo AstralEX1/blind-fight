@@ -6,11 +6,12 @@ import { hopDistances, standable } from './nav';
 import { Body, BodyKind, HazardSrc, blastAt, PropState, bodyAtPoint, bodyHit, bulletHitsBody, emptyProps, initProps, playerHazards, punchBody, stepProps, tryWalkPush } from './props';
 import { PROP } from './constants';
 import { fieldsPre, gatePlayer, stepFields } from './fields';
-import { WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
+import { S6, WEAPONS, magazine, type ProjectileKind, type WeaponId } from './constants';
 import { bladeMeets, firstDrop, fireWeapon, projectileBlast, rollWeapon, shoulderY, stepGrenade, tossWeapon } from './weapons';
 
 import { LOAN_SECONDS, activeStarter, attackCooldown, canCollect, chargeDue, equipStarter, indoorDrops, practiceDrop, practiceDropInterval, reloadDuration } from './starters';
 import { makeKillRecord, snapshotFacts, type KillRecord, type KillSrc } from './killfacts';
+import { breakChannel, isS6Kind, s6Intercepts, slayMinions, stepS6, whirlSlow } from './s6-weapons';
 
 export interface PlayerInput {
   /** -1..1 horizontal move */
@@ -150,6 +151,11 @@ export interface Bullet {
   drill: boolean;
   boomR: number;
   boomDmg: number;
+  /** S6 world objects: age (s) before the next allowed hit (flail, minion). */
+  hitT?: number;
+  /** Flail: start angle (rad) and spin direction (+1/-1). */
+  a0?: number;
+  dir?: number;
 }
 
 export type SimEvent =
@@ -595,7 +601,8 @@ function stepPlayer(w: World, p: Player, inp: PlayerInput, ev: SimEvent[], defer
   }
 
   // Horizontal
-  const slow = inp.fire && p.weapon ? WEAPONS[p.weapon].slow ?? 1 : 1;
+  const slow = (inp.fire && p.weapon ? WEAPONS[p.weapon].slow ?? 1 : 1)
+    * (p.punchT > 0 && p.weapon ? WEAPONS[p.weapon].swingSlow ?? 1 : 1) * whirlSlow(w, p);
   const gatling = p.weapon === 'minigun' && inp.fire && p.spinT + 1e-9 >= WEAPONS.minigun.spin!;
   const target = Math.max(-1, Math.min(1, inp.mx)) * MOVE.run * s.speedMul * slow * (activeStarter(p)?.run ?? 1)
     * (p.slowT > 0 ? p.slowMul : 1) * (p.blockSlowT > 0 ? p.blockSlowMul : 1);
@@ -980,7 +987,7 @@ function punchStart(p: Player, ev: SimEvent[], swingAim = p.aim, assisted = fals
   const spec = weapon ? WEAPONS[weapon] : null;
   p.cooldown = attackCooldown(p);
   if (spec) p.ammo--;
-  p.punchT = PUNCH.windup;
+  p.punchT = spec?.windup ?? PUNCH.windup;
   p.punchDir = swingAim;
   p.punchAssist = assisted;
   const dash = activeStarter(p)?.dash ?? spec?.dash ?? PUNCH.lunge;
@@ -1007,8 +1014,16 @@ function punchLand(w: World, p: Player, ev: SimEvent[], simultaneous = false): n
   const maxReach = starter?.reach ?? (spec?.reach ?? PUNCH.reach) * (p.stats.meleeReachMul ?? 1);
   const reach = assisted || starter ? swingDistance(foe, ox, oy, cx, cy, maxReach) : maxReach;
   const radius = spec?.meleeRadius ?? PUNCH.radius;
-  const fx = ox + cx * reach;
-  const fy = oy + cy * reach;
+  if (spec?.heal) {
+    // Mender's Charm: the hit frame restores HP. No damage, no knock, no reflect.
+    const amount = Math.min(p.stats.maxHp - p.hp, spec.heal);
+    p.hp += amount;
+    ev.push({ t: 'heal', p: p.id, x: p.x, y: p.y - p.hh, amount });
+    return;
+  }
+  let fx = ox + cx * reach;
+  let fy = oy + cy * reach;
+  slayMinions(w, p.id, fx, fy, radius, ev);
   const targetY = Math.max(foe.y - foe.hh + 4, Math.min(foe.y + foe.hh - 4, oy));
   const path = starter ? reach : maxReach;
   const blocked = (assisted || starter) && meleePathBlocked(w, ox, oy, ox + cx * path, oy + cy * path, radius);
@@ -1030,31 +1045,57 @@ function punchLand(w: World, p: Player, ev: SimEvent[], simultaneous = false): n
     }
   }
   if (best) punchBody(w, best, cx, cy, p.id, ev);
+  if (spec?.crack && solidAt(w.map, fx + cx * radius, fy + cy * radius)) damageTile(w, fx + cx * radius, fy + cy * radius, ev);
   if (!foe.alive) return;
+  if (spec?.arc && capsuleDist(foe, fx, fy) > HW + radius) {
+    // Wide cleave: the closest of five points along the arc decides the hit.
+    for (const k of [-1, -0.5, 0.5, 1]) {
+      const a = p.punchDir + k * spec.arc;
+      const qx = ox + Math.cos(a) * reach, qy = oy + Math.sin(a) * reach;
+      if (capsuleDist(foe, qx, qy) < capsuleDist(foe, fx, fy)) { fx = qx; fy = qy; }
+    }
+  }
   if (capsuleDist(foe, fx, fy) > HW + radius) return;
   if (!assisted && !lineOfSight(w.map, ox, oy, foe.x, targetY)) return;
   if (blocked) return;
   if (foe.blockT > 0) {
     p.vx -= cx * 240; // stopped dead and bounced off the block
     ev.push({ t: 'blocked', p: foe.id, x: fx, y: fy });
+    // The axe bites through a block: a share of the damage, no knock.
+    if (spec?.pierce) {
+      const bite = spec.damage * p.stats.damageMul * p.stats.meleeDmgMul * spec.pierce;
+      foe.hp -= bite;
+      foe.sinceFoeHit = 0;
+      ev.push({ t: 'hit', p: foe.id, by: p.id, x: fx, y: fy, vx: cx, vy: cy, dmg: bite });
+      if (foe.hp <= 0) kill(w, foe, p.id, cx * 400, -200, ev, { cause: 'melee' });
+      return bite;
+    }
     return;
   }
-  const dmg = (starter?.damage ?? spec?.damage ?? PUNCH.damage) * p.stats.damageMul * p.stats.meleeDmgMul;
-  const knock = (starter?.knock ?? spec?.knock ?? PUNCH.knock) * p.stats.knockMul * foe.stats.knockTakenMul;
+  // Phalanx front guard: a frontal melee hit is cut and pushes half as far. The axe ignores part of the guard.
+  const fg = foe.weapon ? WEAPONS[foe.weapon].meleeGuard : undefined;
+  const fronted = fg !== undefined && cx * Math.cos(foe.aim) + cy * Math.sin(foe.aim) <= -0.5;
+  const guardCut = fronted ? 1 - (1 - fg!) * (1 - (spec?.pierce ?? 0)) : 1;
+  if (fronted) ev.push({ t: 'guard', p: foe.id, x: fx, y: fy });
+  const dmg = (starter?.damage ?? spec?.damage ?? PUNCH.damage) * p.stats.damageMul * p.stats.meleeDmgMul * guardCut;
+  const knock = (starter?.knock ?? spec?.knock ?? PUNCH.knock) * p.stats.knockMul * foe.stats.knockTakenMul * (fronted ? 0.5 : 1);
   foe.hp -= dmg;
   foe.sinceFoeHit = 0;
   if (!simultaneous) healLeech(w, p.id, foe.id, dmg);
   p.vx += cx * (spec?.recoveryPull ?? PUNCH.recoveryPull);
-  foe.vx += cx * knock;
+  // Halberd hook: the rival is pulled in toward the wielder instead of being knocked away.
+  if (spec?.hook) foe.vx = -cx * spec.hook * p.stats.knockMul * foe.stats.knockTakenMul * (fronted ? 0.5 : 1);
+  else foe.vx += cx * knock;
   const sawing = weapon === 'chainsaw';
   // At arm's length auto-aim slopes down from the shoulder. Preserve
   // the hammer's upward launch even when the fighters are level.
-  const vertical = cy * knock * .4;
-  foe.vy = weapon === 'hammer' ? Math.min(0, vertical) - 380 : vertical - (sawing ? 48 : PUNCH.lift);
+  const vertical = cy * knock * (spec?.vertMul ?? .4);
+  foe.vy = spec?.launch ? Math.min(0, vertical) - spec.launch : vertical - (sawing ? 48 : spec?.lift ?? PUNCH.lift);
   foe.grounded = false;
-  foe.lockT = Math.max(foe.lockT, sawing ? 0.025 : PUNCH.stun);
+  foe.lockT = Math.max(foe.lockT, sawing ? 0.025 : spec?.hook ? S6.hookLock : PUNCH.stun);
   // In the simultaneous pass both timers already advanced. Due swings are committed.
-  if (!sawing && foe.punchT > (simultaneous ? 0 : DT + 1e-9)) foe.punchT = 0;
+  // A heavy wind-up (hammer) has armour: a hit does not cancel it. Block or step out instead.
+  if (!sawing && foe.punchT > (simultaneous ? 0 : DT + 1e-9) && !(foe.weapon && WEAPONS[foe.weapon].armour)) foe.punchT = 0;
   ev.push({ t: 'punchHit', p: foe.id, by: p.id, x: fx, y: fy, vx: cx, vy: cy, dmg });
   if (foe.hp <= 0) kill(w, foe, p.id, cx * 900 + foe.vx * 0.3, cy * 900 - 300, ev, { cause: 'melee' });
   return dmg;
@@ -1256,6 +1297,10 @@ function stepBullets(w: World, ev: SimEvent[]): void {
       if (stepGrenade(w, b, ev)) keep.push(b);
       continue;
     }
+    if (isS6Kind(b.kind)) {
+      if (stepS6(w, b, ev)) keep.push(b);
+      continue;
+    }
     const rocket = b.kind === 'rocket';
     const speed = Math.hypot(b.vx, b.vy);
     const steps = Math.max(1, Math.ceil((speed * DT) / 6));
@@ -1317,6 +1362,12 @@ function stepBullets(w: World, ev: SimEvent[]): void {
         break;
       }
       if (intercepted) break;
+      // A Storm Staff column or a minion stops foe shots (rockets burst on it).
+      if (s6Intercepts(w, b, ev)) {
+        if (rocket) projectileBlast(w, b, ev);
+        dead = true;
+        break;
+      }
       // Player hits. Own bullets hurt only after a bounce (ROUNDS rule).
       for (const p of w.players) {
         if (!p.alive) continue;
@@ -1413,9 +1464,11 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   const dirY = b.vy / sp;
   // The passive guard covers the forward arc only. Normal block still
   // reflects shots, and area damage never passes through this hit path.
-  const guarded = p.weapon === 'swordShield' && (b.kind === 'bullet' || b.kind === 'pellet')
+  const guardMul = p.weapon ? WEAPONS[p.weapon].guard : undefined;
+  const guarded = guardMul !== undefined && (b.kind === 'bullet' || b.kind === 'pellet')
     && dirX * Math.cos(p.aim) + dirY * Math.sin(p.aim) <= -0.5;
-  const dmg = b.damage * growOf(b) * (guarded ? 0.55 : 1);
+  const dmg = b.damage * growOf(b) * (guarded ? guardMul : 1);
+  breakChannel(p);
   if (guarded) ev.push({ t: 'guard', p:p.id, x:b.x, y:b.y });
   p.hp -= dmg;
   if (b.owner !== p.id) p.sinceFoeHit = 0;
@@ -1436,6 +1489,14 @@ function hitPlayer(w: World, p: Player, b: Bullet, ev: SimEvent[]): void {
   if (b.owner !== p.id) {
     if (b.burnTime > 0) { p.burnT = b.burnTime; p.burnDps = b.burnDps; p.burnBy = b.owner; }
     if (b.slowTime > 0) { p.slowT = b.slowTime; p.slowMul = b.slowMul; }
+    if (b.kind === 'bolt') {
+      // Crossbow bolt: the rival is pinned in place briefly (input ignored, almost no slide).
+      p.lockT = Math.max(p.lockT, S6.boltPin);
+      p.slowT = Math.max(p.slowT, S6.boltPin);
+      p.slowMul = S6.boltPinSlow;
+      p.vx = dirX * 20;
+      p.vy = Math.max(p.vy, -60);
+    }
   }
 }
 

@@ -5,7 +5,8 @@ import { indexMatches } from './history';
 
 declare const __D5_DEPLOYMENT__: { address: Hex; block: number };
 const config = chainConfig('');
-export const address = config?.address ?? __D5_DEPLOYMENT__.address;
+// History indexes the live D5 contract (ARCH §5). VITE_BLINDFIGHT_ADDRESS may point at v6; v6 matches are out of scope here.
+export const address = __D5_DEPLOYMENT__.address;
 const first = BigInt(__D5_DEPLOYMENT__.block);
 const client = createPublicClient({
   chain: sepolia,

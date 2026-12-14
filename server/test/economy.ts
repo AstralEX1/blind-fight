@@ -17,7 +17,7 @@ function setup(t: TestContext) {
   const file = join(dir, 'league.sqlite');
   let time = dec, economy: Economy, roll = DRAW_SIZE - 1, draws = 0;
   function connect() {
-    return new League(file, () => time, db => economy = new Economy(db, () => { draws++; return roll; }));
+    return new League(file, () => time, db => economy = new Economy(db, () => { draws++; return roll; }), { legacyRanking: true });
   }
   let league = connect();
   t.after(() => { league.close(); rmSync(dir, { recursive: true, force: true }); });

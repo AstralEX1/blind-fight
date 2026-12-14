@@ -10,6 +10,7 @@ export class LeagueConnection {
   player: number | null = null;
   private nonce = '';
   private used = false;
+  private answered = '';
   constructor(private league: League, private send: (reply: LeagueReply) => void) {}
 
   handle(msg: LeagueRequest): void {
@@ -25,12 +26,13 @@ export class LeagueConnection {
             typeof msg.signature === 'string' && /^0x[a-f0-9]{128}$/.test(msg.signature) &&
             secp256k1.verify(fromHex(msg.signature), identityMessage(nonce), fromHex(msg.publicKey))) {
           this.player = this.league.identify(msg.publicKey);
+          this.answered = nonce; // a wallet link on this connection must sign this same fresh nonce
           return;
         }
       }
       if (msg.t === 'league' && this.player && !this.used) {
         this.used = true;
-        return this.send({ t: 'league', board: this.league.request(this.player, msg.action) });
+        return this.send({ t: 'league', board: this.league.request(this.player, msg.action, this.answered) });
       }
       throw new LeagueError('Reconnect to your fighter profile.');
     } catch (error) {

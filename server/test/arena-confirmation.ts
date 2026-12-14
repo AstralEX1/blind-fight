@@ -194,7 +194,7 @@ test('a lost acknowledgement retries the same fixture without paying a second ti
   assert.equal(winner.recent.length, 1);
   assert.equal(winner.available, 1094);
   assert.equal(economy.view(ids[1]).available, 900);
-  assert.equal(league.request(ids[0], { op: 'view' }).me.wins, 1);
+  assert.equal(league.request(ids[0], { op: 'view' }).me.wins, 0, 'S6: stakes pay, standings stay frozen');
 });
 
 test('two failed settlement attempts release only this fixture without a second verdict', t => {

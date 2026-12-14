@@ -88,6 +88,11 @@
   },
   {
     "inputs": [],
+    "name": "NotOwner",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "NotReady",
     "type": "error"
   },
@@ -186,6 +191,32 @@
         "type": "uint256"
       }
     ],
+    "name": "LeagueCreditFailed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "league",
+        "type": "address"
+      }
+    ],
+    "name": "LeagueSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
     "name": "MatchAborted",
     "type": "event"
   },
@@ -200,7 +231,7 @@
       },
       {
         "indexed": false,
-        "internalType": "enum BlindFight.Mode",
+        "internalType": "enum BlindFightV6.Mode",
         "name": "mode",
         "type": "uint8"
       },
@@ -417,6 +448,32 @@
         "internalType": "uint64",
         "name": "",
         "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "LEAGUE_GAS",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "LEAGUE_HOOK_VERSION",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
       }
     ],
     "stateMutability": "view",
@@ -747,12 +804,12 @@
       {
         "components": [
           {
-            "internalType": "enum BlindFight.Mode",
+            "internalType": "enum BlindFightV6.Mode",
             "name": "mode",
             "type": "uint8"
           },
           {
-            "internalType": "enum BlindFight.Phase",
+            "internalType": "enum BlindFightV6.Phase",
             "name": "phase",
             "type": "uint8"
           },
@@ -847,7 +904,7 @@
             "type": "bytes32"
           }
         ],
-        "internalType": "struct BlindFight.MatchView",
+        "internalType": "struct BlindFightV6.MatchView",
         "name": "v",
         "type": "tuple"
       }
@@ -953,7 +1010,7 @@
             "type": "bytes32"
           }
         ],
-        "internalType": "struct BlindFight.SeatView",
+        "internalType": "struct BlindFightV6.SeatView",
         "name": "v",
         "type": "tuple"
       }
@@ -1014,6 +1071,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "league",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -1044,6 +1114,19 @@
         "internalType": "uint256",
         "name": "",
         "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "owner",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
       }
     ],
     "stateMutability": "view",
@@ -1119,6 +1202,19 @@
       }
     ],
     "name": "report",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newLeague",
+        "type": "address"
+      }
+    ],
+    "name": "setLeague",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

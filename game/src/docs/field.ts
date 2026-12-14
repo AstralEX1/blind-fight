@@ -167,6 +167,16 @@ const gearNotes: Record<WeaponId, string> = {
   chainsaw: 'Hold attack for rapid cuts with very little push.',
   swordShield: 'Face incoming bullets to reduce their damage by 45%.',
   hammer: 'A slow swing launches your rival into the air.',
+  club: 'A slow, armoured sweep that bats your rival sideways and cracks crates.',
+  charm: 'Stand still for a moment to heal 14 HP. Any hit wastes the charge. A real weapon replaces it.',
+  phalanx: 'A long jab behind a shield: frontal shots do half damage, frontal melee 70%.',
+  venom: 'Throw a pouch that bursts into a poison cloud. Rivals inside keep burning.',
+  axe: 'A wide armoured cleave. Part of the damage gets through a block or a shield.',
+  flail: 'Whirl a spiked ball around you for a moment. You move slower while it spins.',
+  storm: 'Mark the floor ahead: a lightning column follows, hurts and slows rivals and stops their shots.',
+  summoner: 'Call two small imps that run at your rival. One hit of anything destroys an imp.',
+  halberd: 'The longest melee reach. A slow chop whose hook pulls your rival toward you.',
+  crossbow: 'One heavy bolt, then a long reload. It goes through a front guard and pins your rival briefly.',
 };
 
 // Match the rules shown by the practice draft, including how multipliers stack.

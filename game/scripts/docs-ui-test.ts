@@ -56,7 +56,7 @@ try {
     await goto('controls');
     assert.match(await guide.locator('article').innerText(),/Number keys \/ Arrows/i);
     await goto('league');
-    assert.match(await guide.locator('article').innerText(),/No rated starts or Jackpot credit/i);
+    assert.match(await guide.locator('article').innerText(),/Secret League on the home screen is the only ranking/i);
     const ids = pagesFor(practice).flatMap(p => p[4].map(item => item.id));
     await goto('cards');
     assert.match(await guide.locator('article').innerText(),/3 matching KOs across both missions/i);
@@ -112,6 +112,9 @@ try {
     assert.equal(await page.locator('.library-view').getAttribute('data-id'),selected);
     await page.click('.library-close');
     if (!practice) {
+      // The room sheet left the home menu (S6). `?rooms` is its deep link.
+      await page.goto(url+'?rooms&lat=0&nolf');
+      await page.waitForSelector('#choose-mode:visible',{timeout:60000});
       await page.click('#choose-mode');
       assert.ok(await page.locator('#home-modes[open] #bf-mode').isVisible());
       await page.click('#btn-friend');

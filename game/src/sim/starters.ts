@@ -71,11 +71,12 @@ export function canCollect(p: Player, item: GunItem): boolean {
   if (item.kind === 'health') return p.hp < p.stats.maxHp && p.invulnT <= 0;
   if (item.kind === 'boost') return !!p.stats.starter && !p.boosted;
   if (p.stats.starter) return !!p.usingStarter && !((item.waitForExit ?? 0) & (1 << p.id));
-  return !p.weapon || (p.weapon === 'pistol' && item.kind !== 'pistol');
+  // The pistol and the Mender's Charm give way to any other item.
+  return !p.weapon || ((p.weapon === 'pistol' || p.weapon === 'charm') && item.kind !== p.weapon);
 }
 
-const early: readonly WeaponId[] = ['pistol', 'sword', 'uzi', 'shotgun', 'chainsaw', 'swordShield', 'hammer', 'spear'];
-const late: readonly WeaponId[] = ['sniper', 'minigun', 'rocket', 'grenade', 'spear', 'shotgun'];
+const early: readonly WeaponId[] = ['pistol', 'sword', 'uzi', 'shotgun', 'chainsaw', 'swordShield', 'hammer', 'spear', 'club', 'charm', 'phalanx', 'axe', 'flail', 'halberd'];
+const late: readonly WeaponId[] = ['sniper', 'minigun', 'rocket', 'grenade', 'spear', 'shotgun', 'venom', 'storm', 'summoner', 'crossbow'];
 
 /** On roofed arenas a sky drop may land on a sealed roof. The one-jump nav
  * graph also misses double-jump crossings. Prefer a central open landing in

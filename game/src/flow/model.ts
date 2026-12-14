@@ -15,6 +15,7 @@ import { ChainLedger } from '../chain/chain-ledger';
 import { chainConfig } from '../chain/config';
 import { KILL_WIRE, type KillRecord } from '../sim/killfacts';
 import { deduceRead, weaknessOffers } from './read';
+import { attachRated } from '../league/rated';
 
 export type SlotState = 'empty' | 'sealed' | 'known' | 'unavailable';
 export interface Slot { state: SlotState; card: string | null; note: string; since: number }
@@ -113,7 +114,10 @@ export class FlowModel {
     const cfg = pvp ? null : chainConfig(search);
     this.ledger = pvp?.ledger instanceof ChainLedger ? pvp.ledger : cfg ? new ChainLedger(cfg) : new SimulatedChainLedger(
       pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0, this.offline ? 'practice' : 'standard'), simOptionsFromUrl(pvp ? '' : search));
-    this.off = this.ledger.on((e) => this.onChain(e));
+    const offChain = this.ledger.on((e) => this.onChain(e));
+    // Secret League (ARCH §5): a PLAY match in rated mode registers itself on `chain.match`; otherwise a no-op.
+    const offRated = pvp || !cfg ? () => {} : attachRated(this.ledger);
+    this.off = () => { offChain(); offRated(); };
     // A sealed room starts its SDK after consent, before the game can construct a Match.
     if (pvp && this.ledger instanceof ChainLedger) {
       for (const { e } of this.ledger.log) this.onChain(e);

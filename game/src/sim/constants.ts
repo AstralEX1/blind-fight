@@ -140,8 +140,11 @@ export const PUNCH = {
   stun: 0.12, // chosen: s of ignored move input for the victim
 };
 
-export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword' | 'spear' | 'chainsaw' | 'swordShield' | 'hammer';
-export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown';
+export type WeaponId = 'pistol' | 'shotgun' | 'sniper' | 'uzi' | 'minigun' | 'rocket' | 'grenade' | 'sword' | 'spear' | 'chainsaw' | 'swordShield' | 'hammer'
+  | 'club' | 'charm' | 'phalanx' | 'venom' | 'axe' | 'flail' | 'storm' | 'summoner' | 'halberd' | 'crossbow';
+/** pouch: venom bag that bursts into a cloud; cloud/storm/flail/minion: world objects modelled as bullets (snapshot copies bullets).
+ * bolt: the crossbow's heavy bolt (an ordinary flying shot that ignores a front guard and pins the rival). */
+export type ProjectileKind = 'bullet' | 'pellet' | 'rocket' | 'grenade' | 'thrown' | 'pouch' | 'cloud' | 'storm' | 'flail' | 'minion' | 'bolt';
 
 interface Weapon {
   name: string; ammo: number; cooldown: number; weight: number;
@@ -150,6 +153,30 @@ interface Weapon {
   rapid?: boolean; spin?: number; slow?: number; pellets?: number; spread?: number;
   blast?: number; bounce?: number; inherit?: number; reach?: number;
   dash?: number; meleeRadius?: number; recoveryPull?: number;
+  /** Melee only: s from swing start to the hit frame. Defaults to PUNCH.windup. */
+  windup?: number;
+  /** Melee only: a hit does not cancel this wind-up (hammer, club, axe). Heals never have it. */
+  armour?: boolean;
+  /** Melee only: HP restored on the hit frame instead of an attack (Mender's Charm). */
+  heal?: number;
+  /** Move speed multiplier while the swing winds up. */
+  swingSlow?: number;
+  /** Melee only: upward speed added on hit (default PUNCH.lift), and the share of knock that goes vertical (default 0.4). */
+  lift?: number; vertMul?: number;
+  /** Melee only: always launch upward by this much (hammer). */
+  launch?: number;
+  /** Melee only: half-angle (rad) of a wide cleave; the hit tests 5 points along the arc. */
+  arc?: number;
+  /** Passive front guard: frontal bullet/pellet damage multiplier. */
+  guard?: number;
+  /** Passive front guard against melee: damage multiplier (knock is halved). */
+  meleeGuard?: number;
+  /** Share of a guard or block the hit still passes through (axe). */
+  pierce?: number;
+  /** Melee only: the hit chips a crate tile at the contact point. */
+  crack?: boolean;
+  /** Melee only: the hit pulls the rival toward the wielder at this speed instead of knocking them away (halberd hook). */
+  hook?: number;
   range: readonly [number, number];
 }
 
@@ -165,8 +192,30 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   sword: { name: 'SWORD', ammo: 14, cooldown: 0.32, weight: 2, projectile: null, speed: 0, gravity: 0, life: 0, damage: 34, knock: 900, recoil: 0, muzzle: 62, reach: 62, range: [0, 55] },
   spear: { name: 'SPEAR', ammo: 8, cooldown: 0.56, weight: 2.5, projectile: null, speed: 0, gravity: 0, life: 0, damage: 32, knock: 820, recoil: 0, muzzle: 72, reach: 98, dash: 740, meleeRadius: 11, recoveryPull: 35, range: [35, 140] },
   chainsaw: { name: 'CHAINSAW', ammo: 22, cooldown: 0.13, weight: 1.7, projectile: null, speed: 0, gravity: 0, life: 0, damage: 11, knock: 115, recoil: 0, muzzle: 64, reach: 64, meleeRadius: 15, dash: 55, recoveryPull: 15, range: [0, 58] },
-  swordShield: { name: 'SWORD + SHIELD', ammo: 12, cooldown: 0.42, weight: 1.65, projectile: null, speed: 0, gravity: 0, life: 0, damage: 27, knock: 595, recoil: 0, muzzle: 59, reach: 59, dash: 145, range: [0, 52] },
-  hammer: { name: 'HAMMER', ammo: 7, cooldown: 0.72, weight: 1.4, projectile: null, speed: 0, gravity: 0, life: 0, damage: 43, knock: 1250, recoil: 0, muzzle: 66, reach: 66, meleeRadius: 24, dash: 145, range: [0, 60] },
+  swordShield: { name: 'SWORD + SHIELD', ammo: 12, cooldown: 0.42, weight: 1.65, projectile: null, speed: 0, gravity: 0, life: 0, damage: 27, knock: 595, recoil: 0, muzzle: 59, reach: 59, dash: 145, guard: 0.55, range: [0, 52] },
+  hammer: { name: 'HAMMER', ammo: 7, cooldown: 0.72, weight: 1.4, projectile: null, speed: 0, gravity: 0, life: 0, damage: 43, knock: 1250, recoil: 0, muzzle: 66, reach: 66, meleeRadius: 24, dash: 145, windup: 0.22, armour: true, launch: 380, range: [0, 60] }, // windup: chosen (heavy, readable; a hit or block can still answer)
+  // S6 weapons (weapons-proposal.md). First-pass values: not in sources: chosen; balance waits for Alex.
+  club: { name: 'BRUTE CLUB', ammo: 6, cooldown: 0.85, weight: 1.2, projectile: null, speed: 0, gravity: 0, life: 0, damage: 36, knock: 1500, recoil: 0, muzzle: 70, reach: 70, meleeRadius: 30, dash: 90, windup: 0.28, armour: true, lift: 120, vertMul: 0.12, crack: true, range: [0, 62] },
+  charm: { name: "MENDER'S CHARM", ammo: 4, cooldown: 1, weight: 0.9, projectile: null, speed: 0, gravity: 0, life: 0, damage: 0, knock: 0, recoil: 0, muzzle: 24, reach: 24, dash: 0, windup: 0.45, heal: 14, swingSlow: 0.4, range: [240, 420] },
+  phalanx: { name: 'PHALANX SPEAR', ammo: 10, cooldown: 0.5, weight: 1.3, projectile: null, speed: 0, gravity: 0, life: 0, damage: 26, knock: 760, recoil: 0, muzzle: 88, reach: 88, meleeRadius: 12, dash: 260, slow: 0.92, guard: 0.5, meleeGuard: 0.7, range: [30, 120] },
+  venom: { name: 'VENOM POWDER', ammo: 3, cooldown: 0.7, weight: 1.1, projectile: 'pouch', speed: 620, gravity: MOVE.gravity * 0.55, life: 1.4, damage: 4, knock: 120, recoil: 0, muzzle: 26, range: [140, 360] },
+  axe: { name: 'BATTLE AXE', ammo: 7, cooldown: 0.7, weight: 1.2, projectile: null, speed: 0, gravity: 0, life: 0, damage: 40, knock: 1000, recoil: 0, muzzle: 64, reach: 64, meleeRadius: 22, dash: 160, windup: 0.16, armour: true, arc: 0.9, pierce: 0.35, range: [0, 58] },
+  flail: { name: 'SPIKED FLAIL', ammo: 5, cooldown: 1.3, weight: 1, projectile: 'flail', speed: 0, gravity: 0, life: 1.2, damage: 9, knock: 460, recoil: 0, muzzle: 58, slow: 1, range: [0, 50] },
+  storm: { name: 'STORM STAFF', ammo: 3, cooldown: 0.9, weight: 0.9, projectile: 'storm', speed: 0, gravity: 0, life: 2.15, damage: 7, knock: 180, recoil: 0, muzzle: 30, range: [110, 260] },
+  summoner: { name: 'SUMMONER STAFF', ammo: 3, cooldown: 1.2, weight: 0.8, projectile: 'minion', speed: 260, gravity: MOVE.gravity, life: 3.5, damage: 8, knock: 300, recoil: 0, muzzle: 20, range: [160, 380] },
+  // Longest melee reach. A slow low sweep (no armour) whose hook pulls the rival in.
+  halberd: { name: 'HALBERD', ammo: 7, cooldown: 0.8, weight: 1, projectile: null, speed: 0, gravity: 0, life: 0, damage: 30, knock: 600, recoil: 0, muzzle: 112, reach: 112, meleeRadius: 14, dash: 110, recoveryPull: 20, windup: 0.2, swingSlow: 0.6, hook: 560, vertMul: 0.1, lift: 140, range: [55, 125] },
+  // One heavy bolt, long reload. It ignores a front guard and pins the rival briefly (S6.boltPin).
+  crossbow: { name: 'CROSSBOW', ammo: 4, cooldown: 1.25, weight: 1, projectile: 'bolt', speed: 1500, gravity: 140, life: 1.2, damage: 38, knock: 320, recoil: 80, muzzle: 40, range: [120, 640] },
+};
+
+/** World-object timings for the S6 kinds (first pass: not in sources: chosen). */
+export const S6 = {
+  cloudR: 60, cloudLife: 2.2, cloudBurnDps: 10, cloudBurnHold: 0.6, pouchR: 7,
+  stormReach: 260, stormWarn: 0.35, stormHalfW: 11, stormH: 150, stormTick: 0.2, stormSlow: 0.6, stormSlowTime: 0.4,
+  flailR: 58, flailBall: 12, flailSpin: 10, flailHitGap: 0.3, flailMoveMul: 0.6,
+  minionHalfW: 7, minionHalfH: 14, minionHop: 560, minionPause: 0.5, minionGap: 18,
+  boltPin: 0.45, boltPinSlow: 0.1, hookLock: 0.22,
 };
 
 // Only a fighter with an explicit offline kit gets the larger magazines. Adding the
@@ -174,6 +223,7 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
 const PRACTICE_AMMO: Record<WeaponId, number> = {
   pistol: 6, shotgun: 6, sniper: 5, uzi: 32, minigun: 80, rocket: 3, grenade: 4,
   sword: 18, spear: 10, chainsaw: 28, swordShield: 16, hammer: 9,
+  club: 8, charm: 5, phalanx: 13, venom: 4, axe: 9, flail: 6, storm: 4, summoner: 4, halberd: 9, crossbow: 5,
 };
 
 export function magazine(kind: WeaponId, stats: Stats): number {

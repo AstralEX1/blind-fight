@@ -11,26 +11,27 @@ import { League, LeagueError, type Verdict } from '../src/league';
 const december = Date.UTC(2026, 11, 31, 23, 59, 59, 999);
 const january = december + 1;
 const day = 86_400_000;
+const legacy = { legacyRanking: true }; // S6: these tests pin the retired monthly Cup ladder
 const settled: Verdict = { winner: 0, reason: 'settled', rounds: 6 };
 
 function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'blind-fight-league-'));
   const file = join(dir, 'test.sqlite');
   let now = december;
-  let league = new League(file, () => now);
+  let league = new League(file, () => now, undefined, legacy);
   t.after(() => { league.close(); rmSync(dir, { recursive: true, force: true }); });
   let next = 0;
   return {
     get db() { return league; },
     at(ms: number) { now = ms; },
-    reopen() { league.close(); league = new League(file, () => now); },
+    reopen() { league.close(); league = new League(file, () => now, undefined, legacy); },
     upgradeLegacy() {
       league.close();
       // Simulate a pre-profile database, keeping all original results, activity and season data intact.
       const legacy = new DatabaseSync(file);
       legacy.exec('DROP TABLE fighter_careers; DROP TABLE clan_contributions;');
       legacy.close();
-      league = new League(file, () => now);
+      league = new League(file, () => now, undefined, { legacyRanking: true });
     },
     fighter: (viewer: number, fighterId: number) => league.request(viewer, { op: 'view', fighterId }).fighter!,
     player(name?: string) {
@@ -265,7 +266,7 @@ test('a public fighter view preserves the viewer and exposes only public profile
       for (const award of awards) award.extension = { personal: 'receipt only' };
       return awards;
     },
-  }));
+  }), legacy);
   t.after(() => db.close());
   const [viewer, fighterId, other] = ['Meadow', 'Harbor', 'Talon'].map(name => {
     const id = db.identify('test-identity-' + name);

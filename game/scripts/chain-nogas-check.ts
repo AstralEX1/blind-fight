@@ -35,13 +35,15 @@ try {
   assert.equal(worker.headers.get('cross-origin-embedder-policy'), 'credentialless');
   assert((await worker.arrayBuffer()).byteLength > 1_000_000);
   browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : [] });
-  for (const [width, height] of (legacy || live ? [[1440, 900]] : [[1440, 900], [390, 844], [844, 390], [768, 1024]])) {
-  const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block', hasTouch: width < 1000, reducedMotion: width === 390 ? 'reduce' : 'no-preference' });
+  for (const [width, height] of (legacy || live ? [[1440, 900]] : [[1440, 900], [1280, 800], [390, 844], [844, 390], [768, 1024]])) {
+  const network = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', hasTouch: width < 1000, reducedMotion: width === 390 ? 'reduce' : 'no-preference' });
+  const page = await network.newPage();
   const capture = (state: string) => page.screenshot({ path: `${out}/gas-${state}-${width}x${height}.png` });
   let grants = 0, burner = '', reads = 0;
   const grant = `0x${'a'.repeat(64)}`, setup = `0x${'b'.repeat(64)}`;
-  let confirm = false, confirmations = 0, matchReads = 0, reverted = false, gasArrived = false;
-  const network = page.context();
+  let confirm = false, confirmations = 0, matchReads = 0, reverted = false, gasArrived = false, sponsorReverted = false;
+
+  if (!live && !legacy) await network.routeWebSocket('**/*', ws => ws.close());
   const errors: string[] = [], calls: string[] = [];
   let d5 = live, sdkLoads = 0;
   const refused: string[] = [];
@@ -75,7 +77,12 @@ try {
       }
       assert.equal(params[0], grant);
       reads++;
+      if (sponsorReverted) return r.fulfill({ headers, json: { jsonrpc: '2.0', id,
+        result: { status: '0x0', transactionHash: grant, blockNumber: '0x2', gasUsed: '0x1', logs: [] } } });
       return r.fulfill({ headers, json: { jsonrpc: '2.0', id, result: null } });
+    }
+    if (sponsorReverted && method === 'eth_getTransactionByHash' && params[0] === grant) {
+      return r.fulfill({ headers, json: { jsonrpc: '2.0', id, result: { hash: grant, gas: '0x2' } } });
     }
     if (reverted && method === 'eth_getTransactionByHash' && params[0] === setup) {
       return r.fulfill({ headers, json: { jsonrpc: '2.0', id, result: { hash: setup, gas: '0x2' } } });
@@ -114,11 +121,12 @@ try {
   const play = page.locator('#btn-play');
   await play.waitFor();
   assert.equal((await play.innerText()).trim(), 'PLAY');
-  assert.match(await play.getAttribute('data-bf-tip') ?? '', /bot match with Sepolia transactions/i);
+  // S6 home: PLAY is the Secret League match against the Medium bot (unranked until the season opens).
+  assert.match(await play.getAttribute('data-bf-tip') ?? '', /Medium bot\. Sends Sepolia transactions/i);
   const terms = page.locator('#solo-terms');
   assert.equal(await page.locator('#bf-setup').count(), 0, 'no legacy paintTitle target');
   assert.equal(await play.getAttribute('aria-describedby'), 'solo-terms');
-  assert.match(await terms.innerText(), /easy bot.*unranked.*may send Sepolia transactions/i);
+  assert.match(await terms.innerText(), /Medium bot · (Season not started|Unranked)/i);
   assert(await terms.isVisible());
   await page.waitForTimeout(1200);
   assert.equal(sdkLoads, 0, 'Unsolicited SDK import on the title');
@@ -127,21 +135,17 @@ try {
   if (width === 1440) for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 680 });
     await page.evaluate(() => document.fonts.ready);
-    const fits = await page.locator('#open-collection, #choose-mode, #btn-play, #open-options, #btn-jackpot, #open-scanner').evaluateAll(buttons => buttons.length === 6 && buttons.every(b => {
+    const fits = await page.locator('#open-collection, #choose-mode, #open-practice, #btn-play, #open-options, #btn-jackpot, #btn-board, #open-scanner').evaluateAll(buttons => buttons.length === 8 && buttons.every(b => {
       const box = b.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
     }));
     assert.ok(fits, 'Title actions fit at ' + width);
     assert(await page.locator('#bf-mode').isHidden());
-    await page.click('#choose-mode');
-    assert(await page.locator('#home-modes[open] #bf-mode').evaluate(b => {
-      const box = b.getBoundingClientRect();
-      return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
-    }));
-    await page.keyboard.press('Escape');
+    // PLAY VS FRIENDS starts matchmaking directly; the old room sheet is only behind `?rooms` now.
+    assert.equal(await page.locator('#choose-mode').getAttribute('aria-controls'), null);
     await page.click('#open-options');
     const rooms = page.locator('#home-options[open] #room-league');
-    assert.equal(await rooms.innerText().then(t => t.toLowerCase()), 'room league & clans');
+    assert.equal(await rooms.innerText().then(t => t.toLowerCase()), 'profile & clans');
     assert(await rooms.evaluate(b => {
       const box = b.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
@@ -301,7 +305,7 @@ try {
     assert.equal(confirmations, 1);
     assert.equal(grants, 2);
     console.log(`PASS ${width}×${height} late setup confirmation once, Resume reads match 42 without minting`);
-    if (width === 1440) {
+    if (width >= 1280) { // Desktop recovery fixtures (#23–#25). Mobile layouts are covered above.
       // Independent failed-attempt fixture. Only a matching mined failure unlocks Retry.
       reverted = true;
       await page.evaluate(contract => {
@@ -318,6 +322,188 @@ try {
       assert.equal(grants, 2);
       assert.equal(confirmations, 1);
       console.log('PASS mined setup revert offers explicit Retry, no automatic grant or send');
+      // Keep the first page's real Web Lock. A second page can only check this exact slot.
+      const index = 'blindfight.start.v5:' + address.toLowerCase();
+      await page.evaluate(({ index, grant }) => {
+        const slot = JSON.parse(localStorage.getItem(index)!);
+        localStorage.setItem(`blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`,
+          JSON.stringify({ v: 5, mode: 'bot', seat: 0, hashes: {}, grant }));
+      }, { index, grant });
+      const sends = () => calls.filter(m => m.startsWith('eth_send')).length;
+      const peer = await network.newPage();
+      // Record Play clicks and account/slot writes in the second tab. The test's own
+      // fixture edits set __ignore. Account contents stay in the page; only equality returns.
+      await peer.addInitScript(`(() => {
+        window.__writes = []; window.__plays = 0; window.__ignore = false;
+        const set = Storage.prototype.setItem, del = Storage.prototype.removeItem;
+        Storage.prototype.setItem = function(k, v) { if (!window.__ignore) window.__writes.push(k); return set.call(this, k, v); };
+        Storage.prototype.removeItem = function(k) { if (!window.__ignore) window.__writes.push('-' + k); return del.call(this, k); };
+        document.addEventListener('click', e => { if (e.target instanceof Element && e.target.closest('#btn-play')) window.__plays++; }, true);
+        window.__account = () => localStorage.getItem('blindfight.burner.v1');
+      })()`);
+      const peerAction = peer.locator('.bf-fail button:enabled');
+      const initialReads = reads;
+      await peer.goto(url);
+      await peer.evaluate('window.__account0 = window.__account()');
+      const guarded = async () => peer.evaluate(`({ plays: window.__plays,
+        writes: window.__writes.filter(k => /blindfight\\.(burner|start)/.test(k)),
+        account: window.__account0 !== null && window.__account() === window.__account0 })`) as Promise<{ plays: number; writes: string[]; account: boolean }>;
+      await peer.locator('#bf-resume').press('Enter');
+      await peerAction.waitFor();
+      const lockedAction = await peerAction.innerText();
+      console.log('Locked title:', lockedAction, { requests: grants - 2, sends: sends() });
+      if (/check again/i.test(lockedAction)) {
+        assert.match(await peer.locator('.bf-fail').innerText(), /another tab[\s\S]*read only. no transactions/i);
+        await peerAction.press('Enter');
+        await peerAction.waitFor();
+        assert.equal(reads, initialReads);
+        await page.reload(); // release the original owner without starting Play
+        await page.locator('#bf-resume').waitFor();
+        gasArrived = true;
+        assert.deepEqual(await guarded(), { plays: 0, writes: [], account: true }, 'locked checks never Play or write');
+        const original = await peer.evaluate(index => {
+          (window as any).__ignore = true;
+          const raw = localStorage.getItem(index)!;
+          const slot = JSON.parse(raw);
+          const journal = localStorage.getItem(`blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`)!;
+          slot.key += '-other';
+          localStorage.setItem(`blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`, journal);
+          localStorage.setItem(index, JSON.stringify(slot));
+          (window as any).__ignore = false;
+          return raw;
+        }, index);
+        await peerAction.click();
+        await peerAction.filter({ hasText: 'Check again' }).waitFor();
+        assert.equal(reads, initialReads, 'do not follow a replacement slot');
+        await peer.evaluate(({ index, original }) => {
+          (window as any).__ignore = true;
+          localStorage.setItem(index, original);
+          (window as any).__ignore = false;
+        }, { index, original });
+        await peerAction.click();
+        await peerAction.filter({ hasText: 'Continue' }).waitFor({ timeout: 10000 });
+        assert.equal(reads, initialReads + 1);
+        assert(await peer.locator('#screen-start').isVisible());
+        assert.match(await peer.locator('.bf-fail').innerText(), /Continue may send Sepolia transactions/i);
+        assert.deepEqual([grants, sends()], [2, 0]);
+        // Same attempt: no Play, no new account, slot and saved grant unchanged.
+        assert.deepEqual(await guarded(), { plays: 0, writes: [], account: true }, 'recheck never Plays or writes');
+        assert.equal(await peer.evaluate(index => localStorage.getItem(index), index), original);
+        assert.equal(await peer.evaluate(index => {
+          const slot = JSON.parse(localStorage.getItem(index)!);
+          return JSON.parse(localStorage.getItem(`blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`)!).grant;
+        }, index), grant);
+        console.log('PASS lock release, changed slot refused, original rechecked: 0 requests, 0 sends');
+        gasArrived = false;
+      }
+      await peer.close();
+      await page.reload();
+      await page.locator('#bf-resume').waitFor();
+      await page.evaluate(() => {
+        const now = Date.now;
+        let extra = 0;
+        (window as any).skip = (ms: number) => { extra += ms; };
+        Date.now = () => now() + extra;
+        (window as any).plays = 0;
+        document.addEventListener('click', e => {
+          if (e.target instanceof Element && e.target.closest('#btn-play')) (window as any).plays++;
+        }, true);
+      });
+      const plays = () => page.evaluate(() => (window as any).plays as number);
+      const cdp = await network.newCDPSession(page);
+      // A key event that Chrome marks as auto-repeat, without a fresh press on this element.
+      const repeat = (key: 'Enter' | ' ', type: 'keyDown' | 'keyUp') => cdp.send('Input.dispatchKeyEvent', {
+        type, key, code: key === ' ' ? 'Space' : 'Enter', windowsVirtualKeyCode: key === ' ' ? 32 : 13,
+        autoRepeat: type === 'keyDown', ...(type === 'keyDown' ? { text: key === ' ' ? ' ' : '\r' } : {}),
+      });
+      const holdUntil = async (key: 'Enter' | ' ', until: () => Promise<unknown>) => {
+        await page.keyboard.down(key); // Playwright marks further downs of a held key as repeat.
+        const done = until();
+        for (let i = 0; i < 12; i++) { await page.keyboard.down(key); await page.waitForTimeout(40); }
+        await done;
+        for (let i = 0; i < 8; i++) { await page.keyboard.down(key); await page.waitForTimeout(40); }
+        await page.keyboard.up(key);
+      };
+      for (const entry of ['title', 'modal']) {
+        sponsorReverted = true;
+        const baseline = grants, playsBefore = await plays();
+        const origin = entry === 'title' ? page.locator('#bf-resume') : retry;
+        // Hold Enter from the status Check across the transition to the revert dialog.
+        await origin.focus();
+        await holdUntil('Enter', () => retry.filter({ hasText: /^Retry$/i }).waitFor());
+        const focus = await page.evaluate(() => document.activeElement?.tagName);
+        await holdUntil(' ', () => page.waitForTimeout(200));
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(550);
+        console.log('Sponsor revert', entry, { focus, requests: grants - baseline, sends: sends(), plays: await plays() - playsBefore });
+        assert.equal(focus, 'H2');
+        assert.match(await failure.innerText(), /sponsor[\s\S]*reverted[\s\S]*Retry may send Sepolia transactions/i);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Enter');
+        assert(await failure.locator('h2').evaluate(b => b === document.activeElement));
+        assert.deepEqual([grants - baseline, sends(), await plays() - playsBefore], [0, 0, 0]);
+        // Focus on Retry itself: auto-repeat Enter and a Space without its own press do nothing.
+        await page.keyboard.press('Tab');
+        assert(await retry.evaluate(b => b === document.activeElement));
+        await repeat('Enter', 'keyDown'); await repeat('Enter', 'keyUp');
+        await repeat(' ', 'keyDown'); await repeat(' ', 'keyUp');
+        await repeat(' ', 'keyUp');
+        await page.waitForTimeout(550);
+        assert(await retry.isEnabled());
+        assert.deepEqual([grants - baseline, sends(), await plays() - playsBefore], [0, 0, 0], 'held keys are not consent');
+        sponsorReverted = false;
+        const nextRead = page.waitForRequest(r => r.postData()?.includes('eth_getTransactionReceipt') === true);
+        await page.keyboard.press('Enter');
+        await nextRead;
+        await page.evaluate(() => (window as any).skip(76_000));
+        await retry.filter({ hasText: 'Check again' }).waitFor();
+        // Title Retry needs Play to start the queue; a paused modal retries in place.
+        assert.deepEqual([grants - baseline, sends(), await plays() - playsBefore], [1, 0, entry === 'title' ? 1 : 0]);
+        console.log('PASS', width, 'held Enter/Space, Escape, repeats ignored; deliberate Retry', entry, '1 request, 0 sends');
+      }
+      await cdp.detach();
+      // The sponsor revert cannot be saved (silent or throwing journal write): stop on
+      // Storage unavailable with no Retry. The saved grant still blocks a new request.
+      for (const fault of ['silent', 'throw']) {
+        await page.reload();
+        await page.locator('#bf-resume').waitFor();
+        await page.evaluate(`(() => {
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(k, v) {
+            if (k.startsWith('blindfight.match.v5:') && !JSON.parse(v).grant) {
+              if (${JSON.stringify(fault)} === 'throw') throw Error('blocked');
+              return;
+            }
+            return set.call(this, k, v);
+          };
+        })()`);
+        sponsorReverted = true;
+        const baseline = grants;
+        await page.locator('#bf-resume').click();
+        await failure.filter({ hasText: 'Storage unavailable' }).waitFor();
+        assert.equal(await retry.count(), 0, 'no Retry on inconsistent storage');
+        assert.match(await failure.innerText(), /restore storage and reload[\s\S]*read only. no transactions/i);
+        assert(await failure.locator('h2').evaluate(b => b === document.activeElement));
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(350);
+        assert.deepEqual([grants - baseline, sends()], [0, 0]);
+        assert(await page.evaluate(index => {
+          const slot = JSON.parse(localStorage.getItem(index)!);
+          return !!JSON.parse(localStorage.getItem(`blindfight.match.v5:${slot.key}:${slot.address.toLowerCase()}`)!).grant;
+        }, index));
+        sponsorReverted = false;
+        console.log('PASS', width, 'sponsor receipt storage', fault, 'fails closed: no Retry, 0 requests, 0 sends');
+      }
+      assert.match(lockedAction, /check again/i);
+      await page.evaluate(() => localStorage.removeItem('blindfight.burner.v1'));
+      await page.reload();
+      await page.locator('#bf-resume').click();
+      await retry.filter({ hasText: 'Check again' }).waitFor();
+      assert(await page.evaluate(() => !Object.keys(localStorage).includes('blindfight.burner.v1')));
+      assert.deepEqual([grants, sends()], [4, 0]);
       // Corrupt only this isolated fixture origin. Do not inspect account data.
       await page.addInitScript('window.__name = f => f;'); // tsx wraps functions inside page.evaluate.
       for (const fault of ['volatile', 'throw-account', 'silent-account', 'silent-slot', 'changed-slot', 'lost-account']) {
@@ -350,7 +536,7 @@ try {
         await play.click();
         await failure.waitFor({ timeout: 15000 });
         assert(await failure.locator('[data-a="practice"]').isVisible());
-        assert.equal(grants, 2, fault);
+        assert.equal(grants, 4, fault);
         assert.deepEqual(refused, [], fault);
         console.log('PASS storage:', fault, 'no new grant or send; Practice available');
       }

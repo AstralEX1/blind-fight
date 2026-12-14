@@ -10,8 +10,9 @@ function silhouette(kind: WeaponId, flip = 1, motion = 0) {
     assert.ok(coords.every(Number.isFinite), kind);
     points.push(coords);
   };
-  const g = { fillStyle() {}, beginPath() {}, closePath() {}, fillPath() {},
-    moveTo: mark, lineTo: mark, fillCircle: mark } as unknown as Gfx;
+  // S6 art also strokes its outlines (lineStyle/strokePath reuse the same moveTo/lineTo path) and draws a few lines/triangles.
+  const g = { fillStyle() {}, beginPath() {}, closePath() {}, fillPath() {}, lineStyle() {}, strokePath() {},
+    lineBetween() {}, fillTriangle() {}, moveTo: mark, lineTo: mark, fillCircle: mark } as unknown as Gfx;
   drawWeapon(g, kind, 5, 9, 0, 1, flip, false, undefined, motion);
   return points;
 }

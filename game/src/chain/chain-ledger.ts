@@ -38,18 +38,26 @@ function sessionPort(cfg: ChainConfig, existingOnly: boolean) {
   return portP;
 }
 
+class SessionLocked extends Error {}
+const STORAGE = /cannot (save|verify saved)|saved account/i;
+
 // The SDK client is shared by the ledger and the signed-report coordinator.
 // Only a bot startup may reuse its slot. A duel requires fresh room consent.
 export async function newChainClient(cfg: ChainConfig, cooperativePvp = false, expected?: StartSlot): Promise<BlindFightClient> {
   if (entering) await entering.catch(() => undefined);
-  const { port, sdk, store } = await sessionPort(cfg, !!expected || !!currentStart(cfg.address));
+  const session = sessionPort(cfg, !!expected || !!currentStart(cfg.address));
+  const { port, sdk, store } = await session;
+  // Each port holds a single lock result. Never cache a denial or construct
+  // a client with a random journal in place of the saved attempt.
+  if (port.sessionOwner && !await port.sessionOwner()) {
+    if (portP === session) portP = null;
+    throw new SessionLocked('Session in use');
+  }
   if (!port.assertCompatible) throw new Error('SDK does not support D5');
   await port.assertCompatible();
-  const owner = !port.sessionOwner || await port.sessionOwner();
   port.verifyAccount?.();
-  if (cooperativePvp && !owner) throw new Error('Session in use');
   const previous = expected ?? currentStart(cfg.address, store);
-  const slot = !cooperativePvp && owner ? openStart(cfg.address, port.address, store, previous) : undefined;
+  const slot = !cooperativePvp ? openStart(cfg.address, port.address, store, previous) : undefined;
   if (slot) startState(slot, store, !!previous); // Never treat a missing journal as a new match.
   const storeKey = slot?.key ?? `${cfg.address}:${crypto.randomUUID()}`;
   return new sdk.BlindFightClient(port, { store, storeKey, cooperativePvp, timeouts: browserTimeouts,
@@ -148,6 +156,7 @@ export class ChainLedger implements FlowLedger {
   private slot?: StartSlot;
   private checking = false;
   private continuation = false;
+  private storageFault = false;
   get grantHash() { return this.client?.grantHash; }
   get checkOnly(): boolean {
     // Once play has begun, retrying jobs (including public deals) is write-capable.
@@ -169,9 +178,9 @@ export class ChainLedger implements FlowLedger {
   activate(): void {
     if (this.started || this.disposed || this.checking) return;
     this.started = true;
+    this.storageFault = false; // Play rebuilds the client from the saved journal.
     if (this.client) {
       // An inspection on the title does not own a gameplay queue.
-      if (this.retryOpen === 'locked') portP = null;
       this.retryOpen = null;
       this.continuation = false;
       this.offAny?.();
@@ -196,7 +205,8 @@ export class ChainLedger implements FlowLedger {
 
   private openSession(): void {
     this.clientP = this.start();
-    this.clientP.catch(() => {
+    this.clientP.catch(error => {
+      if (error instanceof SessionLocked) return this.locked();
       if (!this.client) this.retryOpen = 'preflight';
       this.emit({ t: 'chain.fail', reason: 'tx', label: 'session',
         error: this.slot ? 'Cannot verify the saved session. Keep this tab open and check again.' : 'Cannot verify Blind Fight v5 on Sepolia. Check the connection or deployment. No gas requested.' });
@@ -211,7 +221,7 @@ export class ChainLedger implements FlowLedger {
 
   private async start(): Promise<LedgerClient> {
     const client = this.opts.client ? await this.opts.client() : await newChainClient(this.cfg, false, this.slot);
-    if (!this.opts.client) this.slot = currentStart(this.cfg.address);
+    if (!this.opts.client) this.slot ??= currentStart(this.cfg.address);
     if (this.opts.duel && !Object.is(this.opts.duel.client, client)) throw new Error('Duel client mismatch');
     if (this.disposed) throw new Error('disposed');
     this.client = client;
@@ -280,8 +290,11 @@ export class ChainLedger implements FlowLedger {
     try {
       if (!this.client) {
         if (!this.slot) throw Error('No saved session');
+        // A paused Play still needs a fresh queue after explicit continuation.
+        this.retryOpen = this.started ? 'preflight' : null;
         const client = await newChainClient(this.cfg, false, this.slot);
         if (this.disposed) return;
+        if (!client.pendingStart) throw Error('No saved attempt');
         this.client = client;
         this.offAny = client.onAny((name, p) => this.onSdk(name, p));
       }
@@ -290,26 +303,46 @@ export class ChainLedger implements FlowLedger {
       this.continuation = true;
       this.emit({ t: 'chain.fail', reason: 'tx', label: this.client.matchId ? 'resume-ready' : 'continue',
         error: this.client.matchId ? 'Match found. Resume to open your cards.' : 'Test gas is available. Continue to create your match.' });
-    } catch {
-      if (this.fundingPrompt || this.retryOpen === 'locked') return;
-      const reverted = this.txs.at(-1)?.status === 'failed' && !this.client?.pendingStart;
-      this.continuation = !!this.client && !this.client.pendingStart;
-      this.emit({ t: 'chain.fail', reason: 'tx', label: reverted ? 'setup' : 'session',
+    } catch (error) {
+      if (error instanceof SessionLocked) return this.locked();
+      if (this.fundingPrompt) return;
+      if (error instanceof NonRetryable && STORAGE.test(error.message)) return this.storageFailed();
+      if (error instanceof NonRetryable && this.showRevert(error.message)) return;
+      this.emit({ t: 'chain.fail', reason: 'tx', label: 'session',
         error: 'Could not confirm the saved attempt. Check your connection and browser storage.' });
     } finally {
       this.checking = false;
     }
   }
 
+  /** Memory and the saved journal may differ. Only a reload may continue; never offer Retry. */
+  private storageFailed(reason: 'tx' | 'funding' = 'tx'): void {
+    this.storageFault = true;
+    this.continuation = false;
+    this.emit({ t: 'chain.fail', reason, label: 'storage', error: 'Cannot verify browser storage. Restore storage and reload, or use Practice.' });
+  }
+
+  /** A setup revert permits retrying setup, not replacing an unresolved sponsor request. */
+  private showRevert(error: string): boolean {
+    if (this.opts.duel || this.matchId) return false;
+    const last = this.txs.at(-1);
+    const setup = error === 'setup reverted' && last?.operation === 'createBotMatch' && last.status === 'failed';
+    const sponsor = error === 'sponsor transfer reverted' && !this.client?.pendingStart;
+    if (!setup && !sponsor) return false;
+    this.continuation = true;
+    this.emit({ t: 'chain.fail', reason: sponsor ? 'funding' : 'tx', label: sponsor ? 'sponsor-reverted' : 'setup',
+      error: sponsor ? 'The sponsor transfer reverted. No match was sent.' : 'Sepolia reverted the setup transaction. Retry to start a new match.' });
+    return true;
+  }
+
   /** Only an explicitly disclosed Retry or Continue may restart the job queue. */
   retry(): boolean {
-    if (this.disposed || this.checking) return false;
+    if (this.disposed || this.checking || this.storageFault) return false;
     if (this.checkOnly) return this.check();
     this.continuation = false;
     // A recovered receipt needs a fresh resume queue, not a retry of the old setup job.
     if (!this.matchId && (this.retryOpen || (this.client?.matchId && this.failed.size))) {
       this.failed.clear();
-      if (this.retryOpen === 'locked' && !this.opts.client) portP = null;
       this.retryOpen = null;
       this.offAny?.();
       this.offAny = null;
@@ -478,8 +511,13 @@ export class ChainLedger implements FlowLedger {
           break;
         }
         if (f.jobId !== null) this.failed.add(f.jobId);
+        if (this.showRevert(f.error)) break;
+        const storage = STORAGE.test(f.error);
         const funding = /sponsor|usable|funder|insufficient funds/i.test(f.error);
-        const storage = /cannot (save|verify saved)|saved account/i.test(f.error);
+        if (storage && !this.matchId) {
+          this.storageFailed(funding ? 'funding' : 'tx');
+          break;
+        }
         // Deduplicate funding.needed only within this attempt. A second denial needs its own Retry.
         if (!(funding && this.fundingPrompt)) {
           this.emit({ t: 'chain.fail', reason: funding ? 'funding' : 'tx', label: storage ? 'storage' : jobLabel(f.label),

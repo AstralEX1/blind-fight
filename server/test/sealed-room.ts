@@ -259,7 +259,7 @@ test('sealed forfeits stay outside the league while ordinary invites retain the 
     assert.equal(room.phase, 'over');
     assert.ok(observers.every(o => o.seen.includes('over') && o.seen.includes('cups') === !sealed));
     assert.deepEqual(counts, sealed ? { open: 0, finish: 0 } : { open: 1, finish: 1 });
-    assert.equal(league.profile(ids[0]).cups, sealed ? 0 : 10);
+    assert.equal(league.profile(ids[0]).cups, 0, 'S6: no room cups');
   }
 });
 

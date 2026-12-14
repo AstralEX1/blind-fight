@@ -1,0 +1,51 @@
+{
+  "note": "Filled by the owner during the Sepolia deploy (ARCH §7). Nothing is deployed yet. Local dry run: npx hardhat deploy --tags BlindFightV6,SecretLeague (in-process network, 2026-12-14).",
+  "chainId": 11155111,
+  "blindFightV6": {
+    "address": null,
+    "tx": null,
+    "setLeagueTxs": []
+  },
+  "rehearsal": {
+    "name": "SecretLeagueRehearsal",
+    "day": 300,
+    "grace": 300,
+    "address": "0x5b3D60aBfC7378A4BAa5FbD948Af091d1c1a9D17",
+    "tx": "0x7a927cb8d327cc97a4618f3fe75c790924f1bbd4baea9f3d5fb9b00b14df2351",
+    "block": 12334390,
+    "startSeasonTx": null,
+    "flow": {
+      "pickFaction": {
+        "tx": "0xa32c30d5faf6bb4849701b9d9b4a3483a4b6d0c9b0b388a80db2f17c05789275",
+        "block": 12335075,
+        "gas": "1745535",
+        "faction": 1
+      },
+      "createBotMatch": {
+        "tx": "0x48e1342af74b904a5747da30f121e7e34e23606eb2e00023163e05f383868fd9",
+        "block": 12335077,
+        "gas": "4641556",
+        "matchId": "1"
+      },
+      "startRated": {
+        "tx": "0xf00472ba573373cfc18d10c3185163ea9a8925e9cc0c12a11e6c9492c641899f",
+        "block": 12334425,
+        "gas": "271257"
+      },
+      "settleCredit": null,
+      "revealDay": null,
+      "publishDay": null
+    }
+  },
+  "live": {
+    "name": "SecretLeague",
+    "day": 86400,
+    "grace": 1800,
+    "address": null,
+    "tx": null,
+    "started": false
+  },
+  "keeper": {
+    "address": null
+  }
+}

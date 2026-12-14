@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { RULES, type Clan, type Fighter, type FighterProfile, type CupResult, type LeagueAction, type Prize, type Standings } from '../../game/src/league/types';
+import { Gems, verifyWalletLink } from './gems';
 
 export class LeagueError extends Error {}
 type Seat = 0 | 1;
@@ -46,7 +47,12 @@ export function noCups(reason: CupResult['reason'], season = ''): CupResult {
 export class League {
   private db: DatabaseSync;
   private extension?: LeagueExtension;
-  constructor(filename: string, private clock = Date.now, extend?: (db: DatabaseSync) => LeagueExtension) {
+  readonly gems: Gems;
+  /** S6: Secret League is the only ranking. The monthly Cup ladder only runs when a legacy test opts in. */
+  private legacyRanking: boolean;
+  constructor(filename: string, private clock = Date.now, extend?: (db: DatabaseSync) => LeagueExtension,
+    options: { legacyRanking?: boolean } = {}) {
+    this.legacyRanking = options.legacyRanking === true;
     this.db = new DatabaseSync(filename);
     this.db.exec(`
       PRAGMA journal_mode=WAL;
@@ -75,9 +81,12 @@ export class League {
       CREATE INDEX IF NOT EXISTS recent ON activity(player);
     `);
     this.migrateProfiles();
+    this.gems = new Gems(this.db);
     this.extension = extend?.(this.db);
     this.rollover();
   }
+  /** Run `fn` atomically against this database (used by the Secret League reader for Gems). */
+  atomic<T>(fn: () => T): T { return this.transaction(fn); }
   close(): void { this.db.close(); }
   private one<T = Row>(sql: string, ...params: SQLInputValue[]): T | undefined {
     return this.db.prepare(sql).get(...params) as T | undefined;
@@ -126,8 +135,10 @@ export class League {
   }
 
   // Close even across restarts. No fake winners for idle seasons. Each match belongs to its UTC verdict month.
+  // S6: the monthly rollover is off. Prizes, cups and pools stay as history; nothing resets or pays out.
   rollover(now = this.clock()) {
     const current = seasonAt(now);
+    if (!this.legacyRanking) return current;
     const previous = this.one<{ month: string }>('SELECT month FROM season')?.month;
     if (previous && previous > current.season) throw new LeagueError('Season clock unavailable. Try again later.');
     if (previous !== current.season) this.transaction(() => {
@@ -174,7 +185,8 @@ export class League {
       ...(sealed?.played ? { sealed } : {}),
       ...(current?.partial ? { contributionPartial: true } : {}) };
   }
-  request(id: number, action: LeagueAction): Standings {
+  /** `walletNonce` is the identity challenge this connection already answered; a wallet link must sign it. */
+  request(id: number, action: LeagueAction, walletNonce = ''): Standings {
     const now = this.clock(), { season, ends } = this.rollover(now);
     if (!action || typeof action !== 'object') throw new LeagueError('Unknown league action.');
     const profile = this.profile(id);
@@ -219,6 +231,14 @@ export class League {
             throw new LeagueError('Finish in the top 10 to unlock Solar Crown.');
           this.run('UPDATE players SET equipped=? WHERE id=?', Number(action.enabled), id);
           break;
+        case 'wallet': {
+          if (!walletNonce || action.nonce !== walletNonce || !verifyWalletLink(action.address, action.signature, action.nonce))
+            throw new LeagueError('Wallet signature rejected. Reconnect and try again.');
+          const linked = this.gems.link(id, action.address, now);
+          if (linked === 'taken') throw new LeagueError('This wallet is linked to another fighter.');
+          if (linked === 'other') throw new LeagueError('This fighter already has a linked wallet.');
+          break;
+        }
         default: throw new LeagueError('Unknown league action.');
       }
     });
@@ -237,6 +257,7 @@ export class League {
       prizes: this.titles(id),
       podium: this.all<Prize>('SELECT * FROM prizes WHERE season=(SELECT max(season) FROM prizes) ORDER BY kind DESC, rank'),
       recent: this.all('SELECT rival, result, delta, reason FROM activity WHERE player=? ORDER BY rowid DESC LIMIT 5', id),
+      wallet: this.gems.wallet(id), gems: this.gems.balance(id),
     };
   }
 
@@ -276,17 +297,25 @@ export class League {
       const [a,b] = pair;
       const reason = verdict.reason === 'void' || verdict.rounds < (verdict.reason === 'settled' ? 6 : 1) ||
         (verdict.reason === 'forfeit' && verdict.winner === null) ? 'void' : this.eligibility(pair, now);
-      const save = (awards: Awards): Awards => {
-        const extra = source === 'room' && this.extension?.finish?.({ id, pair }, verdict, structuredClone(awards));
+      // `outcome` is what the economy extension settles stakes on. It equals `awards` on the legacy ladder.
+      const save = (awards: Awards, outcome: Awards = awards): Awards => {
+        const extra = source === 'room' && this.extension?.finish?.({ id, pair }, verdict, structuredClone(outcome));
         if (extra) for (const seat of [0, 1] as const) {
           if (extra[seat].extension !== undefined) awards[seat].extension = extra[seat].extension;
         }
         const i = a?.id ?? 0, j = b?.id ?? 0;
+        // `ranked` keeps feeding the daily pair limit for credit stakes, even with no cups.
         this.run('INSERT INTO results VALUES(?,?,?,?,?,?,?)', id, season, Math.floor(now / 86400000), Math.min(i,j), Math.max(i,j),
-          JSON.stringify(awards), Number(awards[0].result !== 'unranked'));
+          JSON.stringify(awards), Number(outcome[0].result !== 'unranked'));
         return awards;
       };
       if (reason || !a || !b) return save([noCups(reason ?? 'friendly', season), noCups(reason ?? 'friendly', season)]);
+      if (!this.legacyRanking) {
+        // S6: Classic, Ranked and FHE duels write no cups, standings, careers or clan contributions.
+        const decided = (seat: Seat): CupResult => ({ season, delta: 0, cups: 0, clan: null, clanDelta: 0, reason: verdict.reason,
+          result: verdict.winner === null ? 'draw' : verdict.winner === seat ? 'win' : 'loss' });
+        return save([noCups('friendly', season), noCups('friendly', season)], [decided(0), decided(1)]);
+      }
       const current = [this.profile(a.id), this.profile(b.id)];
       const score = (seat: Seat, entry: Entrant): CupResult => {
         const draw = verdict.winner === null, won = verdict.winner === seat;

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#130e2c" />
+    <link rel="icon" href="data:," />
+    <link rel="license" href="./landing/ATTRIBUTION.txt" />
+    <title>BLIND FIGHT · Player guide</title>
+    <meta
+      name="description"
+      content="Explore Secret League, six-round scoring, card effects and arena maps."
+    />
+    <link rel="stylesheet" href="./landing/site.css" />
+    <link rel="stylesheet" href="./landing/guide.css" />
+    <script defer src="./landing/arena.js"></script>
+    <script defer src="./landing/scene.js"></script>
+    <script defer src="./landing/catalog.js"></script>
+    <script defer src="./landing/guide.js"></script>
+  </head>
+  <body>
+    <div id="manual">
+      <header class="wrap mtop">
+        <a class="brand" href="./landing.html"><img src="./landing/logo.png" alt="Blind Fight" /></a>
+        <nav aria-label="Site">
+          <a class="back" href="./landing.html">← Home</a>
+          <a class="playNow" href="https://blindfight.xyz/play/" target="_blank" rel="noopener"
+            ><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path
+                d="M4 2L14 8 4 14Z"
+                fill="currentColor"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+              /></svg
+            >Play</a
+          >
+        </nav>
+      </header>
+      <main class="guide wrap">
+        <aside>
+          <h2>Player guide</h2>
+          <select id="chapterChoice" aria-label="Guide chapters"></select>
+          <nav id="chapters" aria-label="Guide chapters"></nav>
+        </aside>
+        <article id="paper" tabindex="-1"></article>
+      </main>
+    </div>
+  </body>
+</html>

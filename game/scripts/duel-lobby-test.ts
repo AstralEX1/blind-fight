@@ -119,7 +119,8 @@ async function exercise(browser: Browser, port: number, cache: string, variant: 
       pages.push(p);
       p.setDefaultTimeout(45_000);
       p.on('pageerror', () => pageErrors++);
-      await p.goto(web.href, { waitUntil: 'domcontentloaded' });
+      // Room creation left the home menu (S6); `?rooms` is its deep link.
+      await p.goto(web.href + '?rooms', { waitUntil: 'domcontentloaded' });
       await p.waitForSelector('#choose-mode:visible');
       await p.click('#choose-mode');
       await p.waitForSelector('#btn-friend:visible');

@@ -100,7 +100,7 @@ try {
     if (mode !== 'forfeit') {
       await a.click('#league-home');
       await a.click('#btn-league');
-      await a.getByRole('button',{name:/^season$/i}).click();
+      await a.locator('#bf-league .lg-self').click(); // Credits moved from the retired Season tab to your profile.
       await a.locator('.arena-fund').waitFor({state:'visible'});
       if (mode==='paid') await a.getByText('Recent duels').click();
       await screenshot(a,'season');

@@ -55,3 +55,82 @@ Run the checks above plus these tests. Browser tests use isolated accounts and a
 ```
 
 With no active rooms, stop the league service, switch its bundle and matching unit, reload systemd and start it. Verify loopback before switching static files. If checks fail, restore the previous unit, bundle and static target without replacing the database. The additional pending_duels table is additive. For diagnostics consult the local unit journal without exporting it. Restore the previous build to turn off new duel invitations.
+
+## Secret League update (S6)
+
+Secret League on Sepolia is the only ranking. The room server no longer writes cups, room standings, careers or clan contributions, and the monthly Cup rollover is off. The old tables, balances, clans, inventory, cosmetics, chests, credits and match history stay in the database. Credit stakes still settle on the room winner.
+
+Environment:
+
+| Variable | Where | Value |
+|---|---|---|
+| `VITE_BLINDFIGHT_ADDRESS` | client build | the **BlindFightV6** address (new matches). History, Scanner and `?duel=8/10` stay on D5. |
+| `VITE_SECRET_LEAGUE_ADDRESS` | client build | the live SecretLeague address. Empty = demo mode with mock data. |
+| `SECRET_LEAGUE_ADDRESS` | league unit | the same live SecretLeague address. Empty = `/api/secret-league` answers `{"season":null,"days":[],"jackpot":null}`. |
+| `SECRET_LEAGUE_RPC` | league unit | read-only Sepolia RPC for `eth_call`. Defaults to `SEALED_RESULTS_RPC`. |
+| `SEALED_GAME_ADDRESS` | league unit | unchanged: stays D5 for the legacy duel receipts. |
+
+The room process reads the league views every 60 s and serves `GET /api/secret-league` → `{season, days, jackpot}`. It sends no transactions and holds no key. The nginx include must route `/api/secret-league` to loopback port 21878, like `/health`. After the season ends and every player is published, the server computes the 1,250 Gem jackpot once and stores it in `gem_awards`. Gems are in-game only, never money. A profile links its burner address with the league `wallet` action (EIP-191 signature over the connection's challenge). Gems for an address that is not linked yet are credited when it links. One address per profile, permanent.
+
+League unit additions (next to the existing `Environment=` lines) and the nginx location:
+
+```ini
+Environment=SECRET_LEAGUE_ADDRESS=0x...live-league...
+Environment=SECRET_LEAGUE_RPC=https://ethereum-sepolia-rpc.publicnode.com
+```
+
+```nginx
+location = /api/secret-league { proxy_pass http://127.0.0.1:21878; }
+```
+
+Check after the switch:
+
+```sh
+curl -s http://127.0.0.1:21878/api/secret-league
+```
+
+### Keeper unit `blind-fight-keeper`
+
+The keeper reveals and publishes each day and the season close (`contracts/scripts/league-keeper.ts`). It is a liveness helper only; anyone can send the same calls. It uses its own burner `LEAGUE_KEEPER_PRIVATE_KEY`, funded from the sponsor. Never reuse the sponsor key (nonce clashes). Alex provides the key through the vault. Put it only in a root-owned env file, never on a command line, in the unit file, in logs or in chat.
+
+```sh
+install -d -m 0750 /etc/blind-fight
+install -m 0600 -o root -g root /dev/null /etc/blind-fight/keeper.env
+# edit with an editor (not echo): LEAGUE_KEEPER_PRIVATE_KEY=..., SECRET_LEAGUE_ADDRESS=0x..., SEPOLIA_RPC_URL=...
+```
+
+`/etc/systemd/system/blind-fight-keeper.service`:
+
+```ini
+[Unit]
+Description=BLIND FIGHT Secret League keeper (reveal + publish)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/blind-fight/contracts-current
+EnvironmentFile=/etc/blind-fight/keeper.env
+Environment=PATH=/opt/node-v24.22.0-linux-x64/bin:/usr/bin:/bin HOME=/tmp
+# same as `npx hardhat run scripts/league-keeper.ts --network sepolia`, without npx's network/cache use
+ExecStart=/opt/node-v24.22.0-linux-x64/bin/node node_modules/.bin/hardhat run scripts/league-keeper.ts --network sepolia
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/blind-fight/contracts-current/cache /opt/blind-fight/contracts-current/artifacts
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+systemctl daemon-reload && systemctl enable --now blind-fight-keeper
+systemctl is-active blind-fight-keeper
+journalctl -u blind-fight-keeper -n 50 --no-pager   # the script must never print the key
+```
+
+Compile the contracts checkout before enabling the unit (`npx hardhat compile`), keep no `.env` file in it, and keep the deployer key out of `keeper.env`. The keeper steps are idempotent, so a restart is safe. Stop it with `systemctl stop blind-fight-keeper`; reveals then wait until it or anyone else sends them. Rollback of the room bundle needs no keeper change. The new `league_wallets`, `gem_awards` and `gems` tables are additive; a rollback bundle ignores them.

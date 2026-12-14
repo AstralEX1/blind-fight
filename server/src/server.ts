@@ -16,6 +16,7 @@ import { duelVerifier } from './duel-verifier';
 import { Economy } from './economy';
 import { LeagueConnection } from './league-connection';
 import { LeagueRoom } from './league-room';
+import { secretLeagueFromEnv } from './secret-league';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -43,9 +44,13 @@ if (credits) setInterval(() => {
   void credits?.poll(league).catch(() => console.error('Duel receipt delayed. Retrying.'));
 }, 4_000).unref();
 const ladder = new WeakMap<Room, LeagueRoom>();
-setInterval(() => {
-  try { league.rollover(); } catch { console.error('Season close failed. Retrying next minute.'); }
-}, 60_000).unref();
+// S6: no monthly Cup rollover. Secret League (on chain) is the only ranking; this process only reads it.
+const secretLeague = secretLeagueFromEnv(process.env, league.gems, fn => league.atomic(fn));
+if (secretLeague) {
+  const refresh = () => void secretLeague.refresh().catch(() => console.error('Secret League read delayed. Retrying.'));
+  refresh();
+  setInterval(refresh, 60_000).unref();
+}
 let bytesOut = 0, bytesIn = 0, maxTickMs = 0, tickMsSum = 0, ticks = 0;
 
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.woff2': 'font/woff2' };
@@ -53,6 +58,13 @@ const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/
 const server = http.createServer((req, res) => {
   const url = (req.url ?? '/').split('?')[0];
   if (url === '/health') { res.end('ok'); return; }
+  if (url === '/api/secret-league') {
+    res.setHeader('content-type', 'application/json');
+    res.setHeader('cache-control', 'public, max-age=30');
+    res.setHeader('access-control-allow-origin', '*');
+    res.end(JSON.stringify(secretLeague?.view() ?? { season: null, days: [], jackpot: null }));
+    return;
+  }
   if (url === '/stats') {
     const c = process.cpuUsage();
     res.setHeader('content-type', 'application/json');

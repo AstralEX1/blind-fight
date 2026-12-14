@@ -26,7 +26,15 @@ export type LeagueAction =
   | { op: 'create'; name: string }
   | { op: 'join'; clanId: number }
   | { op: 'leave' }
-  | { op: 'equip'; enabled: boolean };
+  | { op: 'equip'; enabled: boolean }
+  // S6 Secret League: bind the burner address (EIP-191 over walletMessage(nonce)) to this profile. Permanent.
+  | { op: 'wallet'; address: string; signature: string; nonce: string };
+/** Text the burner signs with EIP-191 personal_sign. The nonce is this connection's identity challenge. */
+export const walletMessage = (nonce: string) => `BLIND FIGHT / secret league / wallet / v1 / ${nonce}`;
+/** Secret League jackpot in in-game Gems (no cash value). Faction ids 0, 1, 2. */
+export interface JackpotResult {
+  awards: { address: string; reason: 'faction' | 'overall'; faction: 0 | 1 | 2 | null; amount: number }[];
+}
 export interface Standings {
   waiting?: number;
   extension?: unknown;
@@ -36,6 +44,9 @@ export interface Standings {
   detail: { clan: Clan; members: Fighter[]; banners: Prize[] } | null;
   prizes: Prize[]; podium: Prize[];
   recent: { rival: string; result: string; delta: number; reason: string }[];
+  /** S6: the linked burner address (lowercase) and the in-game Gems balance. */
+  wallet?: string | null;
+  gems?: number;
 }
 export interface CupResult {
   extension?: unknown;

@@ -35,7 +35,7 @@
   @keyframes arena-pop { from { transform:scale(.86); opacity:.25; } }
 }
 #bf-league .arena-fund { margin-block:13px; background:linear-gradient(145deg,#30265e,#181636); }
-.arena-totals { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; text-align:center; }
+.arena-totals { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; text-align:center; }
 .arena-totals small { display:flex; align-items:center; justify-content:center; gap:4px; font-size:11px; color:#cac2ed; }
 .arena-totals b { display:block; font:400 clamp(21px,3vw,32px)/1.18 var(--bf-display); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .arena-totals div:nth-child(2) :is(b,small) { color:var(--star); }

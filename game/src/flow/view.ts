@@ -377,7 +377,6 @@ export class FlowView {
       el.className = 'bf-fail';
       el.setAttribute('aria-labelledby', 'bf-fail-title');
       el.setAttribute('aria-describedby', 'bf-fail-why');
-      el.oncancel = event => { event.preventDefault(); el?.querySelector('button')?.focus(); };
       this.root.append(el);
     }
     const last = this.model.ledger.txs?.at(-1);
@@ -390,16 +389,38 @@ export class FlowView {
     const label = busy ? 'Checking…' : check ? 'Check again' : ready ? (f.label === 'resume-ready' ? 'Resume match' : 'Continue') : 'Retry';
     const head = ready ? 'Ready to continue' : f.label === 'storage' ? 'Storage unavailable' :
       f.reason === 'funding' ? 'Test gas unavailable' : f.reason === 'locked' ? 'Match open in another tab' : reverted ? 'Match creation failed' : 'Checking Sepolia';
-    const why = ready || busy || f.label === 'storage' ? f.error : f.reason === 'funding'
+    const sponsorReverted = f.label === 'sponsor-reverted';
+    const why = ready || busy || sponsorReverted || f.label === 'storage' ? f.error : f.reason === 'funding'
       ? check ? 'We could not confirm enough test gas. Check the same request again.' : 'The sponsor could not cover this match. No match was sent.'
       : f.reason === 'locked' ? 'Return to the other tab to continue your match.'
       : reverted ? 'Sepolia reverted the setup transaction. Retry to start a new match.'
       : f.label === 'session' ? f.error : 'This step is not confirmed. Your game is paused.';
-    el.innerHTML = `<div class="bf-fail-in"><h2 id="bf-fail-title" tabindex="-1">${head}</h2><p id="bf-fail-why">${esc(why)}<br>${check || busy ? 'Read only. No transactions.' : label + ' may send Sepolia transactions.'}</p>
-      <div class="bf-sbtns"><button class="btn" type="button" data-a="retry" ${busy ? 'disabled' : ''}>${label}</button>
+    // Inconsistent storage stops here. Only a reload or Practice is offered, never a write.
+    const storage = f.label === 'storage';
+    el.innerHTML = `<div class="bf-fail-in"><h2 id="bf-fail-title" tabindex="-1">${head}</h2><p id="bf-fail-why">${esc(why)}<br>${check || busy || storage ? 'Read only. No transactions.' : label + ' may send Sepolia transactions.'}</p>
+      <div class="bf-sbtns">${storage ? '' : `<button class="btn" type="button" data-a="retry" ${busy ? 'disabled' : ''}>${label}</button>`}
       <a class="btn alt" data-a="practice" target="_blank" rel="noopener noreferrer" href="${esc(practiceUrl(location.href))}">Practice</a></div>
       <p class="bf-practice">Practice opens in a new tab.</p></div>`;
-    const action = el.querySelector('button')!;
+    const action = el.querySelector('button');
+    if (!el.open) el.showModal();
+    const heading = el.querySelector('h2')!;
+    if (!action) {
+      el.oncancel = event => { event.preventDefault(); heading.focus({ preventScroll: true }); };
+      heading.focus({ preventScroll: true });
+      return;
+    }
+    // Activation needs a fresh key press on this button. A held key (repeat) or a
+    // Space released here after a press elsewhere is not consent.
+    let pressed = false;
+    action.onkeydown = event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.repeat) event.preventDefault();
+      else pressed = true;
+    };
+    action.onkeyup = event => {
+      if (event.key === ' ' && !pressed) event.preventDefault();
+      pressed = false;
+    };
     action.onclick = () => {
       if (!el?.open || action.disabled || this.model.chainFail !== f) return;
       action.disabled = true;
@@ -413,9 +434,9 @@ export class FlowView {
         action.focus({ preventScroll: true });
       }
     };
-    if (!el.open) el.showModal();
     // Repeated Enter on Check must not consent to a new write, even for an instant confirmation.
-    const focus = busy || ready || reverted ? el.querySelector('h2')! : action;
+    const focus = busy || ready || reverted || sponsorReverted ? heading : action;
+    el.oncancel = event => { event.preventDefault(); focus.focus({ preventScroll: true }); };
     focus.focus({ preventScroll: true });
   }
 

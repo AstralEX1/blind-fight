@@ -23,7 +23,7 @@ import { BOT_PRESETS, Bot, rng } from '../sim/bot';
 import { Flow } from '../flow/flow';
 import { chainConfig } from '../chain/config';
 import { DuelLobby, duelConfig } from '../chain/duel-lobby';
-import { COLS, DT, MOVE, ROWS, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
+import { COLS, DT, MOVE, ROWS, S6, Stats, TILE, WORLD_H, WORLD_W, baseStats, magazine, WEAPONS, type WeaponId } from '../sim/constants';
 import { K, MapData, kindAt, tileSolid } from '../sim/map';
 import { ThemeId, WORLDS, WorldDef, nextWorld, pickMap, practiceBotSeed, subSeed, worldOfMap } from '../sim/worlds';
 import { MapView, THEMES, buildBackground, buildMapLayer, preloadKenney } from '../render/kenney';
@@ -111,6 +111,8 @@ const SHOT_SFX: Record<WeaponId, string> = {
   pistol: 'shot_light', shotgun: 'shot_shotgun', sniper: 'shot_sniper', uzi: 'shot_rifle', minigun: 'shot_minigun',
   rocket: 'shot_rocket', grenade: 'grenade_throw', sword: 'sword_swing', spear: 'swing',
   swordShield: 'sword_swing', hammer: 'swing', chainsaw: 'saw_cut',
+  club: 'swing', charm: 'pickup', phalanx: 'sword_swing', venom: 'grenade_throw', axe: 'sword_swing',
+  flail: 'swing', storm: 'laser_fire', summoner: 'throw', halberd: 'swing', crossbow: 'shot_sniper',
 };
 // Extra sound of a hazard hit by source (on top of the body hit).
 const HAZARD_SFX: Record<string, string> = { saw: 'saw_cut', crush: 'crusher', slab: 'chain', ball: 'chain' };
@@ -472,9 +474,12 @@ export class Arena extends Phaser.Scene {
         else if (e.t === 'hit' || e.t === 'punchHit') {
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           if (e.t === 'hit') this.fx.hit(e, PALETTE.p[e.p].main);
-          else this.fx.punchHit(e, PALETTE.p[e.p].main);
+          else {
+            this.fx.punchHit(e, PALETTE.p[e.p].main);
+            if (this.views[e.by].heavySwing) this.fx.hammerHit(e.x, e.y);
+          }
         } else if (e.t === 'block') this.fx.block(e.p, e.x, e.y);
-        else if (e.t === 'punch') this.views[e.p].onPunch(e.dir);
+        else if (e.t === 'punch') this.views[e.p].onPunch(e.dir, e.weapon);
         else if (e.t === 'shot') this.views[e.p].onShot(e.recoil, e.a, e.weapon);
         else if (e.t === 'gate' && (e.who === 0 || e.who === 1)) this.views[e.who].reset(e.x2, e.y2);
         else if (e.t === 'ability' && e.kind === 'teleport') {
@@ -1271,6 +1276,12 @@ export class Arena extends Phaser.Scene {
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.fx.hit(e, victim.main);
           this.audio.play('hit_body', { volume: 0.5 });
+          const pinned = this.world.players[e.p];
+          if (pinned.slowMul === S6.boltPinSlow && pinned.slowT > S6.boltPin - 0.05) {
+            // Crossbow bolt: a heavy thud and a pin flash.
+            this.fx.pinHit(e.x, e.y, e.vx);
+            this.audio.play('crate', { volume: 0.35, pitch: 0.8 });
+          }
           if (e.p === this.me) this.ui.hurtFlash();
           if (e.p === this.me && navigator.vibrate) navigator.vibrate(30);
           break;
@@ -1328,14 +1339,14 @@ export class Arena extends Phaser.Scene {
           break;
         // Fists and gun drops (render hooks; sound and particles for these events are added by the fx owners).
         case 'punch':
-          this.views[e.p].onPunch(e.dir);
+          this.views[e.p].onPunch(e.dir, e.weapon);
           if (e.weapon === 'chainsaw') {
             const point = this.views[e.p].muzzle(e.weapon);
             this.fx.puffs(point.x,point.y,2,e.dir+Math.PI/2,.7,75,3,0xffbe64);
             this.audio.play('saw_cut', {volume:.12,pitch:1.6});
           } else {
             this.fx.punch(e.x, e.y, e.dir, PALETTE.p[e.p].main, !!e.weapon);
-            this.audio.play(e.weapon ? SHOT_SFX[e.weapon] : 'swing', { volume:e.weapon ? .31 : .22, pitch:e.weapon === 'hammer' ? .72 : 1 });
+            this.audio.play(e.weapon ? SHOT_SFX[e.weapon] : 'swing', { volume:e.weapon ? .31 : .22, pitch:e.weapon === 'hammer' ? .72 : e.weapon === 'club' ? .6 : e.weapon === 'axe' ? .8 : e.weapon === 'phalanx' ? .9 : e.weapon === 'charm' ? 1.2 : e.weapon === 'halberd' ? .75 : 1 });
           }
           break;
         case 'guard':
@@ -1346,6 +1357,15 @@ export class Arena extends Phaser.Scene {
           this.views[e.p].hit(e.x, e.y, e.vx, e.vy);
           this.fx.punchHit(e, PALETTE.p[e.p].main);
           this.audio.play(this.world.players[e.by].weapon === 'sword' ? 'sword_hit' : 'punch_hit', { volume: 0.5 });
+          if (this.views[e.by].heavySwing) {
+            this.fx.hammerHit(e.x, e.y);
+            this.audio.play('crate', { volume: 0.45, pitch: 0.6 });
+          }
+          if (this.world.players[e.by].weapon === 'halberd') {
+            // Halberd hook: arrows point back at the wielder (the rival is pulled in).
+            this.fx.hookHit(e.x, e.y, -Math.sign(e.vx || 1));
+            this.audio.play('sword_hit', { volume: 0.3, pitch: 0.7 });
+          }
           if (e.p === this.me) this.ui.hurtFlash();
           break;
         case 'heal':
@@ -1538,7 +1558,7 @@ export class Arena extends Phaser.Scene {
     const lead = this.rounds[0] === this.rounds[1] ? -1 : this.rounds[0] > this.rounds[1] ? 0 : 1;
     drawPickups(g, this.world, this.phaseT);
     const shots = this.world.bullets;
-    drawSpecialProjectiles(g, shots);
+    drawSpecialProjectiles(g, shots, this.world.players);
     this.flow.view.updateEquipment(this.world.players, this.me);
     FighterView.drawPair(g, this.views, this.shown(0), this.shown(1), this.phaseT, lead, this.me);
     drawSkills(g, this.world, [PALETTE.p[0].main, PALETTE.p[1].main], this.world.time);

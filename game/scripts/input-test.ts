@@ -490,7 +490,8 @@ async function browserChecks(): Promise<void> {
         });
         // Keep Create room local: exercise the code input without contacting a room server.
         await page.routeWebSocket('**/*', () => {});
-        await page.goto(url + '?lat=0&nolf&seed=642');
+        // Desktop checks the lobby code input in the old room sheet, now behind the `?rooms` deep link (S6 home).
+        await page.goto(url + (hasTouch ? '?' : '?rooms&') + 'lat=0&nolf&seed=642');
         await page.waitForFunction(() => !!(window as any).__arena);
         await page.evaluate(() => (window as any).__arena.game.loop.sleep());
         if (hasTouch) await touch(page);

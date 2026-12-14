@@ -17,15 +17,13 @@ function renderBalance(target: HTMLElement, board: Standings) {
     <div class="arena-totals">
       <div><small>CREDITS</small><b>${points(b.available)}</b></div>
       <div><small>JACKPOT</small><b>${points(b.jackpot)}</b></div>
-      <div><small>PRIZE POOL</small><b>${points(b.seasonPool)}</b></div>
     </div>
     <div class="arena-lines"></div>
     <p>Room credits · No cash value</p>
     ${document.querySelector('[data-docs="start"]') ? '' : `<details><summary>How do credits work?</summary>
-      <p>Start with 1,000 credits. Free and staked wins earn the same cups. Both players must choose the same stake and press Ready. Rematches are free.</p>
+      <p>Start with 1,000 credits. Both players must choose the same stake and press Ready. Rematches are free.</p>
       <p>A complete win pays 97% of the pot. The jackpot, fighter pool and clan pool get 1% each. Only the winner gets a server draw. Sepolia tournaments are separate.</p>
       <p>Draws and void games return both stakes. After one full round a forfeit pays the other player the pot without a draw or fee.</p>
-      <p>At month end the top 10 fighters and top 3 clans split their pools by rank. Win a full ranked duel to qualify. For a clan share, win for it and be a member when the month ends. With no eligible winners the pool rolls over.</p>
     </details>`}
   </section>`;
   const lines = target.querySelector('.arena-lines')!;
@@ -35,7 +33,6 @@ function renderBalance(target: HTMLElement, board: Standings) {
     line.textContent = text;
     lines.append(line);
   };
-  if (b.seasonPool) add(`Fighters ${points(b.fighterPool)} · Clans ${points(b.clanPool)}`);
   if (b.reserved) add(`${points(b.reserved)} held for a duel`, 'arena-cost');
   for (const p of b.prizes) add(`${p.season} · ${p.kind === 'player' ? 'Fighter' : 'Clan'} #${p.rank} · +${points(p.amount)} credits`, 'arena-gain');
   if (b.recent.length) {
@@ -79,6 +76,7 @@ function showResult(award: CupResult) {
   }
   receipt.setAttribute('role','status');
   host.append(receipt);
+  host.hidden = false; // The cup line no longer reveals this host for unranked room results.
 }
 
 function installLobby() {

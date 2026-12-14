@@ -2,6 +2,7 @@ import qrcode from 'qrcode-generator';
 import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
 import './trackpad-assist.css';
+import { beginPlay, playDifficulty, setPlayMode } from '../league/secret-league';
 
 // DOM overlay: start screen, score pips, card pick, match over, and the round-flow presentation
 // (kill dim, ROUNDS score circles, Stick Fight announcer words, FIGHT pop, map-swap fade-in). Plain DOM keeps text sharp.
@@ -61,8 +62,16 @@ export class Ui {
     this.aimAssistInput = option.querySelector('input')!;
     $('#btn-play').addEventListener('click', () => {
       h.sound('ui_click');
-      $('#screen-start').hidden = true;
-      h.onStart();
+      const start = () => { $('#screen-start').hidden = true; h.onStart(); };
+      if (!$('#difficulty').hidden) { setPlayMode('practice'); start(); return; }
+      // PLAY = Secret League: today's faction first (if needed), then a rated Medium-bot match, or unranked with a note.
+      beginPlay(start);
+    });
+    // PLAY VS FRIENDS is matchmaking only. A custom server without matchmaking falls back to a room.
+    $('#choose-mode').addEventListener('click', () => {
+      if ($('#choose-mode').hasAttribute('aria-controls')) return; // ?rooms: the room sheet opens instead.
+      if ($('#choose-ranked').hidden) $('#btn-friend').click();
+      else $('#choose-ranked').click();
     });
     $('#choose-ranked').addEventListener('click', () => {
       h.sound('ui_click');
@@ -155,9 +164,9 @@ export class Ui {
     });
   }
 
-  /** Practice settings never alter the default bot match. */
+  /** Practice uses its radio buttons. PLAY (rated or unranked) always faces the Medium bot (preset `normal`). */
   difficulty(): Difficulty {
-    if ($('#difficulty').hidden) return 'easy';
+    if ($('#difficulty').hidden) return playDifficulty();
     return $<HTMLInputElement>('#difficulty input:checked').value as Difficulty;
   }
 

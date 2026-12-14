@@ -4,6 +4,7 @@ import { blastAt, bodyAtPoint } from './props';
 import { activeStarter, equipStarter, reloadDuration } from './starters';
 import { capsuleDist, rand, type Bullet, type Player, type SimEvent, type World } from './world';
 import type { Stats } from './constants';
+import { isS6Kind, spawnS6 } from './s6-weapons';
 
 const featured = new Map<string, WeaponId>([
   ['Bookends','shotgun'], ['Footprints','chainsaw'], ['Turnstile','uzi'],
@@ -24,6 +25,16 @@ export function shoulderY(p: Player): number { return p.y + GUN.shoulderY * p.hh
 export function fireWeapon(w: World, p: Player, weapon: WeaponId, ev: SimEvent[], shotAim = p.aim): void {
   const a = WEAPONS[weapon];
   if (!a.projectile) return;
+  if (a.projectile === 'flail' || a.projectile === 'storm' || a.projectile === 'minion') {
+    // S6 casts: one world object (or a pair of minions), no recoil, no extra-shot fan.
+    spawnS6(w, p, weapon, shotAim);
+    p.ammo--;
+    p.cooldown = a.cooldown;
+    p.sinceShot = 0;
+    ev.push({ t: 'shot', p: p.id, weapon, x: p.x, y: shoulderY(p), a: shotAim, recoil: 0 });
+    if (p.ammo === 0) tossWeapon(w, p, weapon, ev);
+    return;
+  }
   const starter = p.weapon === weapon ? activeStarter(p) : undefined;
   const c = Math.cos(shotAim), s = Math.sin(shotAim), y = shoulderY(p);
   const recoilC = Math.cos(p.aim), recoilS = Math.sin(p.aim);
@@ -140,7 +151,7 @@ export function stepGrenade(w: World, b: Bullet, ev: SimEvent[]): boolean {
 
 /** A blade covers a capsule along the swing; test the projectile's next fixed step too. */
 export function bladeMeets(w: World, p: Player, b: Bullet, x: number, y: number, cx: number, cy: number): boolean {
-  if ((b.owner === p.id && !b.bounced) || b.kind === 'grenade' || b.kind === 'thrown') return false;
+  if ((b.owner === p.id && !b.bounced) || b.kind === 'grenade' || b.kind === 'thrown' || isS6Kind(b.kind)) return false;
   const reach = activeStarter(p)?.reach ?? WEAPONS.sword.reach!;
   const n = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vy) * DT / 6));
   for (let i = 0; i <= n; i++) {

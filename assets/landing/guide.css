@@ -1,0 +1,663 @@
+/* BLIND FIGHT player guide */
+.mtop nav,
+.playNow,
+.deckTitle,
+.lessonEnd,
+.continue,
+.sampleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.mtop nav {
+  gap: 28px;
+}
+.mtop .back {
+  min-height: 44px;
+}
+.playNow {
+  gap: 8px;
+  min-height: 43px;
+  padding: 0 22px;
+  background: linear-gradient(#ffe979, #ffce34);
+  color: #211735;
+  border: 2px solid var(--ink);
+  border-radius: 13px;
+  box-shadow:
+    inset 0 2px #fff4ac,
+    0 3px #d57824,
+    0 6px var(--ink);
+  font: 400 19px/1 Titan;
+}
+.guide aside h2 {
+  font-size: 26px;
+  margin: 7px 8px 25px;
+  color: var(--paper);
+  text-shadow: 0 3px #100c27;
+  white-space: nowrap;
+}
+#chapters {
+  gap: 5px;
+}
+#chapters a {
+  min-height: 47px;
+}
+.navGroup,
+.matchIntro span,
+.sampleHead span {
+  font: 1000 12px/1.3 Nunito;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+.navGroup {
+  color: #b1a6de;
+  margin: 20px 13px 3px;
+  font-size: 11px;
+}
+.navGroup:first-child {
+  margin-top: 0;
+}
+#chapters a[aria-current]::after {
+  content: '';
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 3px 3px 0 0;
+  transform: rotate(45deg);
+}
+#paper {
+  --pad: clamp(26px, 3vw, 42px);
+  padding: 34px var(--pad) 35px;
+  container-type: inline-size;
+  outline: none;
+}
+#paper h1 {
+  font-size: clamp(36px, 6.2cqi, 49px);
+}
+#paper > .eyebrow {
+  font-size: 12px;
+  color: #6949ab;
+  margin-bottom: 8px;
+}
+#paper .intro {
+  font-size: 18px;
+  line-height: 1.43;
+  max-width: 65ch;
+}
+#paper[data-page='start'] {
+  padding-top: 0;
+  padding-bottom: 26px;
+}
+.matchIntro {
+  margin-inline: calc(-1 * var(--pad));
+  padding: 0 var(--pad);
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 55% 130% at 78% 58%, #a578ff, transparent 82%),
+    linear-gradient(122deg, #342469, #45359c 54%, #6741be);
+  color: var(--paper);
+  border-radius: 0 19px 0 0;
+  border-bottom: 4px solid #1a1339;
+  display: flex;
+  align-items: center;
+  min-height: clamp(198px, 29cqi, 238px);
+  overflow: hidden;
+}
+.matchIntro::before,
+.matchIntro::after,
+.symbol::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.matchIntro::after {
+  background: radial-gradient(#18104242 1.4px, transparent 1.6px) 0 0 / 8px 8px;
+  mask-image: linear-gradient(120deg, #000, transparent 41%, #000 96%);
+}
+.matchIntro::before {
+  background: repeating-conic-gradient(from 35deg at 77% 49%, #f6aff636 0deg 8deg, transparent 8deg 23deg);
+  mask-image: radial-gradient(ellipse 55% 150% at 84% 50%, #000, transparent);
+}
+.matchIntro > div {
+  width: 59%;
+  padding-block: 28px;
+  z-index: 1;
+}
+.matchIntro span {
+  font-size: 13px;
+  color: var(--gold);
+}
+.matchIntro img {
+  position: absolute;
+  right: 1%;
+  width: 44%;
+  height: 98%;
+  object-fit: contain;
+}
+#paper .matchIntro h1 {
+  font-size: clamp(31px, 5.9cqi, 49px);
+  text-shadow: 0 4px #221547;
+  line-height: 1.08;
+  margin: 7px 0 12px;
+}
+#paper .matchIntro p {
+  font-size: clamp(16px, 2.5cqi, 19px);
+  font-weight: 760;
+  line-height: 1.4;
+  max-width: 38ch;
+  margin: 0;
+  text-wrap: pretty;
+}
+.matchIntro strong {
+  color: var(--gold);
+  white-space: nowrap;
+  font-weight: 1000;
+}
+#paper .deckTitle {
+  margin: 27px 0 5px;
+}
+#paper .deckTitle h2 {
+  font-size: clamp(24px, 3.5cqi, 30px);
+  margin: 0;
+}
+#paper .deckTitle a {
+  white-space: nowrap;
+  font-size: 16px;
+}
+#paper .deckIntro {
+  margin: 8px 0 19px;
+  text-wrap: pretty;
+}
+.sampleCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 2.2cqi, 20px);
+}
+#paper .sampleCards a {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 15px;
+  border: 3px solid #211936;
+  background: #241c42;
+  color: var(--paper);
+  box-shadow:
+    0 4px #191231,
+    0 8px 13px #2414441c;
+  text-decoration: none;
+  transition: transform 0.17s var(--ease);
+}
+.sampleHead {
+  color: var(--tone);
+  padding: 6px 14px;
+  gap: 5px;
+}
+.sampleHead b {
+  font: 400 21px/1.2 Titan;
+  letter-spacing: -0.02em;
+}
+.sampleHead span {
+  font-size: clamp(10px, 1.6cqi, 12px);
+}
+.symbol {
+  height: clamp(76px, 12cqi, 101px);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 100%, #ffffff87, transparent 74%), var(--tone);
+  box-shadow:
+    inset 0 2px #fff6,
+    inset 0 -2px #26144922;
+}
+.symbol::before {
+  background:
+    repeating-conic-gradient(from -4deg at 50% 80%, #fff3 0deg 9deg, transparent 9deg 20deg),
+    radial-gradient(#10063636 1px, transparent 1.3px) 0 0/6px 6px;
+  mask-image: linear-gradient(0deg, transparent, #000);
+}
+.symbol svg {
+  width: clamp(53px, 8cqi, 68px);
+  color: #fffdee;
+  filter: drop-shadow(0 2px 0 #191033) drop-shadow(0 -1px 0 #191033) drop-shadow(0 3px 3px #1c0e3e65);
+}
+.sampleText {
+  padding: 14px 15px 16px;
+}
+#paper .sampleText h3 {
+  font-size: clamp(19px, 2.65cqi, 22px);
+  letter-spacing: -0.01em;
+}
+#paper .sampleText p {
+  font-size: 16px;
+  line-height: 1.32;
+  margin: 6px 0 0;
+  font-weight: 740;
+  color: #ebe6ff;
+  text-wrap: pretty;
+}
+.lessonEnd {
+  margin-top: 28px;
+  border-radius: 12px;
+  background: #eeeafa;
+  padding: 17px 21px;
+  gap: 26px;
+  line-height: 1.35;
+}
+#paper .lessonEnd p {
+  margin: 0;
+  color: #47405f;
+  text-wrap: pretty;
+  font-size: 16px;
+}
+#paper .lessonEnd strong {
+  font-weight: 1000;
+  color: #221941;
+}
+.lessonEnd a {
+  white-space: nowrap;
+}
+.continue {
+  margin-top: 20px;
+}
+.continue a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+#paper .links {
+  margin-top: 20px;
+  border-top: 1px solid #d6cfe1;
+  justify-content: space-between;
+  padding-bottom: 0;
+}
+#paper .links a {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+}
+#paper .lesson {
+  border-bottom: 1px solid #dfd9dd;
+  align-items: flex-start;
+}
+#paper .lesson h3 {
+  font-size: 21px;
+}
+#paper .annotated img {
+  width: clamp(80px, 14cqi, 116px);
+}
+#paper .annotated {
+  padding: 20px;
+  gap: 22px;
+}
+#paper .annotated p {
+  margin-bottom: 0;
+}
+#paper .sum {
+  border-left: 5px solid #7751c4;
+  border-radius: 5px 15px 15px 5px;
+}
+#paper .sum h3 {
+  font-size: 18px;
+  color: #5a3b97;
+}
+#paper .docs-rounds {
+  counter-reset: round;
+  list-style: none;
+  padding: 0;
+}
+#paper .docs-rounds li {
+  position: relative;
+  counter-increment: round;
+  padding: 12px 0 12px 55px;
+  border-bottom: 1px solid #e4dfe6;
+}
+#paper .docs-rounds li:before {
+  content: counter(round);
+  position: absolute;
+  left: 0;
+  top: 13px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  aspect-ratio: 1;
+  color: #fff9f1;
+  background: #473284;
+  box-shadow: 0 3px #241840;
+  border-radius: 10px;
+  font: 400 19px Titan;
+}
+.docs-rounds b {
+  display: block;
+  font-weight: 1000;
+}
+.inputToggle {
+  width: fit-content;
+  margin: 22px 0 16px;
+  max-width: 100%;
+}
+#paper dl {
+  align-items: center;
+  gap: 0;
+}
+#paper dt,
+#paper dd {
+  padding: 11px 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #e4dfe6;
+}
+#paper dt {
+  padding-right: 10px;
+}
+#paper .bf-atlas summary {
+  font-size: 19px;
+}
+#paper .bf-atlas summary small {
+  margin-left: 6px;
+}
+#paper .bf-atlas-maps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 17px;
+}
+#paper .bf-atlas-maps li {
+  border: 0;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 15px;
+  padding: 0 0 12px;
+}
+#paper .bf-atlas-maps li svg {
+  border-radius: 10px;
+}
+#paper .bf-atlas-maps li b {
+  display: block;
+}
+.bf-atlas-maps li br {
+  display: none;
+}
+[data-kind='Power'] {
+  --tone: #78cdff;
+}
+[data-kind='Curse'],
+[data-kind='Debuff'] {
+  --tone: #c69dff;
+}
+#results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+#results .result {
+  padding: 15px;
+  gap: 14px;
+  border-radius: 14px;
+  background: #f3eff9;
+  border: 1px solid #ded6ea;
+}
+#results .result:only-child,
+#results > p {
+  grid-column: 1/-1;
+}
+#paper .result h3 {
+  font-size: 20px;
+}
+#paper .result p {
+  font-size: 16px;
+  line-height: 1.4;
+}
+#paper .result .mark {
+  width: 43px;
+  height: 50px;
+}
+#paper details[open] summary {
+  margin-bottom: 14px;
+}
+#paper summary {
+  padding-block: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .playNow:hover {
+    filter: brightness(1.08);
+  }
+  #paper .sampleCards a:hover {
+    transform: translateY(-4px);
+  }
+  #paper summary:hover {
+    color: #573490;
+  }
+}
+@media (max-width: 1100px) {
+  .guide {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+  .guide aside {
+    padding: 18px 12px;
+  }
+  .guide aside h2 {
+    font-size: 23px;
+  }
+  #chapters a {
+    font-size: 16px;
+    padding: 12px 10px;
+    gap: 9px;
+  }
+  #chapters a[aria-current]::after {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .guide aside {
+    padding: 12px 18px 16px;
+    gap: 12px;
+  }
+  .guide aside h2 {
+    margin: 0;
+    font-size: 22px;
+  }
+  #chapterChoice {
+    min-width: 174px;
+  }
+  .matchIntro {
+    border-radius: 0;
+  }
+  #paper {
+    padding-top: 25px;
+  }
+}
+@media (max-width: 660px) {
+  #manual {
+    padding-bottom: 26px;
+  }
+  .mtop nav {
+    gap: 15px;
+  }
+  .playNow {
+    padding: 0 14px;
+    min-height: 38px;
+    font-size: 16px;
+    gap: 5px;
+  }
+  .mtop .brand img {
+    width: 140px;
+    margin-left: -6px;
+  }
+  #paper {
+    --pad: 18px;
+    padding-bottom: 24px;
+  }
+  .guide aside h2 {
+    font-size: 20px;
+  }
+  #chapterChoice {
+    min-width: 0;
+    max-width: 55%;
+    padding-inline: 10px;
+  }
+  #paper .intro {
+    font-size: 16px;
+  }
+  #paper .deckTitle {
+    margin-top: 22px;
+  }
+  #paper .deckTitle a {
+    font-size: 15px;
+  }
+  #paper .lessonEnd {
+    padding: 14px 15px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #paper .annotated {
+    padding: 14px;
+    gap: 12px;
+  }
+  #paper .annotated img {
+    width: 23%;
+  }
+  .continue {
+    margin-top: 14px;
+  }
+}
+@media (max-width: 370px) {
+  .mtop .brand img {
+    width: 116px;
+  }
+  .mtop nav {
+    gap: 10px;
+  }
+  .playNow {
+    padding: 0 10px;
+  }
+  .guide aside {
+    padding-inline: 12px;
+  }
+  .guide aside h2 {
+    font-size: 17px;
+  }
+  #chapterChoice {
+    font-size: 14px;
+    padding-inline: 6px;
+  }
+  #paper {
+    --pad: 14px;
+  }
+  .continue {
+    font-size: 15px;
+  }
+}
+@container (max-width:650px) {
+  #paper #results {
+    grid-template-columns: 1fr;
+  }
+  #paper .bf-atlas-maps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sampleText {
+    padding: 11px;
+  }
+  .sampleHead {
+    padding-inline: 10px;
+  }
+  .row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .facets {
+    gap: 7px;
+  }
+  .facets button {
+    padding: 10px 11px;
+  }
+}
+@container (max-width:530px) {
+  .matchIntro > div {
+    width: 59%;
+    padding-block: 20px;
+  }
+  #paper .matchIntro h1 {
+    font-size: clamp(29px, 8.3cqi, 36px);
+  }
+  #paper .matchIntro p {
+    font-size: 15px;
+  }
+  .matchIntro img {
+    width: 45%;
+    right: -1%;
+    object-position: center;
+  }
+  .matchIntro span {
+    font-size: 11px;
+  }
+  .sampleCards {
+    grid-template-columns: 1fr;
+    gap: 13px;
+  }
+  #paper .sampleCards a {
+    display: grid;
+    grid-template-columns: 26% 1fr;
+    grid-template-rows: auto 1fr;
+    border-width: 2px;
+    box-shadow: 0 3px #191231;
+  }
+  .symbol {
+    grid-column: 1;
+    grid-row: 1/3;
+    height: 100%;
+  }
+  .symbol svg {
+    width: 63%;
+    max-width: 60px;
+  }
+  .sampleHead {
+    padding: 8px 13px 1px;
+  }
+  .sampleHead b {
+    font-size: 19px;
+  }
+  .sampleHead span {
+    font-size: 11px;
+  }
+  .sampleText {
+    padding: 0 13px 12px;
+  }
+  #paper .sampleText p {
+    font-size: 15px;
+    margin: 3px 0 0;
+  }
+  #paper .sampleText h3 {
+    font-size: 19px;
+  }
+  #paper .bf-atlas summary small {
+    display: block;
+    margin-left: 20px;
+  }
+  #paper .bf-atlas-maps {
+    gap: 12px;
+  }
+  #paper .bf-atlas-maps li {
+    font-size: 14px;
+  }
+  #paper .bf-atlas-maps li b {
+    font-size: 15px;
+  }
+  #paper .lesson {
+    gap: 12px;
+  }
+  #paper .lesson > b {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+}

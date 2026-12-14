@@ -1,15 +1,15 @@
 import { leagueRequest, leagueUrl, serverUrl } from '../net/client';
 import type { SeatInfo } from '../net/protocol';
-import { mountMissionCup } from './mission-cup';
 import { hasProfile, savedProfile } from './identity';
 import { setSolarCrown } from './skin';
 import { RULES, type CupResult, type LeagueAction, type Standings } from './types';
-import { cup, icon } from './emblems';
-import { clanPage, cupChange, esc, fighterPage, footer, ladder, navigation, rules, season, tool, type Editor, type Place, type Tab } from './screens';
+import { cup } from './emblems';
+import { clanPage, cupChange, esc, fighterPage, footer, ladder, navigation, tool, type Editor, type Place, type Tab } from './screens';
 import './panel.css';
 
 const view = (p: Place): LeagueAction => ({ op:'view', search:p.filter, clanId:p.clanId, fighterId:p.fighterId });
-const buttonLabel = (cups?: number) => `${cup}<span>${cups === undefined ? 'LEAGUE' : cups}</span>`;
+// Secret League is the only ranking, so the launcher no longer shows a cup total.
+const buttonLabel = () => `${cup}<span>LEAGUE</span>`;
 
 export function initLeague(queue: () => void, changed: () => void, home: () => void, click: () => void) {
   const launcher = document.querySelector<HTMLButtonElement>('#btn-league')!;
@@ -23,50 +23,43 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
   const custom = serverUrl() !== leagueUrl();
   play.hidden = custom;
   document.getElementById('choose-ranked')!.hidden = custom;
-  launcher.dataset.bfTip = 'Fighter profiles, clans and season rewards';
-  play.dataset.bfTip = `Find a rival · Win +${RULES.win} cups · Loss −${RULES.loss}`;
+  launcher.dataset.bfTip = 'Fighter profiles and clans';
+  play.dataset.bfTip = 'Find a rival · Unrated';
   launcher.innerHTML = buttonLabel();
 
   let board: Standings | undefined;
   let place: Place = {tab:'Fighters'};
   const trail: Place[] = [];
-  let editor: Editor = null, info = false, version = 0;
+  let editor: Editor = null, version = 0;
   const scroll = () => root.querySelector<HTMLElement>('.lg-scroll');
   const busy = () => root.hasAttribute('aria-busy');
   const deep = () => place.fighterId !== undefined || place.clanId !== undefined;
 
   function paint() {
     if (!board) return;
-    const {me, ends, now, fighter, detail} = board;
-    const month = new Date(ends-1).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'});
-    const left = Math.max(0,ends-now);
-    const time = left > 86400000 ? Math.ceil(left/86400000)+'d' : left>3600000 ? Math.ceil(left/3600000)+'h' : Math.ceil(left/60000)+'m';
-    const title = info ? 'Rules' : place.fighterId ? 'Profile' : place.clanId ? 'Clan' : 'League';
-    const main = !deep() && !info;
-    const content = info ? rules(board, !!document.querySelector('#guide nav [data-docs="league"]')) :
-      place.fighterId ? fighter && fighter.player.id === place.fighterId ?
+    const {me, fighter, detail} = board;
+    const title = place.fighterId ? 'Profile' : place.clanId ? 'Clan' : 'Profile &amp; clans';
+    const main = !deep();
+    const content = place.fighterId ? fighter && fighter.player.id === place.fighterId ?
         fighterPage(board,fighter,editor==='rename') + (me.id===place.fighterId ?
           `<small class="lg-device">${savedProfile() ? 'Saved in this browser' : 'Unsaved · This tab only'}</small>` : '') :
         '<p class="lg-empty">Fighter unavailable</p>' :
       place.clanId ? detail && detail.clan.id === place.clanId ? clanPage(board,detail,editor==='leave') :
         '<p class="lg-empty">Clan unavailable</p>' :
-      place.tab==='Season' ? season(board) : ladder(board,place);
+      ladder(board,place);
 
     root.innerHTML = `<header>
       ${main ? cup : tool('back','Back','back')}
-      <h2>${title}</h2><span class="lg-time" title="${month}">${icon('clock')}<span>${month} · </span>${time}</span>
-      ${info?'':tool('refresh','Refresh','refresh')}${tool('close','Close league','close','lg-close')}
+      <h2>${title}</h2>
+      ${tool('refresh','Refresh','refresh')}${tool('close','Close league','close','lg-close')}
       </header>
       <section class="lg-main">
         ${main?navigation(place,board,editor):''}
         <div class="lg-scroll" tabindex="-1">${content}</div>
       </section><div role="status" aria-live="polite"></div>${main?footer(board,custom):''}`;
-    if (main && place.tab === 'Season') {
-      mountMissionCup(root.querySelector<HTMLElement>('#league-mission')!,board);
-      window.dispatchEvent(new CustomEvent('bf:league-season', {
-        detail: {target:root.querySelector('#league-extension'), board},
-      }));
-    }
+    // Room credits and their history live on your own profile now that the Season tab is retired.
+    const extension = root.querySelector<HTMLElement>('#league-extension');
+    if (extension) window.dispatchEvent(new CustomEvent('bf:league-season', { detail: {target:extension, board} }));
     const current = scroll()!;
     if (place.scroll) current.scrollTop = place.scroll;
     if (editor && editor!=='leave') root.querySelector<HTMLInputElement>('input')?.select();
@@ -97,7 +90,6 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
       board = fresh;
       setSolarCrown(!!board.me.equipped);
       changed();
-      launcher.innerHTML = buttonLabel(board.me.cups);
       if (quiet) return;
       if (route === 'home') trail.length = 0;
       if (route === 'push') {
@@ -107,7 +99,6 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
       if (route === 'pop') trail.pop();
       place = next;
       editor = null;
-      info = false;
       paint();
     } catch (err) {
       if (request !== version || quiet) return;
@@ -121,7 +112,7 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
   }
 
   function back() {
-    if (editor || info) { editor=null; info=false; paint(); }
+    if (editor) { editor=null; paint(); }
     else if (deep()) void load(trail.at(-1) ?? {tab:place.tab},'pop');
     else if (place.filter!==undefined) void load({tab:place.tab});
     else root.close();
@@ -136,18 +127,17 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
     trail.length=0;
     place={tab:'Fighters'};
     editor=null;
-    info=false;
     root.replaceChildren();
     root.showModal();
     void load(place);
   };
   play.onclick = () => { click(); queueFight(); };
   root.addEventListener('cancel', e => {
-    if (!busy() && (deep() || editor || info || place.filter!==undefined)) { e.preventDefault(); back(); }
+    if (!busy() && (deep() || editor || place.filter!==undefined)) { e.preventDefault(); back(); }
   });
   root.addEventListener('click', e => {
     const b = (e.target as Element).closest('button');
-    if (!b || b.dataset.docs || b.closest('#league-extension, #league-mission') || (b.form && b.type==='submit')) return;
+    if (!b || b.dataset.docs || b.closest('#league-extension') || (b.form && b.type==='submit')) return;
     const a = b.dataset.action;
     if (a==='close') { root.close(); return; }
     if (busy()) return;
@@ -156,7 +146,6 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
     if (a==='refresh') { void load({...place,scroll:scroll()?.scrollTop}); return; }
     if (a==='queue') { queueFight(); return; }
     if (a==='invite') { root.close(); document.getElementById('btn-friend')?.click(); return; }
-    if (a==='rules') { place.scroll=scroll()?.scrollTop; info=true; paint(); return; }
     if (a==='search') {
       if (place.filter!==undefined) { void load({tab:place.tab}); return; }
       editor=null;
@@ -165,7 +154,6 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
       root.querySelector('input')?.focus();
       return;
     }
-    if (a==='equip') { void load({...place,scroll:scroll()?.scrollTop},'replace',{op:'equip',enabled:!board?.me.equipped}); return; }
     if (a==='create' || a==='rename' || a==='leave') { editor=a; place.scroll=0; paint(); return; }
     if (a==='confirm-leave') { void load({tab:'Clans'},'home',{op:'leave'}); return; }
     const {tab,player,clan,join}=b.dataset;
@@ -217,8 +205,9 @@ export function showCupResult(matchId: string, award: CupResult) {
   const output = document.getElementById(over ? 'league-over' : 'league-shift');
   if (!output) return;
   if (award.result === 'unranked') {
-    output.textContent = award.reason === 'limit' ? 'Rival limit reached · 0 cups' :
-      award.reason === 'void' ? 'Incomplete match · 0 cups' : award.reason === 'offline' ? 'League unavailable · No cups recorded' : 'Friendly match · 0 cups';
+    // Secret League is the only ranking: room matches show no cup line. A stake receipt (economy) may still fill it.
+    output.replaceChildren();
+    output.hidden = true;
   } else {
     if (over) {
       document.getElementById('over-title')!.textContent = award.result === 'win' ? 'FORFEIT WIN' : 'FORFEIT LOSS';
@@ -226,8 +215,8 @@ export function showCupResult(matchId: string, award: CupResult) {
     }
     output.innerHTML = `${cup}<strong>${cupChange(award.delta)} cups</strong> · ${award.cups} total${award.clan ? ' · ' + esc(award.clan) + ' ' + cupChange(award.clanDelta) : ''}`;
     const launcher = document.getElementById('btn-league')!;
-    launcher.innerHTML = buttonLabel(award.cups);
+    launcher.innerHTML = buttonLabel();
+    output.hidden = false;
   }
-  output.hidden = false;
   window.dispatchEvent(new CustomEvent('bf:league-result', { detail: { matchId, award } }));
 }

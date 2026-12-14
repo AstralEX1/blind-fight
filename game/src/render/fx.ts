@@ -419,6 +419,30 @@ export class Fx {
     this.light(x, y, 100, mix(victim, 0xffffff, 0.5), 0.6, 0.15);
   }
 
+  /** Hammer impact on top of punchHit: a gold shockwave, a dust kick and a short upward spark fan (the launch). */
+  hammerHit(x: number, y: number): void {
+    this.shockRing(x, y, 0xffc053, 58, 0.32);
+    this.ring(x, y, 0xffe197, 70, 0.22);
+    this.halo(x, y, 0xffc053, 52, 0.18);
+    this.burst(x, y, 7, { color: 0xffe197, speed: 620, dir: -Math.PI / 2, spread: 1.4, size: 2, life: 0.18, drag: 5, kind: 'spark', add: true });
+    this.puffs(x, y + 10, 5, Math.PI, Math.PI, 120, 6);
+  }
+
+  /** Halberd hook on top of punchHit: a steel-blue ring and sparks that fly back toward the wielder (side = -1 left, 1 right). */
+  hookHit(x: number, y: number, side: number): void {
+    this.ring(x, y, 0x67ccff, 46, 0.2);
+    this.halo(x, y, 0x67ccff, 40, 0.16);
+    const dir = side < 0 ? Math.PI : 0;
+    this.burst(x, y, 8, { color: 0xbfe9ff, speed: 720, dir, spread: 0.35, size: 1.8, life: 0.18, drag: 4, kind: 'spark', add: true });
+  }
+
+  /** Crossbow bolt lands: a short gold shockwave and sparks along the bolt, the rival is pinned. */
+  pinHit(x: number, y: number, vx: number): void {
+    this.shockRing(x, y, 0xffd657, 40, 0.24);
+    this.ring(x, y, 0xff9877, 30, 0.16);
+    this.burst(x, y, 6, { color: 0xfff2bc, speed: 520, dir: vx < 0 ? 0 : Math.PI, spread: 0.9, size: 1.8, life: 0.16, drag: 5, kind: 'spark', add: true });
+  }
+
   /** Death: paint burst (sticks) and the layered SF/ROUNDS fireball in the victim's tint. */
   death(x: number, y: number, vx: number, vy: number, victim: number): void {
     const sp = Math.hypot(vx, vy);

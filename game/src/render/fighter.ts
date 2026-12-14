@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { BLOCK, DT, MOVE, WEAPONS, magazine, type WeaponId } from '../sim/constants';
 import { attackCooldown, reloadDuration } from '../sim/starters';
-import { drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
+import { drawPhalanxShield, drawSight, drawWeapon, drawWeaponPop, WEAPON_ART } from './weapons';
 import { MapData, solidAt } from '../sim/map';
 import type { Player } from '../sim/world';
 import { Skin, skinById } from './alien/skins';
@@ -18,8 +18,8 @@ import { reduceShakeEnabled } from './camera';
 // After die() the springs switch off and the same points fall as a ragdoll (no pop).
 // Every look uses the same stickman rig. A Skin is retained as visual metadata and team colour only.
 
-const ITEM_CLEARANCE: Partial<Record<WeaponId, number>> = { chainsaw: 18, hammer: 21, swordShield: 21 };
-const swings = (id: WeaponId) => id === 'sword' || id === 'swordShield' || id === 'hammer';
+const ITEM_CLEARANCE: Partial<Record<WeaponId, number>> = { chainsaw: 18, hammer: 21, swordShield: 21, club: 16, axe: 26, halberd: 26, crossbow: 22, summoner: 16, storm: 12 };
+const swings = (id: WeaponId) => id === 'sword' || id === 'swordShield' || id === 'hammer' || id === 'club' || id === 'axe' || id === 'halberd';
 
 // ---- tuning constants -------------------------------------------------------------------------
 export const TUNE = {
@@ -113,6 +113,8 @@ export class FighterView {
   punchAge = 99;
   punchDir = 0;
   punchHand: 0 | 1 = 0;
+  /** Wind-up (s) of the current heavy swing, 0 for a normal swing. Mirrors WEAPONS[kind].windup. */
+  private heavyWind = 0;
   /** Wall-slide pose weight 0..1 (smoothed) and the side of the wall. */
   wallK = 0;
   wallSide = 1;
@@ -211,7 +213,7 @@ export class FighterView {
   // ---- events ---------------------------------------------------------------------------------
 
   /** Swing start ('punch' event): the fist shoots out along `dir`, the body leans into it. */
-  onPunch(dir = this.gunDir): void {
+  onPunch(dir = this.gunDir, weapon: WeaponId | null = null): void {
     if (this.dead) return;
     this.punchAge = 0;
     this.punchDir = dir;
@@ -219,6 +221,14 @@ export class FighterView {
     const dx = Math.cos(dir);
     const dy = Math.sin(dir);
     const P = this.rig;
+    this.heavyWind = weapon && WEAPONS[weapon].armour ? WEAPONS[weapon].windup ?? 0 : 0;
+    if (this.heavyWind > 0) {
+      // Telegraph: lean back and lift before the slam. The forward lunge follows at the hit frame (step).
+      P.impulse(PT.CHEST, -dx * 140, -110);
+      P.impulse(PT.HEAD, -dx * 120, -90);
+      this.pushX.v -= dx * 30;
+      return;
+    }
     P.impulse(PT.CHEST, dx * 260, dy * 120);
     P.impulse(PT.HEAD, dx * 200, dy * 80);
     this.pushX.v += dx * 90;
@@ -259,6 +269,9 @@ export class FighterView {
     this.flinch.v -= dx * clamp(r / 160, 0.7, 2) * 2.6;
     this.sq.v -= clamp(r / 160, 0.7, 2) * 0.9;
   }
+
+  /** True from a heavy swing's start until shortly after its hit frame (render cue only). */
+  get heavySwing(): boolean { return this.heavyWind > 0 && this.punchAge < this.heavyWind + 0.2; }
 
   /** Bullet hit: impulse on the body part nearest to (x, y), flinch, white flash. */
   hit(x: number, y: number, dirX: number, dirY: number): void {
@@ -340,12 +353,21 @@ export class FighterView {
 
   private swordAngle(): number {
     const t = this.punchAge;
+    const W = this.heavyWind;
+    if (W > 0) {
+      // Heavy swing: raise the head up and back over the wind-up, slam through in 0.06 s, then settle.
+      const k = clamp(t / W, 0, 1);
+      const arc = t < W ? -1.9 * k * k * (3 - 2 * k)
+        : t < W + 0.06 ? -1.9 + 2.8 * (t - W) / 0.06
+        : t < W + 0.2 ? 0.9 * (1 - (t - W - 0.06) / 0.14) : 0;
+      return arc * this.face; // not in sources: chosen
+    }
     const arc = t < 0.08 ? -0.95 * (1 - t / 0.08) : t < 0.18 ? Math.sin((t - 0.08) * Math.PI / 0.1) * 0.7 : 0;
     return arc * this.face; // not in sources: chosen
   }
 
   private twoHanded(kind: WeaponId): boolean {
-    return this.twoHand || kind === 'chainsaw' || kind === 'hammer' || kind === 'minigun' || kind === 'shotgun' || kind === 'sniper' || kind === 'rocket';
+    return this.twoHand || kind === 'chainsaw' || kind === 'hammer' || kind === 'club' || kind === 'axe' || kind === 'storm' || kind === 'summoner' || kind === 'halberd' || kind === 'crossbow' || kind === 'minigun' || kind === 'shotgun' || kind === 'sniper' || kind === 'rocket';
   }
 
   /** Visual muzzle position (front end of the gun block), for muzzle flash alignment. */
@@ -407,7 +429,14 @@ export class FighterView {
       this.rootX = x0 + travelX * (i / n);
       this.floorY = y0 + travelY * (i / n);
       this.time += h;
+      const before = this.punchAge;
       this.punchAge += h;
+      if (this.heavyWind > 0 && before < this.heavyWind && this.punchAge >= this.heavyWind && !this.dead) {
+        const dx = Math.cos(this.punchDir), dy = Math.sin(this.punchDir);
+        this.rig.impulse(PT.CHEST, dx * 320, dy * 140 + 60);
+        this.rig.impulse(PT.HEAD, dx * 240, dy * 100 + 50);
+        this.pushX.v += dx * 110;
+      }
       const hd = this.rig.pts[PT.HEAD];
       const vx = this.dead ? 0 : p.vx, vy = this.dead ? 0 : p.vy;
       this.sway.step(clamp(-(hd.vx - vx) * 0.0035, -0.9, 0.9), h);
@@ -434,7 +463,7 @@ export class FighterView {
   private pose(p: Player, map: MapData, dt: number, quiet: boolean): void {
     // Facing with hysteresis so the body does not flicker when aiming straight up or down.
     // Follow the assisted strike through contact, even when the cursor points away.
-    const aim = this.punchAge < .18 && (!p.weapon || !WEAPONS[p.weapon].projectile) ? this.punchDir : p.aim;
+    const aim = this.punchAge < .18 + this.heavyWind && (!p.weapon || !WEAPONS[p.weapon].projectile) ? this.punchDir : p.aim;
     const c = Math.cos(aim);
     if (c > 0.12) this.face = 1;
     else if (c < -0.12) this.face = -1;
@@ -811,7 +840,25 @@ export class FighterView {
       const limp = this.dead || (this.pumpT > 0 && p.lockT > 0);
       const ang = limp ? Math.atan2(h.y - P[PT.ELB_A].y, h.x - P[PT.ELB_A].x)
         : this.gunAng() + (swings(p.weapon) ? this.swordAngle() : 0);
-      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish, this.punchAge < .16 ? this.punchAge : 0);
+      // motion: chainsaw chain phase; crossbow 1 = reloading (no bolt on the rail); flail 1 = the ball is out whirling.
+      const motion = p.weapon === 'crossbow' ? (p.cooldown > 0.15 ? 1 : 0)
+        : p.weapon === 'flail' ? (p.sinceShot < WEAPONS.flail.life ? 1 : 0)
+        : this.punchAge < .16 ? this.punchAge : 0;
+      if (p.weapon === 'phalanx') {
+        // The round shield rides on the off hand, in front of the body.
+        const o = P[PT.HAND_B];
+        drawPhalanxShield(g, o.x + this.face * 4, o.y, 1, white);
+      }
+      drawWeapon(g, p.weapon, h.x, h.y, ang, 1, this.face, white, this.look?.finish, motion, true);
+      if (!limp && this.heavyWind > 0 && this.punchAge < this.heavyWind) {
+        // Wind-up cue: a ring closes on the hammer head and lands on the hit frame.
+        const k = this.punchAge / this.heavyWind;
+        const head = WEAPON_ART[p.weapon].tip - 13;
+        const hx = h.x + Math.cos(ang) * head, hy = h.y + Math.sin(ang) * head;
+        g.lineStyle(2.5, WEAPON_ART[p.weapon].color, 0.35 + 0.55 * k);
+        g.strokeCircle(hx, hy, 30 - 16 * k);
+        if (k > 0.7) { g.fillStyle(0xffffff, (k - 0.7) * 1.4); g.fillCircle(hx, hy, 7); }
+      }
       if (p.weapon === 'sniper' && p.alive && this.map) {
         const tip = WEAPON_ART.sniper.tip;
         drawSight(g, this.map, h.x + Math.cos(ang) * tip, h.y + Math.sin(ang) * tip, p.aim);
