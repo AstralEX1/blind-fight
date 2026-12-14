@@ -255,6 +255,13 @@ export class Arena extends Phaser.Scene {
     };
     this.propView.onBeam = (sx, sy, ex, ey, dx, dy, dt) => this.fx.laserTick(sx, sy, ex, ey, dx, dy, dt); // end sparks + light
     this.flow = new Flow({ sound: (n) => this.audio.play(n, { volume: 0.35 }), autoplay: AUTOPLAY, replay: round => this.showReplay(round) }, location.search);
+    const leave = () => location.assign('./');
+    this.rotate.querySelector<HTMLButtonElement>('.rotate-leave')!.onclick = () => {
+      const { pvp, ledger } = this.flow.model;
+      if (pvp || ledger.kind === 'chain') this.rotateConfirm.showModal();
+      else leave();
+    };
+    this.rotate.querySelector<HTMLButtonElement>('#rotate-exit')!.onclick = leave;
     const catalog = () => ({offline:this.flow.model.offline, kind:this.flow.model.ledger.kind});
     initLibrary(catalog, key => this.audio.play(key, {volume:.25}));
     initDocs(catalog, () => this.audio.play('ui_click', {volume:.22}), socialDocs);
@@ -490,7 +497,7 @@ export class Arena extends Phaser.Scene {
     this.phase = 'draft';
     this.ui.clearEnd(0);
     try {
-      await this.flow.draft(this.cur.name);
+      await this.flow.draft(this.cur.name, this.newWorld ? this.cur.line : undefined);
     } catch (err) {
       console.error('draft failed', err);
     }
@@ -536,12 +543,9 @@ export class Arena extends Phaser.Scene {
     this.phase = 'intro';
     this.resetArenaView(true);
     this.ui.cut(); // hard cut: dim + circles + word vanish, the new map fades in from dark in ~130 ms
-    // A new world gets a banner (name + its one new mechanic) and a longer intro so the line can be read.
-    this.introLen = this.newWorld ? 1.6 : 0.55; // not in sources: chosen
-    if (this.newWorld) {
-      this.ui.showWorld(this.worldN, this.cur.name, this.cur.line, THEMES[this.cur.theme].css);
-      this.newWorld = false;
-    }
+    // The local countdown already taught the new world. Wait only for the map slide.
+    this.introLen = this.newWorld ? 0.3 : 0.55;
+    this.newWorld = false;
     this.ui.setWorld(this.worldN, this.cur.name, THEMES[this.cur.theme].css);
   }
 
@@ -1047,8 +1051,10 @@ export class Arena extends Phaser.Scene {
   }
 
   /** Show or hide the portrait prompt. While it shows, everything behind it is inert and focus sits on Leave match. */
+  private readonly rotateConfirm = this.rotate.querySelector<HTMLDialogElement>('#rotate-confirm')!;
   private rotateInert: HTMLElement[] = [];
   private setRotatePrompt(show: boolean): void {
+    if (!show) this.rotateConfirm.close();
     this.rotate.hidden = !show;
     this.rotateInert.forEach(el => { el.inert = false; });
     this.rotateInert = [];
@@ -1095,7 +1101,7 @@ export class Arena extends Phaser.Scene {
     this.camRig.advance(realDt);
 
     if (this.phase === 'intro') {
-      if (this.phaseT > this.introLen) {
+      if (!this.peerAwayUntil && this.phaseT > this.introLen) {
         this.phase = 'fight';
         this.phaseT = 0;
         this.audio.play('countdown_go', { volume: 0.35, jitter: 0 });

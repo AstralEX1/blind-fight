@@ -93,10 +93,9 @@
   box-shadow: inset 0 0 0 max(3px, .3vh) var(--priv), 0 6px var(--bf-ink); }
 .bf-count-back .bf-seal { width: 70%; height: auto; aspect-ratio: 1; --seal-glow: 8px; }
 .bf-count-back figcaption { color: var(--bf-paper); font: 400 clamp(14px, 2vh, 20px)/1 var(--bf-display); letter-spacing: .04em; text-shadow: 0 2px var(--bf-ink); }
-.bf-count:has(.bf-count-n.word) .bf-count-back { opacity: 0; }
+.bf-count-world { max-width: 44ch; margin: 0; font: 800 clamp(14px, 2vh, 20px)/1.25 var(--bf-sans); text-align: center; text-wrap: balance; }
 .bf-count-cap { margin: 0; color: var(--priv-300); font: 900 13px/1 var(--bf-sans); letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 2px var(--bf-ink); animation: bf-fade 200ms ease-out both; }
 .bf-count-n { display: grid; place-items: center; min-width: 1.15em; white-space: nowrap; font: 400 clamp(88px, min(28vh, 36vw), 300px)/1 var(--bf-display); font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 8px 0 #14151d, 0 0 40px rgba(0, 0, 0, .5); }
-.bf-count-n.word { font-size: clamp(52px, min(14vh, 17vw), 150px); }
 .bf-count-n.go { animation: bf-num 240ms var(--bf-out) both; }
 .bf-count-n.out { animation: bf-num-out 120ms ease-out both; }
 @keyframes bf-num { from { transform: scale(1.5); opacity: 0; } }

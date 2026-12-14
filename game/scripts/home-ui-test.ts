@@ -1,4 +1,4 @@
-// Real title navigation, both ledgers. No Play click, writes or non-local requests.
+// Real title navigation, both ledgers. Only click PLAY in Practice. No writes or non-local requests.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -38,10 +38,14 @@ try {
     await p.goto(origin+(practice?'?practice=1&lat=0&nolf':'?nolf'));
     await p.locator('#btn-play').waitFor({timeout:60000});
     await p.evaluate(()=>document.fonts.ready);
-    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?5:6);
-    assert.equal(await p.locator('#open-scanner').getAttribute('href'), '?scanner');
-    assert.equal(await p.locator('#btn-league').isVisible(),!practice);
-    assert.equal((await p.locator('#btn-play').innerText()).replace(/\s+/g,' '),practice?'PLAY':'PLAY ON SEPOLIA');
+    assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?8:7);
+    assert.equal(await p.getByRole('link',{name:'History'}).getAttribute('href'), '?scanner');
+    assert.equal(await p.locator('#btn-jackpot').isVisible(),!practice);
+    assert.equal(await p.locator('#choose-mode').isVisible(),!practice);
+    assert.equal(await p.locator('#bf-mode').isVisible(),!practice);
+    assert.equal(await p.locator('#bf-mode').getAttribute('href'),'?practice=1&lat=0');
+    assert.equal(await p.locator('#difficulty input:visible').count(),practice?3:0);
+    assert.equal(await p.locator('#btn-play').innerText(),'PLAY');
     const inspect = async (label:string) => {
       const bad = await p.evaluate(() => {
         const screen = document.querySelector('.home-sheet[open]') ?? document.querySelector('#screen-start')!;
@@ -67,7 +71,7 @@ try {
       await shot(String(width));
       await inspect(String(width));
       if (practice && width !== 390) continue;
-      for (const id of ['home-modes','home-collection','home-options']) {
+      for (const id of [...(practice ? [] : ['home-modes','home-jackpot']),'home-collection','home-options']) {
         const trigger=p.locator('[aria-controls="'+id+'"]');
         await trigger.tap();
         const sheet=p.locator('#'+id+'[open]');
@@ -78,18 +82,20 @@ try {
         await sheet.waitFor({state:'hidden'});
       }
     }
-    await p.locator('#choose-mode').click();
+    if (!practice) await p.locator('#choose-mode').click();
     assert.equal(await p.locator('#choose-ranked').isVisible(),!practice);
     assert.equal(await p.locator('#btn-friend').isVisible(),!practice);
     if (!practice) {
+      assert.deepEqual(await p.locator('#home-modes button:not([data-dismiss]):visible').allTextContents(),['Matchmaking','Create room']);
       await p.locator('#choose-ranked').click();
       assert.ok(await p.locator('#btn-ranked').isVisible());
       assert.ok(await p.locator('#btn-play').isHidden());
       await shot('ranked');
-      await p.locator('#choose-mode').click();
+      await p.locator('#btn-lobby-cancel').click();
+    } else {
+      await p.getByRole('radio',{name:'Hard'}).check();
+      assert.equal(await p.locator('#difficulty input:checked').inputValue(),'hard');
     }
-    await p.locator('#difficulty').selectOption('hard');
-    assert.equal(await p.locator('#mode-detail').innerText(),'Hard');
     assert.ok(await p.locator('#btn-play').isVisible());
     await p.locator('#open-collection').press('Enter');
     await p.keyboard.press('Escape');
@@ -103,6 +109,11 @@ try {
     await p.locator('#btn-chests').tap();
     await p.locator('#loot-panel[open]').waitFor();
     await p.keyboard.press('Escape');
+    if (practice) {
+      await p.locator('#btn-play').tap();
+      await p.locator('.bf-draft').waitFor();
+      assert.equal(await p.locator('.home-sheet[open]').count(),0);
+    }
     assert.deepEqual(issues,[], 'Home failures: ' + issues.join(' / '));
     await p.close();
     console.log('PASS', practice?'practice':'standard', sizes.length, 'viewports');

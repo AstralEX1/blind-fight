@@ -145,6 +145,7 @@ async function exercise(browser: Browser, port: number, cache: string, variant: 
       await host.click(mode);
       const code = await roomCode(host);
       const guest = await profile(2);
+      await guest.click('#btn-friend');
       await guest.click('#btn-join-code');
       await guest.fill('#lobby-code-in', code);
       await guest.click('#btn-lobby-join');

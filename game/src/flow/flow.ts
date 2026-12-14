@@ -84,7 +84,7 @@ export class Flow {
   setHold(h: boolean): void { this.view.setHold(h); }
 
   /** The draft of the current round, from header to the end of the countdown. */
-  async draft(worldName: string): Promise<void> {
+  async draft(worldName: string, worldLine?: string): Promise<void> {
     const model = this.model;
     if (model.ledger.kind === 'simulated' && (model.match === null || model.match.round === 1)) await this.view.shuffle();
     let m = model.match;
@@ -142,10 +142,10 @@ export class Flow {
     }
     if (model !== this.model) return;
     model.combatChanged();
-    if (m.phase === 'draft') return this.draft(worldName);
+    if (m.phase === 'draft') return this.draft(worldName, worldLine);
     const status = document.getElementById('fight-status');
     if (status) status.textContent = `Round ${round}. 3, 2, 1.`;
-    await this.view.countdown();
+    await this.view.countdown(worldName, worldLine);
     if (model !== this.model) return;
     if (remote) {
       remote.go(round);

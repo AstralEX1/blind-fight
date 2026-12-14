@@ -228,7 +228,14 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 #rotate span { color: #d1cdff; font: 800 15px/1.4 var(--bf-sans); max-width: 26ch; text-wrap: balance; }
 #rotate .rotate-leave { margin-top: 10px; min-height: 44px; padding: 10px 20px; border-radius: 13px; border: 2px solid #857ab5; background: #292449; color: var(--bf-paper);
   font: 900 15px/1 var(--bf-sans); letter-spacing: .04em; box-shadow: 0 4px #100c27; cursor: pointer; text-decoration: none; display: inline-grid; place-items: center; }
-#rotate .rotate-leave:focus-visible { outline: 3px solid var(--bf-sky, #7aecff); outline-offset: 3px; }
+#rotate button:focus-visible { outline: 3px solid var(--bf-sky, #7aecff); outline-offset: 3px; }
+#rotate-confirm { margin: auto; padding: 24px; width: min(340px, 92vw); color: var(--bf-paper); background: #292449;
+  border: 2px solid #857ab5; border-radius: 20px; box-shadow: 0 6px var(--bf-ink); text-align: center; }
+#rotate-confirm::backdrop { background: rgb(10 9 32 / .8); }
+#rotate-confirm form { display: flex; gap: 12px; margin-top: 22px; }
+#rotate-confirm button { flex: 1; min-height: 44px; background: var(--bf-yellow); color: var(--bf-ink); border: 2px solid var(--bf-ink);
+  border-radius: 12px; box-shadow: 0 3px var(--bf-ink); font: 400 18px/1 var(--bf-display); cursor: pointer; }
+#rotate-confirm #rotate-exit { background: #211d40; border-color: #857ab5; color: var(--bf-paper); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not(.bf-calm) #rotate .rotate-phone { animation: rotate-hint 2.5s var(--bf-travel) infinite; }
 }
@@ -252,11 +259,11 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 /* Announcer word (SF): 70 ms delay (CSS), 0.5 -> 1 in ~130 ms with a little overshoot, hold ~1 s, shrink out in ~130 ms */
 @keyframes annkill { 0% { transform: scale(.5) rotate(-3deg); opacity: 0; } 4% { opacity: 1; } 10% { transform: scale(1.08) rotate(-2deg); } 14% { transform: scale(1) rotate(-2deg); }
   90% { transform: scale(1) rotate(-2deg); opacity: 1; } 100% { transform: scale(.6) rotate(-2deg); opacity: 0; } }
-@keyframes annfight { 0% { transform: scale(.55); opacity: 0; } 8% { opacity: 1; } 16% { transform: scale(1.1); } 24% { transform: scale(1); }
+@keyframes annfight { 0% { transform: scale(.55); opacity: 1; } 16% { transform: scale(1.1); } 24% { transform: scale(1); }
   70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
 /* Reduced motion: announcer words only fade; no scale, no rotation. */
 @keyframes annkill-fade { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes annfight-fade { 0% { opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes annfight-fade { 0% { opacity: .55; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .ann-word.kill { animation-name: annkill-fade; }
   .ann-word.fight.go { animation-name: annfight-fade; }

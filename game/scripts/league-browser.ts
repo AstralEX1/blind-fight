@@ -50,8 +50,13 @@ async function profile(width:number, height:number) {
   p.on('pageerror', e => errors.push(e.name));
   await p.goto(web);
   // Allow a cold Vite compile and first texture upload. Keep the shorter UI interaction timeout.
-  await p.waitForSelector('#btn-league:visible', {timeout:60000});
+  await p.waitForSelector('#btn-jackpot:visible', {timeout:60000});
   return p;
+}
+async function standings(p:Page) {
+  await p.click('#btn-jackpot');
+  await p.click('#home-jackpot[open] #standings');
+  await idle(p);
 }
 async function idle(p:Page) {
   await p.locator('#bf-league[open]:not([aria-busy]) .lg-main').waitFor();
@@ -61,8 +66,7 @@ async function action(p:Page, selector:string) {
   await idle(p);
 }
 async function rename(p:Page, name:string) {
-  await p.click('#btn-league');
-  await idle(p);
+  await standings(p);
   await action(p,'.lg-self');
   await action(p,'[data-action=rename]');
   await p.fill('[data-op=rename] input',name);
@@ -138,8 +142,7 @@ try {
   await a.waitForSelector('#screen-lobby:not([hidden])');
   await a.waitForFunction(() => (window as any).__net?.opens >= 2 && !!(window as any).__net.session.code);
   assert.equal(dropped, true);
-  await b.click('#btn-league');
-  await idle(b);
+  await standings(b);
   assert.equal(await b.locator('.lg-queued').count(),1);
   await shot(b,'queue');
   await b.click('.lg-close');
@@ -182,8 +185,7 @@ try {
   second.close();
   rooms = await launchRooms();
   await a.reload();
-  await a.click('#btn-league');
-  await idle(a);
+  await standings(a);
   assert.equal(await a.textContent('.lg-self b'),'Nova');
   await shot(a,'fighters');
   await action(a,'.lg-self');
@@ -216,8 +218,7 @@ try {
   await shot(a,'mission-cup');
   await a.click('.lg-close');
   await a.reload();
-  await a.click('#btn-league');
-  await idle(a);
+  await standings(a);
   assert.equal(await a.locator('.lg-you .solar-crown').count(),1);
   for (const [width,height] of [[844,390],[390,844],[320,568]]) {
     await a.setViewportSize({width,height});

@@ -23,7 +23,6 @@ import { missionNote, practiceHighlight, weakSpotNote } from './score-note';
 import { forecastPick } from './forecast';
 import { CardView, cardName, cardIcon, cardText, cardMarkup, lockIcon, isSecretCategory } from './cardview';
 import { sealSvg } from '../ui/seal';
-import { countdownFight } from '../ui/ui';
 import type { Banner, FlowModel, ModelEvent } from './model';
 import './flow.css';
 import './v4/flow.skin.css';
@@ -1043,25 +1042,24 @@ export class FlowView {
 
   // ---------- countdown ----------
 
-  async countdown(): Promise<void> {
+  async countdown(worldName: string, worldLine?: string): Promise<void> {
     this.holdCount = true;
     const s = this.mount('bf-count');
     // Both builds are sealed before anyone moves. Two identical backs: nothing here depends on a hidden card.
     const back = (who: string) => `<figure class="bf-count-back"><span>${sealSvg()}</span><figcaption>${who}</figcaption></figure>`;
     s.innerHTML = `<div class="bf-count-row" aria-hidden="true">${back('YOU')}<div class="bf-count-n"></div>${back(this.model.pvp ? 'RIVAL' : 'BOT')}</div>
-      <p class="bf-count-cap">Both builds sealed</p>`;
+      <p class="bf-count-cap">Both builds sealed</p>
+      ${worldLine ? `<p class="bf-count-world"><b>${esc(worldName)}</b> · ${esc(worldLine)}</p>` : ''}`;
     const n = s.querySelector('.bf-count-n') as HTMLElement;
-    // 3 · 2 · 1 at 600 ms, then FIGHT! for 450 ms (2.25 s). Each beat enters 240 ms and leaves in its last 120 ms.
-    for (const [t, ms] of [['3', 600], ['2', 600], ['1', 600], ['FIGHT!', 450]] as const) {
+    // Only the arena calls FIGHT, when input becomes live.
+    for (const t of ['3', '2', '1']) {
       n.textContent = t;
-      n.classList.toggle('word', t.length > 1);
       n.classList.remove('go', 'out'); void n.offsetWidth; n.classList.add('go');
-      this.host.sound(t.length > 1 ? 'countdown_go' : 'countdown_beep');
-      await sleep(ms - 120);
+      this.host.sound('countdown_beep');
+      await sleep(330);
       n.classList.add('out');
       await sleep(120);
     }
-    countdownFight.at = performance.now();
     this.closeScreen();
     this.holdCount = false;
     this.pump();

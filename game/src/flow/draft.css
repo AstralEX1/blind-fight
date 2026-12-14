@@ -329,6 +329,11 @@
   .bf-draft.dealing .bf-cards { grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; max-height:59vh; padding:12px; }
   .bf-draft.dealing .bf-cards .cv { --cw:min(35vw,18vh); }
 }
+/* Keep room for both rows of art above the 44px build and action targets. */
+@media (orientation:portrait) and (max-height:640px) {
+  .bf-screen.bf-draft.combat .bf-head { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:3px 9px; }
+  .bf-screen.bf-draft.combat .bf-rule { width:100%; }
+}
 @media (max-width:350px) {
   .bf-root .bf-stage-tag { font-size:12px; letter-spacing:.04em; }
   .bf-screen.bf-draft .bf-side .bf-ticker { left:91px; }
