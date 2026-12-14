@@ -2,22 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <script>
-      // Two thumbs on the controls are a pinch. iOS ignores user-scalable and zooms the page in and out.
-      (function () {
-        var stop = function (e) { e.preventDefault(); };
-        document.addEventListener('gesturestart', stop, { passive: false });
-        document.addEventListener('gesturechange', stop, { passive: false });
-        document.addEventListener('gestureend', stop, { passive: false });
-        document.addEventListener('touchmove', function (e) {
-          if (e.touches.length > 1) e.preventDefault();
-        }, { passive: false });
-      })();
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#14132c" />
     <title>BLIND FIGHT</title>
     <style>
+      /* Standalone History and receipt routes do not load the game styles. */
+      main:has(#match) a:not([hidden]), body:has(#refresh) :is(a,button):not([hidden]) { min-height:44px; min-width:44px; }
+      main:has(#match) a:not([hidden]) { display:inline-flex; align-items:center; }
       #bf-load { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-content: center; justify-items: center; padding: 20px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f2f3f7; background: #1c1e28; }
       #bf-load strong { font-size: clamp(28px, 7vw, 44px); letter-spacing: .04em; font-weight: 900; }
       #bf-load p { margin: 8px 0 18px; color: #c9cde0; }
@@ -44,6 +35,15 @@
       <button type="button" hidden onclick="location.reload()">Retry</button>
     </section>
     <div id="game"></div>
+    <script>
+      // Keep two-thumb play local to the arena. Documents and sheets allow zoom.
+      const stage = document.getElementById('game');
+      for (const type of ['gesturestart', 'gesturechange', 'gestureend', 'touchmove']) {
+        stage.addEventListener(type, e => {
+          if (e.target instanceof HTMLCanvasElement && (!e.touches || e.touches.length > 1)) e.preventDefault();
+        }, { passive: false });
+      }
+    </script>
     <div id="hurt"></div>
 
     <!-- Round flow overlays (ui.ts): kill dim, map-swap fade-in, SF announcer word, FIGHT pop, ROUNDS score circles. DOM keeps the text crisp. -->
@@ -89,13 +89,14 @@
     <section id="screen-start" class="screen" hidden aria-label="Blind Fight">
       <div class="showdown" aria-hidden="true"></div>
       <h1 class="logo" aria-label="Blind Fight"><strong>BLIND</strong> <strong>FIGHT</strong></h1>
-      <div class="home-league" hidden>
-        <button id="btn-league" type="button" class="home-tile" aria-haspopup="dialog">LEAGUE</button>
+      <div class="home-league">
+        <button id="btn-jackpot" type="button" class="home-tile" aria-haspopup="dialog" aria-controls="home-jackpot" hidden>JACKPOT</button>
+        <a id="home-back" class="home-tile" href="./" hidden>Main menu</a>
       </div>
-      <a id="open-scanner" href="?scanner" class="home-tile" aria-label="Match scanner" data-bf-tip="Match history, builds and Sepolia transactions">
+      <a id="open-scanner" href="?scanner" class="home-tile" aria-label="History">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" aria-hidden="true">
           <path d="M3 8V5Q3 3 5 3H8M16 3H19Q21 3 21 5V8M21 16V19Q21 21 19 21H16M8 21H5Q3 21 3 19V16M7 14v-3m5 3V7m5 7V9"/>
-        </svg><span>SCANNER</span>
+        </svg><span>History</span>
       </a>
       <button type="button" id="open-options" class="home-tile" aria-label="Menu and settings" aria-haspopup="dialog" aria-controls="home-options" data-bf-tip="Settings and Docs">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
@@ -120,43 +121,51 @@
           </svg>
           <span>COLLECTION</span><b class="home-badge" hidden></b>
         </button>
-        <button type="button" id="choose-mode" class="home-tile" aria-haspopup="dialog" aria-controls="home-modes" data-bf-tip="Change mode or difficulty">
-          <svg class="bot-icon" aria-hidden="true" viewBox="0 0 60 60" stroke="#0c0e29" stroke-linejoin="round" stroke-width="3">
-            <path d="M29 15V8" stroke="#e2feff" stroke-width="4"/><circle cx="29" cy="7" r="5" fill="#ffd54c"/>
-            <rect x="2" y="25" width="56" height="18" rx="6" fill="#318fe1"/>
-            <rect x="8" y="14" width="44" height="37" rx="11" fill="#5ee7ff"/>
-            <path d="M12 25q0-7 8-7h19" fill="none" stroke="#d5ffff" stroke-linecap="round"/>
-            <rect x="14" y="24" width="32" height="18" rx="7" fill="#251e4e" stroke-width="2"/>
-            <path d="M23 31v5m14-5v5" stroke="#ffdf59" stroke-width="4" stroke-linecap="round"/>
-          </svg>
+        <button type="button" id="choose-mode" class="home-tile" aria-haspopup="dialog" aria-controls="home-modes">
           <svg class="rank-icon" aria-hidden="true" viewBox="0 0 60 60" stroke="#15112c" stroke-width="3" stroke-linejoin="round">
             <path d="M30 3l22 9-3 26-19 18-19-18-3-26Z" fill="#ffd451"/><path d="M30 9l16 7-2 19-14 13-14-13-2-19Z" fill="#8a50cf"/>
             <path d="m30 14 4 9 10 1-8 7 2 9-8-5-8 5 2-9-8-7 10-1Z" fill="#fff597" stroke-width="1.7"/>
           </svg>
-          <span class="mode-text"><strong id="mode-name">VS BOT</strong><small id="mode-detail">Easy</small></span>
-          <svg class="mode-up" viewBox="0 0 16 16" aria-hidden="true"><path d="m2 10 6-6 6 6" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
+          PVP
         </button>
-        <button id="btn-play" type="button" class="home-play" aria-describedby="bf-practice">PLAY</button>
-        <button id="btn-ranked" type="button" class="home-play" aria-label="Play ranked 1v1" hidden>PLAY</button>
+        <a id="bf-mode" class="home-tile" href="?practice=1&amp;lat=0">Practice</a>
+        <fieldset id="difficulty" hidden>
+          <legend>Practice</legend>
+          <label><input type="radio" name="difficulty" value="easy" checked>Easy</label>
+          <label><input type="radio" name="difficulty" value="normal">Normal</label>
+          <label><input type="radio" name="difficulty" value="hard">Hard</label>
+        </fieldset>
+        <button id="btn-play" type="button" class="home-play"></button>
+        <!-- Only the rated ledger may populate and reveal this counter. -->
+        <div id="rated-starts" role="status" hidden>
+          <div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <span></span>
+        </div>
       </main>
       <dialog class="home-sheet" id="home-modes" aria-labelledby="modes-heading">
-        <header><h2 id="modes-heading">PLAY MODE</h2><button type="button" data-dismiss aria-label="Close modes">×</button></header>
+        <header><h2 id="modes-heading">PVP</h2><button type="button" data-dismiss aria-label="Close modes">×</button></header>
         <div class="mode-list">
-          <div class="solo-row">
-            <button type="button" id="choose-solo" aria-pressed="true">VS BOT</button>
-            <select id="difficulty" aria-label="Bot difficulty"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
-          </div>
-          <button type="button" id="choose-ranked" aria-pressed="false" hidden>RANKED 1V1</button>
-          <div class="friend-row">
-            <button id="btn-friend" type="button">INVITE FRIEND</button>
-            <button id="btn-join-code" type="button">JOIN BY CODE</button>
-          </div>
-          <a id="bf-mode" href="?practice=1&amp;lat=0" hidden>SOLO PRACTICE ↗</a>
+          <button type="button" id="choose-ranked" hidden>Matchmaking</button>
+          <button id="btn-friend" type="button">Create room</button>
         </div>
-        <div class="mode-note">
-          <p id="bf-practice"></p>
-          <ul id="bf-setup" class="bf-setup" aria-live="polite"></ul>
+      </dialog>
+      <dialog class="home-sheet" id="home-jackpot" aria-labelledby="jackpot-heading">
+        <header><h2 id="jackpot-heading">Your build is sealed. <span>So is theirs.</span></h2><button type="button" data-dismiss aria-label="Close jackpot">×</button></header>
+        <div class="season-state">Season not started
+          <button type="button" data-tip-button data-bf-tip="Secret League · Medium bot" aria-label="About Secret League">i</button>
         </div>
+        <ol class="jackpot-hints">
+          <li><span class="bf-seal" aria-hidden="true"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5a6 6 0 0 1-12 0ZM7 5H2q0 7 6 7m9-7h5q0 7-6 7m-4 2v5m-5 2h10"/></svg>250 for the Overall Points leader.</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z"/></svg>The Melee, Range and Air Points leaders share 1,000.</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7l5 3 5-7 5 7 5-3-3 11H5Z M6 21h12"/></svg>The least-played style gets the largest share.</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 12 6 6L21 5" fill="none"/></svg>Only your highest-scoring style counts for a style prize.</li>
+        </ol>
+        <div class="jackpot-prize">
+          <svg viewBox="0 0 36 32" aria-hidden="true"><path fill="#47bdeb" d="M2 11 9 3h18l7 8-16 19Z"/><path fill="#99faff" d="M2 11 9 3h18l7 8Z"/><path fill="#dcffff" d="m11 11 7-8 7 8-7 19Z"/><path fill="none" d="M2 11h32"/></svg>
+          <span>1,250 in-game Gems<small>You can win both.</small></span>
+        </div>
+        <button id="standings" type="button" aria-haspopup="dialog">Standings</button>
+        <div><button id="btn-league" type="button" hidden></button></div>
       </dialog>
       <dialog class="home-sheet" id="home-collection" aria-labelledby="collection-heading">
         <header><h2 id="collection-heading">COLLECTION</h2><button type="button" data-dismiss aria-label="Close collection">×</button></header>
@@ -226,12 +235,14 @@
         <button id="btn-invite-regular" type="button" class="btn alt2">CLASSIC</button>
         <button id="btn-invite-sealed" type="button" class="btn">FHE DUEL</button>
       </div>
+      <button id="btn-join-code" type="button" class="btn alt2" hidden>JOIN BY CODE</button>
+      <div id="lobby-ranked" hidden><button id="btn-ranked" type="button" class="btn" hidden>Find a rival</button></div>
       <div id="lobby-invite" class="lobby-invite">
         <div id="lobby-qr" class="lobby-qr" aria-label="QR code of the invite link"></div>
         <div class="lobby-code-box"><small>ROOM CODE</small><b id="lobby-code" class="lobby-code">······</b></div>
       </div>
       <div id="lobby-code-row" class="row" hidden>
-        <input id="lobby-code-in" class="lobby-link lobby-code-in" maxlength="6" enterkeyhint="go" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6-CHAR CODE" aria-label="Room code" />
+        <input id="lobby-code-in" aria-describedby="lobby-status" class="lobby-link lobby-code-in" maxlength="6" enterkeyhint="go" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6-CHAR CODE" aria-label="Room code" />
       </div>
       <div id="lobby-seats" class="lobby-seats" hidden>
         <div class="lobby-seat" id="lobby-seat-0"><i></i><span>YOU</span><em>waiting</em></div>
@@ -246,6 +257,10 @@
       <button id="btn-lobby-join" class="btn" hidden>JOIN FIGHT</button>
       <button id="btn-lobby-ready" class="btn" hidden>READY</button>
       <p id="lobby-status" class="lobby-status" role="status" aria-live="polite">Connecting…</p>
+      <div id="lobby-alternatives" class="row" hidden>
+        <button type="button" class="btn alt2" id="queue-room">Create room</button>
+        <a class="btn alt2" href="?practice=1&amp;lat=0">Practice</a>
+      </div>
       <button id="btn-lobby-cancel" class="btn alt2">BACK</button>
     </section>
 

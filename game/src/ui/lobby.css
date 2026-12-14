@@ -1,6 +1,6 @@
 /* The lobby uses the same ink, team masks and collectible silhouettes as the deck. */
 #screen-lobby.screen {
-  isolation:isolate; overflow:auto; justify-content:safe center; touch-action:pan-y;
+  isolation:isolate; overflow:auto; justify-content:safe center; touch-action:pan-y pinch-zoom;
   gap:clamp(12px,2.25vh,26px);
   padding:max(48px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
   background:radial-gradient(ellipse at 50% 45%,#44378a 0,#201e46 53%,#10102b 88%); color:var(--bf-paper);
@@ -32,6 +32,9 @@
 #screen-lobby .dot { width:.7em; height:.7em; vertical-align:middle; margin-right:10px; }
 #screen-lobby .dot::before { display:none; }
 #screen-lobby .btn.btn { max-width:100%; min-width:98px; width:auto; padding:10px 20px; }
+#screen-lobby #lobby-alternatives { gap:12px; }
+#lobby-alternatives a { text-decoration:none; }
+#screen-lobby #lobby-code-in[aria-invalid=true] { border-color:var(--bf-yellow); }
 #screen-lobby .btn:disabled { opacity:.48; cursor:default; }
 #screen-lobby .btn.btn:not(.alt2) { min-width:min(290px,85vw); }
 #screen-lobby #btn-lobby-cancel { font-size:14px; padding:8px 22px; border:none; background:none; box-shadow:none; color:#d8d3f7; }
@@ -45,7 +48,7 @@
 #screen-lobby #lobby-link-row[hidden] { display:none; }
 #screen-lobby .lobby-link {
   min-width:0; border-radius:12px; background:#13122f; color:var(--bf-paper); border:2px solid #7973ae;
-  font:800 15px/1.3 ui-monospace,Menlo,monospace; text-overflow:ellipsis; padding:12px; min-height:48px;
+  font:800 16px/1.3 ui-monospace,Menlo,monospace; text-overflow:ellipsis; padding:12px; min-height:48px;
 }
 #screen-lobby #lobby-link { flex:1; }
 #screen-lobby #lobby-code-in { width:min(85vw,315px); font-size:clamp(28px,7.4vw,40px); letter-spacing:.23em; padding-left:.23em; text-align:center; }
@@ -83,14 +86,14 @@ body:has(#screen-lobby:not([hidden])) #net-status { display:none; }
   #screen-lobby #lobby-code { font-size:31px; }
   #screen-lobby #lobby-link-row { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
   #screen-lobby #lobby-link, #screen-lobby #btn-lobby-copy:has(+ [hidden]) { grid-column:span 2; width:100%; }
-  #screen-lobby #lobby-link-row .btn { width:100%; min-height:40px; }
+  #screen-lobby #lobby-link-row .btn { width:100%; min-height:44px; }
   #screen-lobby #lobby-title { font-size:clamp(22px,7.7vw,33px); }
   #screen-lobby .lobby-status { font-size:13px; }
 }
 @media (max-height:655px) and (orientation:portrait) {
   #screen-lobby.screen { gap:8px; padding-top:32px; padding-bottom:10px; }
   #screen-lobby .lobby-invite { gap:12px; }
-  #screen-lobby .lobby-link { min-height:40px; padding:8px; }
+  #screen-lobby .lobby-link { min-height:44px; padding:8px; }
 }
 @media (max-height:505px) and (orientation:landscape) {
   #screen-lobby.screen { padding-top:max(27px,env(safe-area-inset-top)); padding-bottom:max(5px,env(safe-area-inset-bottom)); gap:7px; }
@@ -99,15 +102,15 @@ body:has(#screen-lobby:not([hidden])) #net-status { display:none; }
   #screen-lobby :is(.sub,.lobby-status) { font-size:12px; }
   #screen-lobby .lobby-invite { gap:22px; margin:0; }
   #screen-lobby .lobby-qr { width:min(31vh,145px); }
-  #screen-lobby .lobby-link { min-height:39px; padding:7px; }
-  #screen-lobby .btn.btn, #screen-lobby .btn.btn:not(.alt2) { min-height:39px; padding:7px 13px; font-size:15px; }
+  #screen-lobby .lobby-link { min-height:44px; padding:7px; }
+  #screen-lobby .btn.btn, #screen-lobby .btn.btn:not(.alt2) { min-height:44px; padding:7px 13px; font-size:15px; }
   #screen-lobby #lobby-link-row { margin-bottom:4px; max-width:84%; }
   #screen-lobby .lobby-seats { margin:4px 0 6px; width:min(380px,75%); }
   #screen-lobby .lobby-seat { flex-direction:column; gap:4px; padding:6px; min-height:0; }
   #screen-lobby .lobby-seat i { width:34px; border-width:2px; }
   #screen-lobby .lobby-seat span { font-size:17px; }
   #screen-lobby .lobby-seat em { font-size:12px; }
-  #screen-lobby #btn-lobby-cancel { position:absolute; left:max(8px,env(safe-area-inset-left)); top:3px; padding:3px 6px; min-width:0; min-height:39px; font-size:11px; }
+  #screen-lobby #btn-lobby-cancel { position:absolute; left:max(8px,env(safe-area-inset-left)); top:3px; padding:3px 6px; min-width:0; min-height:44px; font-size:11px; }
   #net-status.ping { top:56px; left:6px; bottom:auto; font-size:10px; }
 }
 @media (prefers-reduced-motion:reduce) {

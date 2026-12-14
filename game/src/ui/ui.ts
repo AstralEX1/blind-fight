@@ -40,6 +40,7 @@ export const ROUND_END = { dimAt: 0, dimMs: 60 }; // Arena delays the call itsel
 
 export class Ui {
   private aimAssistInput!: HTMLInputElement;
+  private queueTimer?: number;
   private bannerT = 0;
   private warning = 0;
   private worldLabel?: {n:number; name:string; color:string};
@@ -48,6 +49,14 @@ export class Ui {
   private prevPips: string[][] = [[], []];
 
   constructor(private h: Handlers) {
+    // The draft replaces its hint heading on each update. Keep its compact label in the name.
+    const flow = document.querySelector('.bf-root');
+    if (flow) new MutationObserver(records => {
+      for (const { target } of records) {
+        if (!(target instanceof HTMLElement) || !target.classList.contains('bf-ticker')) continue;
+        target.querySelector('[data-short="INFO +"] .bf-read-toggle')?.setAttribute('aria-label', 'INFO, how private picks work');
+      }
+    }).observe(flow, { childList: true, subtree: true });
     const option = document.createElement('label');
     option.className = 'trackpad-assist';
     option.innerHTML = '<input id="trackpad-aim-assist" type="checkbox" data-bf-tip="Helps track nearby rivals when aiming with a mouse or trackpad."><span>Aim assist</span>';
@@ -58,6 +67,17 @@ export class Ui {
       $('#screen-start').hidden = true;
       h.onStart();
     });
+    $('#choose-ranked').addEventListener('click', () => {
+      h.sound('ui_click');
+      this.showLobbyNote('MATCHMAKING', '', '', false);
+      $('#lobby-ranked').hidden = false;
+      $('#btn-ranked').focus();
+    });
+    $('#queue-room').addEventListener('click', () => {
+      h.onLobbyCancel?.();
+      $('#btn-friend').click();
+    });
+    $('#lobby-alternatives a').addEventListener('click', () => h.onLobbyCancel?.());
     $('#btn-friend').addEventListener('click', () => {
       h.sound('ui_click');
       $('#screen-start').hidden = true;
@@ -65,7 +85,7 @@ export class Ui {
     });
     $('#btn-lobby-join').addEventListener('click', () => {
       const typed = ($('#lobby-code-in') as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (!$('#lobby-code-row').hidden && typed.length !== 6) { this.lobbyStatus('Enter all 6 characters.', false); return; }
+      if (!$('#lobby-code-row').hidden && typed.length !== 6) { this.showLobbyCode('Enter all 6 characters.'); return; }
       h.sound('ui_click');
       ($('#btn-lobby-join') as HTMLButtonElement).disabled = true;
       h.onLobbyJoin?.($('#lobby-code-row').hidden ? undefined : typed);
@@ -74,7 +94,7 @@ export class Ui {
     const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     code.addEventListener('input', () => {
       code.value = cleanCode(code.value);
-      if (code.value.length === 6 && !$<HTMLButtonElement>('#btn-lobby-join').disabled) this.lobbyStatus('', false);
+      if (code.hasAttribute('aria-invalid')) { code.removeAttribute('aria-invalid'); this.lobbyStatus('', false); }
     });
     code.addEventListener('paste', event => {
       const text = event.clipboardData?.getData('text')?.trim();
@@ -94,7 +114,11 @@ export class Ui {
     $('#screen-lobby').addEventListener('keydown', e => {
       if (e.key === 'Escape' && !e.repeat) $('#btn-lobby-cancel').click();
     });
-    $('#btn-join-code').addEventListener('click', () => { h.sound('ui_click'); this.showLobbyCode(); });
+    $('#btn-join-code').addEventListener('click', () => {
+      h.sound('ui_click');
+      h.onLobbyCancel?.(); // Leave any open host room before entering a code.
+      this.showLobbyCode();
+    });
     $('#btn-lobby-ready').addEventListener('click', () => {
       h.sound('ui_click');
       ($('#btn-lobby-ready') as HTMLButtonElement).disabled = true;
@@ -104,6 +128,7 @@ export class Ui {
       h.sound('ui_click');
       $('#screen-lobby').hidden = true;
       h.onLobbyCancel?.();
+      $('#choose-mode').focus();
     });
     $('#btn-lobby-copy').addEventListener('click', () => {
       const el = $('#lobby-link') as HTMLInputElement;
@@ -133,9 +158,10 @@ export class Ui {
     });
   }
 
-  /** Bot difficulty chosen on the start screen (default easy). */
+  /** Practice settings never alter the default bot match. */
   difficulty(): Difficulty {
-    return ($('#difficulty') as unknown as HTMLSelectElement).value as Difficulty;
+    if ($('#difficulty').hidden) return 'easy';
+    return $<HTMLInputElement>('#difficulty input:checked').value as Difficulty;
   }
 
   aimAssistEnabled(): boolean { return this.aimAssistInput.checked; }
@@ -148,17 +174,25 @@ export class Ui {
 
   // ---------- PvP lobby ----------
 
+  private stopSearch(): void {
+    clearTimeout(this.queueTimer);
+    this.queueTimer = undefined;
+    $('#lobby-alternatives').hidden = true;
+  }
+
   private lobbyReset(): void {
+    this.stopSearch();
     $('#screen-start').hidden = true;
     $('#screen-over').hidden = true;
     $('#screen-lobby').hidden = false;
     $('#screen-lobby').classList.remove('paired');
     $('#btn-lobby-ready').textContent = 'READY';
-    for (const id of ['#lobby-mode', '#lobby-invite', '#lobby-link-row', '#lobby-code-row', '#lobby-seats', '#btn-lobby-join', '#btn-lobby-ready']) $(id).hidden = true;
+    for (const id of ['#btn-join-code', '#lobby-ranked', '#lobby-mode', '#lobby-invite', '#lobby-link-row', '#lobby-code-row', '#lobby-seats', '#btn-lobby-join', '#btn-lobby-ready']) $(id).hidden = true;
   }
 
   chooseInvite(open: (sealed: boolean) => void): void {
-    this.showLobbyNote('PLAY VS FRIEND', 'FHE · Private clues on Sepolia', '', false);
+    this.showLobbyNote('CREATE ROOM', '', '', false);
+    $('#btn-join-code').hidden = false;
     $('#lobby-mode').hidden = false;
     $('#btn-invite-regular').onclick = () => open(false);
     $('#btn-invite-sealed').onclick = () => open(true);
@@ -170,6 +204,7 @@ export class Ui {
     this.lobbyReset();
     $('#lobby-title').textContent = 'PLAY VS FRIEND';
     $('#lobby-sub').textContent = 'Share a link or room code.';
+    $('#btn-join-code').hidden = false;
     $('#lobby-invite').hidden = false;
     $('#lobby-link-row').hidden = false;
     $('#lobby-code').textContent = code || '······';
@@ -181,7 +216,7 @@ export class Ui {
   }
 
   /** Join by typing the room code (the other device shows it). */
-  showLobbyCode(): void {
+  showLobbyCode(error = ''): void {
     this.lobbyReset();
     $('#lobby-title').textContent = 'JOIN BY CODE';
     $('#lobby-sub').textContent = 'Type or paste your friend’s code.';
@@ -189,8 +224,12 @@ export class Ui {
     const b = $('#btn-lobby-join') as HTMLButtonElement;
     b.hidden = false;
     b.disabled = false;
-    this.lobbyStatus('', false);
-    ($('#lobby-code-in') as HTMLInputElement).focus();
+    const input = $<HTMLInputElement>('#lobby-code-in');
+    if (error) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+    this.lobbyStatus(error, false);
+    input.focus();
+    if (error && input.value.length === 6) input.select();
   }
 
   /** Both players are in the room: who is ready, and the READY button. */
@@ -213,6 +252,16 @@ export class Ui {
     b.hidden = ready[me];
     b.disabled = false;
     this.lobbyStatus(ready[me] ? (ready[1 - me] ? 'Starting the match…' : 'Waiting for your rival…') : '', ready[me]);
+  }
+
+  searchForRival(): void {
+    if (this.queueTimer !== undefined) return; // A lobby refresh is not a new search.
+    this.showLobbyNote('FINDING A RIVAL', '', 'Searching…', true);
+    $('#btn-lobby-cancel').focus();
+    this.queueTimer = window.setTimeout(() => {
+      this.lobbyStatus('Still searching', true);
+      $('#lobby-alternatives').hidden = false;
+    }, 20_000);
   }
 
   /** A full-screen waiting state on the lobby screen (rematch, opponent left), with motion. */
@@ -243,6 +292,7 @@ export class Ui {
   }
 
   hideLobby(): void {
+    this.stopSearch();
     $('#screen-lobby').hidden = true;
   }
 
