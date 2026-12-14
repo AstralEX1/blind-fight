@@ -36,19 +36,24 @@ function burner(): { key: Uint8Array; addr: string } {
 }
 
 // Only the configured game server gets a profile. An invite cannot redirect identity proofs via ?mp.
-export function leagueRequest(action: LeagueAction): Promise<Standings> {
+export function leagueRequest(request: LeagueAction | ((nonce: string) => Promise<LeagueAction>)): Promise<Standings> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(leagueUrl());
+    let challenged = false;
     const timeout = window.setTimeout(() => fail('The league is taking too long. Try again.'), 8000);
     const close = () => { window.clearTimeout(timeout); ws.onclose = null; ws.close(); };
     const fail = (message: string) => { close(); reject(new Error(message)); };
     ws.onclose = () => fail('League offline. Check your connection and try again.');
     ws.onopen = () => ws.send(JSON.stringify({ t: 'identify' }));
-    ws.onmessage = event => {
+    ws.onmessage = async event => {
       try {
         const reply = JSON.parse(event.data) as ServerMsg;
         if (reply.t === 'challenge') {
+          if (challenged) return fail('Unexpected league challenge.');
+          challenged = true;
           ws.send(JSON.stringify(proof(reply.nonce)));
+          const action = typeof request === 'function' ? await request(reply.nonce) : request;
+          if (ws.readyState !== WebSocket.OPEN) return;
           ws.send(JSON.stringify({ t: 'league', action }));
         } else if (reply.t === 'league') { close(); resolve(reply.board); }
         else if (reply.t === 'league-error') fail(reply.message);

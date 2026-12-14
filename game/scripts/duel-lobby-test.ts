@@ -153,6 +153,7 @@ async function exercise(browser: Browser, port: number, cache: string, variant: 
       for (const page of pages) {
         await page.locator(ready + ':visible').filter({ hasText: /^SEAL ON SEPOLIA$/ }).waitFor();
         assert.equal(await page.isVisible('#arena-stakes'), false);
+        assert.match(await page.locator('#lobby-sub').innerText(), /no cups/i);
         assert.equal((await audit(page)).opened, 0);
       }
       assert.equal(funding, 0);

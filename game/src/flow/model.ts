@@ -114,10 +114,7 @@ export class FlowModel {
     const cfg = pvp ? null : chainConfig(search);
     this.ledger = pvp?.ledger instanceof ChainLedger ? pvp.ledger : cfg ? new ChainLedger(cfg) : new SimulatedChainLedger(
       pvp ? pvp.ledger : new LocalLedger((this.seed * 7919 + 3) >>> 0, this.offline ? 'practice' : 'standard'), simOptionsFromUrl(pvp ? '' : search));
-    const offChain = this.ledger.on((e) => this.onChain(e));
-    // Secret League (ARCH §5): a PLAY match in rated mode registers itself on `chain.match`; otherwise a no-op.
-    const offRated = pvp || !cfg ? () => {} : attachRated(this.ledger);
-    this.off = () => { offChain(); offRated(); };
+    this.off = this.ledger.on((e) => this.onChain(e));
     // A sealed room starts its SDK after consent, before the game can construct a Match.
     if (pvp && this.ledger instanceof ChainLedger) {
       for (const { e } of this.ledger.log) this.onChain(e);
@@ -126,9 +123,12 @@ export class FlowModel {
     this.matchReady.catch((err) => console.error('match setup failed', err));
   }
 
+  private offRated?: () => void;
   get started(): boolean { return !(this.ledger instanceof ChainLedger) || this.ledger.started; }
   activate(): void {
     if (this.ledger instanceof ChainLedger && !this.ledger.started) {
+      // PLAY chooses the mode after the cached title model is constructed.
+      if (!this.pvp && !this.ledger.legacyRecovery) this.offRated ??= attachRated(this.ledger);
       this.setup.startedAt = nowS();
       this.ledger.activate();
       this.emit({ t: 'setup' });
@@ -140,7 +140,7 @@ export class FlowModel {
 
   on(fn: (e: ModelEvent) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   private emit(e: ModelEvent): void { for (const f of [...this.listeners]) { try { f(e); } catch (err) { console.error('flow listener failed', err); } } }
-  dispose(): void { this.off(); this.ledger.dispose(); this.listeners.clear(); }
+  dispose(): void { this.off(); this.offRated?.(); this.ledger.dispose(); this.listeners.clear(); }
 
   // ---------- draft side ----------
 

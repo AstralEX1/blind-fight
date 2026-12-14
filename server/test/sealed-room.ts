@@ -1,10 +1,11 @@
-// D5 invite protocol only. All keys and seats are disposable, no RPC, wallets, sponsor or chain writes.
+// Sealed invite protocol. Disposable seats, loopback RPC stub only, no sponsor or chain writes.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once, on } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
+import { createServer as httpServer } from 'node:http';
 import test, { type TestContext } from 'node:test';
-import { setImmediate as flush } from 'node:timers/promises';
+import { setImmediate as flush, setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { CARDS, killsHash, publicDeals, reportDomain, reportTypes } from '../../game/src/chain/sdk/blindfight';
@@ -15,6 +16,7 @@ import { DT } from '../../game/src/sim/constants';
 import { League } from '../src/league';
 import { LeagueRoom } from '../src/league-room';
 import { Room, isSealedAddress, type Conn } from '../src/room';
+import { SELECTORS, type SecretLeagueSnapshot } from '../src/secret-league';
 
 const contract = ('0x' + 'c1'.repeat(20)) as `0x${string}`;
 const zero = ('0x' + '0'.repeat(40)) as `0x${string}`;
@@ -263,8 +265,25 @@ test('sealed forfeits stay outside the league while ordinary invites retain the 
   }
 });
 
-test('loopback server requires an operator-pinned game and an explicit private invite', { timeout: 25_000 }, async t => {
+test('loopback cutover: inactive league, private invites on V6 only, never on legacy D5', { timeout: 25_000 }, async t => {
   const host = '127.0.0.1';
+  const d5 = '0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B';
+  const v6 = '0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416';
+  const league = '0xD2cFBFE24eE441175DC212c0325e77B250C231C9';
+  const views: Record<string, number> = { [SELECTORS.DAY]: 86400, [SELECTORS.GRACE]: 1800, [SELECTORS.seasonStart]: 0 };
+  const rpc = httpServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { id, method, params: [call] } = JSON.parse(body);
+    const value = views[call?.data?.slice(2)];
+    if (method !== 'eth_call' || call.to !== league.toLowerCase() || value === undefined) {
+      res.writeHead(400).end(); return;
+    }
+    res.end(JSON.stringify({ jsonrpc: '2.0', id, result: '0x' + value.toString(16).padStart(64, '0') }));
+  }).listen(0, host);
+  await once(rpc, 'listening');
+  t.after(() => { rpc.close(); });
+  const rpcUrl = `http://${host}:${(rpc.address() as AddressInfo).port}`;
   async function openServer(enabled: boolean) {
     const probe = createServer().listen(0, host);
     await once(probe, 'listening');
@@ -273,7 +292,9 @@ test('loopback server requires an operator-pinned game and an explicit private i
     probe.close();
     await closed;
     const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/server.ts', import.meta.url))], {
-      env: { PATH: process.env.PATH, HOST: host, PORT: String(port), LEAGUE_DB: ':memory:', ...(enabled ? { SEALED_GAME_ADDRESS: contract } : {}) },
+      env: { PATH: process.env.PATH, HOST: host, PORT: String(port), LEAGUE_DB: ':memory:',
+        LEGACY_SEALED_GAME_ADDRESSES: d5, SEALED_RESULTS_RPC: rpcUrl,
+        ...(enabled ? { SEALED_GAME_ADDRESS: v6, SECRET_LEAGUE_ADDRESS: league, SECRET_LEAGUE_RPC: rpcUrl } : {}) },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const sockets = new Set<WebSocket>();
@@ -286,6 +307,22 @@ test('loopback server requires an operator-pinned game and an explicit private i
       }
     });
     await once(child.stdout, 'data', { signal: AbortSignal.timeout(8000) });
+    const signal = AbortSignal.timeout(5000);
+    const snapshot = async (): Promise<SecretLeagueSnapshot> => {
+      const res = await fetch(`http://${host}:${port}/api/secret-league`, { signal });
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    let view = await snapshot();
+    if (enabled) {
+      // Startup refresh is asynchronous. A null season is not an inactive season.
+      while (!view.season) { await delay(20, undefined, { signal }); view = await snapshot(); }
+      assert.deepEqual(view.season, { started: false, seasonStart: 0, day: 0, active: false,
+        dayLen: 86400, grace: 1800, ended: false, nextDayAt: 0 });
+      assert.deepEqual(view.days.map(d => d.day), [0, 1, 2, 3, 4, 5, 6]);
+      assert.ok(view.days.every(d => !d.published));
+      assert.equal(view.jackpot, null);
+    } else assert.deepEqual(view, { season: null, days: [], jackpot: null });
     return async () => {
       const socket = new WebSocket('ws://' + host + ':' + port + '/ws');
       sockets.add(socket);
@@ -319,14 +356,14 @@ test('loopback server requires an operator-pinned game and an explicit private i
   assert.equal((await a.receive('err')).code, 'bad-msg');
   a.send({ t: 'create', name: 'A', sealed: true });
   const invite = await a.receive('lobby');
-  assert.equal(invite.sealed, contract);
+  assert.equal(invite.sealed, v6);
   b.send({ t: 'join', code: invite.code, name: 'B' });
-  for (const client of [a, b]) assert.equal((await client.receive('lobby')).sealed, contract);
+  for (const client of [a, b]) assert.equal((await client.receive('lobby')).sealed, v6);
   a.send({ t: 'ready' });
   assert.equal((await a.receive('err')).code, 'bad-msg');
   for (const client of [a, b]) {
     client.send({ t: 'ready', sealedAddr: addressOf(newBurner()) });
-    for (const peer of [a, b]) assert.equal((await peer.receive('lobby')).sealed, contract);
+    for (const peer of [a, b]) assert.equal((await peer.receive('lobby')).sealed, v6);
   }
   a.send({ t: 'bind', id: matchId });
   for (const client of [a, b]) {

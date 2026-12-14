@@ -7,7 +7,7 @@ import type { Pools } from '../sim/pools';
 import { POOL_VERSION } from '../sim/pools';
 import type { ChainEvent, ChainJob, FlowLedger, JobStage, SecretKind } from '../sim/sim-chain-ledger';
 import type { ChestDraw } from '../loot/fhe';
-import type { ChainConfig } from './config';
+import { D5_ADDRESS, type ChainConfig } from './config';
 import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
 import { mirroredFheKey } from './fhe-key';
@@ -24,9 +24,13 @@ const KIND_OF: Record<number, SecretKind> = { 1: 'vulnerability', 2: 'mission', 
 
 // A confirmed Cup entry and the next match share a sender. Keep their nonces ordered.
 let entering: Promise<void> | null = null;
-let portP: Promise<{ port: ChainPort; sdk: typeof import('./sdk/sdk'); store: import('./sdk/burner').KeyStore }> | null = null;
+type PortSession = Promise<{ port: ChainPort; sdk: typeof import('./sdk/sdk'); store: import('./sdk/burner').KeyStore }>;
+const ports = new Map<string, PortSession>();
 function sessionPort(cfg: ChainConfig, existingOnly: boolean) {
-  portP ??= (async () => {
+  const key = cfg.address.toLowerCase();
+  const cached = ports.get(key);
+  if (cached) return cached;
+  const session = (async () => {
     const [chain, sdk, burner, abiMod] = await loadChainModules();
     const store = burner.browserStore();
     // The mirrored key is requested on the first encryption only; undefined keeps the SDK's own download.
@@ -34,11 +38,11 @@ function sessionPort(cfg: ChainConfig, existingOnly: boolean) {
     const port = chain.createRealChain({ contract: cfg.address, abi: abiMod.default as unknown as Abi, rpcUrl: cfg.rpcUrl, storage: store, existingOnly, offloadWorker: ENCRYPT_WORKER, fheKey });
     return { port, sdk, store };
   })().catch((error) => {
-    // A failed import/initialization must not poison all subsequent attempts.
-    portP = null;
+    ports.delete(key);
     throw error;
   });
-  return portP;
+  ports.set(key, session);
+  return session;
 }
 
 class SessionLocked extends Error {}
@@ -53,7 +57,8 @@ export async function newChainClient(cfg: ChainConfig, cooperativePvp = false, e
   // Each port holds a single lock result. Never cache a denial or construct
   // a client with a random journal in place of the saved attempt.
   if (port.sessionOwner && !await port.sessionOwner()) {
-    if (portP === session) portP = null;
+    const key = cfg.address.toLowerCase();
+    if (ports.get(key) === session) ports.delete(key);
     throw new SessionLocked('Session in use');
   }
   if (!port.assertCompatible) throw new Error('SDK does not support D5');
@@ -108,7 +113,7 @@ function jobLabel(l: string): string {
 }
 
 /** The part of BlindFightClient this ledger drives (tests pass a fake through ChainLedgerOptions.client). */
-export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending' | 'matchId' | 'resume' | 'pendingStart' | 'grantHash' | 'checkStart'>>;
+export type LedgerClient = Pick<BlindFightClient, 'address' | 'onAny' | 'prewarm' | 'createMatch' | 'submitPick' | 'submitReport' | 'finalize' | 'retry' | 'retrySettlement' | 'jobs'> & Partial<Pick<BlindFightClient, 'on' | 'chestDraw' | 'cancelPending' | 'matchId' | 'resume' | 'pendingStart' | 'grantHash' | 'checkStart' | 'waitForRegistration'>>;
 
 export interface ChainLedgerOptions {
   /** Test seam: build the client without the SDK modules (default: a BlindFightClient over the page's burner port). */
@@ -122,7 +127,9 @@ export class ChainLedger implements FlowLedger {
   /** Match id on chain (after match.created). */
   matchId: string | null = null;
   burner: string | null = null;
-  readonly contract: string;
+  get contract(): string { return this.cfg.address; }
+  private get portP() { return ports.get(this.contract.toLowerCase()); }
+  legacyRecovery = false;
   /** Transactions of this match in send order, for receipt links. */
   readonly txs: EventMap['tx.progress'][] = [];
 
@@ -166,10 +173,25 @@ export class ChainLedger implements FlowLedger {
     return !this.opts.duel && !this.matchId && !this.continuation &&
       (!!this.client?.pendingStart || (!this.client && !!this.slot));
   }
-  async savedAction() { return this.slot && startAction(this.slot); }
+  async savedAction(): Promise<{ action: 'resume' | 'check'; legacy?: StartSlot } | undefined> {
+    const action = this.slot && await startAction(this.slot);
+    if (action) return { action };
+    if (!D5_ADDRESS || this.opts.client || this.contract.toLowerCase() === D5_ADDRESS.toLowerCase()) return;
+    const legacy = currentStart(D5_ADDRESS);
+    if (!legacy) return;
+    const oldAction = await startAction(legacy);
+    if (oldAction) return { action: oldAction, legacy };
+  }
+
+  /** Only the separate D5 button selects this slot. PLAY and new rooms stay on the current deployment. */
+  selectLegacyStart(slot: StartSlot): void {
+    if (!D5_ADDRESS || this.started || this.checking || this.opts.client || this.disposed) return;
+    this.cfg = { ...this.cfg, address: D5_ADDRESS };
+    this.slot = slot; // openStart rechecks the exact key and account before use.
+    this.legacyRecovery = true;
+  }
 
   constructor(private cfg: ChainConfig, private opts: ChainLedgerOptions = {}) {
-    this.contract = cfg.address;
     if (opts.duel && !opts.client) throw new Error('Duel requires a paired client');
     if (!opts.client) {
       this.slot = currentStart(cfg.address);
@@ -194,8 +216,8 @@ export class ChainLedger implements FlowLedger {
   }
 
   async proveDuelSeat(challenge: string): Promise<Hex> {
-    if (!portP || !this.opts.duel || !/^0x[0-9a-f]{64}$/i.test(challenge)) throw new Error('Missing duel');
-    const { port } = await portP;
+    if (!this.portP || !this.opts.duel || !/^0x[0-9a-f]{64}$/i.test(challenge)) throw new Error('Missing duel');
+    const { port } = await this.portP;
     if (this.disposed || port.address !== this.burner || !port.proveDuelSeat) throw new Error('Duel account mismatch');
     return port.proveDuelSeat(challenge as Hex);
   }
@@ -586,11 +608,11 @@ export class ChainLedger implements FlowLedger {
   }
 
   async enterCup(cup: Hex, season: string, clanId: number): Promise<void> {
-    if (this.disposed || entering || !portP || !this.verified || !this.disclosed || !this.matchId ||
+    if (this.disposed || entering || !this.portP || !this.verified || !this.disclosed || !this.matchId ||
         !this.opts.duel || this.opts.duel.client.mode !== 'pvp' || this.opts.duel.client.matchId !== this.matchId) {
       throw new Error('A settled duel with your disclosed score is required');
     }
-    const { port } = await portP;
+    const { port } = await this.portP;
     if (this.disposed || entering || !port.enterMissionCup || port.address !== this.burner) throw new Error('Game account unavailable');
     entering = port.enterMissionCup({ matchId: this.matchId, cup, season, clanId });
     try { await entering; } finally { entering = null; }
@@ -631,8 +653,15 @@ export class ChainLedger implements FlowLedger {
     return seat === 0 ? { ...this.visible } : {};
   }
 
+  private registration?: Promise<boolean>;
+  waitForRegistration(done: Promise<boolean>): void {
+    this.registration = done;
+    this.client?.waitForRegistration?.(done);
+  }
+
   async reportFight(round: number, records: number[], winner?: Seat): Promise<void> {
     const c = await this.clientP;
+    if (this.registration) await this.registration; // A failed registration resolves false and play continues unranked.
     const w: Seat = winner ?? 0;
     this.wins[w]++;
     this.lastWinner = w;

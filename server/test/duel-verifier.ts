@@ -2,8 +2,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test, { type TestContext } from 'node:test';
+import type { DatabaseSync } from 'node:sqlite';
 import { killsHash } from '../../game/src/net/sign';
 import { duelVerifier, type DuelEvidence } from '../src/duel-verifier';
+import { DuelCredits, duelCreditsFromEnv } from '../src/duel-credits';
+import { League } from '../src/league';
 
 const load = createRequire(new URL('../../game/package.json', import.meta.url));
 const abi = load('./src/chain/BlindFight.abi.json');
@@ -18,7 +21,8 @@ const seed = 0xffffffff;
 const versionCall = encodeFunctionData({ abi, functionName: 'RULESET_VERSION' });
 const matchCall = encodeFunctionData({ abi, functionName: 'getMatch', args: [id] });
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, target = game) {
+  const game = target.toLowerCase();
   const ev: DuelEvidence = {
     id: id.toString(), players: [a, b], seed, fromBlock: 100,
     reports: Array.from({ length: 6 }, (_, i) => ({
@@ -101,6 +105,48 @@ function fixture(t: TestContext) {
   const verifier = duelVerifier(endpoint, game);
   return { ev, rpc, logs, view, row, finish, verifier, verify: () => verifier.verify(ev) };
 }
+
+test('V6 cutover drains pending D5 only on D5, without legacy cups or a new expiry window', async t => {
+  const d5 = '0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B';
+  const v6 = '0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416';
+  const { ev, rpc, verifier } = fixture(t, d5);
+  let db!: DatabaseSync;
+  const league = new League(':memory:', Date.now, source => { db = source; return {}; });
+  t.after(() => league.close());
+  const pair = league.start([league.identify('first'), league.identify('second')]).pair;
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const old = new DuelCredits(db, d5, verifier);
+  const expired = { ...ev, id: '1' };
+  assert.ok(old.enqueue(pair, expired, () => {}));
+  now += 60_000;
+  assert.ok(old.enqueue(pair, ev, () => {}));
+  now += 119 * 60_000; // Only the second proof has a minute left at startup.
+
+  const env = { SEALED_RESULTS_RPC: endpoint, SEALED_GAME_ADDRESS: v6 };
+  const current = duelCreditsFromEnv(db, env);
+  await current.active!.poll(league);
+  assert.deepEqual(rpc.calls, [], 'no fallback to V6 for an old proof');
+  const { active, pollers } = duelCreditsFromEnv(db, { ...env,
+    LEGACY_SEALED_GAME_ADDRESSES: `${v6}, ${d5},${d5.toLowerCase()}` });
+  const finish = t.mock.method(league, 'finish');
+  const poll = () => Promise.all(pollers.map(p => p.poll(league)));
+  rpc.tip = 119; // Settlement still lacks a confirmation. Do not try V6 instead.
+  await poll();
+  assert.equal(finish.mock.callCount(), 0);
+  now += 15_000;
+  rpc.tip = 120;
+  await poll();
+  assert.equal(rpc.calls.filter(c => c === 'eth_chainId').length, 2, 'one check per attempt');
+  assert.equal(rpc.calls.filter(c => c === 'eth_getTransactionReceipt').length, 1);
+  assert.equal(finish.mock.callCount(), 1);
+  assert.deepEqual(finish.mock.calls[0].arguments.slice(1), [{ winner: 1, reason: 'settled', rounds: 6 }, 'duel']);
+  assert.deepEqual(rpc.pinned, [hex(118), hex(118), hex(119), hex(119)]);
+  assert.ok(!old.enqueue(pair, ev, () => {}), 'D5 result cannot be replayed');
+  assert.ok(old.enqueue(pair, expired, () => {}), 'expired item was retired without a result');
+  assert.ok(active!.enqueue(pair, ev, () => {}), 'same match number on V6 is independent');
+  assert.equal(league.profile(pair[1]!.id).cups, 0);
+});
 
 test('checkpoint and settled winner/draw use the configured deployment and pinned D5 state', async t => {
   const { rpc, view, verify, verifier, finish, logs } = fixture(t);

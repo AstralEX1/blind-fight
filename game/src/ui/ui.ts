@@ -64,8 +64,12 @@ export class Ui {
       h.sound('ui_click');
       const start = () => { $('#screen-start').hidden = true; h.onStart(); };
       if (!$('#difficulty').hidden) { setPlayMode('practice'); start(); return; }
+      if ($('#btn-play').dataset.legacyRecovery) {
+        delete $('#btn-play').dataset.legacyRecovery;
+        setPlayMode('unranked'); start(); return;
+      }
       // PLAY = Secret League: today's faction first (if needed), then a rated Medium-bot match, or unranked with a note.
-      beginPlay(start);
+      void beginPlay(start);
     });
     // PLAY VS FRIENDS is matchmaking only. A custom server without matchmaking falls back to a room.
     $('#choose-mode').addEventListener('click', () => {

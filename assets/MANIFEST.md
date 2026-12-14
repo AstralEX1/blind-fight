@@ -20,7 +20,7 @@ Variant naming: `name_1..N` - pick randomly and vary pitch +-10%. Card WAV sampl
 - `sfx/card_hover_1.wav` = BMacZero `contact1.wav`, assigned as a hover tap (0.08s)
 - `sfx/card_pick_1.wav` = BMacZero `cut.wav`, assigned as a pick accent (0.17s)
 
-The card WAV source pack labels are in `context/10-build/research/37-audio/PROVENANCE.md`. The samples were not auditioned during integration.
+See `LICENSES.md` for the card WAV sources and credits. The samples were not auditioned during integration.
 - `sfx/coin_stake_1.ogg` = coin / stake deposit / payout
 - `sfx/coin_stake_2.ogg` = coin / stake deposit / payout
 - `sfx/coin_stake_3.ogg` = coin / stake deposit / payout

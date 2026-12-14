@@ -1,7 +1,24 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Awards, type Fixture, type League, noCups } from './league';
-import type { DuelEvidence, DuelVerifier } from './duel-verifier';
+import { duelVerifier, type DuelEvidence, type DuelVerifier } from './duel-verifier';
+import { isSealedAddress } from './room';
+
+export function duelCreditsFromEnv(db: DatabaseSync, env: NodeJS.ProcessEnv) {
+  const rpc = env.SEALED_RESULTS_RPC, game = env.SEALED_GAME_ADDRESS;
+  const active = rpc && isSealedAddress(game) ? new DuelCredits(db, game, duelVerifier(rpc, game)) : undefined;
+  // Only active can enqueue new evidence. Each poller selects its own game's rows and never falls back.
+  const pollers: Pick<DuelCredits, 'poll'>[] = active ? [active] : [];
+  if (rpc && env.LEGACY_SEALED_GAME_ADDRESSES) {
+    const legacy = new Set(env.LEGACY_SEALED_GAME_ADDRESSES.split(',').map(s => s.trim().toLowerCase()));
+    for (const address of legacy) {
+      if (!address || address === game?.toLowerCase()) continue;
+      if (!isSealedAddress(address)) throw new Error('Invalid address in LEGACY_SEALED_GAME_ADDRESSES');
+      pollers.push(new DuelCredits(db, address, duelVerifier(rpc, address)));
+    }
+  }
+  return { active, pollers };
+}
 
 type Stored = { id: string; evidence: string; pair: string; expires: number };
 export type Receipt = (id: string, awards: Awards) => void;
@@ -23,6 +40,7 @@ export class DuelCredits {
       CREATE INDEX IF NOT EXISTS duel_due ON pending_duels(game,due);
       DELETE FROM pending_duels WHERE id IN (SELECT id FROM results);
     `);
+    // A switch is not a new deadline. Keep all unfinished games until their original expiry.
     this.db.prepare('DELETE FROM pending_duels WHERE expires <= ?').run(this.now());
   }
 

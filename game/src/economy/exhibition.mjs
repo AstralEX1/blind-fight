@@ -1231,7 +1231,7 @@ function practiceDropInterval(time, first, featured2) {
 var cards_data_default = {
   version: "cards-v2.1",
   status: "PROVISIONAL v2.1 (2026-12-11): owner decisions D1-D4 applied (PLAN.md D-log); Upgrade/Curse numbers from A5 pass 2 (BALANCE.md P2.7); re-check in pass 3",
-  source: "context/10-build/cards/CARDS.md",
+  source: "Blind Fight card catalogue (CARDS.md)",
   killFactEncoding: "Wire format (contracts/docs/WIRE.md): one uint16 word per death, in the order the deaths happened. Bits 0-9 = kill-fact mask (bits below); bits 10-13 = reserved, must be 0; bit 14 = selfOut; bit 15 = killer seat credited with the round point (0 = seat A, 1 = seat B; the victim is the other seat). A credited kill has bit 14 = 0; its facts may be 0 (a plain gunshot with no fact) and it still sets lastKiller. No cause bit set = gunshot. A self-kill (killer == victim) or SELF-OUT (arena death with no foe hit in the last 3.0 s) has bit 14 = 1 and facts = 0: the foe named in bit 15 gets the round point, no secret card or hint counts it, and lastKiller does not change; facts other than 0 with bit 14 = 1 revert BadReport. A Phoenix revive is not a death and makes no record. A same-step double kill makes two records. Max 4 kill records per round report. All facts read the state at the START of the kill step (before the killing hit moves anyone).",
   killFacts: [
     {
@@ -5301,7 +5301,7 @@ var KENNEY_MAPS = [
 // src/sim/maps-rounds.ts
 var ROUNDS_MAPS = [
   // ROUNDS: Balance_M (Balance).
-  // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 2, image embedded in the sheet; local copy context/refs/maps/rounds/Balance_M.png)
+  // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 2, image embedded in the sheet)
   // Simplified: Bottle-shaped pillars drawn as 2-tile necks on 3-tile bases; sloped shoulders of the central mound stepped; shield-shaped bits reduced to 1x2 posts; rounded corners squared.
   {
     map: parseMap("Balance", [
@@ -5511,7 +5511,7 @@ var ROUNDS_MAPS = [
     skin: "yellow"
   },
   // Stick Fight: Woods2 (BossSloth StickFightMaps port of Stick Fight Woods level 2) (Woods 2).
-  // Source image: https://i.imgur.com/EolNysn.jpg (README of https://github.com/BossSloth/StickFightMaps; local copy context/refs/maps/sf/Woods2.jpg)
+  // Source image: https://i.imgur.com/EolNysn.jpg (README of https://github.com/BossSloth/StickFightMaps)
   // Simplified: Ground extended to the screen walls (original ends 2 tiles short of each edge); tan bushes and the hanging tan signs are decoration and were dropped; ledge tops snapped to the 40 px grid (up to 20 px error).
   {
     map: parseMap("Woods 2", [
@@ -5541,7 +5541,7 @@ var ROUNDS_MAPS = [
     skin: "green"
   },
   // Stick Fight: Castle2 (BossSloth StickFightMaps port of Stick Fight Castle level 2) (Castle 2).
-  // Source image: https://i.imgur.com/2IqMdXL.jpg (README of https://github.com/BossSloth/StickFightMaps; local copy context/refs/maps/sf/Castle2.jpg)
+  // Source image: https://i.imgur.com/2IqMdXL.jpg (README of https://github.com/BossSloth/StickFightMaps)
   // Simplified: Brown planks (hinged bridges in the original) are treated as solid, which closes the 0.75-tile gap in the middle of both bridges; ground extended to the screen walls; red moss, trees, chains are decoration. Row 17 under the ground bridge is filled.
   {
     map: parseMap("Castle 2", [
@@ -5571,7 +5571,7 @@ var ROUNDS_MAPS = [
     skin: "brown"
   },
   // Stick Fight: Snow level (name unknown; Steam store screenshot 1) (Snow).
-  // Source image: https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/674940/ss_890d28277bc419dad54157059735513ccc1cfaa7.1920x1080.jpg (Stick Fight Steam screenshot; local copy context/refs/maps/sf/Snow_steam0.jpg)
+  // Source image: https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/674940/ss_890d28277bc419dad54157059735513ccc1cfaa7.1920x1080.jpg (Stick Fight Steam screenshot)
   // Simplified: The big ice platform on the left is destroyed in the screenshot (debris); it was rebuilt by mirroring the intact right half (the surviving stump at x=210 px supports this). Platforms are 2 tiles thick (original about 1.6). The level has no ground: falling lands on the arena floor.
   {
     map: parseMap("Snow", [

@@ -8,6 +8,9 @@
 const ENV: Record<string, string | undefined> = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env) ?? {};
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+declare const __D5_DEPLOYMENT__: { address: `0x${string}` };
+// Build-time pins only. A URL cannot supply a new deployment or change where PLAY writes.
+export const D5_ADDRESS = typeof __D5_DEPLOYMENT__ === 'undefined' ? undefined : __D5_DEPLOYMENT__.address;
 
 export interface ChainConfig {
   /** Deployed BlindFight contract (contracts/deployments/sepolia/BlindFight.json). */

@@ -1,7 +1,7 @@
 {
  "version": "cards-v2.1",
  "status": "PROVISIONAL v2.1 (2026-12-11): owner decisions D1-D4 applied (PLAN.md D-log); Upgrade/Curse numbers from A5 pass 2 (BALANCE.md P2.7); re-check in pass 3",
- "source": "context/10-build/cards/CARDS.md",
+ "source": "Blind Fight card catalogue (CARDS.md)",
  "killFactEncoding": "Wire format (contracts/docs/WIRE.md): one uint16 word per death, in the order the deaths happened. Bits 0-9 = kill-fact mask (bits below); bits 10-13 = reserved, must be 0; bit 14 = selfOut; bit 15 = killer seat credited with the round point (0 = seat A, 1 = seat B; the victim is the other seat). A credited kill has bit 14 = 0; its facts may be 0 (a plain gunshot with no fact) and it still sets lastKiller. No cause bit set = gunshot. A self-kill (killer == victim) or SELF-OUT (arena death with no foe hit in the last 3.0 s) has bit 14 = 1 and facts = 0: the foe named in bit 15 gets the round point, no secret card or hint counts it, and lastKiller does not change; facts other than 0 with bit 14 = 1 revert BadReport. A Phoenix revive is not a death and makes no record. A same-step double kill makes two records. Max 4 kill records per round report. All facts read the state at the START of the kill step (before the killing hit moves anyone).",
  "killFacts": [
   {

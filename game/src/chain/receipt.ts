@@ -1,7 +1,7 @@
-// Read-only D5 result. No extension, burner, sponsor, relayer or transaction submission.
+// Read-only D5 and V6 results. No extension, burner, sponsor, relayer or transaction submission.
 import { createPublicClient, http, parseEventLogs, zeroAddress, type Abi, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
-import { chainConfig, ETHERSCAN } from './config';
+import { chainConfig, D5_ADDRESS, ETHERSCAN } from './config';
 import abiJson from './BlindFight.abi.json';
 import './receipt.css';
 
@@ -18,7 +18,7 @@ const main = document.createElement('main');
 document.title = 'Match receipt · BLIND FIGHT';
 document.body.append(main);
 main.innerHTML = `
-  <header><strong>BLIND FIGHT</strong><span>SEPOLIA · V5</span></header>
+  <header><strong>BLIND FIGHT</strong><span>SEPOLIA</span></header>
   <section aria-live="polite" aria-atomic="true">
     <div id="match">MATCH RECEIPT</div><h1 id="verdict"></h1>
     <p id="evidence"></p><dl hidden>
@@ -54,13 +54,14 @@ async function check() {
   get('footer').replaceChildren();
   status('Checking…', 'Reading the contract on Sepolia.');
   try {
-    if (!config || query.get('contract')?.toLowerCase() !== config.address.toLowerCase() ||
+    const requested = query.get('contract')?.toLowerCase();
+    const address = [config?.address, D5_ADDRESS].find(pin => pin && pin.toLowerCase() === requested);
+    if (!address ||
         !/^[1-9]\d{0,77}$/.test(id) || BigInt(id) >= 1n << 256n || (tx !== null && !/^0x[0-9a-f]{64}$/i.test(tx))) {
-      status('Receipt unavailable', 'This link does not match the current deployment. Check the game link and match number.');
+      status('Receipt unavailable', 'Check the game link and match number.');
       return;
     }
-    const address = config.address;
-    const client = createPublicClient({ chain: sepolia, transport: http(config.rpcUrl ?? 'https://ethereum-sepolia-rpc.publicnode.com', { retryCount: 1, timeout: 12000 }) });
+    const client = createPublicClient({ chain: sepolia, transport: http(config?.rpcUrl ?? 'https://ethereum-sepolia-rpc.publicnode.com', { retryCount: 1, timeout: 12000 }) });
     if (await client.getChainId() !== sepolia.id) throw new Error('Wrong network');
     const receipt = tx ? await client.getTransactionReceipt({ hash: tx as Hex }) : undefined;
     const blockNumber = receipt?.blockNumber ?? await client.getBlockNumber();
@@ -85,14 +86,15 @@ async function check() {
           !logs.some(log => {
             const args = log.args as unknown as { id: bigint; outcome: number; winner: Hex };
             const winner = match.outcome === 1 ? match.seatA : match.outcome === 2 ? match.seatB : zeroAddress;
-            return log.address.toLowerCase() === address.toLowerCase() && args.id === BigInt(id) &&
+            return !log.removed && log.transactionHash?.toLowerCase() === tx!.toLowerCase() && log.blockNumber === blockNumber &&
+              log.address.toLowerCase() === address.toLowerCase() && args.id === BigInt(id) &&
               args.outcome === match.outcome && args.winner.toLowerCase() === winner.toLowerCase();
           })) throw new Error('Settlement event mismatch');
     }
     link('Contract', '/address/' + address);
     const scan = main.querySelector<HTMLAnchorElement>('#scan')!;
     scan.href = '?scanner=' + id;
-    scan.hidden = false;
+    scan.hidden = address.toLowerCase() !== D5_ADDRESS?.toLowerCase();
     if (match.phase === 5) { status('Match closed', 'This match ended without a verified result.'); return; }
     if (match.phase !== 4) {
       status('Pending', 'No settled winner yet. This page only reads the chain. It cannot submit missing steps.');

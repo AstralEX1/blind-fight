@@ -1,12 +1,15 @@
 // Validate the public verifier with ABI-encoded responses, never accessing a wallet or a live chain.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { encodeEventTopics, encodeAbiParameters, encodeFunctionResult, toFunctionSelector, toHex, zeroAddress, zeroHash, type Abi } from 'viem';
 import abi from '../src/chain/BlindFight.abi.json';
-const contract = ('0x' + '1'.repeat(40)) as `0x${string}`;
-const hash = ('0x' + '2'.repeat(64)) as `0x${string}`;
+const v6 = '0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416';
+const readme = await readFile('../README.md', 'utf8');
+const historical = new URL(readme.match(/\[Read match 1\]\(([^)]+)\)/)![1]);
+const d5 = historical.searchParams.get('contract')!;
+let contract = v6, matchId = 7, hash = '0x' + '2'.repeat(64);
 const player = ('0x' + '3'.repeat(40)) as `0x${string}`;
 const rival = ('0x' + '4'.repeat(40)) as `0x${string}`;
 const rpc = 'https://rpc.invalid';
@@ -50,19 +53,20 @@ try {
       case 'eth_chainId': result = mode === 'wrong-chain' ? '0x1' : '0xaa36a7'; break;
       case 'eth_blockNumber': result = '0x2a'; break;
       case 'eth_getTransactionReceipt': {
-        const topics = encodeEventTopics({ abi: abi as Abi, eventName: 'MatchSettled', args: { id: mode === 'wrong-match' ? 8n : 7n } });
+        if (params[0] !== hash) errors.push('wrong transaction hash requested');
+        const topics = encodeEventTopics({ abi: abi as Abi, eventName: 'MatchSettled', args: { id: mode === 'wrong-match' ? 8n : BigInt(matchId) } });
         const data = encodeAbiParameters([{ type: 'uint8' }, { type: 'address' }], [mode === 'wrong-outcome' ? 2 : outcome, outcome === 1 && mode !== 'wrong-winner' ? player : outcome === 2 && duel && mode !== 'duel-wrong-b' ? rival : zeroAddress]);
         result = {
-          transactionHash: hash, blockNumber: '0x2a', blockHash: zeroHash, transactionIndex: '0x0', from: player, to: contract,
+          transactionHash: hash, blockNumber: '0x2a', blockHash: zeroHash, transactionIndex: '0x0', from: player, to: mode === 'cross-tx' ? v6 : contract,
           status: mode === 'reverted' ? '0x0' : '0x1', gasUsed: '0x1', cumulativeGasUsed: '0x1', type: '0x2',
-          logs: [{ address: mode === 'wrong-emitter' ? player : contract, data, topics, transactionHash: hash, blockNumber: '0x2a', logIndex: '0x0' }],
+          logs: [{ address: mode === 'wrong-emitter' ? player : mode === 'cross-log' ? v6 : contract, data, topics, transactionHash: hash, blockNumber: '0x2a', logIndex: '0x0' }],
         };
         break;
       }
       case 'eth_call': {
-        if (params[0].to.toLowerCase() !== contract || params[1] !== '0x2a') errors.push('wrong contract or unpinned block');
+        if (params[0].to.toLowerCase() !== contract.toLowerCase() || params[1] !== '0x2a') errors.push('wrong contract or unpinned block');
         if (params[0].data === toFunctionSelector('RULESET_VERSION()')) result = toHex(mode === 'legacy' ? 4 : 5, { size: 32 });
-        else if (params[0].data === toFunctionSelector('getMatch(uint256)') + toHex(7, { size: 32 }).slice(2)) {
+        else if (params[0].data === toFunctionSelector('getMatch(uint256)') + toHex(matchId, { size: 32 }).slice(2)) {
           result = encodeFunctionResult({ abi: abi as Abi, functionName: 'getMatch', result: {
             mode: mode === 'absent' ? 0 : duel ? 2 : 1, phase: mode === 'pending' ? 3 : 4, seatA: player, seatB: mode === 'duel-zero' ? zeroAddress : mode === 'duel-same' ? player : duel ? rival : zeroAddress,
             reportsDone: mode === 'partial' ? 5 : 6, drafted: 118, winsA: 3, winsB: 3, lastKiller: 0, round6Winner: 0,
@@ -101,6 +105,7 @@ try {
   await check('draw', 'Draw');
   await check('bot', 'Bot wins');
   assert.equal(await page.locator('footer a').count(), 2);
+  assert(await page.locator('#scan').isHidden(), 'D5 scanner must not show an unrelated match for V6');
   await page.evaluate(() => document.fonts.ready);
   for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
     await page.setViewportSize({ width, height });
@@ -109,16 +114,24 @@ try {
   }
   await check('player', 'Player wins', link);
   assert.equal(await page.locator('footer a').count(), 1);
-  // A hard refresh on the original game URL must read the remembered receipt without resending a step.
+  contract = d5;
+  hash = historical.searchParams.get('tx')!;
+  matchId = 1;
+  const oldLink = base + historical.search;
+  await check('cross-tx', 'Not verified', oldLink);
+  await check('cross-log', 'Not verified', oldLink);
+  await check('player', 'Player wins', oldLink);
+  assert.equal(await page.locator('#scan').getAttribute('href'), '?scanner=1');
+  // A hard refresh on the original game URL must read the remembered D5 receipt without resending a step.
   await page.evaluate(() => {
     sessionStorage.setItem('blindfight.result.v5', location.search);
     history.replaceState(null, '', location.pathname);
   });
   await page.reload();
   await page.locator('.verified').waitFor({ timeout: 10000 });
-  assert.equal(page.url(), link);
+  assert.equal(page.url(), oldLink);
   assert.deepEqual(errors, []);
-  console.log('PASS public D5 result: address, version, event, block, draw, both winners, reload, no wallet or writes');
+  console.log('PASS README D5 receipt + reload, V6 receipt, unknown address and cross-deployment tx/log rejected, no wallet or writes');
 } finally {
   await browser?.close();
   await app.close();

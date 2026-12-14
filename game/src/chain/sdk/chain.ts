@@ -155,6 +155,19 @@ function keyRejected(error: unknown): boolean {
   return false;
 }
 
+// D5 and V6 bind different contracts, but the Web Lock belongs to the burner for this page's lifetime.
+const pageWriters = new Map<Hex, Promise<boolean>>();
+function pageWriter(address: Hex): Promise<boolean> {
+  const existing = pageWriters.get(address);
+  if (existing) return existing;
+  const pending = acquireSessionLock(address).then(owned => {
+    if (!owned) pageWriters.delete(address);
+    return owned;
+  });
+  pageWriters.set(address, pending);
+  return pending;
+}
+
 export function createRealChain(opts: RealChainOptions): ChainPort {
   assertD5Abi(opts.abi);
   if (!/^0x[0-9a-fA-F]{40}$/.test(opts.contract) || /^0x0{40}$/.test(opts.contract)) {
@@ -179,7 +192,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
     return ok ? initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker, fheEncryptionKey: key }) : fhe;
   })();
   const address = account.address;
-  const writer = acquireSessionLock(address);
+  const writer = pageWriter(address);
   const sentNonces = new Map<Hex, number>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pc = publicClient as any;

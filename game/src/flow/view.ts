@@ -3,7 +3,7 @@
 // Every element that waits for the chain carries [data-waiting] and a running CSS animation (the journey test checks it).
 import { BOT_PRACTICE_LABEL, PVP_LABEL, cardRule } from '../match-config';
 import { ChainLedger } from '../chain/chain-ledger';
-import { ETHERSCAN, practiceUrl } from '../chain/config';
+import { D5_ADDRESS, ETHERSCAN, practiceUrl } from '../chain/config';
 import { offerDuelEntry } from '../league/mission-cup';
 import { rememberResult, resultLink } from '../chain/receipt-link';
 import { FACT_BIT, DRAFT, SCORING, type CardCategory } from '../sim/carddata';
@@ -232,16 +232,22 @@ export class FlowView {
     document.getElementById('bf-resume')?.remove();
     if (!model.pvp && !model.started && model.ledger instanceof ChainLedger) {
       const ledger = model.ledger;
-      void ledger.savedAction().then(action => {
+      void ledger.savedAction().then(saved => {
         const play = document.getElementById('btn-play');
-        if (!action || !play || this.model !== model || model.started) return;
+        if (!saved || !play || this.model !== model || model.started) return;
+        const { action, legacy } = saved;
         const resume = document.createElement('button');
         resume.id = 'bf-resume';
         resume.type = 'button';
-        resume.textContent = action === 'resume' ? 'Resume match' : 'Check again';
+        resume.textContent = legacy ? (action === 'resume' ? 'Resume D5' : 'Check D5') : (action === 'resume' ? 'Resume match' : 'Check again');
+        if (legacy) resume.dataset.bfTip = 'Previous Sepolia match · unranked. Check is read-only. Resume may send transactions.';
         if (action === 'resume') resume.setAttribute('aria-describedby', 'solo-terms');
         resume.onclick = () => {
           if (model.started || this.model !== model) return;
+          if (legacy) {
+            ledger.selectLegacyStart(legacy);
+            play.dataset.legacyRecovery = 'true';
+          }
           if (action === 'check') ledger.check();
           else play.click();
         };
@@ -1457,7 +1463,7 @@ export class FlowView {
       <h3>SEPOLIA${cm ? ` · MATCH #${esc(cm.id)}` : ''}</h3>
       <p>${cm ? `Contract ${a(`${ETHERSCAN}/address/${cm.contract}`, short(cm.contract))}` : ''}${cm?.burner ? ` · Player ${a(`${ETHERSCAN}/address/${cm.burner}`, short(cm.burner))}` : ''}</p>
       <p>${m.pvp ? 'Both players signed the rounds. The contract scored encrypted picks.' : 'Your secret picks stay encrypted during play. The browser reports the fights. The contract checks the score.'}</p>
-      ${cm ? `<p>${a('?scanner=' + encodeURIComponent(cm.id), 'Match scanner ↗')}</p>` : ''}
+      ${cm && cm.contract.toLowerCase() === D5_ADDRESS?.toLowerCase() ? `<p>${a('?scanner=' + encodeURIComponent(cm.id), 'Match scanner ↗')}</p>` : ''}
       <ul class="bf-txs"></ul>`;
     const list = box.querySelector('.bf-txs')!;
     for (const tx of m.ledger.txs ?? []) {

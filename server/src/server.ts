@@ -11,8 +11,7 @@ import type { ClientMsg, ServerMsg } from '../../game/src/net/protocol';
 import { boundIds } from '../../game/src/net/sign';
 import { Room, isSealedAddress, type Conn } from './room';
 import { League } from './league';
-import { DuelCredits } from './duel-credits';
-import { duelVerifier } from './duel-verifier';
+import { duelCreditsFromEnv } from './duel-credits';
 import { Economy } from './economy';
 import { LeagueConnection } from './league-connection';
 import { LeagueRoom } from './league-room';
@@ -22,7 +21,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../game/dist');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
-// Only an operator-pinned Sepolia game may opt into D5. No request can select a contract or RPC.
+// Only the active Sepolia game can accept invites. Clients cannot select a contract or RPC.
 const SEALED_GAME_ADDRESS = process.env.SEALED_GAME_ADDRESS;
 // Test only: a shorter battle timeout for browser runs (the server stays authoritative; clients read its `end`).
 const BATTLE_TIMEOUT_S = Number(process.env.BATTLE_TIMEOUT_S ?? 0);
@@ -32,16 +31,13 @@ function removeRoom(room: Room): void {
   rooms.delete(room.code);
   boundIds.delete(room.code);
 }
-let credits: DuelCredits | undefined;
+let duels!: ReturnType<typeof duelCreditsFromEnv>;
 const league = new League(process.env.LEAGUE_DB || 'league.sqlite', Date.now, db => {
-  const rpc = process.env.SEALED_RESULTS_RPC;
-  if (rpc && SEALED_GAME_ADDRESS && isSealedAddress(SEALED_GAME_ADDRESS)) {
-    credits = new DuelCredits(db, SEALED_GAME_ADDRESS, duelVerifier(rpc, SEALED_GAME_ADDRESS));
-  }
+  duels = duelCreditsFromEnv(db, process.env);
   return new Economy(db);
 });
-if (credits) setInterval(() => {
-  void credits?.poll(league).catch(() => console.error('Duel receipt delayed. Retrying.'));
+for (const poller of duels.pollers) setInterval(() => {
+  void poller.poll(league).catch(() => console.error('Duel receipt delayed. Retrying.'));
 }, 4_000).unref();
 const ladder = new WeakMap<Room, LeagueRoom>();
 // S6: no monthly Cup rollover. Secret League (on chain) is the only ranking; this process only reads it.
@@ -138,7 +134,7 @@ wss.on('connection', (ws) => {
       if (m.t === 'identify' || m.t === 'proof' || m.t === 'league') { identity.handle(m); return; }
       if (m.t === 'create' || m.t === 'join' || m.t === 'queue') {
         if ('sealed' in m && (m.t !== 'create' || m.sealed !== true || !isSealedAddress(SEALED_GAME_ADDRESS))) {
-          fail('bad-msg', 'Sealed play is unavailable. It needs a configured D5 invitation.');
+          fail('bad-msg', 'Sealed play is unavailable. It needs a configured Sepolia invitation.');
           return;
         }
         const id = identity.player;
@@ -157,7 +153,7 @@ wss.on('connection', (ws) => {
             while (rooms.has(code)) code = Room.newCode();
             r = new Room(code, m.t === 'create' && m.sealed === true ? SEALED_GAME_ADDRESS : undefined);
             if (BATTLE_TIMEOUT_S > 0) r.battleTimeoutS = BATTLE_TIMEOUT_S;
-            const ranking = new LeagueRoom(league, r, credits);
+            const ranking = new LeagueRoom(league, r, duels.active);
             ranking.searching = m.t === 'queue';
             ladder.set(r, ranking);
             rooms.set(code, r);

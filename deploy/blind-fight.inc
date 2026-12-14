@@ -31,6 +31,9 @@
     location = /health {
         proxy_pass http://127.0.0.1:21878/health;
     }
+    location = /api/secret-league {
+        proxy_pass http://127.0.0.1:21878;
+    }
     location = /v5/ws {
         proxy_pass http://127.0.0.1:21878/ws;
         proxy_http_version 1.1;

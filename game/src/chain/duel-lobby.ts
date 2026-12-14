@@ -71,8 +71,7 @@ export class DuelLobby {
     this.paired = true;
     const button = document.querySelector<HTMLButtonElement>('#btn-lobby-ready')!;
     document.querySelector('#lobby-title')!.textContent = 'SEALED DUEL';
-    const stakes = this.session.duelChallenge ? 'Win +10 · Loss −6' : 'No cups';
-    document.querySelector('#lobby-sub')!.textContent = `Public address & signed rounds · Sponsored test ETH · ${stakes}`;
+    document.querySelector('#lobby-sub')!.textContent = 'Public address & signed rounds · Sponsored test ETH · No cups';
     document.querySelectorAll('#screen-lobby .lg-seat, #arena-confirmed').forEach(node => node.remove());
     button.textContent = 'SEAL ON SEPOLIA';
     button.disabled = this.preparing;

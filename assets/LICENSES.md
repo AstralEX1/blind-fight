@@ -1,6 +1,6 @@
 # LICENSES
 
-Every file in `assets/` -> source -> author -> license -> attribution. Only CC0, OFL, CC-BY 3.0 are allowed. Raw downloads live in `context/assets-raw/<pack>/` (private, untracked).
+Every file in `assets/` -> source -> author -> license -> attribution. Only CC0, OFL, CC-BY 3.0 are allowed.
 
 ## Attribution required (must appear in game credits / README / submission)
 

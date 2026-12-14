@@ -18,7 +18,7 @@ export interface RoundsMapEntry {
 
 export const ROUNDS_MAPS: RoundsMapEntry[] = [
   // ROUNDS: Balance_M (Balance).
-  // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 2, image embedded in the sheet; local copy context/refs/maps/rounds/Balance_M.png)
+  // Source image: https://docs.google.com/spreadsheets/d/1HFc2Svqcbpib71damoUTUfLsuxDcNt0c9WSFHgKYvpI/edit (row 2, image embedded in the sheet)
   // Simplified: Bottle-shaped pillars drawn as 2-tile necks on 3-tile bases; sloped shoulders of the central mound stepped; shield-shaped bits reduced to 1x2 posts; rounded corners squared.
   {
     map: parseMap('Balance', [
@@ -228,7 +228,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     skin: 'yellow',
   },
   // Stick Fight: Woods2 (BossSloth StickFightMaps port of Stick Fight Woods level 2) (Woods 2).
-  // Source image: https://i.imgur.com/EolNysn.jpg (README of https://github.com/BossSloth/StickFightMaps; local copy context/refs/maps/sf/Woods2.jpg)
+  // Source image: https://i.imgur.com/EolNysn.jpg (README of https://github.com/BossSloth/StickFightMaps)
   // Simplified: Ground extended to the screen walls (original ends 2 tiles short of each edge); tan bushes and the hanging tan signs are decoration and were dropped; ledge tops snapped to the 40 px grid (up to 20 px error).
   {
     map: parseMap('Woods 2', [
@@ -258,7 +258,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     skin: 'green',
   },
   // Stick Fight: Castle2 (BossSloth StickFightMaps port of Stick Fight Castle level 2) (Castle 2).
-  // Source image: https://i.imgur.com/2IqMdXL.jpg (README of https://github.com/BossSloth/StickFightMaps; local copy context/refs/maps/sf/Castle2.jpg)
+  // Source image: https://i.imgur.com/2IqMdXL.jpg (README of https://github.com/BossSloth/StickFightMaps)
   // Simplified: Brown planks (hinged bridges in the original) are treated as solid, which closes the 0.75-tile gap in the middle of both bridges; ground extended to the screen walls; red moss, trees, chains are decoration. Row 17 under the ground bridge is filled.
   {
     map: parseMap('Castle 2', [
@@ -288,7 +288,7 @@ export const ROUNDS_MAPS: RoundsMapEntry[] = [
     skin: 'brown',
   },
   // Stick Fight: Snow level (name unknown; Steam store screenshot 1) (Snow).
-  // Source image: https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/674940/ss_890d28277bc419dad54157059735513ccc1cfaa7.1920x1080.jpg (Stick Fight Steam screenshot; local copy context/refs/maps/sf/Snow_steam0.jpg)
+  // Source image: https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/674940/ss_890d28277bc419dad54157059735513ccc1cfaa7.1920x1080.jpg (Stick Fight Steam screenshot)
   // Simplified: The big ice platform on the left is destroyed in the screenshot (debris); it was rebuilt by mirroring the intact right half (the surviving stump at x=210 px supports this). Platforms are 2 tiles thick (original about 1.6). The level has no ground: falling lands on the arena floor.
   {
     map: parseMap('Snow', [

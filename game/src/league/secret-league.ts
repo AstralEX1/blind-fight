@@ -1,7 +1,7 @@
 // Secret League client screens (ARCH §5): faction pick sheet, 7-day board, Jackpot sheet, the PLAY flow and the toast.
 // Pure HTML builders are exported for scripts/secret-league-test.ts. DOM work happens only inside functions.
 import { FACTIONS, crest, factionOf, type FactionId } from './factions';
-import { loadLeague, leagueConfigured, localPoints, rememberPick, pendingPick, recheckLocal } from './rated';
+import { linkGems, loadLeague, leagueConfigured, localPoints, rememberPick, pendingPick, recheckLocal } from './rated';
 export type { FactionId } from './factions';
 
 // ---- §5 SDK shapes (stub until game/src/chain/sdk/league.ts lands; same names and fields) ----
@@ -107,7 +107,7 @@ function winnerOf(d: DayResult): number {
 }
 
 function cell(v: LeagueView, d: DayResult | undefined, day: number, f: FactionId): string {
-  const today = v.season.day === day && !v.season.ended;
+  const today = v.season.day === day && v.season.active;
   const t = today ? ' sl-col-today' : '';
   if (d?.published) {
     const win = winnerOf(d) === f;
@@ -122,7 +122,7 @@ let flipOnce = false;
 export function boardHtml(v: LeagueView): string {
   const rows = FACTIONS.map(f => `<tr style="${fvars(f.id)}"><th scope="row" data-bf-tip="${f.title}" tabindex="0"><div class="sl-fname">${crest(f, 'sl-crest sl-crest-sm')}<span>${f.label}</span></div></th>${
     Array.from({ length: DAYS }, (_, day) => cell(v, v.days.find(d => d.day === day), day, f.id)).join('')}</tr>`).join('');
-  const head = Array.from({ length: DAYS }, (_, d) => v.season.day === d && !v.season.ended
+  const head = Array.from({ length: DAYS }, (_, d) => v.season.day === d && v.season.active
     ? `<th scope="col" class="sl-today" aria-current="date"><small>TODAY</small><span>D${d + 1}</span></th>` : `<th scope="col"><span>D${d + 1}</span></th>`).join('');
   const open = v.decrypted;
   const local = v.local ?? [];
@@ -258,7 +258,10 @@ export function mountSecretLeague(): void {
   $('#home-board')!.addEventListener('click', e => {
     if ((e.target as Element).closest('#sl-decrypt')) void reveal();
   });
-  void refresh();
+  $('#btn-jackpot')?.addEventListener('click', () => { if (leagueConfigured()) void linkGems(); });
+  document.addEventListener('visibilitychange', refreshVisible);
+  window.addEventListener('online', refreshVisible);
+  refreshVisible();
 }
 
 async function reveal(): Promise<void> {
@@ -274,8 +277,35 @@ async function reveal(): Promise<void> {
   if (view!.decrypted) $('#home-board .sl-chipcard')?.focus({ preventScroll: true });
 }
 
-export async function refresh(): Promise<LeagueView> {
-  const src = source ??= await loadLeague().catch(() => demoSource());
+let refreshing: Promise<LeagueView> | undefined;
+let timer: number | undefined;
+let retryMs = 1000;
+
+function refreshVisible(): void {
+  if (!document.hidden) void refresh().catch(() => { /* Keep the previous view until the scheduled retry. */ });
+}
+
+// One request at a time. An inactive contract has no scheduled start; poll until it opens.
+export function refresh(): Promise<LeagueView> {
+  if (refreshing) return refreshing;
+  window.clearTimeout(timer);
+  refreshing = readView().then(next => {
+    retryMs = 1000;
+    if (next.live && !next.season.ended) {
+      const delay = next.season.active ? Math.max(10_000, next.season.nextDayAt * 1000 - Date.now()) : 30_000;
+      timer = window.setTimeout(refreshVisible, delay);
+    }
+    return next;
+  }, error => {
+    timer = window.setTimeout(refreshVisible, retryMs);
+    retryMs = Math.min(retryMs * 2, 60_000);
+    throw error;
+  }).finally(() => { refreshing = undefined; });
+  return refreshing;
+}
+
+async function readView(): Promise<LeagueView> {
+  const src = source ??= await loadLeague();
   const [season, days, me, jackpot] = await Promise.all([src.season(), src.days(), src.mine(false), src.jackpot().catch(() => null)]);
   view = { live: src.live, season, days, me: view?.decrypted ? { ...me, pts: view.me.pts, overall: view.me.overall } : me,
     decrypted: !!view?.decrypted, jackpot, address: src.address(), local: localPoints(season.seasonStart) };
@@ -323,8 +353,20 @@ function paintHome(): void {
   }
 }
 
-/** PLAY: faction pick if needed, then a rated Medium-bot match; otherwise an unranked one with a short note. */
-export function beginPlay(start: () => void): void {
+/** Check an inactive title again on PLAY: the season can open between two polls. Never wait indefinitely for RPC. */
+let checkingPlay = false;
+export async function beginPlay(start: () => void): Promise<void> {
+  if (checkingPlay) return;
+  if (leagueConfigured() && !view?.season.started && !document.querySelector('dialog[open]')) {
+    checkingPlay = true;
+    const play = $('#btn-play');
+    play?.setAttribute('aria-busy', 'true');
+    const fresh = await Promise.race([refresh().catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 2500))]);
+    play?.removeAttribute('aria-busy');
+    checkingPlay = false;
+    if (document.hidden || $('#screen-start')?.hidden || document.querySelector('dialog[open]')) return;
+    if (!fresh) { setPlayMode('unranked'); toast('League unavailable · unranked match'); start(); return; }
+  }
   const v = view;
   if (!leagueConfigured() || !v || !v.live || !v.season.active) {
     setPlayMode('unranked');

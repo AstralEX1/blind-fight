@@ -117,6 +117,25 @@ function game(options: { locked?: boolean; wrongChain?: boolean; lostHash?: bool
   return { ledger, calls, count, stages, gate, proof, grant, marker, finish };
 }
 
+test('rated registration holds the SDK sender, not detached reads; an unranked fallback unblocks it', async () => {
+  for (const registered of [true, false]) {
+    const g = game({ safeStart: true, unpublished: true });
+    const gate = latch();
+    g.ledger.on(e => {
+      if (e.t === 'chain.match') g.ledger.waitForRegistration(gate.ready.then(() => registered));
+    });
+    g.ledger.activate();
+    const idle = g.finish();
+    await pause();
+    assert.equal(g.count('public-deal'), 1);
+    assert.equal(g.count('send-publishPublicDeals'), 0);
+    gate.release();
+    await idle;
+    assert.equal(g.count('send-publishPublicDeals'), 1);
+    g.ledger.dispose();
+  }
+});
+
 test('browser storage cannot silently fall back to a page-only store', () => {
   assert.throws(() => browserStore());
 });

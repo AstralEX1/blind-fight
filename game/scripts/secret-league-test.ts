@@ -53,7 +53,8 @@ for (const s of ['1,250', '1,000', '600 · 300 · 100', '250', 'Season not start
 assert.equal(pick.match(/class="sl-crest"/g)?.length, 3, 'one crest per faction card');
 assert.equal(pick.match(/class="sl-yday"/g)?.length, 3, "yesterday's total on each card");
 assert.equal(board.match(/class="sl-open sl-win/g)?.length, 2, 'one winner per revealed day');
-assert.match(board, /class="sl-today" aria-current="date"/);
+assert.doesNotMatch(board, /TODAY|sl-col-today/);
+assert.doesNotMatch(boardHtml({ ...view, live: true, season: { ...view.season, day: 0 } }), /TODAY|sl-col-today/);
 assert.equal(board.match(/class="sl-chipcard/g)?.length, 4, 'three faction chips + overall');
 assert.doesNotMatch(board, /is-open/, 'chips start sealed');
 assert.match(boardHtml({ ...view, decrypted: true }), /sl-chipcard is-open/);
@@ -61,6 +62,7 @@ const live: LeagueView = { ...view, live: true, season: { ...view.season, starte
 assert.doesNotMatch(factionHtml(live, 1), /disabled/);
 assert.match(factionHtml(live, 1), /data-faction="1" aria-pressed="true"/);
 assert.doesNotMatch(boardHtml(live), /PREVIEW/);
+assert.match(boardHtml(live), /class="sl-today" aria-current="date"/);
 ok('preview, marks, board, faction sheet, jackpot');
 
 // 2b. Owner rules 2026-12-14: points-based jackpot copy, honest count wording, own points before the reveal.
@@ -242,6 +244,48 @@ try {
   await p.close();
   ok('practice keeps difficulty');
 
+  // The title model already exists when PLAY selects rated. Hold registration open through the first report.
+  {
+    const p = await open(1440, 900);
+    await p.evaluate('window.__name = f => f');
+    const order = await p.evaluate(async url => {
+      const sl = await import(url) as typeof import('../src/league/secret-league');
+      const ratedModule = '/src/league/rated.ts', modelModule = '/src/flow/model.ts';
+      const { rememberPick } = await import(ratedModule);
+      const { FlowModel } = await import(modelModule);
+      const events: string[] = [];
+      sl.setPlayMode('unranked');
+      const model = new FlowModel('');
+      const ledger = model.ledger;
+      if (ledger.kind !== 'chain') throw Error('Expected a chain title model');
+      let release!: () => void;
+      const gate = new Promise<void>(r => { release = r; });
+      const source = sl.currentSource()!;
+      source.live = true;
+      source.pickFaction = async f => { events.push('pick:' + f); return 'picked'; };
+      source.startRated = async id => { events.push('start:' + id); await gate; events.push('registered'); return 'ok'; };
+      rememberPick(sl.currentView()!.season.day, 1);
+      let emit!: (name: string, payload: unknown) => void;
+      ledger.opts.client = async () => ({
+        address: '0x' + '1'.repeat(40), onAny: (cb: typeof emit) => { emit = cb; return () => {}; }, prewarm() {},
+        createMatch() { emit('match.created', { matchId: '81' }); },
+        submitReport(round: number) { events.push('report:' + round); },
+      });
+      sl.setPlayMode('rated');
+      model.activate();
+      const report = ledger.reportFight(1, [], 0);
+      await new Promise(r => setTimeout(r, 0));
+      events.push('release');
+      release();
+      await report;
+      model.dispose();
+      return events;
+    }, SL_MODULE);
+    assert.deepEqual(order, ['pick:1', 'start:81', 'release', 'registered', 'report:1']);
+    await p.close();
+    ok('cold first PLAY registers before report 1');
+  }
+
   // A rated match: own points show on the results screen at once (sealed), then the board's Yours chips show them as
   // pending; a later skipped credit turns into a warning on that match. Fake ledger + fake live source, no network.
   {
@@ -264,7 +308,7 @@ try {
       (document.querySelector('.bf-screen')?.parentElement ?? document.body).append(s);
       document.getElementById('screen-start')!.hidden = true;
       const src = { live: true, pickFaction: async () => '0x1', startRated: async () => '0x2', creditOf: async () => w.__credit } as never;
-      rated.attachRated({ kind: 'chain', on: (fn: (e: unknown) => void) => { listeners.push(fn); return () => {}; } } as never, () => src);
+      rated.attachRated({ kind: 'chain', waitForRegistration() {}, on: (fn: (e: unknown) => void) => { listeners.push(fn); return () => {}; } } as never, () => src);
       w.__emit({ t: 'chain.match', id: '77' });
       w.__emit({ t: 'settled', winner: 0 });
       w.__emit({ t: 'breakdown.ready', lines: { total: [23, 14], roundPts: [12, 6], vuln: [0, 0], mission: [6, 4], bonus: [5, 4], hitsOn: [0, 0] } });
