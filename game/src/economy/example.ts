@@ -73,15 +73,21 @@ async function showExample() {
   };
   const chain = get('#chain');
   const cup = get('#cup');
-  const rpc = createPublicClient({chain:sepolia,transport:http('https://ethereum-sepolia-rpc.publicnode.com',
-    {batch:{batchSize:4},timeout:12000,retryCount:2})}) as PublicClient;
+  // The check reads contract state at old blocks, so it needs an archive node. Public RPCs differ:
+  // try each in order and accept the first full verification. Each provider checks the same events.
+  const rpcs = ['https://sepolia.gateway.tenderly.co', 'https://sepolia.drpc.org', 'https://ethereum-sepolia-rpc.publicnode.com']
+    .map(url => createPublicClient({chain:sepolia,transport:http(url,{batch:{batchSize:4},timeout:12000,retryCount:1})}) as PublicClient);
   async function check() {
     button.disabled = true;
     chain.dataset.state = 'checking';
     chain.textContent = 'Checking draw…';
     cup.hidden = true;
     try {
-      const proof = await checkExample(rpc,record);
+      let proof: Awaited<ReturnType<typeof checkExample>> | undefined;
+      for (const rpc of rpcs) {
+        try { proof = await checkExample(rpc,record); break; } catch { /* next provider */ }
+      }
+      if (!proof) throw Error('unverified');
       chain.dataset.state = 'verified';
       chain.replaceChildren(
         tag('Draw verified', `The same draw was sealed in block ${proof.lockedBlock} and opened in ${proof.revealBlock}. This does not verify combat.`),
