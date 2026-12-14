@@ -1,0 +1,10 @@
+{
+  "name": "blind-fight-keeper",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Secret League keeper bundle (dist/keeper.mjs). Build: esbuild keeper-node.ts; runtime deps only.",
+  "dependencies": {
+    "ethers": "6.17.0",
+    "@zama-fhe/relayer-sdk": "0.4.1"
+  }
+}
