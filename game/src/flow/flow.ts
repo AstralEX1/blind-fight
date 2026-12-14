@@ -110,6 +110,13 @@ export class Flow {
       await this.view.beatSecretPick({ slot:pick.slot, cat });
       if (model !== this.model) return;
     }
+    // FAST-START: the match opened on the secret deal. A public hand may still be on its way from the relayer.
+    const pending = secret ? null : model.ledger.publicPending?.() ?? null;
+    if (pending) {
+      await this.view.dealing(category, round, pending, worldName);
+      if (model !== this.model) return;
+    }
+    if (!secret) m.syncShown();
     const ids = m.shown();
     const choice = secret ? { slot: ids.indexOf(model.planned.get(m.secretSlot)!) }
       : await this.view.choose({ cat:category, round, ids, secs:COMBAT_DRAFT_TIMEOUT_S, worldName });

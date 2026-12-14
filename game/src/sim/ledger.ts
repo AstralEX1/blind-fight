@@ -71,6 +71,8 @@ export interface SecretLedger {
   /** Setup transaction: all card deals of the match (offers, jackpots, bot values). `pools` are the public pools. */
   /** A chain ledger returns the pools the chain dealt from its on-chain seeds; the match then shows those, not `pools`. */
   deal(pools: Pools): Promise<Pools | void>;
+  /** Chain only (FAST-START): null when the public hands are in the dealt pools; else settles when they are. */
+  publicPending?(): Promise<void> | null;
   /** Human or script: lock the chosen private slot. */
   lock(seat: Seat, kind: LedgerKind, slot: number, round?: number): Promise<void>;
   /** Bot seat: the contract fills the choice from its published policy over a dealt randEuint8(4). */

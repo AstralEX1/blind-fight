@@ -10,6 +10,7 @@ import type { ChestDraw } from '../loot/fhe';
 import { D5_ADDRESS, type ChainConfig } from './config';
 import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
+import { prefundOnVisit } from './prefund';
 import { mirroredFheKey } from './fhe-key';
 import { currentStart, finishStart, openStart, startAction, startState, verifySlot, type StartSlot } from './saved-start';
 import { NonRetryable } from './sdk/queue';
@@ -196,10 +197,12 @@ export class ChainLedger implements FlowLedger {
     if (!opts.client) {
       this.slot = currentStart(cfg.address);
       hintChainAssets();
+      // FAST-START: the title may ask the sponsor for gas before PLAY. Never with a saved start (its journal owns funding).
+      prefundOnVisit(cfg, () => !!currentStart(cfg.address) || (!!D5_ADDRESS && !!currentStart(D5_ADDRESS)));
     }
   }
 
-  /** Only a deliberate Play or Rematch starts a session, requests gas or sends a transaction. */
+  /** Only a deliberate Play or Rematch starts a session or sends a transaction. The title may prefund (prefund.ts). */
   activate(): void {
     if (this.started || this.disposed || this.checking) return;
     this.started = true;
@@ -443,8 +446,8 @@ export class ChainLedger implements FlowLedger {
         this.emit({ t: 'chain.match', id: this.matchId, contract: this.contract, burner: this.burner ?? '' });
         break;
       }
-      case 'deals.secretReady': this.secret.resolve(payload as EventMap['deals.secretReady']); this.maybeReady(); break;
-      case 'deals.publicReady': this.pub.resolve(payload as EventMap['deals.publicReady']); this.maybeReady(); break;
+      case 'deals.secretReady': this.secret.resolve(payload as EventMap['deals.secretReady']); this.dealsReady(); break;
+      case 'deals.publicReady': this.pub.resolve(payload as EventMap['deals.publicReady']); this.dealsReady(); break;
       case 'pick.sent': { const r = p.round as number; if (KIND_OF[r]) this.emit({ t: 'pick.sent', kind: KIND_OF[r], round: r }); break; }
       case 'pick.mined': { const r = p.round as number; if (KIND_OF[r]) { this.emit({ t: 'pick.mined', kind: KIND_OF[r], round: r }); this.emit({ t: 'job.stage', id: r, label: KIND_OF[r], stage: 'done' }); } break; }
       case 'card.ready': this.onCard(payload as EventMap['card.ready']); break;
@@ -555,13 +558,27 @@ export class ChainLedger implements FlowLedger {
     }
   }
 
-  private maybeReady(): void {
-    void Promise.all([this.secret.promise, this.pub.promise]).then(() => {
+  // FAST-START: the first two drafts are private, so the match opens on the secret deal alone.
+  // The public deal (upgrade and curse hands, bonus order) is applied when it lands; flow.draft waits for it.
+  // Rooms (sealed duels) keep the old joint readiness: both seats must see the same draft timing.
+  private dealsReady(): void {
+    void (this.opts.duel ? Promise.all([this.secret.promise, this.pub.promise]) : this.secret.promise).then(() => {
       if (this.log.some((l) => l.e.t === 'deals.secretReady')) return;
       this.emit({ t: 'deals.secretReady' });
+    });
+    void Promise.all([this.secret.promise, this.pub.promise]).then(() => {
+      if (this.log.some((l) => l.e.t === 'deals.publicReady')) return;
       this.emit({ t: 'deals.publicReady' });
       this.emit({ t: 'job.stage', id: 0, label: 'setup', stage: 'done' });
     });
+  }
+
+  private publicApplied = false;
+  private publicDeal?: Promise<void>;
+  /** Null when the public hands are in the dealt pools; else a promise that settles when they are. */
+  publicPending(): Promise<void> | null {
+    if (this.publicApplied) return null;
+    return this.publicDeal ?? this.pub.promise.then(() => undefined);
   }
 
   private onCard(c: EventMap['card.ready']): void {
@@ -621,18 +638,36 @@ export class ChainLedger implements FlowLedger {
   // ---------- SecretLedger ----------
 
   async deal(_pools: Pools): Promise<Pools> {
-    const [s, p] = await Promise.all([this.secret.promise, this.pub.promise]);
-    return {
+    const s = await this.secret.promise;
+    if (this.opts.duel) await this.pub.promise;
+    // Public hands stay empty until the public deal lands. Nothing reads them before the first public draft.
+    const dealt: Pools = {
       version: POOL_VERSION,
-      seed: p.seed,
+      seed: 0,
       vulnerability: s.vuln.map((c) => dealIndex('vulnerability', c)),
       vulnerability2: s.vuln2.map((c) => dealIndex('vulnerability', c)),
       mission: { shown: s.mission.map((c) => dealIndex('mission', c)) },
       mission2: s.mission2.map((c) => dealIndex('mission', c)),
-      upgrade: [p.upgrade3.map((c) => dealIndex('upgrade', c)), p.upgrade5.map((c) => dealIndex('upgrade', c))],
-      curse: p.curse.map((c) => dealIndex('curse', c)),
+      upgrade: [[], []],
+      curse: [],
       intrigue: s.intrigue.map((c) => dealIndex('intrigue', c)),
     };
+    this.publicDeal = this.pub.promise.then((p) => {
+      let upgrade: number[][], curse: number[];
+      try {
+        upgrade = [p.upgrade3.map((c) => dealIndex('upgrade', c)), p.upgrade5.map((c) => dealIndex('upgrade', c))];
+        curse = p.curse.map((c) => dealIndex('curse', c));
+      } catch {
+        this.emit({ t: 'chain.fail', reason: 'tx', label: 'card check', error: 'The contract and game use different cards.' });
+        return new Promise<void>(() => undefined); // Keep the public draft closed. The failure screen owns the next step.
+      }
+      dealt.seed = p.seed;
+      dealt.upgrade = upgrade;
+      dealt.curse = curse;
+      this.publicApplied = true;
+    });
+    if (this.opts.duel) await this.publicDeal;
+    return dealt;
   }
 
   async lock(seat: Seat, kind: LedgerKind, slot: number, round?: number): Promise<void> {

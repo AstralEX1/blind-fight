@@ -20,6 +20,8 @@ const app = await createServer({
     'import.meta.env.VITE_BLINDFIGHT_ADDRESS': JSON.stringify(address),
     'import.meta.env.VITE_SPONSOR_URL': JSON.stringify(live || legacy ? '' : '/fixture-sponsor'),
     'import.meta.env.VITE_SEPOLIA_RPC': JSON.stringify(rpc),
+    // Grant counts below assume PLAY-time funding. Visit prefund has its own check (prefund-browser-check.ts).
+    'import.meta.env.VITE_PREFUND': JSON.stringify('0'),
   },
   server: { host: '127.0.0.1', port: 5181, strictPort: true, watch: null, hmr: false },
 });

@@ -165,6 +165,16 @@ export class Match {
     this.events.push({ t: 'draft', round: this.round, category: this.category, shown: this.shown() });
   }
 
+  /** A chain public hand can land after its draft opened (FAST-START). Record the hand the player sees. */
+  syncShown(): void {
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i];
+      if (e.t !== 'draft') continue;
+      if (e.round === this.round && this.phase === 'draft') e.shown = this.shown();
+      return;
+    }
+  }
+
   /**
    * Run the draft of the current round. `picks[seat]` is the slot a human seat chose (one of the shown cards);
    * null skips an Upgrade. Bot seats ignore `picks`. Returns the public reveal (null for an Upgrade).
@@ -181,6 +191,11 @@ export class Match {
     }
     let reveal: DraftReveal | null = null;
     if (cat === 'upgrade' || cat === 'curse') {
+      // FAST-START: a chain match opens on the secret deal. Never resolve a public draft on an empty hand.
+      const pending = this.ledger.publicPending?.();
+      if (pending) await pending;
+      if (this.phase !== 'draft' || this.round !== round) throw new Error('draft changed while waiting for the public deal');
+      this.syncShown();
       const shown = this.shown();
       const slot = ([0, 1] as Seat[]).map((s): number | null => {
         if (this.bots[s]) return Math.floor(this.botRng[s]() * shown.length);
