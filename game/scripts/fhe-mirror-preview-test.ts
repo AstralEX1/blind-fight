@@ -25,7 +25,8 @@ try {
   await page.goto(url);
   await page.waitForTimeout(9000);
   const title = log.filter((e) => e.kind.startsWith('req'));
-  const foreign = title.filter((e) => !e.url.startsWith(url));
+  const origin = new URL(url).origin;
+  const foreign = title.filter((e) => new URL(e.url).origin !== origin);
   assert.deepEqual(foreign.map((e) => e.url), [], 'no external request before Play');
   assert(title.some((e) => e.url.endsWith('/fhe/keys.json')), 'mirror manifest preloaded');
   assert(title.some((e) => /\/fhe\/crs-\d+\.bin$/.test(e.url)), 'CRS preloaded');
