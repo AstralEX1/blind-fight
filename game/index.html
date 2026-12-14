@@ -9,29 +9,42 @@
       /* Standalone History and receipt routes do not load the game styles. */
       main:has(#match) a:not([hidden]), body:has(#refresh) :is(a,button):not([hidden]) { min-height:44px; min-width:44px; }
       main:has(#match) a:not([hidden]) { display:inline-flex; align-items:center; }
-      #bf-load { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-content: center; justify-items: center; padding: 20px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #f2f3f7; background: #1c1e28; }
+      #bf-load { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-content: center; justify-items: center; padding: 20px; text-align: center; font: 600 16px/1.4 system-ui, sans-serif; color: #fff8e9; background: radial-gradient(ellipse at center, #3b2973, #17152f 75%); }
       #bf-load strong { font-size: clamp(28px, 7vw, 44px); letter-spacing: .04em; font-weight: 900; }
-      #bf-load p { margin: 8px 0 18px; color: #c9cde0; }
+      #bf-load p { margin: 12px 0 18px; color: #e1dafa; font-size: 14px; }
+      #bf-load progress { appearance: none; width: min(220px, 72vw); margin-top: 18px; height: 7px; overflow: hidden; border: 0; border-radius: 8px; background: #140f2e; color: #ff756c; }
+      #bf-load progress::-webkit-progress-bar { background: transparent; }
+      #bf-load progress::-webkit-progress-value { background: linear-gradient(90deg,#ff506e,#ffcd57); border-radius: 8px; }
+      #bf-load progress::-moz-progress-bar { background: linear-gradient(90deg,#ff506e,#ffcd57); border-radius: 8px; }
+      #bf-load progress:indeterminate { background: linear-gradient(90deg,#ff506e,#ffcd57) no-repeat center / 34% 100%, #140f2e; }
+      #bf-load progress:indeterminate::-moz-progress-bar { background: transparent; }
+      @media (prefers-reduced-motion: no-preference) {
+        #bf-load progress:indeterminate { animation: bf-search 900ms ease-in-out infinite alternate; }
+        @keyframes bf-search { from { background-position: left; } to { background-position: right; } }
+      }
       #bf-load button { background: #ff756c; border: 0; padding: 13px 24px; border-radius: 10px; color: #171923; font: 800 16px system-ui, sans-serif; cursor: pointer; }
     </style>
     <script>
       // Works even when a stale deployment or a dropped connection prevents the entry module loading.
-      function retryBoot() {
+      function retryBoot(slow) {
         var loading = document.getElementById('bf-load');
         if (!loading) return;
-        loading.querySelector('p').textContent = 'Couldn’t load the game. Check your connection.';
+        if (slow && !loading.querySelector('button').hidden) return;
+        loading.querySelector('p').textContent = slow ? 'Still loading…' : 'Couldn’t load the game. Check your connection.';
+        if (!slow) loading.querySelector('progress').hidden = true;
         loading.querySelector('button').hidden = false;
       }
       window.addEventListener('error', function (event) {
         if (event.target instanceof HTMLScriptElement && event.target.type === 'module') retryBoot();
       }, true);
-      window.setTimeout(retryBoot, 12000);
+      window.setTimeout(function () { retryBoot(true); }, 12000);
     </script>
   </head>
   <body>
     <section id="bf-load" role="status">
       <strong>BLIND FIGHT</strong>
-      <p>Loading…</p>
+      <progress aria-label="Loading" max="1"></progress>
+      <p>Loading game…</p>
       <button type="button" hidden onclick="location.reload()">Retry</button>
     </section>
     <div id="game" role="img" aria-label="Arena. Press J or hold Aim to target your rival and attack."></div>
@@ -291,7 +304,7 @@
     <section id="rotate" role="alertdialog" aria-modal="true" aria-labelledby="rotate-title" aria-describedby="rotate-text" hidden>
       <svg class="rotate-phone" viewBox="0 0 64 64" aria-hidden="true"><rect x="19" y="6" width="26" height="46" rx="6" fill="#2b2540" stroke="currentColor" stroke-width="4"/><path d="M28 12h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="45" r="2.6" fill="currentColor"/><path d="M50 40a18 18 0 0 1-8 15" fill="none" stroke="#ffda49" stroke-width="4" stroke-linecap="round"/><path d="m37 52 5.6 3.6L44 49" fill="none" stroke="#ffda49" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <strong id="rotate-title">Fight paused</strong>
-      <span id="rotate-text">Turn your phone to landscape to continue the fight.</span>
+      <span id="rotate-text">Turn your phone to continue.</span>
       <button type="button" class="rotate-leave">Leave match</button>
       <dialog id="rotate-confirm" aria-labelledby="rotate-question">
         <strong id="rotate-question">Leave match?</strong>

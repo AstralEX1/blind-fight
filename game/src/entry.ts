@@ -17,7 +17,21 @@ async function start() {
     else await import('./chain/receipt');
   } else {
     rememberResult();
-    await import('./main');
+    const main = import('./main');
+    // Start the mandatory images and XML while the engine downloads.
+    if (!query.has('gallery') && !query.has('rig')) {
+      for (const sheet of ['tiles', 'other', 'items']) {
+        for (const ext of ['png', 'xml']) {
+          const link = document.createElement('link');
+          link.rel = 'preload';
+          link.as = ext === 'png' ? 'image' : 'fetch';
+          if (ext === 'xml') link.crossOrigin = 'anonymous';
+          link.href = `kenney-abstract/spritesheet_${sheet}.${ext}`;
+          document.head.append(link);
+        }
+      }
+    }
+    if ((await main).loadingArena) return; // Arena removes the overlay when its controls are ready.
   }
   loading.remove();
 }
