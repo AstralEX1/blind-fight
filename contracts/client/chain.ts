@@ -7,6 +7,7 @@ import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
 import { browserStore, loadBurner } from "./burner";
 import type { KeyStore } from "./burner";
 import { DEFAULT_SEPOLIA_RPC, encryptBuild, initFhe } from "./fhe";
+import type { FhevmClient } from "./fhe";
 import { RULESET_VERSION, reportDomain, reportTypes } from "./blindfight";
 import { NonRetryable } from "./queue";
 import { gasWithHeadroom } from "./gas";
@@ -24,6 +25,11 @@ export interface RealChainOptions {
   existingOnly?: boolean;
   /** See InitFheOptions.offloadWorker. */
   offloadWorker?: string | false;
+  /**
+   * Optional mirrored key bytes (src/chain/fhe-key.ts), requested on the first encryption only.
+   * Used only for the Sepolia relayer it names. Undefined keeps the SDK's own key download.
+   */
+  fheKey?: () => Promise<{ metadata: { relayerUrl: string; chainId: number } } | undefined>;
 }
 
 const ACL_ABI = [
@@ -140,6 +146,27 @@ export async function pollMinedReceipt<T extends Pick<TransactionReceipt, "trans
   }
 }
 
+/** True when the SDK rejected provided key bytes (searches the wrapped error chain). */
+function keyRejected(error: unknown): boolean {
+  for (let e = error, depth = 0; e && depth < 6; e = (e as { cause?: unknown }).cause, depth++) {
+    if (/FheEncryptionKeyVerification/.test(String((e as Error).name) + ' ' + String((e as Error).message))) return true;
+  }
+  return false;
+}
+
+// D5 and V6 bind different contracts, but the Web Lock belongs to the burner for this page's lifetime.
+const pageWriters = new Map<Hex, Promise<boolean>>();
+function pageWriter(address: Hex): Promise<boolean> {
+  const existing = pageWriters.get(address);
+  if (existing) return existing;
+  const pending = acquireSessionLock(address).then(owned => {
+    if (!owned) pageWriters.delete(address);
+    return owned;
+  });
+  pageWriters.set(address, pending);
+  return pending;
+}
+
 export function createRealChain(opts: RealChainOptions): ChainPort {
   assertD5Abi(opts.abi);
   if (!/^0x[0-9a-fA-F]{40}$/.test(opts.contract) || /^0x0{40}$/.test(opts.contract)) {
@@ -156,8 +183,15 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   const publicClient = createPublicClient({ chain: sepolia, transport: http(rpc) }) as PublicClient;
   const walletClient = createWalletClient({ account, chain: sepolia, transport: http(rpc) }) as WalletClient;
   const fhe = initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker });
+  // Encryption client. Read-only checks (Check again, Resume) never ask for the key.
+  let encClient: Promise<FhevmClient> | undefined;
+  const encryptor = () => encClient ??= (async () => {
+    const key = await opts.fheKey?.().catch(() => undefined);
+    const ok = key?.metadata.relayerUrl === sepoliaFhe.relayerUrl && key.metadata.chainId === sepoliaFhe.id;
+    return ok ? initFhe({ publicClient, walletClient, rpcUrl: rpc, offloadWorker: opts.offloadWorker, fheEncryptionKey: key }) : fhe;
+  })();
   const address = account.address;
-  const writer = acquireSessionLock(address);
+  const writer = pageWriter(address);
   const sentNonces = new Map<Hex, number>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pc = publicClient as any;
@@ -180,8 +214,18 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
     latestBlock: async () => Number(await publicClient.getBlockNumber()),
     chainTime: async () => Number((await publicClient.getBlock()).timestamp),
     async encrypt8(values) {
-      const e = await encryptBuild(fhe, opts.contract, address, values);
-      return { handles: e.handles, proof: e.inputProof };
+      const client = await encryptor();
+      try {
+        const e = await encryptBuild(client, opts.contract, address, values);
+        return { handles: e.handles, proof: e.inputProof };
+      } catch (error) {
+        // The SDK keeps a rejected provided key for the client's lifetime. Use the plain client,
+        // which downloads and verifies the key itself (rejected bytes never enter the shared cache).
+        if (client === fhe || !keyRejected(error)) throw error;
+        encClient = Promise.resolve(fhe);
+        const e = await encryptBuild(fhe, opts.contract, address, values);
+        return { handles: e.handles, proof: e.inputProof };
+      }
     },
     sessionOwner: () => writer,
     verifyAccount,

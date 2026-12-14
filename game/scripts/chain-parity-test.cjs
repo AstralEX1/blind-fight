@@ -18,8 +18,8 @@ const { CARDS, scoreModel, lastKillerOf, encodeKill, decodeKill, killerHint, loc
   './src/chain/sdk/blindfight.ts',
   manifest,
 );
-const abiFile = path.resolve(rules, 'artifacts/contracts/BlindFight.sol/BlindFight.json');
-assert(fs.existsSync(abiFile), 'Compile BlindFight first and pass the contracts package directory.');
+const abiFile = path.resolve(rules, 'artifacts/contracts/BlindFightV6.sol/BlindFightV6.json');
+assert(fs.existsSync(abiFile), 'Compile BlindFightV6 first and pass the contracts package directory.');
 {
   assert.deepStrictEqual(
     JSON.parse(fs.readFileSync(abiFile)).abi,

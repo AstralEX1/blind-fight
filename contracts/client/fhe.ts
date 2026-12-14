@@ -29,18 +29,21 @@ export interface InitFheOptions {
    * Serve the page with COOP: same-origin and COEP: credentialless (2x faster encrypt).
    */
   offloadWorker?: string | false;
+  /** Pre-fetched key and CRS bytes (FheEncryptionKeyBytes). The SDK verifies them against KMSGeneration. */
+  fheEncryptionKey?: unknown;
 }
 
 export function initFhe(opts: InitFheOptions): FhevmClient {
   const rpc = opts.rpcUrl ?? DEFAULT_SEPOLIA_RPC;
   const chain = { ...sepoliaFhe, network: rpc };
   const workerOpt = opts.offloadWorker === false ? { offloadEncrypt: false } : { offloadWorker: opts.offloadWorker };
+  const keyOpt = opts.fheEncryptionKey ? { fheEncryptionKey: opts.fheEncryptionKey } : {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const config = (createConfig as any)({
     chains: [chain],
     publicClient: opts.publicClient,
     walletClient: opts.walletClient,
-    relayers: { [chain.id]: web(workerOpt) },
+    relayers: { [chain.id]: web({ ...workerOpt, ...keyOpt } as never) },
   });
   return { sdk: new ZamaSDK(config), publicClient: opts.publicClient, walletClient: opts.walletClient };
 }

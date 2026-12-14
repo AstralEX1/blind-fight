@@ -370,6 +370,12 @@ export class BlindFightClient {
     const hash = this.saved.grant;
     return hash && hash !== "pending" && hash !== "credited" ? hash : undefined;
   }
+  /** The league and this match share a sender. Queue the barrier synchronously at match creation,
+   * before even the detached public deal can enqueue a write. Registration handles its own errors. */
+  waitForRegistration(done: Promise<boolean>): void {
+    this.q.enqueue({ label: "League registration", kind: "tx", run: () => done });
+  }
+
   get pendingStart(): boolean {
     return !!(this.saved.grant || this.saved.sending || this.saved.hashes.setup || this.saved.matchId);
   }
