@@ -5,7 +5,9 @@
 //  4. Visit prefund: asks the sponsor only when needed, never with a saved start, never in a second tab.
 // Run: npx tsx scripts/fast-start-test.ts   (part of npm run test:chain)
 import { ChainLedger, type LedgerClient } from '../src/chain/chain-ledger';
-import { prefund, type PrefundDeps } from '../src/chain/prefund';
+import { maxFeePerGas, prefund, PREFUND_MATCH_GAS, type PrefundDeps } from '../src/chain/prefund';
+import { createPublicClient, custom } from 'viem';
+import { sepolia } from 'viem/chains';
 import type { CardRef, EventMap, EventName } from '../src/chain/sdk/sdk';
 import { dealTable, type CardCategory } from '../src/sim/carddata';
 import { Match } from '../src/sim/match';
@@ -88,8 +90,28 @@ async function main() {
     const pending = l.publicPending()!;
     c.publish(true);
     await tick(); await tick();
-    check('mismatch shows the card-check failure', ev.some(e => e.t === 'chain.fail' && e.label === 'card check'));
+    check('mismatch shows the card failure once', ev.filter(e => e.t === 'chain.fail' && /different cards/.test(e.error)).length === 1);
+    check('mismatch never reports the public deal ready', !ev.some(e => e.t === 'deals.publicReady') && !ev.some(e => e.t === 'job.stage' && e.label === 'setup' && e.stage === 'done'));
     check('mismatch keeps the public draft closed', !(await settledWithin(pending, 100)) && l.publicPending() !== null);
+    l.dispose();
+  }
+
+  // ---------- 2b. the hand of a public draft is unknown until the public deal lands ----------
+  {
+    const c = new SlowPublicClient();
+    const l = new ChainLedger(CFG, { client: async () => c });
+    l.activate();
+    const m = await Match.create({ seed: 8, ledger: l, bots: [false, true] });
+    for (let r = 1; r <= 3; r++) { await m.draft([0, undefined]); await m.recordBattle({ records: [], points: [2, 0] } as never); }
+    while (m.phase === 'draft' && m.category !== 'upgrade') await m.draft([0, undefined]);
+    const ev = m.events.at(-1) as { t: string; shown?: string[] };
+    check('round-4 draft before the public deal records no provisional hand', m.category === 'upgrade' && ev.t === 'draft' && ev.shown!.length === 0 && m.shown().length === 0, JSON.stringify(ev));
+    const pick = m.draft([0, undefined]);
+    check('Match.draft waits for the public deal', !(await settledWithin(pick, 100)));
+    c.publish();
+    await pick;
+    const draftEv = m.events.find(e => e.t === 'draft' && e.round === 4 && e.category === 'upgrade') as { shown: string[] };
+    check('the recorded round-4 hand is the dealt hand', draftEv.shown.length === 4, JSON.stringify(draftEv.shown));
     l.dispose();
   }
 
@@ -108,11 +130,28 @@ async function main() {
     check('duel opens with both deals applied', m.pools.seed === 777 && l.publicPending() === null);
     l.dispose();
   }
+  {
+    const c = new SlowPublicClient();
+    const l = new ChainLedger(CFG, { client: async () => c, duel: { client: c, dispose() {} } as never });
+    l.activate();
+    await tick();
+    c.createMatch();
+    const created = Match.create({ seed: 9, ledger: l, bots: [false, false] });
+    c.publish(true);
+    const outcome = await Promise.race([created.then(() => 'opened', () => 'rejected'), new Promise(r => setTimeout(() => r('pending'), 200))]);
+    check('duel with an unknown public card fails the deal (as before)', outcome === 'rejected', String(outcome));
+    l.dispose();
+  }
 
   // ---------- 4. visit prefund ----------
   const ADDR = '0x00000000000000000000000000000000000000b1';
   const SPONSOR = { ...CFG, sponsorUrl: 'https://s.example/gas/', invite: 'inv' };
-  function deps(o: { balance: bigint; gasPrice?: bigint; saved?: boolean; burnerFails?: boolean; lockTaken?: boolean }) {
+  const BASE = 1_500_000n, TIP = 500_000n;
+  const rpcResult = (method: string, balance: bigint) => method === 'eth_getBalance' ? '0x' + balance.toString(16)
+    : method === 'eth_getBlockByNumber' ? { number: '0x10', hash: '0x' + '0'.repeat(64), baseFeePerGas: '0x' + BASE.toString(16), timestamp: '0x1', transactions: [] }
+    : method === 'eth_maxPriorityFeePerGas' ? '0x' + TIP.toString(16) : method === 'eth_chainId' ? '0xaa36a7' : null;
+  function deps(o: { balance: bigint; saved?: boolean; burnerFails?: boolean; lockTaken?: boolean; cancelAfterRead?: boolean }) {
+    let cancelled = false;
     const posts: { url: string; body: unknown }[] = [];
     const rpcs: string[] = [];
     const d: PrefundDeps = {
@@ -122,14 +161,20 @@ async function main() {
         const body = JSON.parse(String(init?.body ?? '{}'));
         if (String(url).includes('/fund')) { posts.push({ url: String(url), body }); return new Response(JSON.stringify({ status: 'funded' }), { status: 200 }); }
         rpcs.push(body.method);
-        const result = body.method === 'eth_getBalance' ? '0x' + o.balance.toString(16) : '0x' + (o.gasPrice ?? 1_000_000n).toString(16);
+        if (o.cancelAfterRead) cancelled = true; // PLAY pressed while the title reads the balance
+        const result = rpcResult(body.method, o.balance);
         return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { status: 200 });
       }) as typeof fetch,
       locks: { request: async (_n, _o, fn) => fn(o.lockTaken ? null : {}) },
+      cancelled: () => cancelled,
     };
     return { d, posts, rpcs };
   }
-  const need = 1_000_000n * 2n * 45_000_000n;
+  // PLAY's own need (sdk.ts funds(), safeStart bot): viem estimateFeesPerGas().maxFeePerGas × 45M, one budget.
+  const viemClient = createPublicClient({ chain: sepolia, transport: custom({ request: async ({ method }) => rpcResult(method, 0n) }) });
+  const viemMax = (await viemClient.estimateFeesPerGas()).maxFeePerGas!;
+  check('title threshold == PLAY threshold (viem max fee)', maxFeePerGas(BASE, TIP) === viemMax, `${maxFeePerGas(BASE, TIP)} vs ${viemMax}`);
+  const need = viemMax * PREFUND_MATCH_GAS;
   {
     const t = deps({ balance: 0n });
     const r = await prefund(SPONSOR, t.d);
@@ -159,6 +204,11 @@ async function main() {
     const t = deps({ balance: 0n, burnerFails: true });
     const r = await prefund(SPONSOR, t.d);
     check('storage failure: no POST, no throw', r === 'failed' && t.posts.length === 0, r);
+  }
+  {
+    const t = deps({ balance: 0n, cancelAfterRead: true });
+    const r = await prefund(SPONSOR, t.d);
+    check('PLAY during the balance read: no POST', r === 'skipped' && t.posts.length === 0 && t.rpcs.length > 0, r);
   }
   {
     const t = deps({ balance: 0n });

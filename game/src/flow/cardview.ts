@@ -163,7 +163,7 @@ export class CardView {
     el.innerHTML = `
       <span class="cv-flip">
         <span class="cv-face cv-front"></span>
-        <span class="cv-face cv-back"><span class="cv-seal">${sealSvg('cv-seal-mark')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">PRIVATE CARD</span></span>
+        <span class="cv-face cv-back"><span class="cv-seal">${sealSvg('cv-seal-mark')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">${SECRET[o.category] ? 'PRIVATE' : 'PUBLIC'} CARD</span></span>
         <span class="cv-x" aria-hidden="true">✕</span>
       </span>
       <span class="cv-cap"></span>`;

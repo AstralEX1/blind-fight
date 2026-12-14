@@ -1,7 +1,8 @@
 import { preloadFheKey } from './fhe-key';
 
-// Only static, same-origin assets are eligible for speculative loading. Opening
-// the browser store, creating a wallet and contacting Sepolia require Play.
+// Only static, same-origin assets are eligible for speculative loading. Sending a
+// transaction requires Play. The one exception is the visit prefund (prefund.ts):
+// after a human input on the title it may create the burner and ask for test gas.
 export const ENCRYPT_WORKER = '/encrypt.worker.js';
 
 export function loadChainModules() {

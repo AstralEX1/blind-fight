@@ -682,7 +682,8 @@ export class FlowView {
 
   /** DEALING: card backs shimmer while the setup is not ready; the timer is hidden (FLOW.md 4.2). */
   async dealing(cat: CardCategory, round: number, ready: Promise<unknown>, worldName: string): Promise<void> {
-    const n = DRAFT[cat].shown;
+    // A chain Upgrade hand shows one extra client bonus power (Match.shown).
+    const n = DRAFT[cat].shown + (cat === 'upgrade' && !this.model.offline ? 1 : 0);
     const s = this.mount('bf-draft dealing');
     s.innerHTML = `<header class="bf-head"><div class="bf-tag ${isSecretCategory(cat) ? 'sec' : 'pub'}">${isSecretCategory(cat) ? 'SECRET' : 'PUBLIC'} · ${round}/${SCORING.rounds}</div><h2>${categoryLabel(cat, this.model.offline).toUpperCase()}</h2><p class="bf-next">${esc(worldName)}</p></header>
       <div class="bf-cards"></div>

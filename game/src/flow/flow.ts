@@ -33,7 +33,7 @@ export class Flow {
   constructor(host: ViewHost, search: string) {
     this.search = search;
     this.view = new FlowView(host);
-    // The title has no authority to request gas or start a match.
+    // The title has no authority to start a match. It may ask the sponsor for test gas (chain/prefund.ts).
     this.model = new FlowModel(search);
     this.view.attach(this.model);
   }

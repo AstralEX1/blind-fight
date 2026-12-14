@@ -10,7 +10,7 @@ import type { ChestDraw } from '../loot/fhe';
 import { D5_ADDRESS, type ChainConfig } from './config';
 import type { SealedDuel } from './sealed-duel';
 import { ENCRYPT_WORKER, hintChainAssets, loadChainModules } from './startup-assets';
-import { prefundOnVisit } from './prefund';
+import { prefundOnVisit, settlePrefund } from './prefund';
 import { mirroredFheKey } from './fhe-key';
 import { currentStart, finishStart, openStart, startAction, startState, verifySlot, type StartSlot } from './saved-start';
 import { NonRetryable } from './sdk/queue';
@@ -237,7 +237,7 @@ export class ChainLedger implements FlowLedger {
       if (error instanceof SessionLocked) return this.locked();
       if (!this.client) this.retryOpen = 'preflight';
       this.emit({ t: 'chain.fail', reason: 'tx', label: 'session',
-        error: this.slot ? 'Cannot verify the saved session. Keep this tab open and check again.' : 'Cannot verify Blind Fight v5 on Sepolia. Check the connection or deployment. No gas requested.' });
+        error: this.slot ? 'Cannot verify the saved session. Keep this tab open and check again.' : 'Cannot verify Blind Fight v5 on Sepolia. Check the connection or deployment. No match was sent.' });
     });
   }
 
@@ -248,6 +248,8 @@ export class ChainLedger implements FlowLedger {
   }
 
   private async start(): Promise<LedgerClient> {
+    // FAST-START: stop a pending visit prefund and let a running one finish, so only one request asks for gas.
+    if (!this.opts.client) await settlePrefund();
     const client = this.opts.client ? await this.opts.client() : await newChainClient(this.cfg, false, this.slot);
     if (!this.opts.client) this.slot ??= currentStart(this.cfg.address);
     if (this.opts.duel && !Object.is(this.opts.duel.client, client)) throw new Error('Duel client mismatch');
@@ -566,11 +568,29 @@ export class ChainLedger implements FlowLedger {
       if (this.log.some((l) => l.e.t === 'deals.secretReady')) return;
       this.emit({ t: 'deals.secretReady' });
     });
-    void Promise.all([this.secret.promise, this.pub.promise]).then(() => {
+    void Promise.all([this.secret.promise, this.publicHands()]).then(() => {
       if (this.log.some((l) => l.e.t === 'deals.publicReady')) return;
       this.emit({ t: 'deals.publicReady' });
       this.emit({ t: 'job.stage', id: 0, label: 'setup', stage: 'done' });
+    }, () => {
+      // A card the game does not know: never report the deal as ready. Reload or Practice are the only ways on.
+      if (this.cardFault) return;
+      this.cardFault = true;
+      this.emit({ t: 'chain.fail', reason: 'tx', label: 'session',
+        error: 'The contract and the game use different cards. Reload the page, or use Practice.' });
     });
+  }
+
+  private cardFault = false;
+  private checkedPublic?: Promise<{ seed: number; upgrade: number[][]; curse: number[] }>;
+  /** The public deal mapped to game card indexes. Rejects if a card is not in the game's table. */
+  private publicHands() {
+    this.checkedPublic ??= this.pub.promise.then((p) => ({
+      seed: p.seed,
+      upgrade: [p.upgrade3.map((c) => dealIndex('upgrade', c)), p.upgrade5.map((c) => dealIndex('upgrade', c))],
+      curse: p.curse.map((c) => dealIndex('curse', c)),
+    }));
+    return this.checkedPublic;
   }
 
   private publicApplied = false;
@@ -639,7 +659,8 @@ export class ChainLedger implements FlowLedger {
 
   async deal(_pools: Pools): Promise<Pools> {
     const s = await this.secret.promise;
-    if (this.opts.duel) await this.pub.promise;
+    // A room keeps the joint readiness and, as before FAST-START, fails the deal on an unknown card.
+    if (this.opts.duel) await this.publicHands();
     // Public hands stay empty until the public deal lands. Nothing reads them before the first public draft.
     const dealt: Pools = {
       version: POOL_VERSION,
@@ -652,20 +673,12 @@ export class ChainLedger implements FlowLedger {
       curse: [],
       intrigue: s.intrigue.map((c) => dealIndex('intrigue', c)),
     };
-    this.publicDeal = this.pub.promise.then((p) => {
-      let upgrade: number[][], curse: number[];
-      try {
-        upgrade = [p.upgrade3.map((c) => dealIndex('upgrade', c)), p.upgrade5.map((c) => dealIndex('upgrade', c))];
-        curse = p.curse.map((c) => dealIndex('curse', c));
-      } catch {
-        this.emit({ t: 'chain.fail', reason: 'tx', label: 'card check', error: 'The contract and game use different cards.' });
-        return new Promise<void>(() => undefined); // Keep the public draft closed. The failure screen owns the next step.
-      }
+    this.publicDeal = this.publicHands().then((p) => {
       dealt.seed = p.seed;
-      dealt.upgrade = upgrade;
-      dealt.curse = curse;
+      dealt.upgrade = p.upgrade;
+      dealt.curse = p.curse;
       this.publicApplied = true;
-    });
+    }, () => new Promise<void>(() => undefined)); // Keep the public draft closed. dealsReady shows the failure.
     if (this.opts.duel) await this.publicDeal;
     return dealt;
   }

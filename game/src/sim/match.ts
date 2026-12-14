@@ -149,6 +149,8 @@ export class Match {
       return offerPowers(this.seed,this.kits?.[0] ?? 'fists',previous);
     }
     if (cat !== 'upgrade' && cat !== 'curse') return this.privateHand(this.secretSlot, cat);
+    // FAST-START: a chain public hand that has not landed yet is unknown, not a one-card hand.
+    if (this.ledger.publicPending?.()) return [];
     const t = tableFor(this.pools, cat);
     const idx = cat === 'upgrade' ? this.pools.upgrade[this.round === 4 ? 0 : 1] : this.pools.curse;
     const ids = idx.map((i) => t[i].id);
