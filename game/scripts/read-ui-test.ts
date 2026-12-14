@@ -33,9 +33,10 @@ try {
     model.picks.set(2,'mis_skeet');
     // No rival-picked index is supplied, only offers and public KO facts.
     Object.assign(model.match.pools, { vulnerability:[0,1,2], vulnerability2:[3,4,5] });
-    const draft = (r: number) => {
+    const draft = (r: number, secret = false) => {
       model.match.round = r;
-      void view.choose({ cat:'upgrade', ids, round:r, secs:40, worldName:'Grasslands' });
+      void view.choose({ cat:secret ? 'vulnerability' : 'upgrade', key:secret ? 4 : r, ids:secret ? model.match.privateHand(4, 'vulnerability') : ids,
+        round:r, secs:40, worldName:'Grasslands' });
     };
     const report = (names: string[], hints: unknown[]) => {
       const mask = names.reduce((m, key) => m | (1 << FACT_BIT[key]), 0);
@@ -90,6 +91,18 @@ try {
   assert.match(await ticker.innerText(), /Up close fits both Brawler/i);
   assert.equal(await page.locator('.bf-cards .is-picked').count(),0);
   await page.keyboard.press('Escape');
+  await page.evaluate(() => (window as any).draft(3, true));
+  const clue = page.locator('.bf-head .bf-clue');
+  assert.match(await clue.innerText(), /Simulated clue · Hit · Up close/);
+  await page.keyboard.press('1');
+  assert.equal(await page.locator('.bf-cards .is-picked').count(), 1);
+  assert.ok(await clue.isVisible(), 'the card preview must not replace the clue');
+  await page.evaluate(() => (window as any).report(['CLOSE'], []));
+  assert.match(await clue.innerText(), /Unavailable/);
+  await page.evaluate(() => (window as any).hit());
+  assert.match(await clue.innerText(), /Hit · Up close/);
+  await page.evaluate(() => (window as any).draft(4));
+  assert.match(await clue.innerText(), /New weakness/);
   await page.evaluate(() => {
     const w = window as any;
     w.draft(5);
@@ -104,6 +117,7 @@ try {
     w.hit();
   });
   assert.equal(await linked.count(),0, 'classic rooms never provide this read');
+  assert.equal(await clue.count(), 0);
   await page.evaluate(() => {
     const w = window as any;
     w.view.closeScreen();

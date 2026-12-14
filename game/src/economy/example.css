@@ -37,6 +37,10 @@ button:disabled { cursor:wait; opacity:.65; }
 #chain { font-size:13px; font-weight:700; }
 #chain[data-state=verified],#cup { color:#a4f4c3; }
 #chain[data-state=unverified] { color:#ffb792; }
+#chain,#combat { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.proof-tag { color:inherit; border:1px solid currentColor; border-radius:8px; background:#191632; font:750 12px/1.25 Rubik,sans-serif; padding:6px 8px; cursor:help; }
+.proof-tag:focus-visible { outline:2px solid #ffdc69; outline-offset:2px; }
+#bf-paper-tip { font-family:Rubik,sans-serif; }
 details { border-top:1px solid #574e7d; padding-top:12px; margin-top:12px; font-size:13px; }
 summary { cursor:pointer; color:#cec5ee; font-weight:700; }
 code { overflow-wrap:anywhere; user-select:all; }

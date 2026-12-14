@@ -66,7 +66,7 @@ export function scoringDocs({offline}: Catalog): string {
 export function controlsDocs(): string {
   const keys = [
     ['A D', 'Move left or right'], ['W / Space','Jump or climb'], ['S','Duck or drop through a platform'],
-    ['Mouse','Aim'], ['Left click','Attack'], ['Shift / E / F','Block or use an active skill'],
+    ['Mouse','Aim'], ['Left click','Attack'], ['J','Aim at your rival and attack. Hold for automatic fire.'], ['Shift / E / F','Block or use an active skill'],
     ['Right click','Block'], ['1 – 4 / Arrows','Select a card'], ['Enter','Lock in'], ['Esc / P','Pause a local bot fight'],
   ];
   const keyboard = `<section><h3>Keyboard &amp; mouse</h3><dl class="docs-input">${keys.map(([key, text]) => `<dt><kbd>${key}</kbd></dt><dd>${text}</dd>`).join('')}</dl></section>`;

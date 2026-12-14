@@ -79,7 +79,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #roundend { position: fixed; inset: 0; z-index: 6; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2.6vh; padding-top: 9vh; visibility: hidden; --d: min(30vh, 22vw); }
 #roundend.show { visibility: visible; }
-#re-text { font: 300 clamp(18px, 3.4vmin, 40px)/1 'Rubik', system-ui, sans-serif; letter-spacing: .3em; padding-left: .3em; color: var(--wc, #fff); white-space: nowrap; opacity: 0; }
+#fight-status { position:fixed; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+#re-text small { display:block; text-align:center; color:white; font-size:.8em; letter-spacing:.04em; margin-top:.35em; font-variant-numeric:tabular-nums; }
+#re-text { font: 700 clamp(18px, 3.4vmin, 40px)/1 'Rubik', system-ui, sans-serif; letter-spacing: .08em; color: color-mix(in srgb, var(--wc, #fff), white 42%); text-shadow:0 2px 3px #100c26; white-space: nowrap; opacity: 0; }
 #roundend.show #re-text { animation: fadein .12s linear .42s both; }
 #re-circles { display: flex; gap: calc(var(--d) * .45); }
 .re-c { position: relative; width: var(--d); height: var(--d); border-radius: 50%; overflow: hidden; opacity: 0;

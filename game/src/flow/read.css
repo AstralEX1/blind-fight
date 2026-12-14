@@ -33,3 +33,14 @@
 .bf-draft .bf-ticker:has(.bf-read-toggle:focus-visible) { outline:3px solid var(--bf-sky); }
 .bf-draft .bf-ticker.open h3 { position:relative; }
 .bf-draft .bf-ticker.open .bf-read-toggle { top:-6px; }
+
+.bf-draft .bf-clue {
+  display:flex; align-items:center; gap:6px; min-height:26px; max-width:100%; padding:3px 9px;
+  border:1px solid #65ebce; border-radius:8px; background:#102633; color:#9afae3;
+  font:800 clamp(12px,1vw,15px)/1.25 var(--bf-sans); cursor:help;
+}
+.bf-draft .bf-clue svg { width:16px; height:16px; flex:none; }
+.bf-draft .bf-clue:focus-visible { outline:3px solid var(--bf-sky); outline-offset:2px; }
+@media (max-height:560px) and (orientation:landscape) {
+  .bf-screen.bf-draft .bf-head:has(.bf-clue) { max-width:100%; align-items:center; }
+}

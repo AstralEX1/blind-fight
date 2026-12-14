@@ -34,7 +34,7 @@
       <p>Loading…</p>
       <button type="button" hidden onclick="location.reload()">Retry</button>
     </section>
-    <div id="game"></div>
+    <div id="game" role="img" aria-label="Arena. Press J or hold Aim to target your rival and attack."></div>
     <script>
       // Keep two-thumb play local to the arena. Documents and sheets allow zoom.
       const stage = document.getElementById('game');
@@ -49,7 +49,8 @@
     <!-- Round flow overlays (ui.ts): kill dim, map-swap fade-in, SF announcer word, FIGHT pop, ROUNDS score circles. DOM keeps the text crisp. -->
     <div id="dim"></div>
     <div id="cut"></div>
-    <div id="roundend" aria-live="polite">
+    <div id="fight-status" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="roundend" aria-hidden="true">
       <div id="re-text"></div>
       <div id="re-circles">
         <div id="re-c0" class="re-c"><i class="re-fill"></i></div>

@@ -143,6 +143,8 @@ export class Flow {
     if (model !== this.model) return;
     model.combatChanged();
     if (m.phase === 'draft') return this.draft(worldName);
+    const status = document.getElementById('fight-status');
+    if (status) status.textContent = `Round ${round}. 3, 2, 1.`;
     await this.view.countdown();
     if (model !== this.model) return;
     if (remote) {

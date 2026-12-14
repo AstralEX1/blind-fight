@@ -192,6 +192,10 @@ try {
       w.tx('submitted');
     });
     assert.equal(await page.locator('#bf-verdict').isVisible(), false);
+    assert.match(await page.locator('#bf-score-summary').innerText(), /Rounds 4–2/i);
+    assert.match(await page.locator('#bf-settle-title').innerText(), /Scoring secret cards…/i);
+    assert.equal(await page.getByRole('link', { name: /Receipt/i }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: /^transactions$/i }).count(), 1);
     assert.equal(await page.locator('#bf-chain').isVisible(), false);
     assert.doesNotMatch(await page.locator('.bf-ledger').innerText(), /0x/i);
     assert.match(await page.locator('.bf-chip').innerText(), /submitted/i);
@@ -249,7 +253,8 @@ try {
     assert.deepEqual(await page.locator('[data-row=total] td').allTextContents(), ['16', '6'],
       '4–2 wins and a −2 penalty to the player whose weakness triggered');
     assert.equal(await page.locator('#bf-chain').isVisible(), false, 'late events must not reopen a receipt');
-    assert.match(await page.locator('#bf-score-summary').innerText(), /fight lead holds/i);
+    assert.match(await page.locator('#bf-score-summary').innerText(), /round lead holds/i);
+    assert.ok(await page.locator('[data-public-receipt]').isVisible(), 'receipt stays visible with transactions collapsed');
     assert.doesNotMatch(await page.locator('[data-row=mission]').innerText(), /kill/i);
     assert.match(await page.locator('#bf-verdict').innerText(), /you win/i);
     assert.equal(await page.locator('.bf-settle').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);

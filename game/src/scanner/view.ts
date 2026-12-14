@@ -99,7 +99,7 @@ function rounds(m: Fight) {
       r,
       `<b>R${i + 1}</b><span>${m.duel ? name.replace('Player ', '') : name} ${svg('ext')}</span>`,
       'c' + r.winner,
-      `Round ${i + 1} · ${name} · Report on Etherscan`,
+      `Round ${i + 1} report on Sepolia · ${name} · Open on Etherscan`,
     );
   }).join('');
 }
@@ -141,14 +141,15 @@ export function detail(m: Fight) {
   const verdict = isWin(m) ? svg('cup') + winner(m) + ' wins' : winner(m);
   return `<div class="heading">${tx(m.created, 'Match #' + m.id + ' ' + svg('ext'))}<span>${mode(m)} · ${time(m.created)}</span></div>
     <div class="versus">${seat(m, 0)}${seat(m, 1)}
-    <div class="mid">${tx(event, verdict, 'victory')}
+    <div class="mid"><span class="victory">${verdict}</span>
       <div class="score">${score(m, 0)} <i>–</i> ${score(m, 1)}</div>
       <small>Rounds won ${tip('How scoring works', 'Round wins are public. Secret cards also affect the final result. Only the contract settlement decides the winner.')}</small>
+      ${m.result ? tx(m.result, 'Settlement ' + svg('ext'), 'settlement', 'On-chain result, not a combat replay. Open on Etherscan.') : ''}
     </div></div>
     <div class="tracks">${rounds(m)}</div>
     <section>${builds(m)}</section>
     <div class="txbar"><button type="button" data-txs aria-haspopup="dialog">${svg('chain')}${m.transactions.length} transaction${m.transactions.length === 1 ? '' : 's'} ${svg('down')}</button>
-      ${tx(event, (m.result ? 'Settlement' : m.closed ? 'Closure' : 'Latest TX') + ' ' + svg('ext'), 'action')}</div>`;
+      ${m.result ? '' : tx(event, (m.closed ? 'Closure' : 'Latest TX') + ' ' + svg('ext'), 'action')}</div>`;
 }
 export function transactions(m: Fight) {
   return (
