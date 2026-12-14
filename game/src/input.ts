@@ -251,7 +251,9 @@ export class LocalInput {
       radius = rest.width / 2;
       const vw = window.innerWidth, vh = window.visualViewport?.height ?? window.innerHeight;
       ox = Math.max(radius + 4, Math.min(vw - radius - 4, e.clientX));
-      oy = Math.max(radius + 4, Math.min(vh - radius - 4, e.clientY));
+      // Keep the whole ring inside the thumb zone, which starts below the top HUD strip.
+      const top = zone.getBoundingClientRect().top;
+      oy = Math.max(top + radius + 4, Math.min(vh - radius - 4, e.clientY));
       el.style.left = `${ox - radius}px`;
       el.style.top = `${oy - radius}px`;
       el.style.bottom = 'auto';

@@ -54,6 +54,21 @@ try {
         x: window.__bf?.fighters?.()[0]?.x };
     });
     await tp('touchEnd', []);
+    // Regression: a press at the top edge of the thumb zone keeps the ring below the HUD strip.
+    const zoneTop = await page.evaluate(() => document.querySelector('#stick-zone').getBoundingClientRect().top);
+    await tp('touchStart', [{ x: 40, y: zoneTop + 2, id: 1 }]);
+    await page.waitForTimeout(80);
+    info.topPress = await page.evaluate(top => {
+      const r = document.querySelector('#stick-move').getBoundingClientRect();
+      const hud = [...document.querySelectorAll('.bf-hud *')].filter(el => {
+        const b = el.getBoundingClientRect(), cs = getComputedStyle(el);
+        return b.width && b.height && b.width < innerWidth * .9 && cs.visibility !== 'hidden' && +cs.opacity > 0 && !el.closest('[hidden]')
+          && b.left < r.right && r.left < b.right && b.top < r.bottom && r.top < b.bottom;
+      }).map(el => el.id || el.className);
+      return { ringTop: Math.round(r.top), zoneTop: Math.round(top), overlaps: hud };
+    }, zoneTop);
+    await tp('touchEnd', []);
+    if (info.topPress.ringTop < info.topPress.zoneTop || info.topPress.overlaps.length) process.exitCode = 1;
     // Crop smoothness: largest per-frame jump of the canvas window while the fighter jumps.
     const jumpBox = await page.locator('#btn-jump').boundingBox();
     const sampling = page.evaluate(() => new Promise(resolve => {
