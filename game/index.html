@@ -269,7 +269,12 @@
       <button id="btn-jump" class="tbtn">JUMP</button>
       <button id="btn-block" class="tbtn">BLOCK</button>
     </div>
-    <section id="rotate" role="status" hidden><strong>Rotate your phone</strong><span>Turn to landscape to continue the fight.</span></section>
+    <section id="rotate" role="alertdialog" aria-modal="true" aria-labelledby="rotate-title" aria-describedby="rotate-text" hidden>
+      <svg class="rotate-phone" viewBox="0 0 64 64" aria-hidden="true"><rect x="19" y="6" width="26" height="46" rx="6" fill="#2b2540" stroke="currentColor" stroke-width="4"/><path d="M28 12h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="45" r="2.6" fill="currentColor"/><path d="M50 40a18 18 0 0 1-8 15" fill="none" stroke="#ffda49" stroke-width="4" stroke-linecap="round"/><path d="m37 52 5.6 3.6L44 49" fill="none" stroke="#ffda49" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <strong id="rotate-title">Fight paused</strong>
+      <span id="rotate-text">Turn your phone to landscape to continue the fight.</span>
+      <a class="rotate-leave" href="./">Leave match</a>
+    </section>
     <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

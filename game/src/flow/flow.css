@@ -1,5 +1,5 @@
 /* Between-fight flow (flow/view.ts). Palette: public = orange / green / blue, private = purple (FLOW.md section 1). Layers: HUD 8, screens 12, chip 13, banners 14. */
-:root { --priv: #a98bff; --priv-bg: rgba(52, 44, 82, .94); --pub: #ffb838; }
+:root { --pub: #ffb838; } /* private tokens --priv-300 / --priv / --priv-bg live in ui/seal.css */
 .bf-root { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
 .bf-root > * { pointer-events: auto; }
 #chips { display: none; }
@@ -24,7 +24,7 @@
 .bf-banner b { font: 400 18px/1.1 'Lilita One', sans-serif; letter-spacing: 1.5px; }
 .bf-banner span { font: 600 15px/1.3 'Rubik', sans-serif; overflow-wrap: anywhere; }
 .bf-banner.private { background: var(--priv-bg); color: #efe9ff; border: 2px solid var(--priv); }
-.bf-banner.private b { color: #cdbdff; }
+.bf-banner.private b { color: var(--priv-300); }
 .bf-banner.hint { background: var(--priv-bg); color: #efe9ff; border: 2px solid var(--priv); }
 .bf-banner.public { background: #4a2a10; color: #fff3df; border: 3px solid var(--pub); padding: 14px 24px; box-shadow: 0 6px 0 rgba(0, 0, 0, .35), 0 0 30px rgba(255, 140, 40, .5); }
 .bf-banner.public b { font-size: 34px; color: var(--pub); }
@@ -39,7 +39,7 @@
 .bf-head { display: grid; gap: 6px; justify-items: center; max-width: min(92vw, 980px); }
 .bf-head h2 { font-size: clamp(30px, 5vh, 52px); line-height: 1; margin: 0; color: #fff; letter-spacing: 3px; text-shadow: 0 4px 0 #14151d; }
 .bf-tag { padding: 4px 12px; border-radius: 8px; font: 800 12px/1.2 'Rubik', sans-serif; letter-spacing: .16em; }
-.bf-tag.sec { background: var(--priv-bg); color: #cdbdff; border: 1.5px solid var(--priv); }
+.bf-tag.sec { background: var(--priv-bg); color: var(--priv-300); border: 1.5px solid var(--priv); }
 .bf-tag.pub { background: rgba(255, 184, 56, .15); color: var(--pub); border: 1.5px solid var(--pub); }
 .bf-rule { margin: 0; color: #c9cde0; font: 500 clamp(13px, 1.7vh, 17px)/1.35 'Rubik', sans-serif; }
 .bf-onboard { margin: 0; padding: 6px 14px; border-radius: 10px; background: rgba(110, 180, 255, .14); border: 1px solid rgba(110, 180, 255, .5); color: #cfe6ff; font: 600 clamp(13px, 1.7vh, 16px)/1.35 'Rubik', sans-serif; }
@@ -84,10 +84,25 @@
 .bf-draft.dealing { justify-content: center; }
 .bf-draft.dealing .bf-cards { padding-bottom: 10px; }
 
-.bf-count { background: rgba(20, 21, 30, .35); backdrop-filter: blur(2px); justify-content: center; }
-.bf-count-n { font: 400 clamp(120px, 28vh, 300px)/1 'Lilita One', sans-serif; color: #fff; text-shadow: 0 8px 0 #14151d, 0 0 40px rgba(0, 0, 0, .5); }
-.bf-count-n.go { animation: bf-num .45s cubic-bezier(.2, 1.4, .4, 1); }
-@keyframes bf-num { from { transform: scale(2); opacity: 0; } 40% { opacity: 1; } to { transform: scale(1); } }
+.bf-count { background: rgba(20, 21, 30, .35); backdrop-filter: blur(2px); justify-content: center; gap: clamp(8px, 2.2vh, 22px); }
+/* Countdown: both builds sealed. The two backs are identical and appear together (200 ms fade, no stagger). */
+.bf-count-row { display: flex; align-items: center; justify-content: center; gap: clamp(14px, 4.5vw, 64px); }
+.bf-count-back { margin: 0; display: grid; justify-items: center; gap: 8px; animation: bf-fade 200ms ease-out both; transition: opacity 120ms ease-out; }
+.bf-count-back > span { display: grid; place-items: center; width: clamp(52px, min(12vh, 17vw), 124px); aspect-ratio: 5 / 7; border-radius: 12%;
+  background: radial-gradient(#c9bbff1f 1.2px, transparent 1.6px) 0 0 / 9px 9px, radial-gradient(#3d3466, var(--priv-bg) 72%);
+  box-shadow: inset 0 0 0 max(3px, .3vh) var(--priv), 0 6px var(--bf-ink); }
+.bf-count-back .bf-seal { width: 70%; height: auto; aspect-ratio: 1; --seal-glow: 8px; }
+.bf-count-back figcaption { color: var(--bf-paper); font: 400 clamp(14px, 2vh, 20px)/1 var(--bf-display); letter-spacing: .04em; text-shadow: 0 2px var(--bf-ink); }
+.bf-count:has(.bf-count-n.word) .bf-count-back { opacity: 0; }
+.bf-count-cap { margin: 0; color: var(--priv-300); font: 900 13px/1 var(--bf-sans); letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 2px var(--bf-ink); animation: bf-fade 200ms ease-out both; }
+.bf-count-n { display: grid; place-items: center; min-width: 1.15em; white-space: nowrap; font: 400 clamp(88px, min(28vh, 36vw), 300px)/1 var(--bf-display); font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 8px 0 #14151d, 0 0 40px rgba(0, 0, 0, .5); }
+.bf-count-n.word { font-size: clamp(52px, min(14vh, 17vw), 150px); }
+.bf-count-n.go { animation: bf-num 240ms var(--bf-out) both; }
+.bf-count-n.out { animation: bf-num-out 120ms ease-out both; }
+@keyframes bf-num { from { transform: scale(1.5); opacity: 0; } }
+@keyframes bf-num-out { to { transform: scale(.92); opacity: 0; } }
+@keyframes bf-num-fade { from { opacity: 0; } }
+@keyframes bf-num-fade-out { to { opacity: 0; } }
 
 /* ---------- settlement ---------- */
 .bf-settle { justify-content: flex-start; overflow-y: auto; }

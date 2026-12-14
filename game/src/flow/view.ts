@@ -22,6 +22,8 @@ import { categoryLabel, playstyle } from './card-copy';
 import { missionNote, practiceHighlight, weakSpotNote } from './score-note';
 import { forecastPick } from './forecast';
 import { CardView, cardName, cardIcon, cardText, cardMarkup, lockIcon, isSecretCategory } from './cardview';
+import { sealSvg } from '../ui/seal';
+import { countdownFight } from '../ui/ui';
 import type { Banner, FlowModel, ModelEvent } from './model';
 import './flow.css';
 import './v4/flow.skin.css';
@@ -510,7 +512,7 @@ export class FlowView {
       </div>
       <div class="bf-hud-bot" role="group" aria-label="Rival’s build">
         ${hand(1)}<div class="bf-slots" role="img" aria-label="Rival's secret build is sealed">
-          <span class="bf-slot sealed bot" aria-hidden="true">${lockIcon()}</span>
+          <span class="bf-slot sealed bot" aria-hidden="true">${sealSvg()}</span>
         </div>
       </div>`;
     this.equipment = Array.from(this.hud.querySelectorAll<HTMLButtonElement>('.bf-loadout'), button => ({
@@ -678,7 +680,7 @@ export class FlowView {
     s.innerHTML = `
       <div class="bf-stage-tag"><b>ROUND ${round} / ${SCORING.rounds}</b><span>${esc(o.worldName)}</span></div>
       <header class="bf-head">
-        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? lockIcon() + ' ' + seal : 'PUBLIC'}</div>
+        <div class="bf-tag ${secret ? 'sec' : 'pub'}">${secret ? sealSvg() + ' ' + seal : 'PUBLIC'}</div>
         <h2>${title}</h2>
         <p class="bf-rule"><span class="bf-caption">${rule}</span></p>
       </header>
@@ -730,7 +732,7 @@ export class FlowView {
     const bar = s.querySelector('.bf-timer i') as HTMLElement;
     const num = s.querySelector('.bf-timer b') as HTMLElement;
     opp.innerHTML = this.model.pvp ? 'Rival choosing<span class="bf-dots"></span>'
-      : secret ? lockIcon() + 'Bot pick sealed' : 'Bot choosing<span class="bf-dots"></span>';
+      : secret ? sealSvg() + 'Bot pick sealed' : 'Bot choosing<span class="bf-dots"></span>';
     const targetKit = cat==='curse' ? this.model.match?.starters?.[1] : kit;
     this.cards = o.ids.map((id, i) => new CardView({
       id, category:cat, hotkey:i+1, offline:practice, kit:targetKit, ledgerKind:this.model.ledger.kind,
@@ -738,7 +740,7 @@ export class FlowView {
     this.cards.forEach((c, i) => {
       c.el.style.setProperty('--d', `${i * DEAL_STAGGER}ms`);
       c.el.style.setProperty('--fan', String(i - (o.ids.length - 1) / 2));
-      c.el.style.setProperty('--edge', String(Math.abs(i - (o.ids.length - 1) / 2)));
+      c.el.style.setProperty('--hand-edge', String(Math.abs(i - (o.ids.length - 1) / 2)));
       c.el.classList.add('deal');
       row.append(c.el);
     });
@@ -790,6 +792,10 @@ export class FlowView {
         this.ticks.delete(timer);
         this.cards.forEach((c) => { c.el.disabled = true; });
         btn.disabled = true;
+        // The button keeps its slot and turns into a static LOCKED label (no motion, 150 ms colour change).
+        btn.classList.remove('ready');
+        btn.classList.add('is-locked');
+        btn.innerHTML = `${secret ? sealSvg() : ''}<span>LOCKED</span>`;
         if (roll) roll.disabled = true;
         if (auto) this.status.textContent = random ? 'Random pick' : 'Locked in your pick';
         this.build?.close();
@@ -1007,13 +1013,13 @@ export class FlowView {
   async beatSecretPick(opts: { slot: number; cat: CardCategory }): Promise<void> {
     this.cards.forEach((c, i) => { if (i !== opts.slot) c.el.classList.add('dim'); });
     const chosen = this.cards[opts.slot];
-    // Leave the face readable long enough to check the selection before it flips.
-    await sleep(660);
+    // Lock timeline (design audit 30 #3): flip 0–260 ms, seal stamp 185–410 ms (draft.css), hold to 1110 ms,
+    // carry into the tray slot 1110–1430 ms (deck.ts collect), the slot catches it (220 ms), then the screen fades out.
     if (!chosen.el.isConnected) return;
     chosen.setSealed(true);
     chosen.setCaption(this.simulated ? 'PRIVATE PICK' : 'FHE · PLANNED');
     this.say(`${categoryLabel(opts.cat, this.model.offline)} added to your private build.`);
-    await Promise.all([this.build?.collect(chosen.el, true), sleep(810)]);
+    await Promise.all([this.build?.collect(chosen.el, true), sleep(1620)]);
   }
 
   async beatUpgrade(opts: { slot: number; ids: string[]; botCard: string | null; debuff: boolean }): Promise<void> {
@@ -1036,14 +1042,22 @@ export class FlowView {
   async countdown(): Promise<void> {
     this.holdCount = true;
     const s = this.mount('bf-count');
-    const n = h('div', 'bf-count-n');
-    s.append(n);
-    for (const t of ['3', '2', '1']) {
+    // Both builds are sealed before anyone moves. Two identical backs: nothing here depends on a hidden card.
+    const back = (who: string) => `<figure class="bf-count-back"><span>${sealSvg()}</span><figcaption>${who}</figcaption></figure>`;
+    s.innerHTML = `<div class="bf-count-row" aria-hidden="true">${back('YOU')}<div class="bf-count-n"></div>${back(this.model.pvp ? 'RIVAL' : 'BOT')}</div>
+      <p class="bf-count-cap">Both builds sealed</p>`;
+    const n = s.querySelector('.bf-count-n') as HTMLElement;
+    // 3 · 2 · 1 at 600 ms, then FIGHT! for 450 ms (2.25 s). Each beat enters 240 ms and leaves in its last 120 ms.
+    for (const [t, ms] of [['3', 600], ['2', 600], ['1', 600], ['FIGHT!', 450]] as const) {
       n.textContent = t;
-      n.classList.remove('go'); void n.offsetWidth; n.classList.add('go');
-      this.host.sound('countdown_beep');
-      await sleep(450);
+      n.classList.toggle('word', t.length > 1);
+      n.classList.remove('go', 'out'); void n.offsetWidth; n.classList.add('go');
+      this.host.sound(t.length > 1 ? 'countdown_go' : 'countdown_beep');
+      await sleep(ms - 120);
+      n.classList.add('out');
+      await sleep(120);
     }
+    countdownFight.at = performance.now();
     this.closeScreen();
     this.holdCount = false;
     this.pump();

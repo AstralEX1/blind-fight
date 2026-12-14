@@ -3,6 +3,9 @@ import { Difficulty } from '../sim/bot';
 import { Card } from '../sim/cards';
 import './trackpad-assist.css';
 
+/** Time of the last FIGHT! shown by the draft countdown (flow/view.ts). */
+export const countdownFight = { at: -Infinity };
+
 // DOM overlay: start screen, score pips, card pick, match over, and the round-flow presentation
 // (kill dim, ROUNDS score circles, Stick Fight announcer words, FIGHT pop, map-swap fade-in). Plain DOM keeps text sharp.
 // Evidence for the round flow: research/14c A10-A16 and B (S1, S2, R1-R3, R18), 14b section 7.
@@ -401,6 +404,8 @@ export class Ui {
   fight(): void {
     clearTimeout(this.bannerT);
     $('#world-banner').hidden = true;
+    // The draft countdown already ended on FIGHT!. Do not say it twice within the same start.
+    if (performance.now() - countdownFight.at < 2600) return;
     restart($('#fight-pop .ann-word'), 'go');
   }
 

@@ -2,7 +2,8 @@ import { PRIVATE_BUILD, pickRound } from '../sim/match';
 import type { CardCategory } from '../sim/carddata';
 import { DISPLAY_CARDS } from '../sim/practice-cards';
 import { cardRule } from '../match-config';
-import { cardIcon, cardMarkup, cardName, cardText, isSecretCategory, lockIcon } from './cardview';
+import { cardIcon, cardMarkup, cardName, cardText, isSecretCategory } from './cardview';
+import { sealSvg } from '../ui/seal';
 import type { FlowModel } from './model';
 import { starterIcon, starterName } from './starter-art';
 import { starterDetail } from './kit-draft';
@@ -108,7 +109,7 @@ export class BuildRail {
       if (b.disabled) b.removeAttribute('aria-expanded');
       else b.setAttribute('aria-expanded',String(b === this.anchor));
       b.setAttribute('aria-label', `Round ${isSecretCategory(cat) ? pickRound(round,this.model.offline) : round}. ${status}. ${name}`);
-      b.querySelector('.bf-pocket-art')!.innerHTML = c ? cardIcon(c.id) : lockIcon();
+      b.querySelector('.bf-pocket-art')!.innerHTML = c ? cardIcon(c.id) : sealSvg();
       b.querySelector('.bf-pocket-name')!.textContent = name;
     });
   }
@@ -165,7 +166,8 @@ export class BuildRail {
     this.close();
     const slot = this.slots[this.current];
     const calm = reduced();
-    const lead = secret ? 340 : 1450;
+    // A sealed pick holds 700 ms after its stamp lands (flip 260 + stamp 185..410) before it travels.
+    const lead = secret ? 1110 : 1450;
     await wait(lead);
     if (!el.isConnected || !slot?.isConnected) return;
     if (!calm) {
@@ -179,12 +181,12 @@ export class BuildRail {
       const end = `translate(${x}px,${y}px) ${base} scale(${k}) rotate(-5deg)`;
       el.classList.add('collecting');
       el.animate([{transform:scale,opacity:1},{transform:end,opacity:1,offset:.88},{transform:end,opacity:0}],
-        {duration:290,easing:travel,fill:'forwards'});
+        {duration:320,easing:travel,fill:'forwards'});
       this.sound('card_slide');
     } else {
       el.animate([{opacity:1},{opacity:.15}],{duration:160,fill:'forwards'});
     }
-    await wait(calm ? 160 : 250);
+    await wait(calm ? 160 : 290);
     if (!slot.isConnected) return;
     this.landed = true;
     slot.classList.remove('preview');

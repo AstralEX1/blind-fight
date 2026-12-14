@@ -7,6 +7,7 @@ import { DISPLAY_CARDS as CARD_BY_ID } from '../sim/practice-cards';
 import './cardview.css';
 import './v4/fonts.css';
 import './v4/cardview.skin.css';
+import { sealSvg } from '../ui/seal';
 import { cardCopy, cardLabel, handRule, intrigueRewards, practiceFace, categoryLabel, revealRule } from './card-copy';
 import { POWER } from '../sim/builds';
 import type { StarterId } from '../sim/starters';
@@ -162,7 +163,7 @@ export class CardView {
     el.innerHTML = `
       <span class="cv-flip">
         <span class="cv-face cv-front"></span>
-        <span class="cv-face cv-back"><span class="cv-seal">${iconSvg('_lock', 'cv-ui')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">PRIVATE CARD</span></span>
+        <span class="cv-face cv-back"><span class="cv-seal">${sealSvg('cv-seal-mark')}</span><span class="cv-back-txt">${o.id ? 'LOCKED' : 'SEALED'}</span><span class="cv-back-sub">PRIVATE CARD</span></span>
         <span class="cv-x" aria-hidden="true">✕</span>
       </span>
       <span class="cv-cap"></span>`;
@@ -193,7 +194,7 @@ export class CardView {
     const trigger = power && c.tag ? `<span class="cv-trigger">${c.tag}</span>` : '';
     if (c.tag) this.el.dataset.trigger = c.tag;
     else delete this.el.dataset.trigger;
-    const emblem = SECRET[this.category] ? `<span class="cv-lock" aria-hidden="true">${lockIcon()}</span>` : '';
+    const emblem = SECRET[this.category] ? `<span class="cv-lock" aria-hidden="true">${sealSvg()}</span>` : '';
     const award = st ? `<span class="cv-award bf-${awardTone(c.category,c.id,st.num)}"><span class="cv-num">${esc(st.num)}</span>${st.unit ? `<small>${st.unit}</small>` : ''}</span>` : '';
     this.front.innerHTML = `
       <span class="cv-top"><span class="cv-cat">${esc(type)}</span>${trigger}${emblem}</span>
