@@ -570,7 +570,9 @@ export class Arena extends Phaser.Scene {
     const nearPad = (p: Player, left: boolean) => {
       const px = x(p)*scale - fx*(cam.width*scale - width);
       const py = y(p)*scale - fy*(cam.height*scale - height);
-      return height-py < Math.min(212, height*.46) && (left ? px < 145 : width-px < 195);
+      // Landscape phone pads sit 40% above the bottom edge (style.css).
+      const bottom = height <= 550 ? height * .6 : height;
+      return py > bottom - Math.min(212, height*.46) && py < bottom + 64 && (left ? px < 145 : width-px < 195);
     };
     this.pads.classList.toggle('near-left', nearPad(me, true) || nearPad(rival, true));
     this.pads.classList.toggle('near-right', nearPad(me, false) || nearPad(rival, false));

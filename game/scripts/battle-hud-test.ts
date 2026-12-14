@@ -54,10 +54,62 @@ async function checkBounds(page: Page) {
   assert.deepEqual(errors, [], 'HUD at '+JSON.stringify(page.viewportSize()));
 }
 
-async function exercise(touch: boolean) {
-  const sizes = touch ? [[844,390],[740,360],[667,375],[568,320],[932,430],[320,568]]
-    : [[1366,768],[1024,768],[1920,1080]];
-  const [width, height] = sizes[0];
+async function checkSpawn(page: Page) {
+  // Freeze the first controllable render before the bot leaves its platform.
+  await page.evaluate(() => {
+    const a = (window as any).__arena;
+    a.game.events.on('postrender', function capture() {
+      if (a.phase !== 'fight') return;
+      a.game.events.off('postrender', capture);
+      a.game.loop.sleep();
+    });
+  });
+  await page.waitForFunction(() => (window as any).__arena.phase === 'fight');
+  const issues = await page.evaluate(() => {
+    const a = (window as any).__arena;
+    const canvas = a.game.canvas, box = canvas.getBoundingClientRect();
+    const scale = Math.max(box.width / canvas.width, box.height / canvas.height);
+    const [fx, fy] = getComputedStyle(canvas).objectPosition.split(' ').map(parseFloat);
+    const cam = a.cameras.main;
+    // Phaser's camera matrix maps world points into the backing canvas.
+    // object-fit: cover then crops it at the live object-position.
+    const screen = (x: number, y: number) => {
+      const pt = cam.getViewMatrix().transformPoint(x, y);
+      return { x:box.left + pt.x*scale + (box.width - canvas.width*scale)*fx/100,
+        y:box.top + pt.y*scale + (box.height - canvas.height*scale)*fy/100 };
+    };
+    const errors: string[] = [];
+    const pads = [...document.querySelectorAll<HTMLElement>('#touch .stick, #touch .tbtn')];
+    if (pads.length !== 4 || a.views.length !== 2) throw Error('Missing controls or fighters');
+    for (const v of a.views) {
+      const name = v.nameT.getBounds(), tag = v.tag;
+      // Enclose the unarmed rig, name and health meter in one screen rect.
+      const xs = v.rig.pts.map((p: any) => p.x + a.g.x);
+      const ys = v.rig.pts.map((p: any) => p.y + a.g.y);
+      const lo = screen(Math.min(...xs, name.left, tag.x - 34*tag.scale), Math.min(...ys, name.top));
+      const hi = screen(Math.max(...xs, name.right, tag.x + 34*tag.scale),
+        Math.max(Math.max(...ys) + 6, name.bottom, tag.y + a.g.y + tag.tail));
+      if (!(lo.x >= 0 && hi.x <= innerWidth && lo.y >= 0 && hi.y <= innerHeight)) errors.push(v.nameT.text+' off screen');
+      if (!v.nameT.visible || !(lo.x < hi.x && lo.y < hi.y)) throw Error('Invalid fighter bounds');
+      for (const pad of pads) {
+        const r = pad.getBoundingClientRect();
+        if (!r.width || !r.height) throw Error('Missing '+pad.id);
+        if (lo.x < r.right && hi.x > r.left && lo.y < r.bottom && hi.y > r.top)
+          errors.push(pad.id+' covers '+v.nameT.text+' at spawn');
+      }
+    }
+    return errors;
+  });
+  await page.screenshot({path:out+'/spawn-'+page.viewportSize()!.width+'.png'});
+  assert.deepEqual(issues, [], 'Spawn at '+JSON.stringify(page.viewportSize()));
+  await page.evaluate(() => (window as any).__arena.game.loop.wake());
+  console.log('PASS spawn clearance', page.viewportSize());
+}
+
+const phones = [[844,390],[740,360],[667,375],[568,320],[932,430]];
+async function exercise(touch: boolean, spawnOnly?: number[]) {
+  const sizes = touch ? [...phones,[320,568]] : [[1366,768],[1024,768],[1920,1080]];
+  const [width, height] = spawnOnly ?? sizes[0];
   const page = await browser.newPage({ viewport:{width,height}, hasTouch:touch });
   page.setDefaultTimeout(65000);
   const errors: string[] = [];
@@ -76,6 +128,12 @@ async function exercise(touch: boolean) {
     if (touch) await page.evaluate(async()=>{ if(document.fullscreenElement) await document.exitFullscreen(); });
     await row.locator('.bf-cards .cv:enabled').first().click();
     await row.locator('.bf-lock.ready').click();
+  }
+  if (touch) await checkSpawn(page);
+  if (spawnOnly) {
+    assert.deepEqual(errors, []);
+    await page.close();
+    return;
   }
   await page.waitForFunction(() => {
     const a = (window as any).__arena;
@@ -164,5 +222,9 @@ async function exercise(touch: boolean) {
   console.log('PASS fight HUD', touch ? 'touch' : 'desktop', sizes.length, 'sizes');
 }
 
-try { await exercise(false); await exercise(true); }
+try {
+  await exercise(false);
+  await exercise(true);
+  for (const size of phones.slice(1)) await exercise(true, size);
+}
 finally { await browser.close(); await server.close(); }

@@ -220,6 +220,10 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
   body.touch #btn-jump { right:calc(var(--sa) + var(--tb)*1.5); bottom:var(--base); }
   body.touch #btn-block { right:var(--sa); bottom:calc(var(--base) + var(--tb)*1.5); }
 }
+/* On landscape phones, keep both thumbs above the opening platforms and name plates. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 550px) {
+  body { --base:max(40%, env(safe-area-inset-bottom)); }
+}
 /* Portrait during a fight: the fight is paused behind an opaque night-violet sheet; the rest of the page is inert. */
 #rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center;
   background: radial-gradient(ellipse at 52% 44%, #38306c 0, #221e49 43%, #12112b 90%); color: var(--bf-paper); }

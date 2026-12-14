@@ -40,6 +40,12 @@ try {
     await p.evaluate(()=>document.fonts.ready);
     assert.equal(await p.locator('#screen-start :is(button,select,input,a):visible').count(),practice?8:7);
     assert.equal(await p.getByRole('link',{name:'History'}).getAttribute('href'), '?scanner');
+    assert.equal(await p.locator('#open-scanner').innerText(),'HISTORY');
+    if (!practice) {
+      const mode = p.getByRole('link',{name:'Practice',exact:true});
+      assert.equal(await mode.innerText(),'PRACTICE');
+      assert.ok(await mode.locator('svg[aria-hidden="true"]').isVisible());
+    }
     assert.equal(await p.locator('#btn-jackpot').isVisible(),!practice);
     assert.equal(await p.locator('#choose-mode').isVisible(),!practice);
     assert.equal(await p.locator('#bf-mode').isVisible(),!practice);

@@ -51,11 +51,11 @@ try {
       if (a.phase !== 'warmup') throw Error('Warm-up must be playable');
     }, receipt);
     assert.match(await page.locator('.bf-deal-stage').innerText(), /shuffling/i);
-    assert.equal(await page.locator('.bf-warmup a').getAttribute('href'), 'https://sepolia.etherscan.io/tx/' + receipt.tx);
+    assert.equal(await page.locator('.bf-spar-load > a').getAttribute('href'), 'https://sepolia.etherscan.io/tx/' + receipt.tx);
     if (width < 900) assert.ok(await page.evaluate(() => {
       const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
       const tip = box('.bf-spar-tip');
-      return tip.top >= box('.bf-warmup a').bottom && tip.bottom < innerHeight * .36;
+      return tip.top >= box('.bf-spar-load > a').bottom && tip.bottom < innerHeight * .36;
     }), 'Touch tips must stay below the transaction and above the platforms');
     assert.equal(await page.locator('#rotate').isVisible(), false);
     if (width < 900) {

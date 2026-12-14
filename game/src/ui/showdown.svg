@@ -159,7 +159,7 @@
         <path d="M742 404 670 407 592 399" stroke-width="54"/>
         <path d="M742 404 670 407 592 399" stroke="#fd4466" stroke-width="34"/>
         <path d="M732 394 670 397 606 391" stroke="#ff9994" stroke-width="7"/>
-        <use href="#bf-shoe" color="#ff5268" transform="translate(596 397) rotate(94) scale(1.04)"/>
+        <use href="#bf-shoe" color="#ff5268" transform="translate(591 397) rotate(76) scale(-1.14 1.04)"/>
       </g>
     </g>
   </g>
