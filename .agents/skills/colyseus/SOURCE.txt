@@ -1,4 +1,0 @@
-source: https://github.com/colyseus/skill
-commit: 9e3ce1326a057f7f1edb71330e1cbb731b9e9536
-license: MIT (LICENSE)
-vetted: 2026-12-10, SKILL.md read in full; references/ are generated docs from docs.colyseus.io (grepped for exec/telemetry, clean); tools/ and .github/ not copied
