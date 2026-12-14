@@ -192,7 +192,12 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
 
 /* Touch */
 #touch { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
-.stick { position: absolute; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.15); pointer-events: auto; touch-action: none; }
+/* The left thumb area: a press anywhere here brings the stick under the thumb (input.ts).
+   It starts below the top HUD strip so the HUD buttons stay reachable. */
+#stick-zone { position: absolute; left: 0; bottom: 0; width: 46%; top: calc(max(13px, env(safe-area-inset-top)) + 64px); pointer-events: auto; touch-action: none; }
+.stick { position: absolute; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.15); pointer-events: none; touch-action: none; }
+#stick-move:not([data-held]) { opacity: .72; }
+#stick-move[data-held] { transition: none; }
 #stick-move { left: 28px; }
 #btn-aim { right: 28px; bottom: 36px; }
 .knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.25); }
@@ -220,9 +225,9 @@ h2 { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 2px
   body.touch #btn-jump { right:calc(var(--sa) + var(--tb)*1.5); bottom:var(--base); }
   body.touch #btn-block { right:var(--sa); bottom:calc(var(--base) + var(--tb)*1.5); }
 }
-/* On landscape phones, keep both thumbs above the opening platforms and name plates. */
+/* Landscape phones: pads hug the bottom corners like other mobile fighters. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 550px) {
-  body { --base:max(40%, env(safe-area-inset-bottom)); }
+  body { --ts: clamp(92px, 29vh, 124px); --tb: clamp(48px, 15vh, 62px); --base: max(10px, env(safe-area-inset-bottom)); }
 }
 /* Portrait during a fight: the fight is paused behind an opaque night-violet sheet; the rest of the page is inert. */
 #rotate:not([hidden]) { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center;

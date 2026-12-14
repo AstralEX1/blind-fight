@@ -52,6 +52,16 @@ import { MirrorLedger, flipPair, flipRecord } from '../net/pvp';
 import { PvpLedger, type Reveal, type SecretPickKind } from '../net/pvp-ledger';
 import type { Score } from '../net/protocol';
 
+/** Phone crop easing, seconds: roughly the time the view needs to settle on a new framing. */
+const TOUCH_CROP_SMOOTH = 0.28;
+/** Critically damped follow (Game Programming Gems 4, 1.10). Returns the new value and velocity. */
+function smoothDamp(cur: number, target: number, vel: number, dt: number): [number, number] {
+  const omega = 2 / TOUCH_CROP_SMOOTH, x = omega * dt;
+  const e = 1 / (1 + x + .48*x*x + .235*x*x*x);
+  const change = cur - target, temp = (vel + omega * change) * dt;
+  return [target + (change + temp) * e, (vel - omega * temp) * e];
+}
+
 // BLIND FIGHT match rules: 6 rounds, each a first-to-2 of single-kill battles on a new random arena. Between rounds the
 // players draft cards (flow/flow.ts, sim/match.ts); the match is decided by the ledger at settlement, not by round count.
 // `roundsToWin` is only the number of score pips (one per round).
@@ -458,6 +468,7 @@ export class Arena extends Phaser.Scene {
     }
     this.drawMap();
     this.camRig.startBattle(animateEntry);
+    this.touchCrop = null; // a new map frames itself at once, then eases
   }
 
   /** Replays never feed controls, deaths, sound, haptics or reports back to the completed match. */
@@ -572,8 +583,10 @@ export class Arena extends Phaser.Scene {
 
   private readonly pads = document.getElementById('touch')!;
   private touchPosition = '';
+  /** Eased crop window (0..1 per axis) and the viewport it was measured for; null snaps on the next frame. */
+  private touchCrop: { x: number; y: number; vx: number; vy: number; w: number; h: number } | null = null;
 
-  private frameTouchArena(): void {
+  private frameTouchArena(dt: number): void {
     const width = window.innerWidth, height = window.visualViewport?.height ?? window.innerHeight;
     if (width < height || !height) return;
     const cam = this.cameras.main;
@@ -581,9 +594,19 @@ export class Arena extends Phaser.Scene {
     const me = this.world.players[this.me], rival = this.world.players[1 - this.me];
     const x = (p: Player) => cam.width / 2 + (p.x - cam.scrollX - cam.width / 2) * cam.zoom;
     const y = (p: Player) => cam.height / 2 + (p.y - cam.scrollY - cam.height / 2) * cam.zoom;
-    const fx = cropFocus(cam.width, width / scale, x(me), x(rival), (MOVE.hw + 8) * cam.zoom);
-    const fy = cropFocus(cam.height, height / scale, y(me), y(rival), (Math.max(me.hh, rival.hh) + 16) * cam.zoom);
-    const position = `${(100*fx).toFixed(1)}% ${(100*fy).toFixed(1)}%`;
+    const tx = cropFocus(cam.width, width / scale, x(me), x(rival), (MOVE.hw + 8) * cam.zoom);
+    const ty = cropFocus(cam.height, height / scale, y(me), y(rival), (Math.max(me.hh, rival.hh) + 16) * cam.zoom);
+    // The crop target jumps whenever a fighter crosses an edge margin (jumps, springs, respawns).
+    // Ease towards it so the phone view glides instead of snapping every frame.
+    // A critically damped spring (no overshoot) also eases the start, so the view never lurches.
+    let c = this.touchCrop;
+    if (!c || c.w !== width || c.h !== height) c = this.touchCrop = { x: tx, y: ty, vx: 0, vy: 0, w: width, h: height };
+    else {
+      [c.x, c.vx] = smoothDamp(c.x, tx, c.vx, Math.min(dt, .1));
+      [c.y, c.vy] = smoothDamp(c.y, ty, c.vy, Math.min(dt, .1));
+    }
+    const fx = c.x, fy = c.y;
+    const position = `${(100*fx).toFixed(2)}% ${(100*fy).toFixed(2)}%`;
     if (this.touchPosition !== position) {
       this.game.canvas.style.objectPosition = this.touchPosition = position;
     }
@@ -591,9 +614,9 @@ export class Arena extends Phaser.Scene {
     const nearPad = (p: Player, left: boolean) => {
       const px = x(p)*scale - fx*(cam.width*scale - width);
       const py = y(p)*scale - fy*(cam.height*scale - height);
-      // Landscape phone pads sit 40% above the bottom edge (style.css).
-      const bottom = height <= 550 ? height * .6 : height;
-      return py > bottom - Math.min(212, height*.46) && py < bottom + 64 && (left ? px < 145 : width-px < 195);
+      // Landscape pads sit on the bottom edge (style.css).
+      const bottom = height;
+      return py > bottom - Math.min(212, height*.5) && py < bottom + 64 && (left ? px < 170 : width-px < 210);
     };
     this.pads.classList.toggle('near-left', nearPad(me, true) || nearPad(rival, true));
     this.pads.classList.toggle('near-right', nearPad(me, false) || nearPad(rival, false));
@@ -1209,7 +1232,7 @@ export class Arena extends Phaser.Scene {
     if (covered) return;
 
     this.camRig.present(realDt, this.phase === 'dying');
-    if (this.input2.isTouch && inBattle && this.phase !== 'dying') this.frameTouchArena();
+    if (this.input2.isTouch && inBattle && this.phase !== 'dying') this.frameTouchArena(realDt);
     const simDt = this.camRig.hitStop > 0 ? 0 : realDt * this.camRig.timeScale;
     this.fx.update(simDt);
     this.views[0].update(this.shown(0), this.world.map, simDt);

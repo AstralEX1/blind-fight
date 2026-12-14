@@ -22,10 +22,11 @@ function localChecks(): void {
     querySelector() { return this; }
     getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; }
   }
-  const pads = { '#stick-move': new Pad(), '#btn-aim': new Pad(), '#btn-jump': new Pad(), '#btn-block': new Pad() };
+  const pads = { '#stick-move': new Pad(), '#stick-zone': new Pad(), '#btn-aim': new Pad(), '#btn-jump': new Pad(), '#btn-block': new Pad() };
   const touchUi = { hidden: true, querySelector: (s: keyof typeof pads) => pads[s] };
   const orientation = new EventTarget();
   const win = Object.assign(new EventTarget(), {
+    innerWidth: 800, innerHeight: 400,
     matchMedia: (q: string) => q.includes('orientation') ? orientation : { matches: true },
   });
   const doc = Object.assign(new EventTarget(), {
@@ -35,8 +36,14 @@ function localChecks(): void {
   const scene = { events: { once() {} }, game: { canvas: new Pad() }, input: { setDefaultCursor() {} } };
   const input = new LocalInput(scene as unknown as ConstructorParameters<typeof LocalInput>[0]);
   const send = (el: EventTarget, type: string, data = {}) => el.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), data));
-  const thumb = (pad: keyof typeof pads, id: number, x = 50, y = 50, type = 'pointerdown') =>
-    send(pads[pad], type, { pointerId: id, button: 0, pointerType: 'touch', clientX: x, clientY: y });
+  // The stick floats: a press in the left zone centres it under the thumb, so a stick "press at (x, y)"
+  // is a press at the ring centre (50, 50) followed by a slide to (x, y).
+  const thumb = (pad: keyof typeof pads, id: number, x = 50, y = 50, type = 'pointerdown') => {
+    const at = (cx: number, cy: number, t: string) =>
+      send(pad === '#stick-move' ? pads['#stick-zone'] : pads[pad], t, { pointerId: id, button: 0, pointerType: 'touch', clientX: cx, clientY: cy });
+    if (pad === '#stick-move' && type === 'pointerdown') { at(50, 50, 'pointerdown'); at(x, y, 'pointermove'); }
+    else at(x, y, type);
+  };
   const read = () => input.read(0, 0, 0);
   const idle = () => {
     const i = read();
@@ -412,17 +419,22 @@ async function touch(page: Page): Promise<void> {
   check('No firing after the tap', !idle.fire);
   const move = (await page.locator('#stick-move').boundingBox())!;
   const go = { id: 1, x: move.x + move.width * 0.93, y: move.y + move.height * 0.5 };
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [go] });
+  // The stick appears under the thumb: put the thumb down at the ring centre, then slide right.
+  const centre = { id: 1, x: move.x + move.width * 0.5, y: move.y + move.height * 0.5 };
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [centre] });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [go] });
   const moveOnly = await sample(page, 17);
   check('Moving with the left stick cannot hijack aim or fire', moveOnly.mx > 0.7 && !moveOnly.fire && Math.abs(moveOnly.aim - flick.aim) < 0.05);
   await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await page.locator('#btn-jump').tap();
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [go] });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [centre] });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [go] });
   await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   check('Cancelling movement does not erase a completed jump-button tap', (await sample(page, 17)).jumpPressed);
   await page.mouse.move(500, 190);
   await page.mouse.down();
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [go] });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [centre] });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [go] });
   const hybrid = await sample(page, 17);
   check('A hybrid device can run on the stick and fire with a mouse', hybrid.mx > 0.7 && hybrid.fire && !hybrid.touch);
   await page.mouse.up();
@@ -442,6 +454,9 @@ async function touch(page: Page): Promise<void> {
   await page.evaluate(() => { (window as any).__arena.phase = 'fight'; });
   await sample(page, 17);
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  check('The first touch gesture asks for fullscreen', await page.evaluate(() => !!document.fullscreenElement));
+  // Headless Chromium cannot resize a fullscreen window; leave it before the rotation checks.
+  await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
   await page.setViewportSize({ width: 390, height: 844 });
   await sample(page, 17);
   check('Portrait overlay releases controls and hides controls', await controls.isHidden() &&

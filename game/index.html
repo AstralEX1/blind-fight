@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#14132c" />
+    <!-- Phones: page fullscreen needs a tap (input.ts); a home-screen launch opens without browser bars. -->
+    <link rel="manifest" href="/play.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BLIND FIGHT" />
     <title>BLIND FIGHT</title>
     <style>
       /* Standalone History and receipt routes do not load the game styles. */
@@ -299,6 +305,7 @@
     </section>
 
     <div id="touch" hidden>
+      <div id="stick-zone" aria-hidden="true"></div>
       <div id="stick-move" class="stick"><div class="knob"></div></div>
       <button id="btn-aim" class="tbtn" type="button" aria-label="Aim and attack">AIM</button>
       <button id="btn-jump" class="tbtn">JUMP</button>

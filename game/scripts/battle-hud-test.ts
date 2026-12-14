@@ -94,9 +94,23 @@ async function checkSpawn(page: Page) {
       for (const pad of pads) {
         const r = pad.getBoundingClientRect();
         if (!r.width || !r.height) throw Error('Missing '+pad.id);
-        if (lo.x < r.right && hi.x > r.left && lo.y < r.bottom && hi.y > r.top)
-          errors.push(pad.id+' covers '+v.nameT.text+' at spawn');
+        // Pads sit in the bottom corners like other mobile fighters. A pad over a fighter must fade
+        // so the fighter stays readable through it.
+        if (lo.x < r.right && hi.x > r.left && lo.y < r.bottom && hi.y > r.top && Number(getComputedStyle(pad).opacity) > .5)
+          errors.push(pad.id+' covers '+v.nameT.text+' at spawn without fading');
       }
+    }
+    // Pads never overlap each other or a visible HUD element.
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const hud = [...document.querySelectorAll<HTMLElement>('.bf-hud *')].filter(el => {
+      const b = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return b.width > 0 && b.height > 0 && b.width < innerWidth * .9 && cs.visibility !== 'hidden' && Number(cs.opacity) > 0
+        && !el.closest('[hidden]');
+    });
+    for (const [i, pad] of pads.entries()) {
+      const r = pad.getBoundingClientRect();
+      for (const other of pads.slice(i + 1)) if (hit(r, other.getBoundingClientRect())) errors.push(pad.id+' overlaps '+other.id);
+      for (const el of hud) if (hit(r, el.getBoundingClientRect())) errors.push(pad.id+' overlaps HUD '+(el.id || el.className));
     }
     return errors;
   });

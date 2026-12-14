@@ -1,0 +1,10 @@
+{
+  "name": "BLIND FIGHT",
+  "short_name": "BLIND FIGHT",
+  "start_url": "/play/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14132c",
+  "theme_color": "#14132c"
+}

@@ -161,7 +161,9 @@ async function play(page: Page, touch: boolean) {
       const a = (window as any).__arena;
       const sizes = [...document.querySelectorAll<HTMLElement>('#touch .stick, #touch .tbtn')].map(el => {
         const r = el.getBoundingClientRect();
-        return [el.id, r.width, r.height, el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2))];
+        // The resting stick is a hint; its press area is the left thumb zone underneath it.
+        const target = el.id === 'stick-move' ? document.getElementById('stick-zone')! : el;
+        return [el.id, r.width, r.height, target.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2))];
       });
       return { sizes, players: a.world.players.map((p:any) => [p.x,p.y]) };
     });

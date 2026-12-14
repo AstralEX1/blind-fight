@@ -192,14 +192,26 @@ export class LocalInput {
     const root = document.getElementById('touch')!;
     const opts = { signal: this.events.signal };
     document.body.classList.add('touch');
-    // Fullscreen needs a direct gesture. Embedded browsers can decline it,
-    // in which case the arena still covers the visible viewport.
-    document.addEventListener('click', e => {
-      if (!e.isTrusted || !document.fullscreenEnabled || document.fullscreenElement) return;
-      if (e.target instanceof Element && e.target.closest('#btn-play, #btn-ranked, #btn-lobby-ready')) {
-        void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-      }
-    }, { ...opts, capture: true });
+    // Fullscreen needs a direct gesture, so the first tap anywhere asks for it; Play and Ready ask again
+    // after the player left fullscreen. iPhone Safari has no page fullscreen API: there the arena still
+    // covers the visible viewport, and Add to Home Screen opens it full screen (play.webmanifest).
+    let asked = false;
+    const goFullscreen = (e: Event) => {
+      if (!e.isTrusted || document.fullscreenElement) return;
+      const page = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+      if (!document.fullscreenEnabled && !page.webkitRequestFullscreen) return;
+      const play = e.target instanceof Element && e.target.closest('#btn-play, #btn-ranked, #btn-lobby-ready, #btn-rematch');
+      if (asked && !play) return;
+      asked = true;
+      const lock = () => {
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        void o?.lock?.('landscape').catch(() => {});
+      };
+      if (document.fullscreenEnabled) void page.requestFullscreen({ navigationUI: 'hide' }).then(lock, () => {});
+      else page.webkitRequestFullscreen?.();
+    };
+    document.addEventListener('click', goFullscreen, { ...opts, capture: true });
+    document.addEventListener('pointerup', e => { if (e.pointerType === 'touch') goFullscreen(e); }, { ...opts, capture: true });
     // Each pad has its own owner. Lifting another finger or sliding past the edge does not release it.
     const pad = (sel: string, press: (e: PointerEvent) => void, release: (cancel: boolean) => void, move?: (e: PointerEvent) => void) => {
       const el = root.querySelector<HTMLElement>(sel)!;
@@ -230,19 +242,40 @@ export class LocalInput {
     const t = this.touch;
     const el = root.querySelector<HTMLElement>('#stick-move')!;
     const knob = el.querySelector<HTMLElement>('.knob')!;
+    // Floating stick: the press point becomes the stick centre (clamped so the ring stays on screen).
+    // Releasing returns the ring to its resting corner.
+    let ox = 0, oy = 0, radius = 1;
+    const place = (e: PointerEvent) => {
+      el.style.left = el.style.top = el.style.bottom = '';
+      const rest = el.getBoundingClientRect();
+      radius = rest.width / 2;
+      const vw = window.innerWidth, vh = window.visualViewport?.height ?? window.innerHeight;
+      ox = Math.max(radius + 4, Math.min(vw - radius - 4, e.clientX));
+      oy = Math.max(radius + 4, Math.min(vh - radius - 4, e.clientY));
+      el.style.left = `${ox - radius}px`;
+      el.style.top = `${oy - radius}px`;
+      el.style.bottom = 'auto';
+    };
     const move = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      let x = 2 * (e.clientX - r.left) / r.width - 1;
-      let y = 2 * (e.clientY - r.top) / r.height - 1;
+      let x = (e.clientX - ox) / radius;
+      let y = (e.clientY - oy) / radius;
       const length = Math.hypot(x, y);
       if (length > 1) { x /= length; y /= length; }
-      const travel = r.width * 0.26;
+      const travel = radius * 0.52;
       knob.style.transform = `translate(${x * travel}px, ${y * travel}px)`;
       if (y < -0.6 && t.my >= -0.6) this.queueJump('stickJump');
       if (y > 0.6 && t.my <= 0.6) this.taps.add('drop');
       t.mx = x; t.my = y;
     };
-    pad('#stick-move', move, (cancel) => {
+    const zone = root.querySelector<HTMLElement>('#stick-zone')!;
+    pad('#stick-zone', (e) => {
+      delete zone.dataset.held; // the visible ring carries the held state
+      place(e);
+      el.dataset.held = '';
+      move(e);
+    }, (cancel) => {
+      delete el.dataset.held;
+      el.style.left = el.style.top = el.style.bottom = '';
       knob.style.transform = '';
       t.mx = t.my = 0;
       if (cancel) { this.taps.delete('stickJump'); this.taps.delete('drop'); }
