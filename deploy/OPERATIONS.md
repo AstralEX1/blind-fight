@@ -21,7 +21,9 @@ npm --prefix contracts ci
 
 ## Production layout
 
-- The public entry point is [BLIND FIGHT](https://play.31-77-204-20.sslip.io/). Nginx serves `/var/www/blind-fight-league`. Preserve original files and their build-time gzip siblings. Keep prior hashed chunks reachable until existing tabs have finished.
+- The public entry point is [BLIND FIGHT](https://blindfight.xyz/). Nginx serves `/var/www/blind-fight-league`. Preserve original files and their build-time gzip siblings. Keep prior hashed chunks reachable until existing tabs have finished.
+- The old host `play.31-77-204-20.sslip.io` redirects page loads to the new domain and still serves `/v5/ws`, `/ws`, `/gas/fund`, `/health` and `/assets` for open tabs.
+- `/fhe/` holds a copy of the relayer's public FHE key and CRS. `deploy/build-client.sh` refreshes it through `deploy/mirror-fhe-keys.cjs`. The client uses it only while the relayer names the same key ids, and the SDK verifies it against KMSGeneration. A missing copy only removes the speed-up.
 - The [league unit](blind-fight-league.service) pins Node 24.22.0 to this service. Its working directory is `/opt/blind-fight/league-current`. The [nginx include](blind-fight.inc) sends `/health` and `/v5/ws` to loopback port 21878. Only these routes expose the new room process.
 - Systemd owns `/var/lib/blind-fight-rooms/league.sqlite`. Keep a single writer and preserve that state, including any WAL files. A new database initializes on first start. Use an isolated database for test players. The service stores room state in memory, so drain rooms before changing the process.
 - The existing gas sponsor stays on loopback port 21877 with its own state. A client or room deployment has no reason to replace the sponsor or use its account.
@@ -33,7 +35,7 @@ Stage verified artifacts under versioned paths. Match the public index and serve
 ```sh
 /opt/node-v24.22.0-linux-x64/bin/node deploy/check-league.cjs
 nginx -t
-/opt/node-v24.22.0-linux-x64/bin/node deploy/check-league.cjs https://play.31-77-204-20.sslip.io
+/opt/node-v24.22.0-linux-x64/bin/node deploy/check-league.cjs https://blindfight.xyz
 systemctl is-active blind-fight-league blind-fight-sponsor nginx
 ```
 

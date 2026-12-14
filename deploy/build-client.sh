@@ -14,7 +14,7 @@ export VITE_DUEL_ARENA=
 export VITE_MISSION_CUP=
 export VITE_SEALED_DUELS=1
 export VITE_SPONSOR_URL=/gas
-export VITE_MP_URL=wss://play.31-77-204-20.sslip.io/v5/ws
+export VITE_MP_URL=wss://blindfight.xyz/v5/ws
 npm --prefix game run build
 # Same-origin copy of the public FHE key and CRS: the first encryption skips the slow S3 download.
 node deploy/mirror-fhe-keys.cjs
