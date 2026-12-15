@@ -2,7 +2,7 @@
 
 **You can win more rounds and still lose the match.** In this six-round arena duel, secret cards change what a knockout is worth. Zama FHE lets the contract score those cards on Sepolia without showing them to your rival.
 
-**[Play Blind Fight](https://blindfight.xyz/play/)** · [Trailer · 0:56](https://blindfight.xyz/landing/trailer.mp4) · [Verify a result](https://blindfight.xyz/docs/receipts) · [Scanner: earlier matches](https://blindfight.xyz/play/?scanner) · [Smart contracts](contracts/README.md) · [Guide](https://blindfight.xyz/docs)
+**[Play Blind Fight](https://blindfight.xyz/play/)** · [Trailer · 0:56](https://blindfight.xyz/landing/trailer.mp4) · [Verify a result](https://blindfight.xyz/docs/receipts) · [Scanner: earlier matches](https://blindfight.xyz/play/?scanner) · [Smart contracts](contracts/README.md) · [Guide](https://blindfight.xyz/docs) · [@AstralEX163 on X](https://x.com/AstralEX163)
 
 [![Watch the 56-second Blind Fight trailer](.github/assets/trailer.png)](https://blindfight.xyz/landing/trailer.mp4)
 
