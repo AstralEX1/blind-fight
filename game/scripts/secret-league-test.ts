@@ -49,7 +49,7 @@ assert.match(pick, /id="sl-lock" class="sl-cta" disabled/);
 assert.equal(pick.match(/class="sl-faction"[^>]* disabled/g)?.length, 3);
 assert.match(pick, /Locked for today · encrypted/);
 const jackpot = jackpotHtml(view);
-for (const s of ['1,250', '1,000', '600 · 300 · 100', '250', 'Season not started']) assert.ok(jackpot.includes(s), s);
+for (const s of ['1,250', '1,000', '600 · 300 · 100', '250', 'Season 1']) assert.ok(jackpot.includes(s), s);
 assert.equal(pick.match(/class="sl-crest"/g)?.length, 3, 'one crest per faction card');
 assert.equal(pick.match(/class="sl-yday"/g)?.length, 3, "yesterday's total on each card");
 assert.equal(board.match(/class="sl-open sl-win/g)?.length, 2, 'one winner per revealed day');
