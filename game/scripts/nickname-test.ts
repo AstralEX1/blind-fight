@@ -95,6 +95,49 @@ try {
   await d.waitForTimeout(1500);
   assert.equal(await dialog(d).count(), 0);
 
+  // 5. Escape on a first visit after typing another valid name keeps the shown suggestion, not the typed text.
+  const e = await open(1366, 768);
+  await e.goto(origin + '?nick&nolf');
+  await dialog(e).waitFor({ state: 'visible', timeout: 60000 });
+  const shown = await e.locator('#bf-nick-input').inputValue();
+  await e.locator('#bf-nick-input').fill('Typed Name');
+  await e.keyboard.press('Escape');
+  await dialog(e).waitFor({ state: 'detached', timeout: 15000 });
+  assert.equal(await e.evaluate(() => localStorage.getItem('bf.nick.v1')), shown);
+
+  // 6. Practice: the dialog works but sends no league traffic; the name stays pending.
+  const f = await open(1366, 768);
+  let sockets = 0;
+  f.on('websocket', ws => { if (!ws.url().includes('/?token') && new URL(ws.url()).port === (process.env.MP_PORT ?? '8799')) sockets++; });
+  await f.goto(origin + '?practice=1&lat=0&nick&nolf');
+  await dialog(f).waitFor({ state: 'visible', timeout: 60000 });
+  await f.keyboard.press('Enter');
+  await dialog(f).waitFor({ state: 'detached', timeout: 15000 });
+  await f.waitForTimeout(1000);
+  assert.equal(sockets, 0, 'no league socket in Practice');
+  assert.equal(await f.evaluate(() => localStorage.getItem('bf.nick.synced.v1')), null, 'Practice name stays pending');
+
+  // 7. A stale pending name never overwrites a newer server rename: browser a (synced NAME) renames on the
+  //    server via the profile page path, then a stale pending value is planted; the reload adopts the server name.
+  const newer = 'Newer ' + String(Date.now() % 100000);
+  await a.goto(origin + '?nolf');
+  await a.locator('#btn-play').waitFor({ timeout: 60000 });
+  await a.evaluate(async (n) => {
+    const { leagueRequest } = await import('/src/net/client.ts');
+    await leagueRequest({ op: 'rename', name: n });
+  }, newer);
+  await a.evaluate(() => localStorage.setItem('bf.nick.v1', 'Stale Old'));
+  await a.reload();
+  await a.locator('#btn-play').waitFor({ timeout: 60000 });
+  await a.waitForFunction((n) => localStorage.getItem('bf.nick.v1') === n, newer, { timeout: 15000 });
+
+  // 8. A pending name that someone else took meanwhile reopens the dialog with "Name taken".
+  await f.goto(origin + '?nolf&nick');
+  await f.evaluate((n) => { localStorage.setItem('bf.nick.v1', n); localStorage.removeItem('bf.nick.synced.v1'); }, newer);
+  await f.reload();
+  await f.locator('.bf-nick-msg', { hasText: 'Name taken' }).waitFor({ timeout: 20000 });
+  assert.equal(await f.locator('#bf-nick [data-close]').count(), 0, 'must pick a new name');
+
   assert.deepEqual(blocked.filter(x => x.startsWith('pageerror')), [], 'no page errors');
   console.log('nickname journey OK; external requests blocked:', [...new Set(blocked)].join(', ') || 'none');
 } finally {
