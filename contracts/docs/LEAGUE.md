@@ -137,6 +137,6 @@ The [deployment record](league-deploy.json) lists the Season 1 addresses and has
 
 ### Checking the Season 1 payout
 
-The server ranks published seven-day totals in ascending order after excluding zero totals. A daily crown marks that day’s high score and has no effect on the jackpot. The [sample week](https://blindfight.xyz/docs/league) ranks Ember (770), Tide (990), then Volt (1,220). Their eligible leaders receive 600, 300 and 100 Gems. The highest individual total earns a separate 250. These are in-game ledger entries. The contract publishes totals and requires no upgrade for this payout rule.
+The server ranks published seven-day totals in ascending order after excluding zero totals. The board's daily crown marks that day’s lowest positive faction total, the same direction as the jackpot; the crown itself pays nothing. The [sample week](https://blindfight.xyz/docs/league) ranks Ember (770), Tide (990), then Volt (1,220). Their eligible leaders receive 600, 300 and 100 Gems. The highest individual total earns a separate 250. These are in-game ledger entries. The contract publishes totals and requires no upgrade for this payout rule.
 
 Run `cd server && npx --no-install tsx test/secret-league.ts` for the payout, tie, empty-faction and ledger tests. Run `cd game && npx --no-install tsx scripts/secret-league-test.ts` from the repository root for the browser checks. After season close, compare published totals with the awards returned by `/api/secret-league` once all player totals are available.
