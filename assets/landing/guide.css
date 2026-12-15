@@ -661,3 +661,87 @@
     font-size: 18px;
   }
 }
+
+/* Chapter art uses the same palette and illustrations as the match diagrams. */
+#paper:has(> .chapterBanner) { padding-top: 0; }
+.chapterBanner {
+  --glow: #9466fa;
+  color: #fffaf0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 calc(-1 * var(--pad)) 22px;
+  padding: 16px var(--pad);
+  min-height: clamp(110px, 19cqi, 158px);
+  background: radial-gradient(ellipse 68% 165% at 86% 55%, var(--glow), transparent 86%), #302062;
+  border-bottom: 4px solid #191130;
+  border-radius: 0 18px 0 0;
+}
+:is([data-page="league"],[data-page="scoring"],[data-page="chests"]) .chapterBanner { --glow: #e6556d; }
+:is([data-page="receipts"],[data-page="controls"],[data-page="arenas"]) .chapterBanner { --glow: #198caa; }
+:is([data-page="clues"],[data-page="collection"]) .chapterBanner { --glow: #c343ab; }
+.chapterBanner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(#16093b3b 1px, transparent 1.5px) 0 0 / 7px 7px,
+    repeating-conic-gradient(from 8deg at 85% 50%, #fff5ff29 0deg 9deg, transparent 9deg 23deg);
+  mask-image: linear-gradient(100deg, transparent 23%, black 88%);
+}
+#paper .chapterBanner .eyebrow {
+  display: block;
+  color: #ffe368;
+  font: 1000 clamp(10px, 1.6cqi, 13px)/1.4 Nunito;
+  letter-spacing: .08em;
+  margin: 0 0 6px;
+}
+#paper .chapterBanner h1 {
+  font-size: clamp(26px, 6.2cqi, 49px);
+  line-height: 1.06;
+  text-shadow: 0 4px #201340;
+  text-wrap: balance;
+}
+.chapterBanner > span {
+  position: relative;
+  flex: 0 0 clamp(60px, 18cqi, 142px);
+  height: clamp(65px, 15cqi, 118px);
+  transform: rotate(7deg);
+  filter: drop-shadow(0 5px 0 #20134080);
+}
+.chapterBanner > span > * { display: block; width: 100%; height: 100%; object-fit: contain; }
+#paper .guideNotice {
+  margin-top: 30px;
+  padding-top: 15px;
+  border-top: 2px dashed #d6cce6;
+  color: #5e5272;
+  font: 750 14px/1.5 Nunito;
+}
+.guideNotice strong {
+  color: #4b2d78;
+  font-weight: 1000;
+  margin-right: 5px;
+}
+#paper[data-page="contracts"] .guideNotice {
+  margin: 0 0 18px;
+  background: #fff1c3;
+  border: 2px solid #efb646;
+  border-radius: 12px;
+  padding: 12px 16px;
+  color: #503322;
+  font-size: 15px;
+}
+[data-page="contracts"] .guideNotice strong {
+  color: #452146;
+  background: #ffda50;
+  border-radius: 5px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+@media (max-width: 800px) {
+  .chapterBanner { border-radius: 15px 15px 0 0; margin-bottom: 16px; }
+}

@@ -144,7 +144,7 @@ export function boardHtml(v: LeagueView): string {
   const mine = FACTIONS.map(f => chip(f.id, val(f.id), `Your ${f.label} points. Only you can decrypt them until season close.`, fvars(f.id))).join('')
     + chip(null, open ? v.me.overall : counted(0) + counted(1) + counted(2), 'Overall = your points in all factions.', '--fc:#ffda49;--fi:#3a2a05;--fd:#c98a12', ' sl-total');
   return `<header><h2 id="board-heading">SECRET LEAGUE</h2>${badge(v.season, v.live)}
-      ${info('Pick a side each day. Rated matches add sealed points to it. The faction with the most season points wins. ' + PRIVACY_NOTE, 'About Secret League')}
+      ${info('Pick a side each day. Rated matches add sealed points to it. The lowest positive season total earns the biggest prize. ' + PRIVACY_NOTE, 'About Secret League')}
       ${close('Close league')}</header>
     ${preview(v)}
     <table class="sl-board"><thead><tr><td></td>${head}</tr></thead><tbody>${rows}</tbody></table>
@@ -168,7 +168,7 @@ export function factionHtml(v: LeagueView, chosen: FactionId | null): string {
       <span class="sl-art">${crest(f)}</span><span class="sl-name">${f.label}</span>${yesterday(f.id)}<i class="sl-check" aria-hidden="true"></i></button>`).join('');
   return `<header><h2 id="faction-heading">${v.live && v.season.started ? dayLabel(v.season) : 'PICK A SIDE'}</h2>
       ${open ? '' : badge(v.season, v.live)}
-      ${info('Factions are cosmetic teams. Your pick and your points stay encrypted. ' + PRIVACY_NOTE, 'About factions')}
+      ${info('Score high for a low-scoring faction. Its top eligible player can win 600 Gems. Your pick and your points stay encrypted. ' + PRIVACY_NOTE, 'About factions')}
       ${close('Close faction pick')}</header>
     ${preview(v)}
     <div class="sl-factions" role="group" aria-label="Faction for today">${choices}</div>
@@ -191,10 +191,10 @@ export function jackpotHtml(v: LeagueView, now = Date.now() / 1000): string {
     <div class="sl-prize" data-bf-tip="In-game Gems. Not money and not a token." tabindex="0">
       <i class="sl-rays" aria-hidden="true"></i>${GEM}<b>1,250</b><span>GEMS</span></div>
     <div class="sl-pools">
-      <section class="sl-pool" aria-label="Faction pool: 1,000 Gems, split 600 · 300 · 100 by faction points">
-        <h3><span>Faction pool</span>${info('Factions rank by season points (the 7 daily totals). Ties split. You count for the faction where you scored most. Player counts are info only.', 'How the faction pool works')}<b>1,000</b></h3>
-        <ol class="sl-podium">${step(2, 300, 'Second faction by points: its best player wins 300.')}${step(1, 600, 'Top faction by points: its best player wins 600.')}${step(3, 100, 'Third faction by points: its best player wins 100.')}</ol>
-        <p class="sl-by">ranked by points</p>
+      <section class="sl-pool" aria-label="Faction pool: 1,000 Gems, split 600 · 300 · 100 from fewest to most positive season points">
+        <h3><span>Faction pool</span>${info('Factions rank by season points from low to high. Zero totals are skipped. Ties split. You count for the faction where you scored most. Player counts are info only.', 'How the faction pool works')}<b>1,000</b></h3>
+        <ol class="sl-podium">${step(2, 300, 'Second-lowest positive total. Top eligible player wins 300.')}${step(1, 600, 'Lowest positive season total. Top eligible player wins 600.')}${step(3, 100, 'Third-lowest positive total. Top eligible player wins 100.')}</ol>
+        <p class="sl-by">lowest points first</p>
       </section>
       <section class="sl-pool sl-top" data-bf-tip="Highest Overall points across all factions. Ties split." tabindex="0" aria-label="Top Overall: 250 Gems">
         <h3><span>Top Overall</span></h3>${MEDAL}<b>250</b>

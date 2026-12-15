@@ -50,8 +50,12 @@ function intro() {
     <span><b>Play on your phone</b> <span>Turn it sideways for fights.</span></span>
     <strong>Touch controls →</strong>
   </a>
+  <h2>Before the first fight</h2>
+  <p>Choose <strong>Practice</strong> to learn the controls without using a rated start. For a ranked match, use <strong>PLAY</strong> and pick the faction that will receive your points today.</p>
+  <p>In Standard, pick one mission and one weakness, then press <strong>Lock In</strong>. Your weakness is active immediately. Your mission starts earning points in round two.</p>
+  ${fold('What happens at 1–1?', `<p>Play a third fight with the same cards. Whoever wins it takes the round and earns 4 points. You keep any mission points you earned along the way, even if you lose the round. You’ll pick again before the next round.</p>`)}
   <div class="deckTitle"><h2>Secret cards</h2><a href="/docs/cards">All cards →</a></div>
-  <p class="deckIntro">Pick a mission, guard your weakness and keep your twist secret until the final score.</p>
+  <p class="deckIntro">Your mission rewards a particular kind of knockout (KO). Your weakness tells you which KO to avoid. In round two, pick a twist that can change the final score.</p>
   <div class="sampleCards">${cards
     .map((c) => {
       const [pts, effect] = c.rule.split(' · ');
@@ -62,23 +66,27 @@ function intro() {
     </a>`;
     })
     .join('')}</div>
-  <div class="lessonEnd"><p><strong>One KO, two secrets.</strong> Knock out a rival in midair with Skeet and you get +2. If they picked Clipped Wings, they lose 2.</p><a href="/docs/scoring">Scoring →</a></div>
+  <div class="lessonEnd"><p><strong>One KO, two secrets.</strong> In round two, knock out a rival who’s been airborne for at least 0.25 seconds. Skeet earns you 2 points. If their weakness is Clipped Wings, you earn 2 more in V6. That’s 4 points from one KO before twists.</p><a href="/docs/scoring">Scoring →</a></div>
   ${fightGuide.heading.start()}
+  ${fold('What should I check after the match?', `<p>Compare your round wins with the KOs that matched your cards. Check the twist last. If you played ranked, open Recent fights and select Season 1 · Ranked to see whether the league credited your match.</p>`)}
   <div class="continue"><a href="/docs/controls">Controls →</a><a href="/docs/arenas">Explore arenas →</a></div>`;
 }
 
 function guideLeague() {
-  return `<div class="eyebrow">Season 1 · Testnet live</div><h1>Secret League</h1><p class="intro">Pick a faction in secret each day. Rated matches add your points to it. The faction with the most season points pays its best player 600 Gems. The sample week below is an example.</p>
+  return `<div class="eyebrow">Season 1 · Testnet live</div><h1>Secret League</h1><p class="intro">Pick a faction in secret each day. Rated matches add your points to it. Aim for the highest personal score in the faction with the fewest points. Its top eligible player wins 600 Gems. Factions with zero points sit out. The sample week below is an example.</p>
  ${arenaBlock(2, 'guide')}
  ${fightGuide.heading.league()}
+ <h2>How to spend a rated start</h2>
+ <p>You have <b>ten starts across all seven days</b>. Once a start is registered, leaving uses it up. Finish the match even if you’re behind. A 12-point loss still adds 12 points to today’s faction and your overall total.</p>
  <h2>Where your points go</h2><p>You score <b>14 for Ember</b>, switch to Volt for <b>23</b>, then earn <b>98 more for Ember</b>. Your points stay with the faction you picked that day.</p>
  <div class="math">${['Ember', 'Tide', 'Volt', 'Overall'].map((f, i) => `<div style="--tone:${fcolors[i] || '#a193ef'}">${f}<b>${[112, 0, 23, 135][i]}</b></div>`).join('')}</div>
  <p>Ember is your best faction with <b>112</b> points, so you compete for its prize. All <b>135</b> count toward the overall award.</p>
+ <p>Ember finishes with just 770 points, so its prize is the biggest. Your 112 points put you in the running for those 600 Gems. Every point helps you overtake another Ember player, but it also pushes Ember closer to Tide. You can also win the overall award with your combined score.</p>
  <h2>Jackpot breakdown</h2>
  <div class="payout">${[
-   ['Volt', '1,220 pts', '600', 2],
+   ['Ember', '770 pts', '600', 0],
    ['Tide', '990 pts', '300', 1],
-   ['Ember', '770 pts', '100', 0],
+   ['Volt', '1,220 pts', '100', 2],
    ['Overall', 'Highest personal total', '250'],
  ]
    .map(
@@ -86,10 +94,10 @@ function guideLeague() {
        `<div><b><i style="background:${fcolors[c] || '#a193ef'}"></i>${f}</b><span>${n}</span><strong>${icon}${g}</strong></div>`,
    )
    .join('')}</div>
- <p>Factions rank by season points. Each faction prize goes to that faction’s best player. You count only for the faction where you scored most. Ties split. Pick counts are info only. A faction leader can also win the overall prize. Gems are in-game rewards, not money or a token.</p>
+ <p>Add up all seven days. Rank positive faction totals from lowest to highest. Each prize goes to the highest eligible scorer in that faction. You count only for the faction where you scored most. Ties split. Pick counts are info only. A faction leader can also win the overall prize. Gems are in-game rewards, not money or a token.</p>
  ${fightGuide.heading.jackpot()}
  ${fold('How do the totals become public?', `<p>After a day closes, <code>revealDay</code> enables decryption. <code>publishDay</code> checks Zama’s proof for three point totals and three pick counts. After day seven, <code>revealPlayers</code> and <code>publishPlayers</code> do the same for player totals by faction. These steps need transactions, so results can appear later.</p>`)}
- ${fold('Which faction can I win for?', `<p>Your strongest faction is the one where you earned the most points. You compete for that faction’s prize. Tied faction scores pool and split their shares. Tied leaders split their prize. A faction with zero points earns no share.</p>`)}
+ ${fold('Which faction can I win for?', `<p>Your strongest faction is the one where you earned the most points. You compete for that faction’s prize. If two factions tie for lowest, each gets 450 Gems from the combined 600 and 300. Tied leaders split their prize. A faction with zero points earns no share.</p>`)}
  <h2>Season 1 rewards</h2>
  <p>Every Season 1 participant gets an <b>exclusive NFT skin</b> and a <b>Season 1 player role</b>. These rewards are separate from the Gem ledger and the cosmetic drops stored in your browser.</p>
  <div class="links"><a href="/season-1">See rewards →</a><a href="/history">Check ranked status →</a></div>
@@ -106,15 +114,19 @@ const extraGuides = {
     <p class="intro">In an FHE Duel, your private clue tells you whether a KO hit a weakness. The card’s name stays hidden.</p>
     ${fightGuide.heading.clues()}
     <div class="lesson"><b>1</b><div><h3>Start with the KO</h3><p>Your rival was airborne. You got a hit clue. Both Clipped Wings and Vertigo fit.</p></div></div>
-    <div class="lesson"><b>2</b><div><h3>Look for a difference</h3><p>A hazard catches your rival on the ground in the same round. Another hit rules out Clipped Wings.</p></div></div>
+    <div class="lesson"><b>2</b><div><h3>Look for a difference</h3><p>A hazard catches your rival on the ground in the same round. Another hit rules out Clipped Wings because your rival was grounded. Vertigo still fits both KOs.</p></div></div>
     <div class="lesson"><b>3</b><div><h3>Keep the timing in mind</h3><p>In Standard, the second weakness takes over in round four. Older clues describe the first card.</p></div></div>
+    ${fold('What can a miss tell me?', `<p>Suppose the second KO was a credited hazard KO on the ground, but this time the clue says miss. Vertigo would have matched the hazard. Clipped Wings still fits the first hit and the second miss. Compare clues from the same weakness window.</p>`)}
     <div class="links"><a href="/mind-games">Try the puzzle →</a><a href="/docs/privacy">Privacy & proof →</a></div>`,
   chests: `<div class="eyebrow">Collection</div><h1>Chests &amp; drops</h1>
     <p class="intro">Finish six rounds to earn a chest. Each round win adds another, up to five chests per match.</p>
     <div class="annotated"><img src="/landing/studio/crown.webp" alt="Crown"><div><h3>Inside a chest</h3><p>Each chest holds one clothing item and may include a weapon skin. Your first chest is legendary. Duplicates turn into shards for unlocking items.</p></div></div>
+    ${fold('How many chests will I get?', `<p>In Practice, two round wins mean three chests when you finish the match. Four wins fill all five slots. In a Zama bot match, one of those five slots is reserved for a verified hit on a hidden weakness, so round wins alone can fill only four.</p>`)}
     <h2>Two ways Zama affects a drop</h2>
     ${fightGuide.heading.chests()}
     ${fold('What is stored in a chest?', `<p>The game saves the selected finish and whether it came from the deal or a hit. The chest holds no raw deal seed, card pick or private clue. The game reserves one chest slot for the private hit bonus in a Zama bot match.</p>`)}
+    <h2>Spend your shards</h2>
+    <p>Open a chest in Collection. If you already own an item, the game converts that duplicate to shards. Open Customize, preview a locked piece and choose <b>Get</b> to check its price before spending.</p>
     <p>Clothing rolls locally. Practice and room drops are local too. Your collection lives in this browser. Clearing site data resets it.</p>
     <div class="links"><a href="/chests">Open the demo chest →</a><a href="/docs/collection">Arsenal & skins →</a></div>`,
   collection: `<div class="eyebrow">Collection</div><h1>Arsenal &amp; skins</h1>
@@ -123,6 +135,7 @@ const extraGuides = {
     <h2>Where a legendary skin comes from</h2>
     ${fightGuide.heading.collection()}
     ${fold('Which part is encrypted?', `<p>BlindFightV6 draws an encrypted 32-bit deal. In a bot match, only the human seat can request its private decryption. Bits 0–23 shape secret offers. Bit 28 picks the first finish and bits 29–31 select a possible bonus finish. These choices happen in your browser.</p><p>Opening a chest updates the local collection. It creates no blockchain transfer or NFT. The Season 1 NFT reward is separate.</p>`)}
+    ${fold('Does a skin change what I start with?', `<p>Equipping a finish changes how a pickup looks. You still start empty-handed. If you swap pickups during a fight, the new one takes on your selected finish. You don’t need to unlock the finish again for each pickup.</p>`)}
     <h2>In the game</h2><p>Go to Collection → Chests to open rewards. In Customize, preview locked gear, spend shards or shuffle unlocked pieces. The landing page preview is separate from your inventory.</p>
     <div class="links"><a href="/collection">Try on a look →</a><a href="/docs/chests">Chests & drops →</a></div>`,
 };
@@ -130,6 +143,8 @@ const extraGuides = {
 function privacy() {
   return `<div class="eyebrow">Sepolia · FHE Duel</div><h1>Who sees what?</h1><p class="intro">You both see the knockout. Each of you has a different reason to care about it.</p>
  ${fightGuide.heading.privacy()}
+ <p>Imagine you see a rival chase airborne KOs twice. You might suspect Skeet. The same plays could also be attempts to test your weakness. Watching the fight gives you evidence, but only the player who scored the KO can read their hit clue.</p>
+ ${fold('Can my rival see the cards I was offered?', `<p>In an FHE Duel, both players can see the options. Your rival can use that shortlist to interpret a clue, but the clue only says whether the KO matched. For example, a hit on an airborne rival can fit more than one weakness.</p><div class="links"><a href="/docs/clues">Work through two clues →</a></div>`)}
  ${fold('What changes after settlement?', `<p>In a duel, <code>discloseBreakdown</code> grants each player access to their own rows. A player can then opt in to public decryption of their own cards and counters with <code>disclose</code>. A bot’s cards can become public at breakdown, while its score rows are shared with the human player.</p>`)}
  ${fold('Can a rival still guess my choices?', `<p>Yes. Public moves, selected powers and penalties, private hit clues and the final result can narrow the possibilities. In Secret League, the published end-of-season totals can also suggest which faction you picked.</p>`)}
  <div class="links"><a href="/privacy">Compare player views →</a><a href="/history">Recent fights →</a></div><h2>What a receipt verifies</h2><div class="lesson"><b>1</b><div><h3>The browser reports the fight</h3><p>The game describes the knockout, including who was in the air.</p></div></div>
@@ -148,6 +163,8 @@ function library(id) {
     query = target.name;
   }
   return `<div class="eyebrow">Reference</div><div class="row"><h1>Cards</h1>${modeBar()}</div>
+ ${fold('How do I compare cards?', `<p>Search for <strong>air</strong> and switch between Mission and Weakness. Skeet rewards you for catching a rival in the air. Clipped Wings puts you at risk when you’re the one in the air. The condition is checked at the KO, so landing before the final hit matters.</p>`)}
+ <p class="intro">Choose a card type to narrow the list. Search by name or by a condition such as <b>block</b>. Switch modes to see which cards are available in each.</p>
  <div id="cardPrivacy"></div>
  <div class="search"><input type="search" aria-label="Find a card or effect" placeholder="Find a card or effect" maxlength="70"><output id="count"></output></div>
  <div class="facets">${filters.map((x) => `<button aria-pressed="${x === facet}" data-facet="${x}">${x}</button>`).join('')}</div>
@@ -180,16 +197,47 @@ function filterCards() {
 function scoring() {
   let raw = guideData[mode].scoring.replace(/<h2.*?<\/h2>/, '');
   if (mode === 'standard') {
-    raw = raw.replace('Your weakness costs <b class="bf-cost">2 points</b>.', 'In BlindFightV6, a KO that hits your weakness gives your rival <b>2 points</b> before twists.')
+    raw = raw.replace('Choose your mission first. Your weakness is active now.', 'Lock in both cards together. Only the weakness is active this round.')
+      .replace('Your weakness costs <b class="bf-cost">2 points</b>.', 'In BlindFightV6, a KO that hits your weakness gives your rival <b>2 points</b> before twists.')
       .replace('one hit on your weakness, before any twist.', 'one hit on your rival’s weakness, before any twist.')
       .replace('− 2 = <b class="bf-score">14 points', '+ 2 = <b class="bf-score">18 points');
   }
   const sum = raw.match(/<section><h3>Worked example[\s\S]*?<\/section>/)?.[0] || '';
-  return `<div class="eyebrow">Match rules</div><div class="row"><h1>Scoring</h1>${modeBar()}</div><p class="intro">Each round win earns 4 points. Your secret cards can change the result.</p>
+  return `<div class="eyebrow">Match rules</div><div class="row"><h1>Scoring</h1>${modeBar()}</div><p class="intro">Round wins and card points add up separately. You can lose a round 1–2 and still earn points for the KO you scored.</p>
  ${fightGuide.heading.scoring(mode)}
+ ${fold('Does switching missions reset the limit?', `<p>No. Say you’ve earned 4 points from two matching KOs by the end of round four. When your second mission takes over in round five, you have one scoring KO left under the usual limit of three. Another match in round six can still trigger All In.</p>`)}
  ${mode==='standard'?fold('How does the encrypted score work?', `<p>BlindFightV6 checks each reported KO against the mission and weakness conditions with encrypted bit comparisons. Multiple matching conditions on a single card still count once.</p><p>At the end, <code>finalize</code> adds round points, paid hits on the rival’s weakness, mission points and twist bonuses. A −2 weakness icon describes a swing in your rival’s favor. The contract credits those points to the rival. The public verdict does not expose both totals.</p>${fightGuide.link('cards/jackpot','Try an encrypted coin flip')}`):''}
+ <h2>When does a KO count for Skeet?</h2>
+ <p>Check the moment of the KO. For Skeet, your rival must have been off the ground for at least 0.25 seconds. A wall slide doesn’t count. If they land before the KO, you can still win the fight without earning those mission points.</p>
  <div class="sum">${sum}</div>${raw.replace(sum, '')}<div class="links"><a href="/docs/league">Where do season points go? →</a></div>`;
 }
+// Reuse the same illustrations and chapter titles as the interactive examples.
+const chapterArt = {
+  contracts: 'chip', receipts: 'receipt', privacy: 'seal', clues: 'eye',
+  controls: 'local', scoring: 'coin', cards: 'cards', arenas: 'duel',
+  chests: 'jackpot', collection: 'fighter', league: 'league',
+};
+
+function decorateChapter() {
+  const notice = document.createElement('div');
+  notice.className = 'guideNotice';
+  notice.innerHTML = '<strong>Sepolia testnet</strong> BLIND FIGHT’s smart contracts have not been audited. BLIND FIGHT is an independent project and is not endorsed or operated by Zama.';
+  if (chapter !== 'start') {
+    const title = $('h1', paper);
+    const label = $('.eyebrow', paper);
+    const header = document.createElement('header');
+    header.className = 'chapterBanner';
+    header.innerHTML = `<div></div><span aria-hidden="true">${fightGuide.art(chapterArt[chapter])}</span>`;
+    header.firstElementChild.append(label, title);
+    paper.prepend(header);
+    if (chapter === 'contracts') {
+      header.after(notice);
+      return;
+    }
+  }
+  paper.append(notice);
+}
+
 let teardown;
 function showChapter(id) {
   teardown?.();
@@ -213,9 +261,13 @@ function showChapter(id) {
                   /<h2 .*?>(.*?)<\/h2>/,
                   '<div class="eyebrow">Reference</div><h1>$1</h1>',
                 ));
-  if (chapter === 'arenas') $('details', paper).open = true;
+  decorateChapter();
+  if (chapter === 'arenas') {
+    $('details', paper).open = true;
+    $('section', paper).insertAdjacentHTML('beforeend', `<p><strong>Read the map before the countdown.</strong> Find your white spawn dot, then trace a route to the next platform. On a Ring-out map, check where that route ends. A jump that carries you past the edge ends the fight.</p>`);
+  }
   if (chapter === 'controls') setupControls(id);
-  if (chapter === 'arenas' || chapter === 'controls') paper.insertAdjacentHTML('beforeend', fightGuide.compact(chapter));
+  if (chapter === 'arenas' || chapter === 'controls') $('.guideNotice', paper).insertAdjacentHTML('beforebegin', fightGuide.compact(chapter));
   const stopArena = chapter === 'league' ? mountArena($('.arenaBlock', paper)) : undefined;
   if (chapter === 'cards') {
     $('input', paper).value = query;
@@ -247,6 +299,12 @@ function setupControls(device) {
       <figure class="phoneFrame">
         <img src="/landing/touch-play.jpg" width="844" height="390" alt="Practice in landscape with a movement stick on the left and Block, Jump and Aim on the right." />
       </figure>`);
+  }
+  for (const layout of layouts) {
+    const drill = layout === touch
+      ? 'Move with your left thumb and tap Jump with your right. Tap again in the air. On your next pass, hold the stick down over a thin platform to drop through it.'
+      : 'Move with A or D, then jump with Space. Try a second jump in midair. Land on a thin platform and hold S to drop through it.';
+    $('dl', layout).insertAdjacentHTML('beforebegin', `<p><strong>Try this in Practice.</strong> ${drill}</p>`);
   }
   const picker = document.createElement('div');
   picker.className = 'modes inputToggle';

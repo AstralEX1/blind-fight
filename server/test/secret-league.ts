@@ -21,37 +21,45 @@ const P = (n: number, pts: [number, number, number]): PlayerPoints => ({ address
 const table = (ps: PlayerPoints[]) => jackpot(ps).awards.map(a => [Number(a.address), a.reason, a.faction, a.amount]);
 
 // --- jackpot() -------------------------------------------------------------------------------------------
-test('jackpot: factions rank by season points 600/300/100, top Overall gets 250', () => {
+test('jackpot: factions rank by ascending positive season points 600/300/100, top Overall gets 250', () => {
   // season points: faction 0 = 10, faction 1 = 12, faction 2 = 14. Prize factions: 0 x1, 1 x2, 2 x3.
   const rows = [P(1, [9, 0, 0]), P(2, [0, 5, 0]), P(3, [0, 7, 1]), P(4, [0, 0, 4]), P(5, [0, 0, 6]), P(6, [1, 0, 3])];
   assert.deepEqual(table(rows), [
-    [1, 'faction', 0, 100], [3, 'faction', 1, 300], [5, 'faction', 2, 600], [1, 'overall', null, 250]]);
+    [1, 'faction', 0, 600], [3, 'faction', 1, 300], [5, 'faction', 2, 100], [1, 'overall', null, 250]]);
   assert.equal(JACKPOT_TOTAL, 600 + 300 + 100 + 250);
 });
 
-test('jackpot: player counts never decide prizes; one strong player can carry a faction', () => {
+test('jackpot: published guide example and a tie for the lowest total', () => {
+  const rows = [P(1, [770, 0, 0]), P(2, [0, 990, 0]), P(3, [0, 0, 1220])];
+  assert.deepEqual(table(rows), [
+    [1, 'faction', 0, 600], [2, 'faction', 1, 300], [3, 'faction', 2, 100], [3, 'overall', null, 250]]);
+  rows[1].pts[1] = 770;
+  assert.deepEqual(table(rows).map(row => row[3]), [450, 450, 100, 250]);
+});
+
+test('jackpot: player counts never decide prizes; three players can share the top prize ahead of a solo player', () => {
   // faction 0: one player with 100. Faction 1: three players with 10 each. Points win, not the head count.
   const rows = [P(1, [100, 0, 0]), P(2, [0, 10, 0]), P(3, [0, 10, 0]), P(4, [0, 10, 0])];
   assert.deepEqual(table(rows), [
-    [1, 'faction', 0, 600], [2, 'faction', 1, 100], [3, 'faction', 1, 100], [4, 'faction', 1, 100], [1, 'overall', null, 250]]);
+    [1, 'faction', 0, 300], [2, 'faction', 1, 200], [3, 'faction', 1, 200], [4, 'faction', 1, 200], [1, 'overall', null, 250]]);
 });
 
 test('jackpot: tied season points pool their shares and split them equally (floor)', () => {
-  // points: 0 -> 7, 1 -> 7, 2 -> 1. Factions 0 and 1 split 600+300 = 450 each; faction 2 gets 100.
+  // points: 0 -> 7, 1 -> 7, 2 -> 1. Factions 0 and 1 split 300+100 = 200 each; faction 2 gets 600.
   const rows = [P(1, [3, 0, 0]), P(2, [4, 0, 0]), P(3, [0, 2, 0]), P(4, [0, 5, 0]), P(5, [0, 0, 1])];
   assert.deepEqual(table(rows), [
-    [2, 'faction', 0, 450], [4, 'faction', 1, 450], [5, 'faction', 2, 100], [4, 'overall', null, 250]]);
+    [2, 'faction', 0, 200], [4, 'faction', 1, 200], [5, 'faction', 2, 600], [4, 'overall', null, 250]]);
   // all three totals equal: (600+300+100)/3 = 333 each
   assert.deepEqual(table([P(1, [1, 0, 0]), P(2, [0, 1, 0]), P(3, [0, 0, 1])]).filter(r => r[1] === 'faction').map(r => r[3]), [333, 333, 333]);
 });
 
 test('jackpot: a faction with 0 points gets nothing; published day totals rank the factions', () => {
   const rows = [P(1, [5, 0, 0]), P(2, [0, 1, 0]), P(3, [0, 2, 0])];
-  assert.deepEqual(table(rows), [[1, 'faction', 0, 600], [3, 'faction', 1, 300], [1, 'overall', null, 250]]);
+  assert.deepEqual(table(rows), [[1, 'faction', 0, 300], [3, 'faction', 1, 600], [1, 'overall', null, 250]]);
   assert.ok(!jackpot(rows).awards.some(a => a.faction === 2));
   // Sum of the 7 day totals passed explicitly (same number in practice): it decides the order.
   assert.deepEqual(jackpot(rows, [1, 9, 0]).awards.map(a => [Number(a.address), a.faction, a.amount]),
-    [[1, 0, 300], [3, 1, 600], [1, null, 250]]);
+    [[1, 0, 600], [3, 1, 300], [1, null, 250]]);
 });
 
 test('jackpot: ties inside a faction split the share; argmax ties pick the lowest id; no prize member -> unpaid', () => {
@@ -59,9 +67,9 @@ test('jackpot: ties inside a faction split the share; argmax ties pick the lowes
   // Faction 1 (second, 300) has nobody whose prize faction it is, so its share is not paid.
   const rows = [P(1, [7, 0, 0]), P(2, [7, 7, 0]), P(3, [0, 0, 1])];
   assert.deepEqual(table(rows), [
-    [1, 'faction', 0, 300], [2, 'faction', 0, 300], [3, 'faction', 2, 100], [2, 'overall', null, 250]]);
-  // 100 split three ways floors to 33 (points: 0 -> 9, 1 -> 8, 2 -> 6)
-  const three = [P(1, [0, 0, 2]), P(2, [0, 0, 2]), P(3, [0, 0, 2]), P(4, [9, 0, 0]), P(5, [0, 4, 0]), P(6, [0, 4, 0])];
+    [1, 'faction', 0, 50], [2, 'faction', 0, 50], [3, 'faction', 2, 600], [2, 'overall', null, 250]]);
+  // 100 split three ways floors to 33 (points: 0 -> 9, 1 -> 8, 2 -> 12)
+  const three = [P(1, [0, 0, 4]), P(2, [0, 0, 4]), P(3, [0, 0, 4]), P(4, [9, 0, 0]), P(5, [0, 4, 0]), P(6, [0, 4, 0])];
   assert.deepEqual(table(three).filter(r => r[2] === 2).map(r => r[3]), [33, 33, 33]);
 });
 
@@ -214,14 +222,14 @@ test('gems: awards are idempotent and unlinked addresses collect when they link'
   const season = addr(0xabc);
   assert.equal(league.atomic(() => league.gems.award(season, result)), 3);
   assert.equal(league.atomic(() => league.gems.award(season, result)), 0, 'second write is a no-op');
-  // Faction 0 has 10 points (600 + Overall 250), faction 1 has 3 points (300).
-  assert.equal(league.gems.balance(p1), 600 + 250);
+  // Faction 0 has 10 points (300 + Overall 250), faction 1 has 3 points (600).
+  assert.equal(league.gems.balance(p1), 300 + 250);
   assert.equal(league.gems.balance(p2), 0);
   league.request(p2, { op: 'wallet', address: later.address, signature: later.sign(walletMessage(nonce)), nonce }, nonce);
-  assert.equal(league.gems.balance(p2), 300);
+  assert.equal(league.gems.balance(p2), 600);
   league.atomic(() => league.gems.award(season, result));
-  assert.deepEqual([league.gems.balance(p1), league.gems.balance(p2)], [850, 300]);
-  assert.equal(league.request(p1, { op: 'view' }).gems, 850);
+  assert.deepEqual([league.gems.balance(p1), league.gems.balance(p2)], [550, 600]);
+  assert.equal(league.request(p1, { op: 'view' }).gems, 550);
   assert.deepEqual(league.gems.awarded(season)?.awards.map(a => a.amount).sort((x, y) => x - y), [250, 300, 600]);
 });
 
@@ -295,7 +303,7 @@ test('reader: season close computes the jackpot once all players are published, 
   const w1 = burner(), w2 = burner();
   const w3 = burner();
   state.players = [w1.address, w2.address, w3.address, addr(77)];
-  state.results.set(w1.address, [50, 10, 0]); // faction 0, pop 1 -> 600
+  state.results.set(w1.address, [50, 10, 0]); // faction 0, 50 points -> 100
   state.results.set(w2.address, [0, 20, 0]);  // faction 1, pop 2 -> 300, best
   state.results.set(w3.address, [0, 5, 1]);
   const p1 = league.identify('p1');
@@ -309,8 +317,8 @@ test('reader: season close computes the jackpot once all players are published, 
   state.results.set(addr(77), [0, 0, 0]); // published, all zero -> skipped
   snap = await reader.refresh();
   assert.deepEqual(snap.jackpot?.awards.map(a => [a.address, a.reason, a.faction, a.amount]).sort(), [
-    [w1.address, 'faction', 0, 600], [w1.address, 'overall', null, 250], [w2.address, 'faction', 1, 300]].sort());
-  assert.equal(league.gems.balance(p1), 850);
+    [w1.address, 'faction', 0, 100], [w1.address, 'overall', null, 250], [w2.address, 'faction', 1, 300]].sort());
+  assert.equal(league.gems.balance(p1), 350);
   const calls = state.calls;
   await reader.refresh();
   assert.ok(state.calls - calls <= 1, 'published days and jackpot are cached; only seasonStart is re-read');
@@ -318,7 +326,7 @@ test('reader: season close computes the jackpot once all players are published, 
   const again = new SecretLeagueReader(LEAGUE, transport, league.gems, () => now, fn => league.atomic(fn));
   assert.ok(again.view().jackpot);
   await again.refresh();
-  assert.equal(league.gems.balance(p1), 850);
+  assert.equal(league.gems.balance(p1), 350);
   now += 1;
 });
 

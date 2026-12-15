@@ -24,7 +24,7 @@ function drops(): string {
 
 export function socialDocs(): string {
   return `<section><h3>Profiles &amp; clans</h3>
-    <p>The Secret League on the home screen is the only ranking. Room matches, invites and bots award no cups.</p>
+    <p>Secret League ranks factions from fewest to most season points, skipping zero. Their top eligible players win 600, 300 and 100 Gems. You compete where you scored most. The overall leader earns another 250 Gems. Room matches, invites and bots award no cups.</p>
     <p>Open Profile &amp; clans from the menu to rename your fighter, see sealed duel results and recent fights. This browser saves access to your profile.</p></section>
     <section><h3>Clans</h3>
     <p>Create a clan or join one with fewer than ${RULES.seats} members. The last member to leave closes it. Select a clan to see its members.</p></section>

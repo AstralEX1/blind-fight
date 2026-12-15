@@ -8,32 +8,32 @@
 
 Try **Practice** without a transaction. **Play vs Friends** is unranked. During Season 1, **Play** starts a rated bot match on Sepolia. Each rated match uses one of your ten starts, even if you leave early.
 
-**Season 1 rewards the highest faction score.** The trailer shows an earlier idea. Here’s how the same week plays out under both rules.
+**Lead the underdog.** Score as many points as you can for a faction you think will finish with the fewest points.
 
 ## Strategy
 
-### The faction with the fewest points wins (trailer rule)
+### Why switch sides?
 
 In Secret League you pick Ember, Tide or Volt in secret each day. You can switch tomorrow, but yesterday’s points stay put. Even a loss can add points.
 
 Watch what happens when players chase last place. Volt starts with just 120 points. You switch to Volt for the biggest prize. So do other players. By the next reveal, Volt leads and **Tide** has the fewest points.
 
-[![Sample week: the lowest total changes from Volt to Tide to Ember. With the same final scores, Season 1 rewards Volt instead.](.github/assets/league.gif)](https://blindfight.xyz/docs/league)
+[![Sample week showing the lowest total changing from Volt to Tide to Ember.](.github/assets/league.gif)](https://blindfight.xyz/docs/league)
 
-*Simulation using the [sample week](https://blindfight.xyz/docs/league). Ember wins the trailer version with 770 points. In Season 1, the highest total wins: Volt with 1,220.*
+*In the [sample week](https://blindfight.xyz/docs/league), Ember finishes with 770 points and earns the 600-Gem prize. Tide has 990 points for 300 Gems. Volt has 1,220 points for 100 Gems.*
 
-### Season 1: the highest score wins the biggest share of 1,250 Gems
+### How to win a share of 1,250 Gems
 
-Your best choice depends on who else picks your side. More teammates can help your faction finish first, but they’re also your competition for its prize. Finish second on the winning team and you miss its 600 Gems. Lead the runner-up and you could take home 300.
+Every point helps you climb your faction’s leaderboard. It also brings your faction closer to losing the biggest prize. Add up seven days of points, skip factions with zero and rank the rest from lowest to highest. The number of players never decides the prize.
 
 [![Secret League jackpot: 1,250 Gems. Faction leaders share 1,000 and the overall leader earns 250.](.github/assets/jackpot.jpg)](https://blindfight.xyz/season-1)
 
 | Season 1 prize | Who earns it |
 | --- | --- |
-| 600 / 300 / 100 Gems | The top eligible player in the first, second and third factions, respectively. |
+| 600 / 300 / 100 Gems | The top eligible scorer in the faction with the lowest positive total earns 600. The next two faction leaders earn 300 and 100 in that order. |
 | 250 extra Gems | The highest individual score across all factions. The same player can win both prizes. |
 
-You compete for the prize of the faction where you scored the most points. Tied leaders split their prize.
+You compete where you personally scored most. Tied leaders split the prize. Factions tied on points pool their prizes and divide them equally. For example, two factions tied for the lowest positive total get 450 Gems each. Splits round down.
 
 ### SecretLeague on Sepolia
 

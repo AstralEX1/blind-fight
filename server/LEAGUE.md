@@ -10,7 +10,7 @@
 >   `SEALED_RESULTS_RPC`), refreshed every 60 s, served at `GET /api/secret-league` → `{season, days, jackpot}`.
 > - `src/gems.ts`: league action `{op:'wallet', address, signature, nonce}` links one burner per profile. The burner signs
 >   (EIP-191) `BLIND FIGHT / secret league / wallet / v1 / <nonce>` where nonce is this connection's identity challenge.
->   After the season close the pure `jackpot()` (1,250 in-game Gems: factions rank by season points, and the best player of
+>   After the season close the pure `jackpot()` (1,250 in-game Gems: factions with positive season points rank from lowest to highest, and the best player of
 >   the 1st/2nd/3rd faction gets 600/300/100; a player counts for the faction where they scored most; 250 Top Overall; ties
 >   split by floor; pick counts are info only) is written once to `gem_awards`; linked profiles get `gems.balance`, unlinked addresses collect on link.
 

@@ -111,8 +111,14 @@ const fightGuide = (() => {
   <figcaption><b class="fheCount">1 / 4</b><span>${steps[0][3]}</span></figcaption>
  </figure>
  <div class="links">${link('receipts', 'Trace match #7')}${link('privacy', 'Who can see what?')}</div>
+ <h2>One KO, three views</h2>
+ <p>It’s round two of an FHE Duel. You picked Skeet. Your rival secretly picked Clipped Wings. You catch them in midair. Switch views to see how much of that play each side can read.</p>
+ ${lab('views', 'Midair KO', ['You', 'Rival', 'Public'])}
+ <p>Both cards match the same KO. With room under the mission cap and before twists, you earn <strong>2 points for Skeet</strong> and <strong>2 for hitting the weakness</strong>. The clue only answers the weakness question. It doesn’t tell you the final score.</p>
  <h2>Two contracts, one fight</h2>
- <p><b>BlindFightV6</b> deals cards, checks reports and settles the match. <b>SecretLeague</b> tracks the ranked week. A match can settle successfully even if it earns no league credit.</p>
+ <p><b>BlindFightV6</b> answers “Who won?” It checks the facts in six round reports against secret cards, applies the twists and compares the totals. The public result identifies the winner without listing both scores.</p>
+ <p><b>SecretLeague</b> answers “Where do the points go?” In a registered ranked bot match, it can add your encrypted score to the faction you chose that day. The duel above gets a verdict but earns no league points.</p>
+ <h3>Follow the contract calls</h3>
  ${glossary('1 · How a secret pick reaches BlindFightV6', `<p>In a bot match, <code>createBotMatch</code> imports five encrypted bytes and an input proof. In a duel, both players supply their own bytes through <code>createPvP</code> and <code>joinPvP</code>. <code>FHE.fromExternal</code> checks the encrypted inputs.</p><p>Each byte is a one-use mask. The browser sends the chosen slot minus that mask, wrapping around at 256. Inside <code>draft</code> or <code>lockPick</code>, FHE adds the encrypted mask back and recovers an encrypted slot. For example, slot 2 with mask 173 gives <code>(2 − 173) mod 256 = 85</code>. The transaction shows 85. Adding the encrypted mask gives an encrypted 2.</p>${link('cards', 'Explore the deal')}`)}
  ${glossary('2 · Who can read the deal?', `<p><code>FHE.randEuint32</code> draws three values. The public seed sets the Power and Curse offers. The secret seed lets the human seats see the private offers. A third draw stays with the contract for bot choices and the Jackpot twist.</p><p>Seeing the same offers in a duel doesn’t reveal the other player’s pick. Each player gets permission to decrypt their own chosen cards. Public handles identify encrypted values, but reading a handle gives no decryption permission.</p>${link('cards/jackpot', 'Try the Jackpot twist')}`)}
  ${glossary('3 · From the arena to a verified outcome', `<p>The arena runs in the browser. A bot match accepts reports from the human seat. An FHE Duel requires both players’ EIP-712 signatures on each round report. The report includes the winner and knockout facts.</p><p><code>report</code> updates encrypted counters. <code>prepareScore</code> loads twist rules. After six reports, <code>finalize</code> computes both totals and flags the outcome for public decryption. <code>settle</code> checks the signed result against the stored handle with <code>FHE.checkSignatures</code>.</p>${link('scoring', 'See a score example')}`)}
@@ -120,6 +126,9 @@ const fightGuide = (() => {
  <h2>What Zama runs</h2>
  <p>The same fight produces different results for different audiences. The contract sets a separate access rule for each output. The key management service (KMS) handles decryption.</p>
  ${network()}
+ <h3>Why the verdict can arrive later</h3>
+ <p>The last KO ends the action in your browser. The contract still needs all six reports to calculate the result. Zama’s coprocessors perform the encrypted arithmetic. The contract then marks the outcome for public decryption.</p>
+ <p>Look for <code>MatchFinalized</code> when the encrypted outcome is ready. Once the contract verifies the decryption proof, <code>MatchSettled</code> records the verdict. The proof covers the calculation from the submitted facts. It can’t replay the fight or check a collision.</p>
  ${glossary('Permission to compute and permission to read', `<p>The access control list (ACL) records which addresses can use each encrypted value. <code>FHE.allowThis</code> keeps the contract’s access. <code>FHE.allow</code> gives a specific player access, for example to a private hit clue.</p><p>The browser uses the relayer to request decryption. Authorized players can read private results. A separate public decryption path returns clear values and a proof for outputs the contract has marked public.</p>`)}
  ${learn}
  <h2>Deployed contracts</h2><p>Open a public address on Sepolia to inspect its transactions. The D5 archive has its own match numbers.</p>
@@ -157,6 +166,8 @@ const fightGuide = (() => {
     <div class="fheTop"><span class="fheBand">BlindFightV6</span>${switches('receipt', ['Match #7', 'Match #5'])}</div>
     <div data-output="receipt" aria-live="polite">${trace(7)}</div>
    </figure>
+   <h2>Read the logs yourself</h2>
+   <p>Choose match #7 and open its logs. Find <code>MatchSettled</code> under BlindFightV6, then look for <code>Credited</code> under SecretLeague in the same transaction. Compare #5. Its transaction also succeeded, but <code>CreditSkipped</code> explains why it added no points.</p>
    <h2>Follow the events</h2>
    <div class="lesson"><b>1</b><div><h3>Read the round reports</h3><p>Look for six <code>ReportAccepted</code> events across the match. Each records the round, its winner and a hash of the knockout data. The report transaction contains the facts used for scoring.</p></div></div>
    <div class="lesson"><b>2</b><div><h3>Check the verdict</h3><p><code>MatchFinalized</code> identifies the encrypted result. Once Zama’s decryption proof passes, <code>MatchSettled</code> records a draw (0), a win for seat A (1) or a win for seat B (2). The bot is seat B.</p></div></div>
@@ -175,7 +186,19 @@ const fightGuide = (() => {
   function example(id, i) {
     if (id === 'receipt') return trace(i ? 5 : 7);
     let nodes, caption;
-    if (id === 'coin') {
+    if (id === 'views') {
+      const views = [
+        ['cards', 'Skeet', 'Your mission', 'eye', 'Hit', 'Private clue',
+          'You know your mission and learn that the KO matched a weakness. Both Clipped Wings and Vertigo fit, so the clue alone can’t identify the card.'],
+        ['cards', 'Clipped Wings', 'Their weakness', 'seal', 'Hidden', 'Your mission',
+          'Your rival knows which weakness they chose. They saw the same KO and can guess your plan, but they can’t read your mission from the report.'],
+        ['receipt', 'Round report', 'Public facts', 'chip', 'Encrypted', 'Card checks',
+          'A spectator can read the reported KO facts. The private clue and both card names stay hidden during play. Settlement publishes the verdict.'],
+      ];
+      const view = views[i];
+      nodes = [['duel', 'Midair KO', 'Both players'], view.slice(0, 3), view.slice(3, 6)];
+      caption = view[6];
+    } else if (id === 'coin') {
       nodes = [
         ['cards', 'Jackpot', 'Hidden twist'],
         [i ? 'tails' : 'coin', 'Private flip', 'Zama FHE'],
@@ -312,7 +335,7 @@ const fightGuide = (() => {
           ['server', 'Game server', 'Ranks players'],
           ['gem', '1,250 Gems', 'In-game ledger'],
         ],
-        'After the season, SecretLeague publishes player totals by faction with a Zama proof. The game server reads the results, ranks the contenders and records Gem awards.',
+        'After the season, SecretLeague publishes player totals by faction with a Zama proof. The game server ranks positive faction totals from lowest to highest. It awards 600, 300 and 100 Gems to their top eligible players and 250 to the overall leader.',
         'contracts',
         'See the contracts',
       ),
@@ -408,5 +431,5 @@ const fightGuide = (() => {
       root.removeEventListener('click', click);
     };
   }
-  return { contracts, receipts, heading, cards, cardLabel, compact, bind, link, glossary };
+  return { art, contracts, receipts, heading, cards, cardLabel, compact, bind, link, glossary };
 })();

@@ -66,10 +66,10 @@ assert.match(boardHtml(live), /class="sl-today" aria-current="date"/);
 ok('preview, marks, board, faction sheet, jackpot');
 
 // 2b. Owner rules 2026-12-14: points-based jackpot copy, honest count wording, own points before the reveal.
-for (const s of ['Top faction by points: its best player wins 600.', 'Second faction by points: its best player wins 300.',
-  'Third faction by points: its best player wins 100.', 'ranked by points', 'Player counts are info only']) assert.ok(jackpot.includes(s), s);
+for (const s of ['Lowest positive season total. Top eligible player wins 600.', 'Second-lowest positive total. Top eligible player wins 300.',
+  'Third-lowest positive total. Top eligible player wins 100.', 'lowest points first', 'Player counts are info only']) assert.ok(jackpot.includes(s), s);
 const allCopy = [jackpot, board, pick, boardHtml(live), factionHtml(live, 1)].join('\n');
-assert.doesNotMatch(allCopy, /fewest|smallest|largest faction/i, 'no player-count prize copy');
+assert.doesNotMatch(allCopy, /fewest players|smallest faction|largest faction/i, 'no player-count prize copy');
 assert.match(board, /players who picked this side that day/, 'cell tooltips say what a count is');
 assert.match(pick, /players who picked this side that day/, 'yesterday tooltips say what a count is');
 for (const html of [board, pick]) {
@@ -375,7 +375,7 @@ try {
     await p.locator('#home-jackpot[open]').waitFor();
     await p.locator('#home-jackpot .sl-p1').hover();
     await p.locator('#bf-paper-tip').waitFor();
-    assert.equal(await p.locator('#bf-paper-tip').innerText(), 'Top faction by points: its best player wins 600.');
+    assert.equal(await p.locator('#bf-paper-tip').innerText(), 'Lowest positive season total. Top eligible player wins 600.');
     if (shots) await p.screenshot({ path: `${shots}/jackpot-tip-1440x900.png` });
     await p.close();
     ok('jackpot tooltip: points, not player counts');

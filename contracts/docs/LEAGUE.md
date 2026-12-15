@@ -18,7 +18,7 @@ Source: [BlindFightV6](../contracts/BlindFightV6.sol) and [SecretLeague](../cont
 | Day d is closed strictly after C (`_closed`). Then anyone reveals it: 3 faction totals + 3 pick counts. A settle and a reveal never share a timestamp | `revealDay`, `publishDay` |
 | After day 6 is closed anyone reveals per-player faction points | `revealPlayers`, `publishPlayers` |
 | `startSeason` reverts `GameNotLinked` unless `BlindFightV6.league()` is this league | `startSeason` |
-| Jackpot (1,250 in-game Gems) is computed off chain by the server from published values: factions rank by season points, the best player of the 1st/2nd/3rd faction gets 600/300/100 (a player counts for the faction where they scored most), 250 for Top Overall, ties split. Pick counts are info only | `server/src/gems.ts` |
+| Jackpot (1,250 in-game Gems) is computed off chain by the server from published values: skip zero totals and rank positive season points from lowest to highest, the best player of the 1st/2nd/3rd faction gets 600/300/100 (a player counts for the faction where they scored most), 250 for Top Overall, ties split. Pick counts are info only | `server/src/gems.ts` |
 
 Factions are combat-neutral: the faction never changes a fight, only where the points go.
 
@@ -134,3 +134,9 @@ The [deployment record](league-deploy.json) lists the Season 1 addresses and has
 - v6 has an owner who can change the `league` address (liveness/admin power only, no ciphertext access).
 - The keeper is a liveness dependency only; anyone can reveal and publish.
 - One season per league deployment.
+
+### Checking the Season 1 payout
+
+The server ranks published seven-day totals in ascending order after excluding zero totals. A daily crown marks that day’s high score and has no effect on the jackpot. The [sample week](https://blindfight.xyz/docs/league) ranks Ember (770), Tide (990), then Volt (1,220). Their eligible leaders receive 600, 300 and 100 Gems. The highest individual total earns a separate 250. These are in-game ledger entries. The contract publishes totals and requires no upgrade for this payout rule.
+
+Run `cd server && npx --no-install tsx test/secret-league.ts` for the payout, tie, empty-faction and ledger tests. Run `cd game && npx --no-install tsx scripts/secret-league-test.ts` from the repository root for the browser checks. After season close, compare published totals with the awards returned by `/api/secret-league` once all player totals are available.

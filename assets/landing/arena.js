@@ -1,8 +1,8 @@
 /* Secret League season illustration • all coordinates are in the scene's 1200 × 495 viewBox. */
 const seasonData = [
-  { points: [320, 240, 120], gems: [600, 300, 100] },
-  { points: [410, 340, 550], gems: [300, 100, 600] },
-  { points: [770, 990, 1220], gems: [100, 300, 600] },
+  { points: [320, 240, 120], gems: [100, 300, 600] },
+  { points: [410, 340, 550], gems: [300, 600, 100] },
+  { points: [770, 990, 1220], gems: [600, 300, 100] },
 ];
 function leagueArt(day, prefix = 'arena') {
   const d = [0, 1, 2].includes(+day) ? +day : 0,

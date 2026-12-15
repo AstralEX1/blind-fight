@@ -42,7 +42,7 @@ const split = (amount: number, n: number) => Math.floor(amount / n);
 /**
  * Pure jackpot table (ARCH §6, owner rule 2026-12-14: the league is scored by POINTS, never by player counts).
  * Faction pool: factions rank by season points = the sum of the 7 published day totals (`totals`; defaults to the sum of
- * the published player points, which is the same number). Most points gets 600, second 300, third 100; factions with
+ * the published player points, which is the same number). Fewest positive points gets 600, next 300, third 100; factions with
  * equal points pool their shares and split them (floor). A faction with 0 points gets nothing. Inside a faction the share
  * goes to the player with the most points there among players whose prize faction it is (prize faction = the faction
  * where the player has the most points, lowest id on a tie); ties split (floor). No such player: the share is not paid.
@@ -57,8 +57,8 @@ export function jackpot(players: PlayerPoints[], totals?: readonly [number, numb
   const score = ([0, 1, 2] as Faction[]).map(f => totals ? clean(totals[f]) : live.reduce((a, p) => a + p.pts[f], 0));
   if (!live.length) return { awards };
   const prize = live.map(p => p.pts.indexOf(Math.max(...p.pts)) as Faction); // indexOf = lowest id on a tie
-  // Descending season points gets the larger share. Factions with equal points pool and split their shares.
-  const order = ([0, 1, 2] as Faction[]).filter(f => score[f] > 0).sort((a, b) => score[b] - score[a] || a - b);
+  // Lower positive season totals earn larger shares. Factions with equal points pool and split their shares.
+  const order = ([0, 1, 2] as Faction[]).filter(f => score[f] > 0).sort((a, b) => score[a] - score[b] || a - b);
   const share = [0, 0, 0];
   for (let i = 0; i < order.length;) {
     let j = i;

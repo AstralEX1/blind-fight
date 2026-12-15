@@ -6,7 +6,7 @@ const stages = [
     hold: 3400,
     short: 'Secret pick',
     color: '#ff6c83',
-    note: 'You pick Ember in secret. Ember leads so far.',
+    note: 'You pick Ember in secret. Volt has the fewest points so far.',
   },
   {
     name: 'Day 2',
@@ -20,7 +20,7 @@ const stages = [
     hold: 4800,
     short: 'Day 7',
     color: '#ffdc51',
-    note: 'Volt finishes first with 1,220 points. Its top player wins 600 Gems.',
+    note: 'Ember finishes with the fewest points (770). Its top player wins 600 Gems.',
   },
 ];
 const iconPaths = {
