@@ -56,7 +56,7 @@ async function profile(width:number, height:number) {
 async function standings(p:Page) {
   await p.click('#btn-jackpot');
   const preview = p.locator('#home-jackpot[open]');
-  assert.match(await preview.innerText(), /Season not started/i);
+  assert.match(await preview.innerText(), /Season 1/i);
   assert.equal(await preview.locator('#standings, #btn-league, .lg-time, .lg-row').count(), 0);
   await preview.locator('[data-dismiss]').click();
   await p.click('#open-options');
