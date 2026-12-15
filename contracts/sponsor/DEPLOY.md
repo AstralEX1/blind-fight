@@ -26,6 +26,7 @@ The service does not load an env file. Set secrets through the process manager o
 | `SPONSOR_STATE_FILE` | Path to a JSON file in an existing writable directory. Unset means memory only. |
 | `SPONSOR_FLOOR_WEI` | Minimum target. Default: `500000000000000` (0.0005 ETH). |
 | `SPONSOR_MAX_GRANT_WEI` | Maximum target before `fee-spike` denial. Default: `5000000000000000` (0.005 ETH). |
+| `SPONSOR_MAX_FEE_PER_GAS_WEI` | Grant transfer only. Caps both the tip (larger of 2 gwei and 1.5 × RPC tip) and max fee (2 × base fee + tip). Default: `50000000000` (50 gwei). If base fee reaches the cap the service refuses funding before reserving a grant. Match pricing stays unchanged. |
 | `SPONSOR_CAP_WEI` | Cumulative value cap. Default: `50000000000000000` (0.05 ETH). No daily reset. |
 | `SPONSOR_LOW_WEI` | Low-balance warning threshold. Default: `5000000000000000` (0.005 ETH). |
 | `SPONSOR_ADDRESS_GRANTS` | Max grants per address per UTC day. Default: 2. |

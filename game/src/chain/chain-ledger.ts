@@ -198,7 +198,7 @@ export class ChainLedger implements FlowLedger {
       this.slot = currentStart(cfg.address);
       hintChainAssets();
       // FAST-START: the title may ask the sponsor for gas before PLAY. Never with a saved start (its journal owns funding).
-      prefundOnVisit(cfg, () => !!currentStart(cfg.address) || (!!D5_ADDRESS && !!currentStart(D5_ADDRESS)));
+      prefundOnVisit(cfg);
     }
   }
 

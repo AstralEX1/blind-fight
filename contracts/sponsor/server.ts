@@ -2,7 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createPublicClient, createWalletClient, http, parseEther } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { Chain, Hex, Sponsor, SponsorState, transferLimit } from "./core";
+import { Chain, DEFAULT_TRANSFER_FEE_CAP, Hex, Sponsor, SponsorState, sponsorFees, transferLimit } from "./core";
 import { createSponsorServer, isRecord } from "./http";
 
 class ConfigError extends Error {}
@@ -79,16 +79,16 @@ async function main() {
   const wallet = createWalletClient({ account, chain: sepolia, transport: http(rpc, { timeout: 5_000, retryCount: 0 }) });
   if (await publicClient.getChainId() !== sepolia.id) throw new ConfigError("SPONSOR_RPC_URL must use Sepolia");
   let nextNonce: number | undefined;
-  let quote: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } | undefined;
+  const feeCap = wei("SPONSOR_MAX_FEE_PER_GAS_WEI", DEFAULT_TRANSFER_FEE_CAP);
   const chain: Chain = {
     getBalance: (address) => publicClient.getBalance({ address, blockTag: address === account.address ? "pending" : "latest" }),
-    async getMaxFeePerGas() {
-      quote = await publicClient.estimateFeesPerGas({ type: "eip1559" });
-      return quote.maxFeePerGas;
+    async getFees() {
+      const [block, priority] = await Promise.all([publicClient.getBlock(), publicClient.estimateMaxPriorityFeePerGas()]);
+      if (block.baseFeePerGas == null) throw new Error("Missing Sepolia base fee");
+      return sponsorFees(block.baseFeePerGas, priority, feeCap);
     },
-    async sendValue(to, value) {
+    async sendValue(to, value, quote) {
       try {
-        if (!quote) throw new Error("Missing fee quote");
         const nonce = nextNonce ?? await publicClient.getTransactionCount({ address: account.address, blockTag: "pending" });
         const gas = transferLimit(await publicClient.estimateGas({ account: account.address, to, value }));
         const hash = await wallet.sendTransaction({ to, value, nonce, gas, ...quote });

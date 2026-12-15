@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { expect } from "chai";
-import { Chain, MATCH_GAS, Sponsor, SponsorOptions, SponsorState, TRANSFER_GAS, transferLimit } from "../sponsor/core";
+import { Chain, MATCH_GAS, Sponsor, SponsorOptions, SponsorState, TRANSFER_GAS, sponsorFees, transferLimit } from "../sponsor/core";
 import { createSponsorServer } from "../sponsor/http";
 
 const address = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as const;
@@ -18,8 +18,10 @@ class MockChain implements Chain {
   maxConcurrent = 0;
   receiptUnavailable = false;
   async getBalance(to: string) { return this.balances.get(to) ?? 0n; }
-  async getMaxFeePerGas() { return this.fee; }
-  async sendValue(to: string, wei: bigint) {
+  async getFees() { return { match: this.fee, transfer: { maxFeePerGas: this.fee, maxPriorityFeePerGas: this.fee } }; }
+  lastTransfer?: ReturnType<typeof sponsorFees>["transfer"];
+  async sendValue(to: string, wei: bigint, quote: ReturnType<typeof sponsorFees>["transfer"]) {
+    this.lastTransfer = quote;
     this.concurrent++;
     this.maxConcurrent = Math.max(this.maxConcurrent, this.concurrent);
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -208,6 +210,32 @@ describe("SponsorCore", () => {
 });
 
 describe("Sepolia transfer bounds", function () {
+  it("boosts only the grant transfer, leaving match pricing at the viem quote", () => {
+    expect(sponsorFees(100n, 3n)).to.deep.equal({ match: 123n,
+      transfer: { maxPriorityFeePerGas: 2_000_000_000n, maxFeePerGas: 2_000_000_200n } });
+    expect(sponsorFees(5_000_000_000n, 4_000_000_000n).transfer).to.deep.equal({
+      maxPriorityFeePerGas: 6_000_000_000n, maxFeePerGas: 16_000_000_000n });
+  });
+
+  it("caps both transfer fees and refuses an unmineable base fee", () => {
+    expect(sponsorFees(25_000_000_000n, 1n).transfer.maxFeePerGas).to.equal(50_000_000_000n);
+    expect(sponsorFees(1n, 4_000_000_000n, 3_000_000_000n).transfer).to.deep.equal({
+      maxPriorityFeePerGas: 3_000_000_000n, maxFeePerGas: 3_000_000_000n });
+    expect(() => sponsorFees(100n, 1n, 99n)).to.throw();
+  });
+
+  it("reserves the boosted transfer fee before counting or sending the original grant", async () => {
+    const { chain, fund, sponsor } = setup();
+    chain.getFees = async () => sponsorFees(0n, 1n);
+    chain.balances.set(wallet, 100_000_000n + TRANSFER_GAS * 2_000_000_000n - 1n);
+    expect(await fund()).to.deep.equal(denied("sponsor-empty"));
+    expect(chain.sends).to.be.empty;
+    expect((await sponsor.health()).spentWei).to.equal("0");
+    chain.balances.set(wallet, 100_000_000n + TRANSFER_GAS * 2_000_000_000n);
+    expect(await fund()).to.include({ status: "funded", amountWei: "100000000" });
+    expect(chain.lastTransfer).to.deep.equal({ maxPriorityFeePerGas: 2_000_000_000n, maxFeePerGas: 2_000_000_000n });
+  });
+
   it("covers new accounts and limits the fee reservation", function () {
     expect(transferLimit(21_000n)).to.equal(25_200n);
     expect(transferLimit(207_391n)).to.equal(248_870n);

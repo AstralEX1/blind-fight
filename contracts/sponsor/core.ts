@@ -13,10 +13,22 @@ const DAY_MS = 86_400_000;
 const IP_WINDOW_MS = 60_000;
 const MAX_QUEUED = 16;
 
+export const DEFAULT_TRANSFER_FEE_CAP = 50_000_000_000n;
+export function sponsorFees(base: bigint, priority: bigint, cap = DEFAULT_TRANSFER_FEE_CAP) {
+  if (base < 0n || priority < 0n || cap <= base) throw new Error("Transfer fee outside sponsor budget");
+  // Only the sponsor transfer gets the boost. Pricing 90M match gas at this tip would trip the grant cap.
+  const match = base * 12n / 10n + priority; // viem's default EIP-1559 quote
+  const boosted = priority * 3n / 2n;
+  const tip = boosted < 2_000_000_000n ? 2_000_000_000n : boosted;
+  const max = base * 2n + tip;
+  return { match, transfer: { maxPriorityFeePerGas: tip > cap ? cap : tip, maxFeePerGas: max > cap ? cap : max } };
+}
+
+type Fees = ReturnType<typeof sponsorFees>;
 export interface Chain {
   getBalance(address: Hex): Promise<bigint>;
-  getMaxFeePerGas(): Promise<bigint>;
-  sendValue(to: Hex, wei: bigint): Promise<Hex>;
+  getFees(): Promise<Fees>;
+  sendValue(to: Hex, wei: bigint, quote: Fees["transfer"]): Promise<Hex>;
   waitReceipt(hash: Hex): Promise<"success" | "reverted">;
 }
 
@@ -148,18 +160,18 @@ export class Sponsor {
 
   private async topUp(to: Hex, inviteId: string | undefined): Promise<Result> {
     const readTarget = async () => {
-      const [balance, maxFee] = await Promise.all([this.chain.getBalance(to), this.chain.getMaxFeePerGas()]);
-      const matchFee = maxFee * MATCH_GAS * 2n;
+      const [balance, fees] = await Promise.all([this.chain.getBalance(to), this.chain.getFees()]);
+      const matchFee = fees.match * MATCH_GAS * 2n;
       const target = matchFee > this.options.floorWei ? matchFee : this.options.floorWei;
-      return { balance, maxFee, target };
+      return { balance, transfer: fees.transfer, target };
     };
-    let { balance, maxFee, target } = await readTarget();
+    let { balance, transfer, target } = await readTarget();
     if (balance >= target) return { status: "already-funded" };
 
     const pending = this.state.pending[to];
     if (pending) {
       if (!pending.txHash || !await this.receipt(to, pending.txHash)) return deny("pending");
-      ({ balance, maxFee, target } = await readTarget());
+      ({ balance, transfer, target } = await readTarget());
       if (balance >= target) return { status: "already-funded" };
     }
     if (target > this.options.maxGrantWei) return deny("fee-spike");
@@ -175,7 +187,7 @@ export class Sponsor {
     if (inviteId && inviteGrants >= this.options.inviteGrants) return deny("invite-quota");
     const spent = BigInt(this.state.spentWei) + amount;
     if (spent > this.options.capWei) return deny("spend-cap");
-    if (await this.walletBalance() < amount + TRANSFER_GAS * maxFee) return deny("sponsor-empty");
+    if (await this.walletBalance() < amount + TRANSFER_GAS * transfer.maxFeePerGas) return deny("sponsor-empty");
 
     // Reserve before broadcasting: a crash or ambiguous RPC error must not reset these limits.
     this.update((state) => {
@@ -189,7 +201,7 @@ export class Sponsor {
       if (inviteId) state.invites[inviteId] = inviteGrants + 1;
       state.pending[to] = {};
     });
-    const txHash = await this.chain.sendValue(to, amount);
+    const txHash = await this.chain.sendValue(to, amount, transfer);
     this.update((state) => { state.pending[to] = { txHash }; });
     if (await this.receipt(to, txHash) === "reverted") return deny("tx-reverted");
     return { status: "funded", txHash, amountWei: amount.toString() };

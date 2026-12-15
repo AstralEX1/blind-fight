@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { LIVE_BATTLE_TIMEOUT_S } from '../match-config';
 import { Highlights, type Highlight } from '../sim/highlights';
 import { makeBattleWorld } from '../sim/fight-runner';
-import { Audio, preloadSfx } from '../render/audio';
+import { Audio, deferAudio } from '../render/audio';
 import { FighterView } from '../render/fighter';
 import { BOOST_COLOR, HEALTH_COLOR, drawPickups } from '../render/pickups';
 import { artOf, drawSpecialProjectiles } from '../render/weapons';
@@ -241,10 +241,8 @@ export class Arena extends Phaser.Scene {
       return;
     }
     this.camRig = new CameraRig(this.cameras.main);
-    // Audio loads in the background; the game never waits for it.
-    preloadSfx(this);
-    this.load.start();
     this.audio = new Audio(this);
+    deferAudio(this);
     const music = document.querySelector<HTMLButtonElement>('#bf-music')!;
     const toggleMusic = () => {
       const on = this.audio.toggleMusic();
