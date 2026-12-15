@@ -257,13 +257,13 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       // One round trip for independent reads. A write still needs all checks, in nonce order.
       const [, estimate, nonce, fees] = await Promise.all([
         assertRuleset(publicClient, opts.contract),
-        publicClient.estimateContractGas(call),
+        o?.gas ?? publicClient.estimateContractGas(call),
         o?.nonce ?? publicClient.getTransactionCount({ address, blockTag: "pending" }),
         publicClient.estimateFeesPerGas(),
       ]);
-      const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
-      // A replacement (same nonce) must pay more than the stuck tx.
-      const factor = o?.nonce !== undefined ? 2n : 1n;
+      const gas = o?.gas ?? gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
+      // Only a replacement pays more. The explicit nonce of a fixed-gas child is new.
+      const factor = o?.nonce !== undefined && o.gas === undefined ? 2n : 1n;
       // A room may have closed while RPC checks, gas estimation or nonce lookup were in flight.
       verifyAccount();
       o?.beforeSend?.();
@@ -288,7 +288,8 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
         return null;
       }
     },
-    accountNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "latest" }),
+    accountNonce: (block) => publicClient.getTransactionCount({ address, blockNumber: block === undefined ? undefined : BigInt(block) }),
+    pendingNonce: () => publicClient.getTransactionCount({ address, blockTag: "pending" }),
     async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
       const rc = await pollMinedReceipt(hash, () => publicClient.getTransactionReceipt({ hash }), outOfGas, timeoutMs);
       return parse(rc);

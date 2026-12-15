@@ -94,14 +94,17 @@ export interface ChainPort {
    */
   send(fn: string, args: readonly unknown[], opts?: {
     gasMultiplier?: number;
+    /** First send of a dependent call only: its precondition is not yet visible to estimateGas. */
+    gas?: bigint;
     nonce?: number;
     /** Recheck consent after asynchronous estimates, immediately before handing the write to the wallet. */
     beforeSend?: () => void;
   }): Promise<Hex>;
-  /** R2-4: the nonce of a tx this port sent (or the node knows); null if unknown. `nonce` in send = replacement. */
+  /** R2-4: the nonce of a tx this port sent (or the node knows); null if unknown. */
   txNonce?(hash: Hex): Promise<number | null>;
-  /** R2-4: the account nonce at "latest" (number of mined txs of this burner). */
-  accountNonce?(): Promise<number>;
+  /** R2-4: number of mined txs of this burner, at latest or a pinned block. */
+  accountNonce?(block?: number): Promise<number>;
+  pendingNonce?(): Promise<number>;
   /** Wait for a receipt. Throw MinedRevert on a mined failure, not on a timeout. */
   waitReceipt(hash: Hex, timeoutMs?: number): Promise<TxReceipt>;
   /**
@@ -189,6 +192,8 @@ export interface ClientOptions {
   funder?: (address: Hex, needWei: bigint) => Promise<void | { txHash?: Hex }>;
   /** The public browser reconciles an ambiguous send instead of replacing it. */
   safeStart?: boolean;
+  /** Bot endgame only. Default on; ?serial disables new pairs, never their recovery. */
+  pipeline?: boolean;
   /** Re-read the browser's startup slot before funding or a pre-draft send. */
   verifyStart?: () => void;
   /** Wait for a funder top-up to arrive (default 120 s). */
@@ -275,6 +280,8 @@ interface Saved {
   picks: Record<number, number>;
   reports: Record<number, { winner: number; words: number[]; sigs?: [Hex, Hex] }>;
   finalize?: boolean;
+  /** Retain the pair across reloads and retries, including a lost wallet response. */
+  pipeline?: keyof typeof PAIRS;
   /** R2-2: gas bumps used per write key (persisted so a reload does not reset the bound). */
   gasBumps?: Record<string, number>;
   /** R2-4: the nonce of the last sent tx per write key, so a reload replaces a stuck tx instead of adding one. */
@@ -284,6 +291,13 @@ interface Saved {
 /** R2-2: at most this many resends with a higher gas limit after a gas-exhausted receipt. */
 export const MAX_GAS_BUMPS = 2;
 
+
+// Sepolia V6 #11, blocks 12339649 / 12339652: 3,818,585 / 1,872,131 gas used.
+// Round up past 1.5x. Only first sends skip estimation; retries use the normal gas policy.
+const PAIRS = {
+  report6: { key: "finalize", fn: "finalize", gas: 6_000_000n },
+  settle: { key: "breakdown", fn: "discloseBreakdown", gas: 3_000_000n },
+} as const;
 
 type Done = (m: MatchViewLite) => boolean;
 type ChestDraw = Readonly<{ legendary: number; bonus: number }>;
@@ -545,6 +559,33 @@ export class BlindFightClient {
         run: async () => {
           if (this.port.assertCompatible) await this.rpc(() => this.port.assertCompatible!());
           const m = await this.view();
+          // A finished local fight needs no gameplay reconstruction. Resume only its
+          // authorized final writes, not a mid-game journal or a new startup slot.
+          if (s.mode === "bot" && (s.pipeline === "report6" || s.pipeline === "settle")) {
+            if (!(await this.ownership)) throw new NonRetryable("read-only: another tab owns this burner session");
+            this.verifySession();
+            const r = s.reports[ROUNDS];
+            const child = PAIRS[s.pipeline].key;
+            // The only normal gaps are before child handoff and after bumpGas
+            // removes a consumed hash together with its nonce.
+            if ((!s.hashes[s.pipeline] && !s.gasBumps?.[s.pipeline]) ||
+                [s.pipeline, child].some(k => s.nonces?.[k] !== undefined && !s.hashes[k])) {
+              throw new NonRetryable("incomplete transaction journal");
+            }
+            if (s.seat !== 0 || !s.pads || !s.finalize || !r || num(m.mode) !== Mode.Bot ||
+                m.seatA.toLowerCase() !== this.address.toLowerCase() || !m.scorePrepared ||
+                num(m.reportsDone) < ROUNDS - 1 || num(m.phase) < PHASE.Active || num(m.phase) > PHASE.Settled ||
+                (s.pipeline === "settle" && num(m.phase) < PHASE.Finalized)) {
+              throw new NonRetryable("saved endgame no longer matches this seat");
+            }
+            this.finalizeQueued = true;
+            if (!m.dealsPublished) this.startPublicDeals(m);
+            if (s.pipeline === "report6") {
+              this.enqueueReport(ROUNDS, r.winner, r.words.map(decodeKill), r.words);
+              this.queueFinalize();
+            } else this.startOutcome();
+            return;
+          }
           if (this.opts.safeStart && s.mode === "bot" &&
               (s.seat !== 0 || !s.pads || num(m.mode) !== Mode.Bot || m.seatA.toLowerCase() !== this.address.toLowerCase() ||
                num(m.phase) !== PHASE.Active || num(m.drafted) !== 0 || num(m.reportsDone) !== 0 ||
@@ -968,16 +1009,47 @@ export class BlindFightClient {
 
   // ---------------------------------------------------------------- internals: tx with reconciliation
 
-  private async rememberTx(key: string, hash: Hex, replacement?: number) {
+  private async rememberTx(key: string, hash: Hex, nonce?: number) {
     if (this.saved.sending === key) delete this.saved.sending;
     this.saved.hashes[key] = hash;
     if (this.saved.nonces) delete this.saved.nonces[key];
-    this.persist(); // Preserve the hash even if the nonce lookup is interrupted.
-    const n = replacement ?? await this.port.txNonce?.(hash).catch(() => null);
-    if (n !== null && n !== undefined) {
-      (this.saved.nonces ??= {})[key] = n;
-      this.persist();
+    if (nonce === undefined) {
+      // Preserve the hash even if the nonce lookup is interrupted.
+      this.save("transaction hash");
+      nonce = (await this.port.txNonce?.(hash).catch(() => null)) ?? undefined;
     }
+    if (nonce === undefined) return;
+    (this.saved.nonces ??= {})[key] = nonce;
+    if (this.persist(true)) return nonce;
+    if (this.opts.safeStart || this.saved.pipeline) throw new NonRetryable("cannot save transaction nonce");
+  }
+
+  private beginPair(key: string): keyof typeof PAIRS | undefined {
+    if ((key !== "report6" && key !== "settle") || this.mode !== "bot" || !this.saved.finalize ||
+        this.opts.pipeline === false || new URLSearchParams(globalThis.location?.search).has("serial")) return;
+    const child = PAIRS[key].key;
+    if (this.saved.pipeline === key || this.saved.hashes[child] || this.saved.gasBumps?.[child]) return;
+    // Include the intent in the first parent hash save, even before nonce lookup.
+    this.saved.pipeline = key;
+    return key;
+  }
+
+  /** Submit only. The existing job still owns receipt verification, retries and all follow-up work. */
+  private async pipeline(parent: keyof typeof PAIRS, nonce: number) {
+    const { key, fn, gas } = PAIRS[parent];
+    if (this.saved.pipeline !== parent || this.saved.sending || !Number.isSafeInteger(nonce + 1) || nonce < 0) return;
+    let hash: Hex;
+    try {
+      hash = await this.send(fn, [this.id()], { nonce: nonce + 1, gas }, key);
+    } catch (e) {
+      if (e instanceof NonRetryable) throw e;
+      // A preparation failure falls through to the queued serial send. After
+      // handoff the sending marker instead prevents any ambiguous replay.
+      return;
+    }
+    await this.rememberTx(key, hash, nonce + 1);
+    this.ev.emit("tx.progress", { operation: fn, hash, status: "submitted" });
+    if (fn === "finalize") this.ev.emit("final.sent", { hash });
   }
 
   private async replacementNonce(key: string, prev: Hex): Promise<number> {
@@ -994,9 +1066,9 @@ export class BlindFightClient {
     return this.opts.cooperativePvp === true && this.mode === "pvp";
   }
 
-  private async send(fn: TxOperation, args: readonly unknown[], opts?: { gasMultiplier?: number; nonce?: number }, key?: string) {
+  private async send(fn: TxOperation, args: readonly unknown[], opts?: Parameters<ChainPort["send"]>[2], key?: string) {
     this.requireConsent();
-    if (!this.opts.safeStart || !key) {
+    if ((!this.opts.safeStart && opts?.gas === undefined) || !key) {
       const options = this.cooperative ? { ...opts, beforeSend: () => this.requireConsent() } : opts;
       return this.rpc(() => this.port.send(fn, args, options));
     }
@@ -1075,6 +1147,41 @@ export class BlindFightClient {
     return rc;
   }
 
+  /** An already-submitted child is not an ordinary retry. It can still be
+   * pending when the parent fails, or already mined in the parent's block. */
+  private async pairReceipt(fn: TxOperation, hash: Hex, round?: number) {
+    const known = await this.peekReceipt(fn, hash, round);
+    if (known !== null) return known;
+    try {
+      return await this.receipt(fn, hash, round);
+    } catch (e) {
+      if (isMinedRevert(e)) {
+        if (e.hash !== hash || !Number.isSafeInteger(e.blockNumber) || e.blockNumber <= 0) throw e;
+        return e.outOfGas ? "out-of-gas" as const : "reverted" as const;
+      }
+      // A timeout is not a revert. Check the exact hash again before nonce recovery.
+      return this.peekReceipt(fn, hash, round);
+    }
+  }
+
+  /** A missing hash may be a replacement. Check the postcondition and the
+   * mined nonce at the SAME height before using a fresh nonce. Never jump
+   * over a gap or replace a transaction the browser still sees pending. */
+  private async pairRetry(key: string, done: Done): Promise<TxReceipt | number | undefined> {
+    const block = await this.readBlock();
+    if (done(await this.view(block))) return { hash: ZERO32, blockNumber: block, events: [] };
+    const nonce = this.saved.nonces?.[key] ?? await this.rpc(async () => this.port.txNonce?.(this.saved.hashes[key]));
+    if (nonce == null || !Number.isSafeInteger(nonce) || nonce < 0 || !this.port.accountNonce) {
+      throw new Error("cannot check the pending transaction nonce yet");
+    }
+    const latest = await this.rpc(() => this.port.accountNonce!(block));
+    if (!Number.isSafeInteger(latest)) throw new Error("invalid account nonce");
+    if (latest > nonce) return; // Consumed without this effect: estimate again in serial order.
+    if (latest !== nonce || (this.opts.safeStart && (!this.port.pendingNonce ||
+        await this.rpc(() => this.port.pendingNonce!()) !== nonce))) throw new Error("transaction receipt pending");
+    return nonce;
+  }
+
   /**
    * One tx step with a postcondition. Order: (1) postcondition true -> done; (2) a hash sent before -> its receipt;
    * (3) send, persist the hash, wait. A lost or failed receipt re-checks the postcondition before the queue retries.
@@ -1096,11 +1203,47 @@ export class BlindFightClient {
       // A peer's draft resolution doesn't prove that our pick was sent.
       return o.prefix === "pick" ? rc : this.mined(o, rc);
     };
-    const confirmed = await reconcile(!prev);
-    if (confirmed) return confirmed;
-    if (this.opts.safeStart && this.saved.sending === key) throw new NonRetryable("transaction outcome unknown");
+    const parent = this.mode === "bot" ? this.saved.pipeline : undefined;
+    const child = parent && PAIRS[parent];
+    const paired = child && (key === parent || key === child.key);
     let replaceNonce: number | undefined;
-    if (prev) {
+    if (paired && prev && o.done) {
+      // Observe the real hash even if a same-block state read already shows success.
+      const r = await this.pairReceipt(fn, prev, o.round);
+      if (r && typeof r !== "string") return this.mined(o, r);
+      if (r === null) {
+        const retry = await this.pairRetry(key, o.done);
+        if (typeof retry === "object") return retry;
+        replaceNonce = retry;
+      } else {
+        const landed = await reconcile();
+        if (landed) return landed;
+      }
+      if (this.saved.sending) throw new NonRetryable("transaction outcome unknown");
+      // If the parent nonce was consumed without its effect, drain the child
+      // first. A dropped child leaves a hole: reuse that slot for the parent.
+      const dependent = this.saved.hashes[child.key];
+      if (key === parent && dependent && replaceNonce === undefined) {
+        const result = await this.pairReceipt(child.fn, dependent);
+        if (result === null) {
+          const retry = await this.pairRetry(child.key, o.done);
+          if (typeof retry === "object") return retry;
+          replaceNonce = retry;
+        } else if (typeof result !== "string") {
+          const landed = await reconcile();
+          if (landed) return landed;
+          throw new Error("waiting for the predecessor state");
+        }
+      }
+      if (r === "out-of-gas") this.bumpGas(key, prev);
+    } else {
+      const confirmed = await reconcile(!prev);
+      if (confirmed) return confirmed;
+    }
+    if ((this.opts.safeStart && this.saved.sending === key) || (paired && this.saved.sending)) {
+      throw new NonRetryable("transaction outcome unknown");
+    }
+    if (prev && !paired) {
       const r = await this.peekReceipt(fn, prev, o.round);
       if (r === "out-of-gas") this.bumpGas(key, prev);
       if (r && r !== "reverted" && r !== "out-of-gas") return this.mined(o, r);
@@ -1128,17 +1271,20 @@ export class BlindFightClient {
       if (landed) return landed;
       throw e;
     }
+    const pair = !prev && !bumps ? this.beginPair(key) : undefined;
+    const nonce = await this.rememberTx(key, hash, replaceNonce);
     this.ev.emit("tx.progress", { operation: fn, hash, round: o.round, status: "submitted" });
-    await this.rememberTx(key, hash, replaceNonce);
     if (o.prefix === "pick") this.ev.emit("pick.sent", { round: o.round!, hash });
     if (o.prefix === "report") this.ev.emit("report.sent", { round: o.round!, hash });
     if (o.prefix === "final") this.ev.emit("final.sent", { hash });
+    if (pair && nonce !== undefined) await this.pipeline(pair, nonce);
     try {
       return this.mined(o, await this.receipt(fn, hash, o.round));
     } catch (e) {
       const landed = await reconcile();
       if (landed) return landed;
-      if (isMinedRevert(e) && e.outOfGas && e.hash === hash) this.bumpGas(key, hash);
+      // Paired parents must retain their nonce until the child's slot is accounted for.
+      if (isMinedRevert(e) && e.outOfGas && e.hash === hash && this.saved.pipeline !== key) this.bumpGas(key, hash);
       throw e;
     }
   }
@@ -1166,7 +1312,10 @@ export class BlindFightClient {
   /** Receipt of a step that is already on chain (this or another account did it). */
   private async synthetic(key: string): Promise<TxReceipt> {
     const block = await this.readBlock();
-    return { hash: this.saved.hashes[key] ?? ZERO32, blockNumber: block, events: [] };
+    // A replacement can satisfy the postcondition while the saved hash never landed.
+    const parent = this.saved.pipeline;
+    const paired = parent && (key === parent || key === PAIRS[parent].key);
+    return { hash: paired ? ZERO32 : this.saved.hashes[key] ?? ZERO32, blockNumber: block, events: [] };
   }
 
   private observeReceipt(operation: TxOperation, hash: Hex, round: number | undefined, rc: TxReceipt | MinedRevert) {
