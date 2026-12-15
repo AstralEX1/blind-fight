@@ -4,26 +4,38 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#130e2c" />
-    <link rel="icon" href="data:," />
-    <link rel="license" href="./landing/ATTRIBUTION.txt" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="license" href="/landing/ATTRIBUTION.txt" />
     <title>BLIND FIGHT · Player guide</title>
     <meta
       name="description"
-      content="Explore Secret League, six-round scoring, card effects and arena maps."
+      content="Play on your phone or computer. Explore Zama FHE, Sepolia contracts, secret cards, match receipts and Secret League rewards."
     />
-    <link rel="stylesheet" href="./landing/site.css" />
-    <link rel="stylesheet" href="./landing/guide.css" />
-    <script defer src="./landing/arena.js"></script>
-    <script defer src="./landing/scene.js"></script>
-    <script defer src="./landing/catalog.js"></script>
-    <script defer src="./landing/guide.js"></script>
+    <link rel="stylesheet" href="/landing/site.css" />
+    <link rel="stylesheet" href="/landing/guide.css" />
+    <link rel="stylesheet" href="/landing/mobile.css" />
+    <link rel="stylesheet" href="/landing/protocol.css" />
+    <script defer src="/landing/arena.js"></script>
+    <script defer src="/landing/scene.js"></script>
+    <script defer src="/landing/catalog.js"></script>
+    <script defer src="/landing/protocol.js"></script>
+    <script defer src="/landing/guide.js"></script>
   </head>
   <body>
     <div id="manual">
       <header class="wrap mtop">
-        <a class="brand" href="./landing.html"><img src="./landing/logo.png" alt="Blind Fight" /></a>
+        <a class="brand" href="/"><img src="/landing/logo.png" alt="Blind Fight" /></a>
         <nav aria-label="Site">
-          <a class="back" href="./landing.html">← Home</a>
+          <a class="back" href="/">← Home</a>
+          <a class="phoneNav" href="/docs/controls/phone" aria-label="Play on your phone" title="Play on your phone">
+            <svg class="phoneIcon" aria-hidden="true" viewBox="0 0 32 24" width="29" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <rect x="2" y="3" width="28" height="18" rx="4" />
+                <path d="M6 10v4m4-2h6m-3-3v6m9-1h.25m2.75-4h.25" />
+              </svg>
+            <span>Play on your phone</span><span class="shortPhone">Phone</span>
+          </a>
           <a class="playNow" href="https://blindfight.xyz/play/" target="_blank" rel="noopener"
             ><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path

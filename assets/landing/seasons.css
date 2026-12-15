@@ -1,0 +1,394 @@
+/* Testnet campaign and the ranked week have separate clocks. */
+.seasonBadge,
+.rankBar,
+.rankChoices,
+.rankNav,
+.rewardStrip,
+.seasonAward,
+.nextSeason .wrap {
+  display: flex;
+  align-items: center;
+}
+.seasonBadge {
+  display: inline-flex;
+  gap: 9px;
+  color: var(--mint);
+  font-weight: 1000;
+  line-height: 1.25;
+}
+.seasonBadge::before {
+  content: '';
+  width: 0.56em;
+  height: 0.56em;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 4px #42f5bf21,
+    0 0 15px #49e6b99c;
+}
+.heroBody .seasonBadge {
+  font-size: 14px;
+  border-left: 1px solid #fff6;
+  padding-left: 16px;
+  margin-left: 10px;
+}
+.heroBody .seasonBadge:hover,
+.rankBar a:hover,
+.rankNav a:hover {
+  color: var(--paper);
+}
+.rankBar {
+  justify-content: space-between;
+  gap: 16px;
+  margin: 7px 0 23px;
+}
+.rankChoices {
+  padding: 4px;
+  border-radius: 17px;
+  background: #100c29;
+  border: 2px solid #453773;
+}
+.rankChoices button {
+  text-align: center;
+  white-space: nowrap;
+  font: 1000 15px/1.2 Nunito;
+  color: #d4caed;
+  padding: 0 18px;
+  min-height: 43px;
+  border-radius: 12px;
+  transition:
+    background 0.17s,
+    color 0.17s;
+}
+.rankChoices button[aria-pressed='true'] {
+  color: #201233;
+  background: var(--gold);
+  box-shadow: 0 3px #d57b27;
+}
+.rankChoices button[aria-pressed='false']:hover {
+  background: #322759;
+}
+.rankState {
+  font: 850 15px/1.4 Nunito;
+  color: #d4d1ee;
+}
+.rankState[data-state='active'] {
+  color: var(--mint);
+}
+.rankState[data-state='active']::after {
+  content: '';
+  display: block;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--mint) calc(var(--league-day) * 100% / 7), #7064a3 0);
+  mask: linear-gradient(to right, #000 84%, transparent 84%) 0 0 / calc(100% / 7) 100%;
+}
+.rankBar a,
+.rankNav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 1000;
+  color: var(--gold);
+}
+.rankBar a {
+  margin-left: auto;
+  font-size: 16px;
+}
+.fightEmpty {
+  text-align: center;
+  padding: 42px 18px;
+  background: #15102cb3;
+  border: 2px dashed #7769af;
+  border-radius: 23px;
+  color: #dbd3f8;
+}
+.fightEmpty strong {
+  display: block;
+  font: 400 clamp(22px, 2.4vw, 32px)/1.2 Titan;
+  color: var(--paper);
+  margin-bottom: 10px;
+}
+.fightEmpty button {
+  margin-top: 15px;
+  min-height: 44px;
+  color: var(--gold);
+  font-weight: 1000;
+}
+.fightList button small[data-ranked] {
+  color: var(--mint);
+}
+.rankNav {
+  gap: 6px 18px;
+  flex-wrap: wrap;
+}
+#season-1 .seasonBadge {
+  font-size: clamp(15px, 1.35vw, 18px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#season-1 {
+  padding: 44px 0 54px;
+  background: radial-gradient(ellipse 57% 91% at 23% 36%, #245890, transparent), #101632;
+}
+#season-1 .wrap,
+.nextSeason .wrap {
+  max-width: 1090px;
+}
+#season-1 .split {
+  margin-bottom: 7px;
+}
+.rewardStrip {
+  justify-content: space-around;
+  gap: 12px;
+  margin-top: 28px;
+  padding: 16px 22px;
+  background: linear-gradient(105deg, #312674, #232255 60%, #2f235b);
+  border: 3px solid #6859b2;
+  border-radius: 25px;
+  box-shadow:
+    0 7px 0 #090d25,
+    inset 0 3px #c5d6ff14;
+}
+.rewardStrip h3 span {
+  display: block;
+}
+.rewardStrip h3 {
+  margin: 0;
+  font-size: clamp(22px, 2vw, 30px);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-shadow: 0 3px var(--ink);
+}
+.seasonAward {
+  gap: 12px;
+}
+.seasonAward svg {
+  width: clamp(76px, 8vw, 116px);
+  flex: none;
+  filter: drop-shadow(0 5px #10082d77);
+  transition: transform 0.33s var(--ease);
+}
+.seasonAward strong {
+  font: 400 clamp(19px, 1.85vw, 26px)/1.12 Titan;
+  text-shadow: 0 3px var(--ink);
+}
+.seasonAward strong span {
+  display: block;
+  color: #74f7ec;
+}
+.roleAward strong span {
+  color: #ffd767;
+}
+.nextSeason {
+  background:
+    radial-gradient(ellipse 56% 159% at 44% 0, #5737a3, transparent), linear-gradient(95deg, #2a205d, #39277d);
+  border-block: 2px solid #7155c378;
+}
+.nextSeason .wrap {
+  justify-content: space-between;
+  gap: 24px;
+  padding: 45px 0;
+}
+#home .nextSeason h2 {
+  font-size: clamp(28px, 3.25vw, 46px);
+  margin: 14px 0 0;
+}
+.nextSeason svg {
+  width: clamp(54px, 6vw, 80px);
+  fill: #b89fff;
+}
+.nextSeason path:first-child {
+  opacity: 0.25;
+}
+.nextSeason path:nth-child(2) {
+  opacity: 0.55;
+}
+.nextSeason p {
+  width: 40%;
+  color: var(--body);
+  font: 810 clamp(17px, 1.5vw, 21px)/1.45 Nunito;
+  text-wrap: pretty;
+}
+@media (max-width: 900px) {
+  .rankNav {
+    gap: 0 14px;
+  }
+  .rankState,
+  .rankBar a,
+  .rankNav a {
+    font-size: 14px;
+  }
+  .rankChoices button {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  .seasonAward {
+    gap: 5px;
+  }
+  .rewardStrip {
+    padding: 16px 10px;
+  }
+  .seasonAward svg {
+    width: 66px;
+  }
+}
+@media (max-width: 860px) {
+  .rankBar {
+    flex-wrap: wrap;
+    gap: 5px 10px;
+    margin-bottom: 13px;
+  }
+  .rankChoices {
+    width: 100%;
+  }
+  .rankChoices button {
+    flex: 1;
+    padding-inline: 7px;
+  }
+  .rankBar a,
+  .rankBar .rankState {
+    font-size: 13px;
+  }
+  .rankNav {
+    justify-content: center;
+  }
+  .rewardStrip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    text-align: center;
+    gap: 16px 0;
+    padding: 21px 5px;
+  }
+  .rewardStrip h3 {
+    grid-column: 1/-1;
+  }
+  .rewardStrip h3 span {
+    display: inline;
+  }
+  .seasonAward {
+    justify-content: center;
+  }
+  .seasonAward svg {
+    width: 82px;
+  }
+  .nextSeason .wrap {
+    gap: 16px;
+  }
+  .nextSeason svg {
+    width: 43px;
+  }
+}
+@media (max-width: 660px) {
+  .heroBody .seasonBadge,
+  .heroBody .zamaBadge {
+    font-size: clamp(11px, 3.18vw, 14px);
+    gap: 6px;
+  }
+  .heroBody .seasonBadge {
+    margin-left: 4px;
+    padding-left: 9px;
+  }
+  #season-1 {
+    padding: 34px 0;
+  }
+  #season-1 .treasure {
+    max-width: 320px;
+  }
+  .rankNav {
+    margin-top: 12px;
+  }
+  .rewardStrip {
+    margin-top: 13px;
+    gap: 13px 0;
+  }
+  .rewardStrip h3 {
+    font-size: clamp(17px, 4.85vw, 23px);
+  }
+  .seasonAward {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .seasonAward svg {
+    width: clamp(80px, 25vw, 103px);
+  }
+  .seasonAward strong {
+    font-size: clamp(17px, 4.8vw, 22px);
+  }
+  .nextSeason .wrap {
+    padding: 34px 0;
+    display: block;
+    text-align: center;
+  }
+  .nextSeason svg {
+    display: none;
+  }
+  #home .nextSeason h2 {
+    font-size: clamp(25px, 7.5vw, 37px);
+  }
+  .nextSeason p {
+    margin: 16px auto 0;
+    width: min(97%, 400px);
+    font-size: 16px;
+    text-wrap: balance;
+  }
+}
+@media (max-width: 380px) {
+  .rankBar a,
+  .rankBar .rankState {
+    font-size: 12px;
+  }
+  .rankBar {
+    gap: 3px;
+  }
+  .rankNav {
+    flex-direction: column;
+  }
+  .heroBody .zamaBadge svg {
+    width: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .seasonAward:hover svg {
+    transform: translateY(-5px) rotate(-6deg) scale(1.08);
+  }
+  .roleAward:hover svg {
+    transform: translateY(-5px) rotate(8deg) scale(1.08);
+  }
+  .nextSeason:target path,
+  .nextSeason:hover path {
+    animation: seasonBoost 0.65s var(--ease);
+  }
+  .nextSeason path:nth-child(2) {
+    animation-delay: 0.08s;
+  }
+  .nextSeason path:nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  @keyframes seasonBoost {
+    50% {
+      fill: var(--gold);
+      opacity: 1;
+      transform: translateX(6px);
+    }
+  }
+  #season-1:has(.treasure.ready) .seasonAward svg {
+    animation: dealReward 0.52s var(--ease) backwards;
+  }
+  #season-1:has(.treasure.ready) .roleAward svg {
+    animation-delay: 0.12s;
+  }
+  @keyframes dealReward {
+    from {
+      translate: -20px -26px;
+      rotate: -22deg;
+      scale: 0.5;
+    }
+    72% {
+      translate: 0 2px;
+      rotate: 6deg;
+      scale: 1.08;
+    }
+  }
+}

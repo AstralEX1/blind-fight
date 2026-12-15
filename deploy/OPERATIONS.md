@@ -22,6 +22,7 @@ npm --prefix contracts ci
 ## Production layout
 
 - The public entry point is [BLIND FIGHT](https://blindfight.xyz/). Nginx serves `/var/www/blind-fight-league`. Preserve original files and their build-time gzip siblings. Keep prior hashed chunks reachable until existing tabs have finished.
+- Keep [the public page routes](blindfight-xyz-routes.inc) in the blindfight.xyz server block alongside the dedicated game routes. They serve the guide at /docs and /docs/* and the landing sections at /history, /league and related paths. Legacy bookmarks retain their fragment on redirect. Check a direct visit to /docs/controls/phone and a refresh on /docs/cards/jackpot when changing nginx.
 - The old host `play.31-77-204-20.sslip.io` redirects page loads to the new domain and still serves `/v5/ws`, `/ws`, `/gas/fund`, `/health` and `/assets` for open tabs.
 - `/fhe/` holds a copy of the relayer's public FHE key and CRS. `deploy/build-client.sh` refreshes it through `deploy/mirror-fhe-keys.cjs`. The client uses it only while the relayer names the same key ids, and the SDK verifies it against KMSGeneration. A missing copy only removes the speed-up.
 - The [league unit](blind-fight-league.service) pins Node 24.22.0 to this service. Its working directory is `/opt/blind-fight/league-current`. The [nginx include](blind-fight.inc) sends `/health`, `/api/secret-league` and `/v5/ws` to loopback port 21878. Keep `/stats` local.
@@ -74,7 +75,7 @@ Environment:
 | `LEGACY_SEALED_GAME_ADDRESSES` | league unit | Optional comma-separated addresses. Keep D5 `0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B` for pending receipts only. |
 | `SEALED_RESULTS_RPC` | league unit | Read-only Sepolia RPC for both current and legacy receipts. Each proof uses only its recorded game. |
 
-The room process reads the league views every 60 s and serves `GET /api/secret-league` → `{season, days, jackpot}`. It sends no transactions and holds no key. The nginx include must route `/api/secret-league` to loopback port 21878, like `/health`. After the season ends and every player is published, the server computes the 1,250 Gem jackpot once and stores it in `gem_awards`. Gems are in-game only, never money. A profile links its burner address with the league `wallet` action (EIP-191 signature over the connection's challenge). Gems for an address that is not linked yet are credited when it links. One address per profile, permanent.
+The room process reads the league views every 60 s and serves `GET /api/secret-league` → `{season, days, jackpot}`. It sends no transactions and holds no key. The nginx include must route `/api/secret-league` to loopback port 21878, like `/health`. After the season ends and every player is published, the server computes the 1,250 Gem jackpot once and stores it in `gem_awards`. Factions rank by season points: the best player of the 1st, 2nd and 3rd faction gets 600, 300 and 100, and the top overall player gets 250. Ties split. Gems are in-game only, never money. A profile links its burner address with the league `wallet` action (EIP-191 signature over the connection's challenge). Gems for an address that is not linked yet are credited when it links. One address per profile, permanent.
 
 ### Cutover with the season inactive
 
@@ -92,37 +93,42 @@ curl -fsS https://blindfight.xyz/api/secret-league
 
 ### Keeper unit `blind-fight-keeper`
 
-The keeper reveals and publishes each day and the season close (`contracts/scripts/league-keeper.ts`). It is a liveness helper only; anyone can send the same calls. It uses its own burner `LEAGUE_KEEPER_PRIVATE_KEY`, funded from the sponsor. Never reuse the sponsor key (nonce clashes). Alex provides the key through the vault. Put it only in a root-owned env file, never on a command line, in the unit file, in logs or in chat.
+The keeper reveals and publishes each closed day and, after the season, every player (`contracts/scripts/keeper-core.ts`). It is a liveness helper only; anyone can send the same calls. It runs as a small standalone bundle (`contracts/keeper/keeper-node.ts`: ethers + `@zama-fhe/relayer-sdk`, no Hardhat). `contracts/scripts/league-keeper.ts` runs the same core under Hardhat for local use.
+
+Installed on the VPS on 2026-12-15 (Season 1):
+
+- Bundle: `/opt/blind-fight/keeper-0e9a51e385ee` (`keeper.mjs` + `package.json`, `npm install --omit=dev`), symlink `/opt/blind-fight/keeper-current`.
+- Burner: `0x5A88EaDdd6cd66C1E8B658bDB30D306D3CBdb3AE`, generated on the VPS, funded with 0.05 Sepolia ETH from the deployer. Never reuse the sponsor key (nonce clashes).
+- Key file: `/etc/blind-fight/keeper.env` (root, 0600) with `LEAGUE_KEEPER_PRIVATE_KEY`, `SECRET_LEAGUE_ADDRESS`, `SEPOLIA_RPC_URL`. Never put the key on a command line, in the unit file, in logs or in chat.
+- Gas per call: `revealDay` about 2.3M, `publishDay` about 0.4M.
+
+Build and stage a new bundle:
 
 ```sh
-install -d -m 0750 /etc/blind-fight
-install -m 0600 -o root -g root /dev/null /etc/blind-fight/keeper.env
-# edit with an editor (not echo): LEAGUE_KEEPER_PRIVATE_KEY=..., SECRET_LEAGUE_ADDRESS=0x..., SEPOLIA_RPC_URL=...
+cd contracts && npx esbuild keeper/keeper-node.ts --bundle --platform=node --format=esm --target=node22 \
+  --external:ethers --external:@zama-fhe/relayer-sdk --outfile=keeper/dist/keeper.mjs
+# copy keeper/dist/keeper.mjs and keeper/package.json to /opt/blind-fight/keeper-<sha12>/, then npm install --omit=dev there
+# decrypt-only smoke test (no key, no transactions):
+SECRET_LEAGUE_ADDRESS=0x... KEEPER_DRY_RUN_HANDLE=0x<published handle> node keeper.mjs
 ```
 
 `/etc/systemd/system/blind-fight-keeper.service`:
 
 ```ini
 [Unit]
-Description=BLIND FIGHT Secret League keeper (reveal + publish)
+Description=Blind Fight Secret League keeper (reveal + publish days and players)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-DynamicUser=yes
-WorkingDirectory=/opt/blind-fight/contracts-current
+WorkingDirectory=/opt/blind-fight/keeper-current
 EnvironmentFile=/etc/blind-fight/keeper.env
-Environment=PATH=/opt/node-v24.22.0-linux-x64/bin:/usr/bin:/bin HOME=/tmp
-# same as `npx hardhat run scripts/league-keeper.ts --network sepolia`, without npx's network/cache use
-ExecStart=/opt/node-v24.22.0-linux-x64/bin/node node_modules/.bin/hardhat run scripts/league-keeper.ts --network sepolia
-Restart=always
+Environment=KEEPER_INTERVAL_MS=60000
+ExecStart=/opt/node-v24.22.0-linux-x64/bin/node keeper.mjs
+Restart=on-failure
 RestartSec=30
 NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/opt/blind-fight/contracts-current/cache /opt/blind-fight/contracts-current/artifacts
 
 [Install]
 WantedBy=multi-user.target
@@ -131,7 +137,7 @@ WantedBy=multi-user.target
 ```sh
 systemctl daemon-reload && systemctl enable --now blind-fight-keeper
 systemctl is-active blind-fight-keeper
-journalctl -u blind-fight-keeper -n 50 --no-pager   # the script must never print the key
+journalctl -u blind-fight-keeper -n 50 --no-pager   # logs status and tx hashes, never the key
 ```
 
-Compile the contracts checkout before enabling the unit (`npx hardhat compile`), keep no `.env` file in it, and keep the deployer key out of `keeper.env`. The keeper steps are idempotent, so a restart is safe. Stop it with `systemctl stop blind-fight-keeper`; reveals then wait until it or anyone else sends them. Rollback of the room bundle needs no keeper change. The new `league_wallets`, `gem_awards` and `gems` tables are additive; a rollback bundle ignores them.
+A pass logs `nothing due` while the current day is open. After every day and player is published it logs `season complete` and exits 0; `Restart=on-failure` leaves it stopped then. A failed pass (for example a lagging RPC node right after a reveal) is logged and retried on the next pass. All steps are idempotent, so a restart or a second keeper is harmless. Stop it with `systemctl stop blind-fight-keeper`; reveals then wait until it or anyone else sends them (`KEEPER_ONCE=1 node keeper.mjs` runs one pass by hand). The end-to-end check ran on a disposable league (`scripts/keeper-e2e-deploy.ts`, DAY 120 s): all 7 days revealed and published. Rollback of the room bundle needs no keeper change. The `league_wallets`, `gem_awards` and `gems` tables are additive; a rollback bundle ignores them.

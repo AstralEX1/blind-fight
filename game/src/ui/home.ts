@@ -28,7 +28,7 @@ export function initHome(click: () => void): void {
   const terms = home.querySelector<HTMLElement>('#solo-terms')!;
   terms.hidden = practice;
   if (!practice) {
-    terms.textContent = 'Medium bot · Season not started';
+    terms.textContent = 'Medium bot · Season 1';
     play.setAttribute('aria-describedby', terms.id);
   }
   play.dataset.bfTip = practice ? 'Six rounds against a bot. No transactions.'

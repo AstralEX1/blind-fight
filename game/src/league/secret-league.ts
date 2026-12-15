@@ -80,7 +80,8 @@ const preview = (v: LeagueView) => v.live ? '' : `<p class="sl-preview" data-bf-
 export const dayLabel = (s: SeasonState) => `Day ${Math.min(DAYS, s.day + 1)}/${DAYS}`;
 
 export function seasonLine(s: SeasonState, live: boolean): string {
-  if (!live || !s.started) return 'Season not started';
+  if (!live) return 'Season 1';
+  if (!s.started) return 'Season not started';
   if (s.ended) return 'Season over';
   return dayLabel(s);
 }
@@ -88,7 +89,7 @@ export function seasonLine(s: SeasonState, live: boolean): string {
 /** Season state as a badge: "not started" reads as a countdown stamp, not as a warning. */
 function badge(s: SeasonState, live: boolean): string {
   const text = seasonLine(s, live);
-  const kind = text === 'Season not started' ? 'soon' : s.ended ? 'over' : 'live';
+  const kind = text === 'Season not started' ? 'soon' : !live || s.ended ? 'over' : 'live';
   const mark = kind === 'soon' ? CLOCK : kind === 'live' ? '<i class="sl-pulse" aria-hidden="true"></i>' : '';
   return `<span class="sl-chip sl-chip-${kind}">${mark}${text}</span>`;
 }
@@ -179,7 +180,7 @@ const left = (s: number) => s <= 0 ? '0m' : s >= 86400 ? `${Math.floor(s / 86400
 export function jackpotHtml(v: LeagueView, now = Date.now() / 1000): string {
   const s = v.season;
   const end = s.seasonStart + DAYS * s.dayLen;
-  const clock = !v.live || !s.started ? 'Season not started' : s.ended || now >= end ? 'Season over' : `Ends in ${left(end - now)}`;
+  const clock = !v.live ? 'Season 1' : !s.started ? 'Season not started' : s.ended || now >= end ? 'Season over' : `Ends in ${left(end - now)}`;
   const me = v.address?.toLowerCase();
   const awards = v.jackpot?.awards ?? [];
   const mine = awards.filter(a => a.address.toLowerCase() === me).reduce((n, a) => n + a.amount, 0);
@@ -334,7 +335,7 @@ function paintHome(): void {
     board.querySelector('small')!.textContent = v.live && v.season.started ? dayLabel(v.season) : v.live ? 'Soon' : 'Preview';
     // No pick yet: the dot shows all three faction colours (title.css default).
     if (f === null) board.style.removeProperty('--fc'); else board.style.setProperty('--fc', factionOf(f).color);
-    board.dataset.bfTip = v.live && v.season.active ? 'Faction board and your sealed points' : 'Season not started · preview of the board';
+    board.dataset.bfTip = v.live && !v.season.started ? 'Season not started · preview of the board' : 'Faction board and your sealed points';
   }
   const practice = new URLSearchParams(location.search).has('practice');
   const starts = $('#rated-starts');
@@ -348,8 +349,8 @@ function paintHome(): void {
   }
   if (terms && !practice) {
     terms.hidden = rated;
-    terms.textContent = 'Medium bot · ' + (v.live && v.season.started ? v.season.ended ? 'Season over' : 'Unranked' : 'Season not started');
-    terms.dataset.bfTip = 'Secret League rated matches start when the season opens.';
+    terms.textContent = 'Medium bot · ' + (!v.live ? 'Season 1' : v.season.started ? v.season.ended ? 'Season over' : 'Unranked' : 'Season not started');
+    terms.dataset.bfTip = 'This match does not count for the Secret League.';
   }
 }
 
@@ -370,7 +371,7 @@ export async function beginPlay(start: () => void): Promise<void> {
   const v = view;
   if (!leagueConfigured() || !v || !v.live || !v.season.active) {
     setPlayMode('unranked');
-    toast(v?.live && v.season.ended ? 'Season over · unranked match' : 'Season not started · unranked match');
+    toast(!v?.live ? 'League offline · unranked match' : v.season.ended ? 'Season over · unranked match' : 'Season not started · unranked match');
     start();
     return;
   }

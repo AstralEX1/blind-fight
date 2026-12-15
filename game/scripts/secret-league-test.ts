@@ -40,11 +40,11 @@ assert.equal(marks.match(/<i/g)?.length, 10);
 assert.equal(marks.match(/class="used"/g)?.length, 3);
 const board = boardHtml(view);
 assert.match(board, /PREVIEW · sample data/);
-assert.match(board, /Season not started/);
+assert.match(board, /Season 1</);
 assert.equal(board.match(/class="sl-marks"/g)?.length, 1);
 assert.match(board, /sealed/);
 const pick = factionHtml(view, null);
-assert.match(pick, /Season not started/);
+assert.match(pick, /Season 1</);
 assert.match(pick, /id="sl-lock" class="sl-cta" disabled/);
 assert.equal(pick.match(/class="sl-faction"[^>]* disabled/g)?.length, 3);
 assert.match(pick, /Locked for today · encrypted/);
@@ -161,7 +161,7 @@ try {
     assert.equal(await p.locator('#btn-friend:visible, #choose-ranked:visible, #lobby-code-in:visible, [aria-controls="home-modes"]').count(), 0);
     assert.equal(await p.locator('#open-practice').getAttribute('href'), '?practice=1&lat=0');
     assert.equal(await p.locator('#open-scanner').getAttribute('href'), '?scanner');
-    assert.equal(await p.locator('#solo-terms').innerText(), 'Medium bot · Season not started');
+    assert.equal(await p.locator('#solo-terms').innerText(), 'Medium bot · Season 1');
     const home = await layout(p);
     assert.deepEqual(home, [], `home ${w}: ${home}`);
     if (shots) await p.screenshot({ path: `${shots}/home-${w}x${h}.png` });
@@ -182,7 +182,7 @@ try {
     }
     // The faction sheet before the start: preview, disabled CTA.
     await p.evaluate(() => (document.getElementById('home-faction') as HTMLDialogElement).showModal());
-    assert.match(await p.locator('#home-faction').innerText(), /Season not started/);
+    assert.match(await p.locator('#home-faction').innerText(), /Season 1/);
     assert.ok(await p.locator('#sl-lock').isDisabled());
     assert.equal(await p.locator('#home-faction .sl-faction:disabled').count(), 3);
     const sheet = await layout(p);
@@ -228,7 +228,7 @@ try {
     // PLAY with no season: an unranked Medium-bot match and a short note.
     await p.locator('#btn-play').click();
     await p.waitForFunction(() => document.getElementById('screen-start')!.hidden);
-    assert.equal(await p.locator('#sl-toast').textContent(), 'Season not started · unranked match');
+    assert.equal(await p.locator('#sl-toast').textContent(), 'League offline · unranked match');
     assert.equal(await p.evaluate(() => (window as unknown as { __arena: { ui: { difficulty(): string } } }).__arena.ui.difficulty()), 'normal');
     await p.close();
   }

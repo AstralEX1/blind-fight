@@ -103,3 +103,57 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !document.querySelector('dialog[open]')) motion.click();
 });
 videoPlay();
+
+// Use shareable paths for landing sections while keeping old bookmarks working.
+(() => {
+  const routes = new Map([
+    ['/', 'top'],
+    ['/how-to-play', 'how'],
+    ['/mind-games', 'mind'],
+    ['/privacy', 'privacy'],
+    ['/history', 'history'],
+    ['/league', 'league'],
+    ['/season-1', 'season-1'],
+    ['/season-2', 'season-2'],
+    ['/chests', 'chests'],
+    ['/collection', 'collection'],
+  ]);
+  function goToSection(path) {
+    const section = document.getElementById(routes.get(path));
+    if (!section) return;
+    // Avoid the browser restoring a stale pre-load offset after a section jump.
+    history.scrollRestoration = path === '/' ? 'auto' : 'manual';
+    section.tabIndex = -1;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'start' });
+  }
+  function openBookmark() {
+    const hash = location.hash.slice(1);
+    const oldLink = hash && [...routes].find(([, id]) => id === hash);
+    const path = oldLink ? oldLink[0] : location.pathname;
+    if (oldLink) history.replaceState(history.state, '', path + location.search);
+    if (oldLink || (path !== '/' && !hash && scrollY === 0)) goToSection(path);
+  }
+  document.addEventListener('click', (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const link = event.target.closest('a[href]');
+    if (!link || link.target || link.hasAttribute('download') || link.origin !== location.origin) return;
+    if (!routes.has(link.pathname) || link.search || link.hash) return;
+    event.preventDefault();
+    if (location.pathname !== link.pathname) history.pushState(null, '', link.pathname);
+    goToSection(link.pathname);
+  });
+  window.addEventListener('popstate', () => {
+    if (!location.hash && location.pathname !== '/') requestAnimationFrame(() => goToSection(location.pathname));
+  });
+  window.addEventListener('hashchange', openBookmark);
+  document.addEventListener('DOMContentLoaded', openBookmark, { once: true });
+})();

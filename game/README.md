@@ -10,10 +10,11 @@ Open [Practice](http://localhost:5180/?practice=1&lat=0&nolf), choose Easy, Norm
 
 ### The home screen
 
-- **PLAY** starts an unranked bot match. On a Sepolia build this starts testnet transactions. For local difficulty settings, choose **Practice** instead.
-- **PvP** opens **Matchmaking** or **Create room**. Choose **Find a rival** to queue, or use **Create room → Join by code** for an invitation.
-- **History** opens the read-only Scanner. **Menu** includes settings and Docs.
-- **Jackpot** is an inactive preview. No match uses a rated start or earns Jackpot credit. The separate monthly PvP board uses room cups. The updated menu puts it under **Menu → Room league & clans**. Earlier D5 builds use **Jackpot → Standings**.
+- **PLAY** starts a match against the Medium bot. While the Secret League season is active, it is a rated match: pick today's faction first, and the match uses one of your 10 rated starts. Season 1 is live on Sepolia since 2026-12-14 14:42 UTC and runs for seven days. On a Sepolia build this starts testnet transactions.
+- **PLAY VS FRIENDS** opens matchmaking against a real player. These matches are unranked. Rooms, codes and FHE invitations stay reachable through `?rooms`, `?room=` and `?invite=` links.
+- **PRACTICE** is a bot match with a difficulty choice. It sends no transactions.
+- **HISTORY** opens the read-only Scanner. **Menu** includes settings, Docs and **Profile & clans**.
+- **JACKPOT** (top left) opens the Secret League sheet: the jackpot strip (1,250 in-game Gems, season clock), the 7-day faction board (Ember, Tide, Volt; each day stays sealed until it ends) and **Yours** (rated starts used of 10, your four sealed point chips, **Reveal mine**). Season 1 is live until 2026-12-21 14:42 UTC. Secret League is the only ranking.
 
 ### Cards, Docs and your collection
 

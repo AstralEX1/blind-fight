@@ -10,14 +10,15 @@
 >   `SEALED_RESULTS_RPC`), refreshed every 60 s, served at `GET /api/secret-league` → `{season, days, jackpot}`.
 > - `src/gems.ts`: league action `{op:'wallet', address, signature, nonce}` links one burner per profile. The burner signs
 >   (EIP-191) `BLIND FIGHT / secret league / wallet / v1 / <nonce>` where nonce is this connection's identity challenge.
->   After the season close the pure `jackpot()` (1,250 in-game Gems: 600/300/100 by ascending faction population, 250 Overall,
->   floor splits) is written once to `gem_awards`; linked profiles get `gems.balance`, unlinked addresses collect on link.
+>   After the season close the pure `jackpot()` (1,250 in-game Gems: factions rank by season points, and the best player of
+>   the 1st/2nd/3rd faction gets 600/300/100; a player counts for the faction where they scored most; 250 Top Overall; ties
+>   split by floor; pick counts are info only) is written once to `gem_awards`; linked profiles get `gems.balance`, unlinked addresses collect on link.
 
 Run `npm --prefix game run dev:pvp` from the repository root with the game and room dependencies installed. Open the displayed URL in two separate browser profiles or on two devices. Two tabs sharing the same storage share a fighter. Full offline practice at `?practice=1` never connects to the league.
 
-## Playing
+## Retired room ladder
 
-Open **League & Clans** or enter a room to register a device profile. The name is public and editable. The browser creates a separate local signing key for league challenges. The database maps the public key to the fighter. Clearing site data loses access to that profile. This version has no account recovery or wallet binding. A query-string multiplayer server override cannot receive a league signature for a different endpoint.
+This section is history. None of it is a ranking in S6. Open **Menu → Profile & clans** or enter a room to register a device profile. The name is public and editable. The browser creates a separate local signing key for league challenges. The database maps the public key to the fighter. Clearing site data loses access to that profile. This version has no account recovery or wallet binding. A query-string multiplayer server override cannot receive a league signature for a different endpoint.
 
 - **Fighters** lists the top 50 and lets you search all players by name, preserving global rank. Tap a player in either a ranking or a clan roster to see season stats, career record, best season cup total, awards and net cups contributed to the current clan this season. The bottom bar opens your own profile with name editing and your five latest ranked results. Other players cannot see your match history or account balances. The tier thresholds are 0, 30, 100, 250, 500 and 1,000 cups.
 - **Clans** lets you start or join one open clan of up to 30 members. Select a clan to see members and banners. Anyone can leave. The last departure retires the clan. Past awards are archived against its permanent ID.
@@ -25,9 +26,9 @@ Open **League & Clans** or enter a room to register a device profile. The name i
 - A win gives 10 cups, a loss costs up to 6, and a draw changes neither score. Both fighters and their starting clans score separately, with a floor of zero. Transferring clans never transfers old cups. A forfeit after at least one completed round can score if the remaining player committed the required picks. Earlier exits, two missing players or two invalid openings grant nothing. The room allows 30 seconds to reconnect or complete the final reveal.
 - **Season** shows the monthly prize rules, previous winners and the Solar Crown equip control. Each month ends at 00:00 UTC on the first day of the next month. Matches count when the room decides them. The top 10 fighters with positive cups unlock the permanent crown, mantle and bracelets. The top three active clans with positive cups earn numbered banners. Ties use more wins, then fewer losses, then the earlier registration. Monthly cups and records reset. Membership, prizes and the five recent results remain available.
 
-## Ranked FHE duels
+## FHE duels
 
-The production build enables a separate **FHE Duel** invitation on the existing D5 contract. Both seats must confirm. The normal eligibility and pair rules apply. These games never reserve credits. The server authenticates each browser profile and verifies a fresh signed challenge from the matching game account. A missing profile or ineligible pair can still play for a friendly result.
+In S6 a verified FHE duel earns no cups; the checks below still run for its receipt. The production build enables a separate **FHE Duel** invitation on the existing D5 contract. Both seats must confirm. The normal eligibility and pair rules apply. These games never reserve credits. The server authenticates each browser profile and verifies a fresh signed challenge from the matching game account. A missing profile or ineligible pair can still play for a friendly result.
 
 After six signed reports the server stores public evidence in SQLite. It checks the D5 version, ordered players, creation after the room checkpoint, seed, six report hashes, verdict, successful receipt and canonical blocks with a successor. It retries incomplete history for up to two hours. Unverifiable results earn no cups. Each game has one stable award key even across a restart. Daily limits and the season use the time the server verifies the result, with the clan recorded at match start. The operator trusts the configured RPC and its chain view. Two confirmations can still be reorganized.
 
@@ -35,7 +36,7 @@ After six signed reports the server stores public evidence in SQLite. It checks 
 
 New profiles receive 1,000 play credits. They have no cash value. Free is the default. Players can choose 50, 100 or 200 credits each. A reservation requires two eligible profiles, the same choice and confirmation from both players. A replacement opponent has to confirm again. A rematch starts free.
 
-For a complete win at 100 each, the winner receives 194 credits from the pot, a net gain of 94. The jackpot, fighter pool and clan pool receive 2 credits each. The room server draws the winner's jackpot roll. Draws and void games refund the stakes. A qualifying forfeit awards the pot without a fee or roll. Cup points are independent of credit amounts. Room balances and history share the league database.
+For a complete win at 100 each, the winner receives 194 credits from the pot, a net gain of 94. The credit jackpot (not the Secret League Gem jackpot), fighter pool and clan pool receive 2 credits each. The room server draws the winner's credit jackpot roll. Draws and void games refund the stakes. A qualifying forfeit awards the pot without a fee or roll. Cup points are independent of credit amounts. Room balances and history share the league database.
 
 ## Optional tournament integrations
 

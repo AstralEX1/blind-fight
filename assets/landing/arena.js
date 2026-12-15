@@ -1,8 +1,8 @@
 /* Secret League season illustration • all coordinates are in the scene's 1200 × 495 viewBox. */
 const seasonData = [
-  { points: [320, 240, 120], gems: [100, 300, 600] },
-  { points: [410, 340, 550], gems: [300, 600, 100] },
-  { points: [770, 990, 1220], gems: [600, 300, 100] },
+  { points: [320, 240, 120], gems: [600, 300, 100] },
+  { points: [410, 340, 550], gems: [300, 100, 600] },
+  { points: [770, 990, 1220], gems: [100, 300, 600] },
 ];
 function leagueArt(day, prefix = 'arena') {
   const d = [0, 1, 2].includes(+day) ? +day : 0,
@@ -13,7 +13,7 @@ function leagueArt(day, prefix = 'arena') {
     ['#43a5ff', '#2676e8', '#244799', '#84e4ff', '#238fff'],
     ['#ffcf30', '#f69f13', '#c36a15', '#fff391', '#ffcd1d'],
   ];
-  const names = ['RED', 'BLUE', 'YELLOW'],
+  const names = ['EMBER', 'TIDE', 'VOLT'],
     ink = '#100d2b',
     warm = '#fff9e9',
     gold = '#ffdd37';
@@ -123,7 +123,7 @@ function leagueArt(day, prefix = 'arena') {
     <path d="M-150 12-139 117 0 161 139 117 150 12" fill="none" stroke="${e}" stroke-width="2" opacity=".66"/>
     <path d="M0 148 9 157 0 166-9 157Z" fill="${lit ? gold : e}" stroke="${c}" stroke-width="2"/>
     ${symbol('pole', 0, 0)}${[-130, 130].map((x) => `<g transform="translate(${x} 1)"><rect x="-10" y="-13" width="20" height="26" rx="5" fill="${b}" stroke="${ink}" stroke-width="3"/><rect x="-8" y="-11" width="16" height="15" rx="3" fill="${a}"/><rect x="-7" y="-10" width="14" height="4" rx="2" fill="${e}"/></g>`).join('')}
-    ${text(0, 49, names[j], 36, [77, 97, 153][j], 7, warm, 4)}
+    ${text(0, 49, names[j], 36, [128, 97, 97][j], 7, warm, 4)}
     ${text(-37, 112, num, long ? 59 : 65, long ? 169 : 131, 9)}${text(long ? 85 : 77, 108, 'PTS', 31, 59, 7, warm, 4)}
     ${lit ? `<g fill="#fff38d">${symbol('star', -154, 95, 0.78)}${symbol('star', -128, 130, 0.52)}${symbol('star', 150, 77, 0.58)}</g>` : ''}</g>`;
   }

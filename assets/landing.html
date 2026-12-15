@@ -4,17 +4,27 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#130e2c" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="license" href="./landing/ATTRIBUTION.txt" />
     <title>BLIND FIGHT · Read your rival. Chase the jackpot.</title>
     <meta
       name="description"
-      content="A 1v1 test of skill and deduction. Pick a secret mission, read your rival and explore the Secret League jackpot."
+      content="Play on your phone or computer. Pick a secret mission, read your rival and chase the Secret League jackpot in this 1v1 game of skill and deduction."
     />
     <link rel="stylesheet" href="./landing/site.css" />
+    <link rel="stylesheet" href="./landing/deck.css" />
+    <link rel="stylesheet" href="./landing/studio.css" />
+    <link rel="stylesheet" href="./landing/seasons.css" />
+    <link rel="stylesheet" href="./landing/mobile.css" />
     <script defer src="./landing/arena.js"></script>
     <script defer src="./landing/scene.js"></script>
     <script defer src="./landing/home.js"></script>
+    <script defer src="./landing/catalog.js"></script>
+    <script defer src="./landing/deck.js"></script>
+    <script defer src="./landing/studio.js"></script>
+    <script defer src="./landing/recent.js"></script>
   </head>
   <body>
     <svg class="resources" width="0" height="0" aria-hidden="true" fill="none">
@@ -125,12 +135,14 @@
           <source src="./fight-wide-d3038ab66358.mp4" />
         </video>
         <header class="nav wrap">
-          <a href="#top" class="brand" aria-label="Blind Fight"
+          <a href="/" class="brand" aria-label="Blind Fight"
             ><img src="./landing/logo.png" alt="Blind Fight"
           /></a>
           <nav>
-            <a href="#how">How to play</a><a href="#league">Secret League</a
-            ><a href="docs.html#docs/start" class="docsLink"
+            <a href="/how-to-play">How to play</a><a href="/history">History</a>
+            <a class="leagueJump" href="/league"><span>Secret </span>League</a>
+            <a class="kitJump" href="/collection">Collection</a
+            ><a href="/docs" class="docsLink"
               ><svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15" /></svg
               >Docs</a
@@ -139,13 +151,20 @@
         </header>
         <div class="heroBody wrap">
           <h1><span>Read your rival.</span><br /><em>Chase the jackpot.</em></h1>
-          <p>A 1v1 test of skill and deduction.</p>
+          <p>Skill wins rounds. Deduction wins matches.<br />
+            <a class="zamaBadge" href="/privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10V7a7 7 0 0 1 14 0v3h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zm3 0h8V7a4 4 0 0 0-8 0z" fill-rule="evenodd"/></svg>Powered by Zama FHE ↓</a>
+            <a class="seasonBadge" href="/season-1">Season 1 · Testnet live</a>
+          </p>
           <div class="actions">
             <a class="big gold" href="https://blindfight.xyz/play/" target="_blank" rel="noopener"
               ><i class="play"></i>Play</a
             >
             <button id="trailer" class="big ghost"><i class="film"></i>Trailer <small>0:56</small></button>
           </div>
+          <a class="phoneLink" href="/docs/controls/phone"><svg class="phoneIcon" aria-hidden="true" viewBox="0 0 32 24" width="29" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <rect x="2" y="3" width="28" height="18" rx="4" />
+                <path d="M6 10v4m4-2h6m-3-3v6m9-1h.25m2.75-4h.25" />
+              </svg>Play on your phone <span aria-hidden="true">→</span></a>
         </div>
         <button id="motion" aria-label="Pause gameplay" title="Pause gameplay">Ⅱ</button>
       </section>
@@ -160,7 +179,7 @@
                 you.
               </p>
               <div class="rules" id="explain"></div>
-              <a class="more" href="docs.html#docs/cards">Explore the card library <span>→</span></a>
+              <a class="more" href="/docs/cards">Explore the card library <span>→</span></a>
             </div>
             <div class="tableau">
               <div class="glint"></div>
@@ -377,22 +396,159 @@
                   <use href="#bf-glint" fill="#ffe475" x="798" y="541" />
                 </svg>
               </div>
-              <div class="hands">
-                <button data-card="0" aria-label="Skeet mission" aria-pressed="true">
-                  <img src="./landing/mis_skeet.png" loading="lazy" alt="Skeet" /></button
-                ><button data-card="1" aria-label="Clipped Wings weakness" aria-pressed="false">
-                  <img src="./landing/vul_clipped_wings.png" loading="lazy" alt="Clipped Wings" /></button
-                ><button data-card="2" aria-label="Comeback twist" aria-pressed="false">
-                  <img src="./landing/int_comeback.png" loading="lazy" alt="Comeback" />
+              <div class="cardSpread">
+                <div class="hands">
+                  <button data-card="0" aria-label="Skeet mission" aria-pressed="true">
+                    <img src="./landing/mis_skeet.png" loading="lazy" alt="Skeet" /></button
+                  ><button data-card="1" aria-label="Clipped Wings weakness" aria-pressed="false">
+                    <img src="./landing/vul_clipped_wings.png" loading="lazy" alt="Clipped Wings" /></button
+                  ><button data-card="2" aria-label="Comeback twist" aria-pressed="false">
+                    <img src="./landing/int_comeback.png" loading="lazy" alt="Comeback" />
+                  </button>
+                </div>
+                <button class="deckTrigger" type="button" aria-haspopup="dialog" aria-controls="deckViewer"
+                  aria-label="Browse the full card deck" title="Browse the full card deck" hidden>
+                  <img src="./landing/back.png" width="775" height="1085" loading="lazy" alt="" />
+                  <span aria-hidden="true"></span>
                 </button>
               </div>
             </div>
           </div>
         </section>
+        <section id="mind" class="feature dots">
+          <div class="wrap story">
+            <div class="storyText">
+              <span class="kicker">Mind games · Round 2</span>
+              <h2>Read their<br /><em>weakness.</em></h2>
+              <p class="lead">Both KOs hit their weakness. Neither was up close. Which card fits?</p>
+              <div class="clue"><b>01</b> Midair KO <small>✓ HIT</small></div>
+              <div class="clue"><b>02</b> Hazard KO on the ground <small>✓ HIT</small></div>
+              <a class="more" href="/docs/clues">How private clues work <span>→</span></a>
+            </div>
+            <div class="storyArt burst">
+              <div class="guessHand" role="group" aria-label="Which weakness fits both KOs?"></div>
+              <p class="guessReply" role="status">↑ &nbsp; Pick a card</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="privacy" class="feature dots">
+          <div class="wrap story reverse">
+            <div class="storyText">
+              <span class="kicker">Powered by Zama FHE</span>
+              <h2>Same fight.<br /><em>Different views.</em></h2>
+              <p class="lead">
+                In an FHE Duel, the contract scores your encrypted cards using the reported KOs.
+              </p>
+              <div class="chooser views" role="group" aria-label="Sample duel perspective">
+                <button aria-pressed="true">You</button><button aria-pressed="false">Rival</button
+                ><button aria-pressed="false">Public</button>
+              </div>
+              <a class="more" href="/docs/privacy">What stays private <span>→</span></a>
+            </div>
+            <div class="storyArt burst">
+              <div class="duo" aria-hidden="true"></div>
+              <p class="seen" role="status">You see your mission. Their weakness stays sealed.</p>
+              <div class="flow">KO report <span>→</span><b>Zama FHE</b><span>→</span> Verdict</div>
+            </div>
+          </div>
+        </section>
+        <section class="proof dots" id="history" aria-labelledby="proof-title">
+          <div class="wrap">
+            <div class="historyTop">
+              <div>
+                <span class="kicker">History · Scanner</span>
+                <h2 id="proof-title">Recent <em>fights.</em></h2>
+              </div>
+              <div class="feedTools">
+                <span class="feedStatus" role="status">Saved results · Sepolia</span
+                ><button type="button" class="refreshFeed" title="Refresh fights" aria-label="Refresh fights">
+                  ↻
+                </button>
+              </div>
+            </div>
+            <div class="rankBar">
+              <div class="rankChoices" role="group" aria-label="Filter recent fights">
+                <button type="button" aria-pressed="true" data-feed="all">All fights</button>
+                <button type="button" aria-pressed="false" data-feed="ranked">Season 1 · Ranked</button>
+              </div>
+              <span class="rankState" role="status">Checking ranked play…</span>
+              <a href="/season-1">Season 1 rewards ↓</a>
+            </div>
+            <div class="fightEmpty" hidden>
+              <div role="status"><strong></strong><span></span></div>
+              <button type="button">Show all fights →</button>
+            </div>
+            <div class="proofLayout">
+              <div class="fightList" role="group" aria-label="Select a settled match"></div>
+              <div class="fightFocus" aria-live="polite">
+                <a class="matchPreview" href="/play/?scanner" target="_blank" rel="noopener noreferrer">
+                  <div class="matchHeader">
+                    <span>Match history</span><span class="matchNetwork"><i></i>Sepolia ↗</span>
+                  </div>
+                  <div class="matchVersus">
+                    <span class="matchPlayer sideA"><i></i>Player A</span>
+                    <div class="matchResult">
+                      <span class="matchWin"
+                        ><svg
+                          viewBox="0 0 24 24"
+                          width="21"
+                          height="21"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M8 3h8v6q0 6-4 6t-4-6V3ZM8 5H3q0 7 6 7M16 5h5q0 7-6 7M12 15v5m-4 1h8" /></svg
+                        >Verdict</span
+                      ><strong>–</strong><small>Rounds won</small>
+                    </div>
+                    <span class="matchPlayer sideB"><i></i>Player B</span>
+                  </div>
+                  <div class="matchRounds" aria-hidden="true">
+                    <span><small>R1</small><b>–</b></span
+                    ><span><small>R2</small><b>–</b></span
+                    ><span><small>R3</small><b>–</b></span
+                    ><span><small>R4</small><b>–</b></span
+                    ><span><small>R5</small><b>–</b></span
+                    ><span><small>R6</small><b>–</b></span>
+                  </div>
+                </a>
+                <div class="fightMeta">
+                  <span class="fightDate"></span
+                  ><button
+                    type="button"
+                    class="help"
+                    aria-expanded="false"
+                    aria-label="How to read the verdict"
+                    data-tip="The six rounds are public. Secret cards can change who wins. Select a D5 match to open Scanner or a V6 match for its settlement on Sepolia."
+                  >
+                    i
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="proofLinks">
+              <a class="scannerLink" href="/play/?scanner" target="_blank" rel="noopener">Open Scanner ↗</a>
+              <a class="privacyLink" href="/docs/privacy">Privacy docs →</a>
+            </div>
+          </div>
+        </section>
         <section id="league" class="league">
           <div class="wrap leagueHead">
-            <span class="kicker">Trailer preview</span>
-            <h2>Secret <em>League</em></h2>
+            <span class="kicker">Example week</span>
+            <h2>
+              Secret <em>League</em
+              ><button
+                class="help secretInfo"
+                aria-expanded="false"
+                aria-label="How private factions work"
+                data-tip="Zama keeps your daily choice encrypted. Daily reveals show totals and pick counts. After the season, each player’s faction totals become public."
+              >
+                i
+              </button>
+            </h2>
           </div>
           <div class="wrap" id="stage"></div>
           <div class="leagueFoot">
@@ -400,9 +556,9 @@
               class="lowRule"
               type="button"
               aria-expanded="false"
-              data-tip="In the trailer, the top player on the lowest-scoring team gets 600 Gems."
+              data-tip="The top player of the faction with the most season points gets 600 Gems."
             >
-              Fewest points <span class="right">→</span
+              Most points <span class="right">→</span
               ><strong
                 ><svg class="coin-icon" aria-hidden="true" viewBox="-21 -18 42 37">
                   <path
@@ -424,16 +580,16 @@
                 <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 11.7v5" />
               </svg>
             </button>
-            <a class="more" href="docs.html#docs/league">Rules <span>→</span></a>
+            <a class="more" href="/docs/league">Rules <span>→</span></a>
           </div>
         </section>
-        <section class="prizes dots">
+        <section class="prizes dots" id="season-1" aria-label="Season 1 rewards">
           <div class="wrap flex">
             <div class="treasure">
               <img src="./landing/chest38.png" loading="lazy" alt="An open chest full of Gems" />
             </div>
             <div>
-              <span class="kicker">Season 1 · Preview</span>
+              <span class="seasonBadge">Season 1 · Testnet live</span>
               <h2><em>1,250 Gems</em><br />in the jackpot</h2>
               <div class="split">
                 <div>
@@ -458,24 +614,12 @@
                       type="button"
                       aria-expanded="false"
                       aria-label="Faction prizes"
-                      data-tip="In the trailer, faction leaders get 600, 300 and 100 Gems, from lowest to highest team score."
+                      data-tip="Factions rank by season points. The best players of the first, second and third faction get 600, 300 and 100 Gems. Ties split."
                     >
                       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                        <circle
-                          cx="12"
-                          cy="12"
-                          r="9.5"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.9"
-                        />
+                        <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.9" />
                         <circle cx="12" cy="7.8" r="1.35" fill="currentColor" />
-                        <path
-                          stroke="currentColor"
-                          stroke-width="2.4"
-                          stroke-linecap="round"
-                          d="M12 11.7v5"
-                        />
+                        <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 11.7v5" />
                       </svg></button
                   ></span>
                 </div>
@@ -504,69 +648,306 @@
                       data-tip="Your points across all three factions count. You can win both prizes."
                     >
                       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                        <circle
-                          cx="12"
-                          cy="12"
-                          r="9.5"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.9"
-                        />
+                        <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.9" />
                         <circle cx="12" cy="7.8" r="1.35" fill="currentColor" />
-                        <path
-                          stroke="currentColor"
-                          stroke-width="2.4"
-                          stroke-linecap="round"
-                          d="M12 11.7v5"
-                        />
+                        <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 11.7v5" />
                       </svg></button
                   ></span>
                 </div>
               </div>
+              <div class="rankNav">
+                <span class="rankState">Checking ranked play…</span>
+                <a href="/history">Recent fights ↑</a>
+              </div>
+            </div>
+          </div>
+          <div class="wrap rewardStrip">
+            <h3>For <em>every</em> <span>Season 1 player</span></h3>
+            <div class="seasonAward skinAward">
+              <svg viewBox="0 0 112 100" aria-hidden="true">
+                <defs>
+                  <linearGradient id="s1foil" x2=".88" y2="1">
+                    <stop stop-color="#62fff7" />
+                    <stop offset=".45" stop-color="#8d80ff" />
+                    <stop offset="1" stop-color="#ff84ea" />
+                  </linearGradient>
+                </defs>
+                <g stroke="#140f31" stroke-width="4" stroke-linejoin="round">
+                  <path d="M41 24 75 8l27 18-9 60-38 7Z" fill="#5d4ace" />
+                  <g transform="rotate(-10 52 49)">
+                    <rect x="18" y="6" width="71" height="88" rx="10" fill="url(#s1foil)" />
+                    <rect x="25" y="13" width="57" height="74" rx="5" stroke-width="2.6" fill="#39277c" />
+                    <path d="m26 44 55-23v16L26 60zm0 21 55-23v4L26 69z" fill="#907dff" stroke="none" />
+                    <path d="M33 39 15 27l2 12-12 3 26 11" fill="#31ebdd" />
+                    <path
+                      d="M26 82q4-17 24-19h7q19 2 24 19v3H26Z"
+                      fill="#171432"
+                      stroke="#77fff5"
+                      stroke-width="2.5"
+                    />
+                    <circle cx="53.5" cy="47" r="23.4" fill="#171432" stroke="#77fff5" stroke-width="2.5" />
+                    <path
+                      d="M48 41c0-9 15-9 15 0 0 6-9 6-9 11"
+                      fill="none"
+                      stroke="#fffdeb"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                    <circle cx="54" cy="61" r="3.5" fill="#fffdeb" stroke="none" />
+                  </g>
+                </g>
+                <path
+                  fill="#fffbc5"
+                  d="m94 5 3 12 11 4-11 3-3 12-3-12-11-3 11-4ZM11 60l2 7 7 2-7 2-2 8-2-8-7-2 7-2Z"
+                />
+              </svg>
+              <strong>Exclusive <span>NFT skin</span></strong>
+            </div>
+            <div class="seasonAward roleAward">
+              <svg viewBox="0 0 112 100" aria-hidden="true">
+                <g stroke="#160e31" stroke-linejoin="round" stroke-width="4">
+                  <path fill="#ee3965" d="m39 48 34 1 18 46-17-6-6 9-13-29-12 29-7-10-16 6Z" />
+                  <path
+                    fill="#ffc738"
+                    d="m56 4 12 7 14 1 5 14 8 10-5 14-1 13-15 6-8 9-14-4-14 3-8-10-12-6-1-15-4-12 10-11 5-12 16-1Z"
+                  />
+                  <circle cx="54" cy="40" r="27" fill="#ff9146" stroke="#fff5a1" />
+                  <circle cx="54" cy="40" r="22" fill="#5f36ba" />
+                  <path
+                    fill="#ffdf43"
+                    stroke-width="2.5"
+                    d="m54 21 6 12 14 2-10 10 2 14-12-7-12 7 2-14-10-10 14-2z"
+                  />
+                  <path fill="#fffacc" stroke="none" d="m54 25v16l-16-5 11-1Z" />
+                </g>
+                <path
+                  fill="#fffbc5"
+                  d="m85 2 3 10 10 3-10 3-3 10-3-10-10-3 10-3ZM18 45l2 8 8 2-8 2-2 9-2-9-8-2 8-2Z"
+                />
+              </svg>
+              <strong>Season 1 <span>player role</span></strong>
             </div>
           </div>
         </section>
-        <section class="proof">
-          <div class="wrap flex">
-            <div class="proofBadge">
-              <img src="./landing/back.png" loading="lazy" alt="A face-down secret card" /><i
-                class="lock"
-              ></i>
-            </div>
+        <section class="nextSeason dots" id="season-2" aria-labelledby="next-title">
+          <div class="wrap">
             <div>
-              <h2>Who sees <em>what?</em></h2>
+              <span class="kicker">Season 2 · Planned</span>
+              <h2 id="next-title">Mainnet. <em>Real stakes.</em></h2>
+            </div>
+            <svg viewBox="0 0 106 66" aria-hidden="true">
+              <path d="M0 2h20l21 31-21 31H0l21-31Z" />
+              <path d="M32 2h20l21 31-21 31H32l21-31Z" />
+              <path d="M64 2h20l21 31-21 31H64l21-31Z" />
+            </svg>
+            <p>We’re planning real-money matches and new ways to use your Season 1 items on mainnet.</p>
+          </div>
+        </section>
+        <section id="chests" class="feature dots">
+          <div class="wrap story">
+            <div class="storyText">
+              <span class="kicker">Private draw · Bot match</span>
+              <h2>A secret draw.<br /><em>A new look.</em></h2>
               <p class="lead">
-                Public moves. Private missions.<button
-                  class="help"
-                  type="button"
-                  aria-expanded="false"
-                  aria-label="How private scoring works"
-                  data-tip="Zama scores encrypted cards on Sepolia. Your rival sees your moves and powers. Practice scores locally."
+                Finish all six rounds. In a Zama bot match, the private deal picks a legendary skin for your
+                first chest.
+              </p>
+              <div class="caseActions">
+                <button class="gameCta" id="openLoot">Open demo chest</button>
+                <button class="redoLoot" aria-label="Open another sample chest" hidden>↻</button>
+              </div>
+              <div class="lootNote" role="status">Preview only · No items awarded.</div>
+              <a class="more" href="/docs/chests">Bonus chests &amp; drops <span>→</span></a>
+            </div>
+            <div class="storyArt burst">
+              <button class="lootButton" aria-label="Open a sample chest">
+                <span class="lootLight"></span>
+                <span class="lootCards" aria-hidden="true"
+                  ><span class="lootFace"
+                    ><small>Outfit</small
+                    ><img loading="lazy" width="130" height="130" src="./landing/studio/crown.webp" alt="" /><b
+                      >Crown</b
+                    ></span
+                  ><span class="lootFace"
+                    ><small>Zama draw</small><span class="skinArt"></span><b>Aurora</b></span
+                  ></span
                 >
-                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.9" />
-                    <circle cx="12" cy="7.8" r="1.35" fill="currentColor" />
-                    <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 11.7v5" />
+                <svg class="lootCase" viewBox="0 0 420 320" fill="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="ice" x2="0" y2="1">
+                      <stop stop-color="#bafff8" />
+                      <stop offset=".38" stop-color="#33f8e0" />
+                      <stop offset="1" stop-color="#1990cb" />
+                    </linearGradient>
+                    <linearGradient id="night" x2=".36" y2="1">
+                      <stop stop-color="#50419f" />
+                      <stop offset="1" stop-color="#20194c" />
+                    </linearGradient>
+                    <linearGradient id="rim" x2=".2" y2="1">
+                      <stop stop-color="#c6b5ff" />
+                      <stop offset=".5" stop-color="#7862d9" />
+                      <stop offset="1" stop-color="#3c318a" />
+                    </linearGradient>
+                    <linearGradient id="pinkCore" x2="0" y2="1">
+                      <stop stop-color="#fff3fb" />
+                      <stop offset=".25" stop-color="#ff97fd" />
+                      <stop offset="1" stop-color="#b945ed" />
+                    </linearGradient>
+                    <pattern id="surfaceDots" width="7" height="7" patternUnits="userSpaceOnUse">
+                      <circle cx="3" cy="3" r="1.15" fill="#160834" opacity=".4" />
+                    </pattern>
+                    <g id="corner" stroke="#100d2c" stroke-linejoin="round" stroke-width="6">
+                      <path fill="url(#rim)" d="M53 161h60v24l-12 12v36l19 12v31H83l-30-30z" />
+                      <path d="M62 180v60l23 24h21" stroke="#b8b3ff" stroke-width="4" fill="none" />
+                      <path fill="#262154" d="M68 184h17v39H68z" stroke-width="4" />
+                      <path d="M76 189v25" stroke="#56f9ea" stroke-width="5" />
+                      <path d="m61 247 21 21h26v-13H89l-19-19z" fill="#392d83" stroke-width="3" />
+                    </g>
+                    <g id="clamp" stroke="#120d35" stroke-width="6" stroke-linejoin="round">
+                      <path fill="url(#rim)" d="M49 153v-36l40-53h49l-28 52v37z" />
+                      <path d="m59 116 34-44h32l-24 45" fill="#a595fb" stroke-width="3" />
+                      <path d="M77 107 99 79h15l-16 28z" fill="#211a53" stroke-width="3" />
+                      <path d="M58 126h40v17H58z" fill="#2a2059" stroke-width="3" />
+                      <path d="M64 133h27" stroke="#89ffed" stroke-width="5" />
+                    </g>
+                  </defs>
+                  <ellipse cx="210" cy="282" rx="164" ry="17" fill="#0d093b" opacity=".66" />
+                  <g stroke="#100c30" stroke-linejoin="round" stroke-linecap="round">
+                    <g class="lootLid">
+                      <path stroke-width="10" d="M48 154v-36l41-51h242l41 51v36z" fill="url(#ice)" />
+                      <path d="M57 118h306v35H57z" fill="url(#night)" stroke-width="5" />
+                      <path d="M116 111 139 68h142l23 43z" fill="#256bb0" stroke-width="5" />
+                      <path d="M129 102 144 76h132l15 26z" fill="url(#night)" stroke-width="3" />
+                      <path d="M145 82h130l9 17H136z" fill="url(#surfaceDots)" stroke="none" />
+                      <path d="M152 86h116" stroke="#27ebef" stroke-width="4" />
+                      <path d="M133 132h154" stroke="#8375db" stroke-width="5" />
+                      <use href="#clamp" />
+                      <use href="#clamp" transform="translate(420 0) scale(-1 1)" />
+                    </g>
+                    <path fill="url(#night)" stroke-width="10" d="M56 158h308v86l-29 30H85l-29-30z" />
+                    <path d="M96 196h228v49H96z" stroke="none" fill="url(#surfaceDots)" />
+                    <path d="M107 254h206" stroke-width="9" stroke="#16113c" />
+                    <path fill="url(#ice)" stroke-width="5" d="M126 247h168l-23 22H149z" />
+                    <path stroke="#14548a" stroke-width="5" d="M160 258h100" />
+                    <use href="#corner" />
+                    <use href="#corner" transform="translate(420 0) scale(-1 1)" />
+                    <path fill="#120e31" stroke-width="5" d="M45 150h330v25H45z" />
+                    <path d="M55 162h310" stroke="#55ffed" stroke-width="8" />
+                    <path d="M67 160h286" stroke="#eaffff" stroke-width="2" />
+                    <path
+                      d="m118 190 19 20-19 19m184-39-19 20 19 19"
+                      fill="none"
+                      stroke="#43ebef"
+                      stroke-width="7"
+                    />
+                    <path
+                      d="m137 190 19 20-19 19m146-39-19 20 19 19"
+                      fill="none"
+                      stroke="#43ebef"
+                      stroke-width="4"
+                    />
+                    <g class="lootLock">
+                      <path fill="url(#ice)" stroke-width="8" d="m210 95 63 36v67l-63 36-63-36v-67z" />
+                      <path fill="url(#night)" stroke-width="6" d="m210 111 49 28v51l-49 28-49-28v-51z" />
+                      <path
+                        fill="url(#pinkCore)"
+                        stroke-width="4"
+                        d="m210 121 12 31 25 12-25 11-12 32-12-32-25-11 25-12z"
+                      />
+                      <path fill="#fff7ec" stroke="none" d="m210 138 5 21 13 5-13 5-5 20-5-20-13-5 13-5z" />
+                    </g>
+                  </g>
+                  <g class="lootStars" fill="#f6ffed">
+                    <path
+                      d="m68 50 3 16 14 4-14 4-3 16-4-16-13-4 13-4zM355 45l5 23 19 5-19 5-5 22-5-22-18-5 18-5zM375 192l3 13 12 3-12 3-3 14-3-14-12-3 12-3z"
+                    />
+                  </g>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </section>
+        <section class="feature dots" id="collection" tabindex="-1">
+          <div class="wrap story reverse">
+            <div class="storyText">
+              <span class="kicker">Collection · Preview</span>
+              <h2>Make it <em>yours.</em></h2>
+              <p class="lead">
+                22 weapons. 12 skins. 110 clothing drops. Change your look and keep your stats.
+              </p>
+              <div class="chooser looks" role="group" aria-label="Outfit preview">
+                <button aria-pressed="true">Crown</button><button aria-pressed="false">Wizard</button
+                ><button aria-pressed="false">Unicorn</button>
+                <button class="shuffleKit" aria-label="Randomize look" title="Randomize look">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="21"
+                    height="21"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 5h2c6 0 7 14 13 14h3m-3-3 3 3-3 3M3 19h2c2 0 3-1 4-3m6-9q2-2 4-2h2m-3-3 3 3-3 3"
+                    />
                   </svg>
                 </button>
-              </p>
-              <a class="more" href="docs.html#docs/privacy">See what the receipt proves <span>→</span></a>
+              </div>
+              <div class="gearChoices" role="group" aria-label="Arena pickups"></div>
+              <a class="more" href="/docs/collection">Explore the collection <span>→</span></a>
+            </div>
+            <div class="storyArt burst">
+              <div class="tryStage">
+                <div class="pad"></div>
+                <button type="button" class="styleHero" aria-label="Next outfit">
+                  <img
+                    class="model"
+                    src="./landing/studio/blue.webp"
+                    loading="lazy"
+                    width="510"
+                    height="510"
+                    alt="Crown outfit"
+                  />
+                </button>
+                <button type="button" class="showItem" aria-label="Next arena pickup">
+                  <span class="skinArt"></span><span class="shine"></span><b>01 / 22</b>
+                </button>
+              </div>
+              <div class="paintBar">
+                <button aria-label="Previous skin">‹</button>
+                <div aria-live="polite"><small>Weapon skin</small><strong>Aurora</strong></div>
+                <button aria-label="Next skin">›</button>
+              </div>
+              <div class="swatches" role="group" aria-label="Weapon skins"></div>
             </div>
           </div>
         </section>
         <section class="last">
-          <div class="wrap">
-            <h2>Let the <em>mind games</em> begin.</h2>
-            <div class="actions">
-              <a class="big gold" href="https://blindfight.xyz/play/" target="_blank" rel="noopener"
-                ><i class="play"></i>Play</a
-              ><a class="big ghost" href="docs.html#docs/start">Read the guide</a>
+          <div class="wrap playOptions">
+            <div>
+              <h2>Let the <em>mind games</em> begin.</h2>
+              <div class="actions">
+                <a class="big gold" href="https://blindfight.xyz/play/" target="_blank" rel="noopener"
+                  ><i class="play"></i>Play</a
+                ><a class="big ghost" href="/docs">Read the guide</a>
+              </div>
+              <a class="phoneLink" href="/docs/controls/phone"><svg class="phoneIcon" aria-hidden="true" viewBox="0 0 32 24" width="29" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <rect x="2" y="3" width="28" height="18" rx="4" />
+                <path d="M6 10v4m4-2h6m-3-3v6m9-1h.25m2.75-4h.25" />
+              </svg>Play on your phone <span aria-hidden="true">→</span></a>
             </div>
+            <figure class="scanPlay">
+              <img src="./landing/play-qr.svg" alt="QR code for blindfight.xyz/play/" width="148" height="148" loading="lazy" />
+              <figcaption>Scan to play on your phone</figcaption>
+            </figure>
           </div>
         </section>
       </main>
       <footer class="wrap">
-        <img src="./landing/logo.png" alt="Blind Fight" /><a href="docs.html#docs/start">Docs</a
+        <img src="./landing/logo.png" alt="Blind Fight" /><a href="/docs">Docs</a
         ><a
           class="social"
           href="https://x.com/BlindFight_Zama"
@@ -578,12 +959,29 @@
               d="M18.9 2H22l-7.5 8.6L23.3 22h-6.9l-5.45-7.13L4.7 22H1.55l7.92-9.06L1 2h7.08l4.94 6.53ZM17.51 20h1.9L7.05 3.9H5.02Z"
             /></svg
           ><span>@BlindFight_Zama</span></a
-        ><a href="#top" aria-label="Back to top">↑</a>
+        ><a href="/" aria-label="Back to top">↑</a>
       </footer>
     </div>
     <dialog id="movie">
       <button class="close" aria-label="Close trailer">×</button
       ><video controls playsinline preload="none"></video>
+    </dialog>
+    <dialog id="deckViewer" aria-labelledby="deckTitle">
+      <div class="deckPanel">
+        <button class="close" type="button" aria-label="Close deck" autofocus>×</button>
+        <h2 id="deckTitle">Card <em>deck</em></h2>
+        <div class="deckTypes" role="group" aria-label="Card type"></div>
+        <div class="deckFan"></div>
+        <div class="deckNav">
+          <button type="button" aria-label="Previous card" data-step="-1">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4 5 12l9 8v-5h7V9h-7z" /></svg>
+          </button>
+          <output aria-atomic="true"></output>
+          <button type="button" aria-label="Next card" data-step="1">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 9 8-9 8v-5H3V9h7z" /></svg>
+          </button>
+        </div>
+      </div>
     </dialog>
   </body>
 </html>

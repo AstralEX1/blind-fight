@@ -3,21 +3,24 @@
 const stages = [
   {
     name: 'Day 1',
+    hold: 3400,
     short: 'Secret pick',
     color: '#ff6c83',
-    note: 'You pick Red in secret. Yellow has the fewest points so far.',
+    note: 'You pick Ember in secret. Ember leads so far.',
   },
   {
     name: 'Day 2',
+    hold: 4000,
     short: 'Switch sides',
     color: '#ffdb48',
-    note: 'You switch to Yellow. Yesterday’s points stay with Red.',
+    note: 'You switch to Volt. Yesterday’s points stay with Ember.',
   },
   {
     name: 'Final',
+    hold: 4800,
     short: 'Day 7',
     color: '#ffdc51',
-    note: 'Red finishes lowest at 770 points. Its top player wins 600 Gems.',
+    note: 'Volt finishes first with 1,220 points. Its top player wins 600 Gems.',
   },
 ];
 const iconPaths = {
@@ -105,7 +108,6 @@ document.addEventListener('pointerover', (e) => {
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => {
         if (!sticky && b.isConnected && b.matches(':hover')) {
-          b.dispatchEvent(new Event('inspect-team', { bubbles: true }));
           showTip(b);
         }
       }, 320);
@@ -156,19 +158,20 @@ function arenaBlock(d = 0, id = 'story') {
    <span class="visuallyHidden" aria-live="polite"></span></div>`;
 }
 
-function mountArena(scene, allowPlayback = false) {
+function mountArena(scene, autoplay = false) {
   const stage = scene.querySelector('.screen'),
     run = scene.querySelector('.run'),
     label = scene.querySelector('.stepHint');
-  let day = Number(scene.dataset.step),
-    playing = false,
-    timer = 0,
-    onScreen = false,
-    fresh = true;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const names = ['Red', 'Blue', 'Yellow'];
+  const status = scene.querySelector('[aria-live]');
+  let day = Number(scene.dataset.step),
+    playing = autoplay && !reduced.matches,
+    timer = 0,
+    onScreen = false;
+  const names = ['Ember', 'Tide', 'Volt'];
   const canRun = () => onScreen && !document.hidden && !document.querySelector('dialog[open]');
   const controls = () => {
+    status.setAttribute('aria-live', playing ? 'off' : 'polite');
     run.setAttribute('aria-label', playing ? 'Pause season' : day === 2 ? 'Replay season' : 'Play season');
     run.innerHTML = glyph(playing ? 'pause' : day === 2 ? 'replay' : 'play');
   };
@@ -191,8 +194,8 @@ function mountArena(scene, allowPlayback = false) {
         return hint(name + ' score and prize', detail, '', 'teamTarget');
       })
       .join('');
-    scene.querySelector('[aria-live]').textContent = state.name + '. ' + state.note;
     controls();
+    status.textContent = state.name + '. ' + state.note;
   }
   function stop() {
     clearTimeout(timer);
@@ -210,30 +213,25 @@ function mountArena(scene, allowPlayback = false) {
   function schedule() {
     clearTimeout(timer);
     if (!playing || !canRun()) return;
-    timer = setTimeout(
-      () => {
-        if (!scene.isConnected || !canRun()) {
-          stop();
-          return;
-        }
-        go(day + 1);
-        if (day === 2) stop();
-        else schedule();
-      },
-      day === 0 ? 3400 : 4000,
-    );
+    timer = setTimeout(() => {
+      if (!scene.isConnected || !canRun()) return;
+      // A pointer passing over a faction while scrolling must not pause the story.
+      // Hold a pinned or keyboard-opened hint until the reader dismisses it.
+      const reading = anchor && scene.contains(anchor) && (sticky || anchor.matches(':focus-visible'));
+      if (!reading) go((day + 1) % stages.length);
+      if (!autoplay && day === stages.length - 1) stop();
+      else schedule();
+    }, stages[day].hold);
   }
   function start() {
-    fresh = false;
-    if (day === 2) go(0);
     playing = true;
+    if (day === stages.length - 1) go(0);
     controls();
     schedule();
   }
   scene.addEventListener('click', (e) => {
     const step = e.target.closest('[data-day]');
     if (step) {
-      fresh = false;
       stop();
       go(+step.dataset.day, e.detail === 0);
     }
@@ -242,34 +240,18 @@ function mountArena(scene, allowPlayback = false) {
       else start();
     }
   });
-  const pauseOnDetail = (e) => {
-    if (!e.target.closest('[data-tip]')) return;
-    if (e.type === 'pointerover' && !fine.matches) return;
-    fresh = false;
-    if (playing) stop();
-  };
-  scene.addEventListener('inspect-team', pauseOnDetail);
-  scene.addEventListener('focusin', pauseOnDetail);
-  scene.addEventListener('pointerdown', pauseOnDetail);
-  scene.addEventListener('pointerover', (e) => {
-    pauseOnDetail(e);
-  });
   const tracker = new IntersectionObserver(
     ([entry]) => {
-      onScreen = entry.isIntersecting && entry.intersectionRatio > 0.32;
-      if (!onScreen) {
-        clearTimeout(timer);
-        return;
-      }
-      if (fresh && allowPlayback && !reduced.matches) start();
-      else if (playing) schedule();
+      onScreen = entry.isIntersecting && entry.intersectionRatio >= 0.33;
+      schedule();
     },
-    { threshold: [0, 0.33, 0.6] },
+    { threshold: 0.33 },
   );
   const onChange = () => {
     if (reduced.matches) stop();
   };
   document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('close', schedule, true);
   reduced.addEventListener('change', onChange);
   tracker.observe(scene);
   sync();
@@ -277,6 +259,7 @@ function mountArena(scene, allowPlayback = false) {
     clearTimeout(timer);
     tracker.disconnect();
     document.removeEventListener('visibilitychange', schedule);
+    document.removeEventListener('close', schedule, true);
     reduced.removeEventListener('change', onChange);
     hideTip();
   };

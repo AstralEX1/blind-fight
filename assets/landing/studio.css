@@ -1,0 +1,1261 @@
+/* Playable landing illustrations */
+.zamaBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: #fff5a8;
+  text-shadow: 0 2px 3px #100c28;
+  font-weight: 1000;
+  margin-top: 6px;
+}
+.zamaBadge svg {
+  width: 15px;
+  fill: currentColor;
+}
+.nav nav {
+  gap: clamp(16px, 2.4vw, 36px);
+}
+.story,
+.chooser,
+.guessHand,
+.clue,
+.duo,
+.flow,
+.caseActions,
+.paintBar,
+.swatches,
+.historyTop,
+.feedTools,
+.fightMeta {
+  display: flex;
+  align-items: center;
+}
+.story {
+  justify-content: space-between;
+  gap: 5%;
+  padding: clamp(54px, 5.5vw, 82px) 0;
+  min-height: 535px;
+}
+.story.reverse {
+  flex-direction: row-reverse;
+}
+.storyText {
+  width: 42%;
+}
+.storyText .more {
+  margin-top: 18px;
+}
+.storyArt {
+  width: 53%;
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+}
+.burst:before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -45% -22%;
+  background: repeating-conic-gradient(from 20deg, #ceadff26 0deg 10deg, transparent 10deg 24deg);
+  mask-image: radial-gradient(ellipse, #000, transparent 63%);
+  pointer-events: none;
+}
+#mind {
+  background: radial-gradient(ellipse 54% 95% at 77% 48%, #6037ae, #372164 54%, transparent 100%), #211343;
+}
+#privacy {
+  background: radial-gradient(ellipse 55% 105% at 23% 45%, #24688b, #172b54 55%, transparent 98%), #101934;
+}
+#chests {
+  background: radial-gradient(ellipse 54% 94% at 75% 55%, #315896, #282463 53%, transparent 100%), #161537;
+}
+#collection {
+  background: radial-gradient(ellipse 57% 87% at 25% 50%, #6541ae, #352064 59%, transparent 100%), #1c143e;
+}
+.clue {
+  gap: 13px;
+  max-width: 400px;
+  padding: 9px 8px 9px 0;
+  border-bottom: 1px solid #e6dfff30;
+  font-size: 17px;
+  font-weight: 830;
+}
+.lead + .clue {
+  margin-top: 17px;
+}
+.clue b {
+  color: var(--gold);
+  font: 400 19px Titan;
+}
+.clue small {
+  font-size: 13px;
+  color: var(--mint);
+  margin-left: auto;
+  font-weight: 1000;
+}
+.guessHand {
+  justify-content: center;
+  padding-top: 24px;
+}
+.guessHand button {
+  position: relative;
+  width: 31%;
+  max-width: 204px;
+  flex-shrink: 0;
+  transform: rotate(-6deg);
+  transition: transform 0.2s var(--ease);
+  border-radius: 7%/5%;
+}
+.guessHand button:nth-child(2) {
+  transform: translateY(-8%);
+  z-index: 1;
+  margin: 0 2.4%;
+}
+.guessHand button:nth-child(3) {
+  transform: rotate(6deg);
+}
+.guessHand button[aria-pressed='true'] {
+  z-index: 2;
+  transform: translateY(-13%);
+}
+.guessHand button[aria-pressed='true'] .factCard {
+  border-color: var(--gold);
+}
+.solved .guessHand button[aria-pressed='true'] .factCard {
+  border-color: var(--mint);
+  box-shadow:
+    0 8px #130c27,
+    0 0 30px #40ffd56b;
+}
+.factCard {
+  display: grid;
+  grid-template-rows: 11% 42% 14% 22% 11%;
+  background: linear-gradient(135deg, #322b51, #151228 65%);
+  width: 100%;
+  aspect-ratio: 5/7;
+  position: relative;
+  container-type: inline-size;
+  place-items: center stretch;
+  --tone: #ff6279;
+  --deep: #af1543;
+  border: clamp(3px, 0.4vw, 5px) solid var(--tone);
+  border-radius: 7%/5%;
+  padding: 0 2.2%;
+  box-shadow:
+    0 7px #100b26,
+    0 16px 20px #09062361;
+}
+.factCard.Mission {
+  --tone: #47e7b9;
+  --deep: #118774;
+}
+.factCard small {
+  color: var(--tone);
+  text-transform: uppercase;
+  font: 1000 5.9cqw Nunito;
+  letter-spacing: 0.1em;
+}
+.factCard b {
+  font: 400 9.4cqw/1 Titan;
+}
+.factCard i {
+  font: 400 7cqw Titan;
+  color: var(--gold);
+}
+.factSymbol {
+  display: grid;
+  place-items: center;
+  background:
+    repeating-conic-gradient(#fff2 0deg 9deg, transparent 9deg 21deg),
+    radial-gradient(ellipse, #fff5, var(--tone) 46%, var(--deep));
+  height: 100%;
+  position: relative;
+  border-radius: 5%/8%;
+}
+.factSymbol:before {
+  background: radial-gradient(#1a153446 0.8cqw, transparent 0.9cqw) 0 0/3cqw 3cqw;
+}
+.factSymbol svg {
+  width: 49cqw;
+  filter: drop-shadow(0 1.5cqw #451637b0);
+}
+.factRule {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font: 960 6.4cqw/1.17 Nunito;
+  text-wrap: balance;
+  border-radius: 5%/13%;
+  padding: 0 2%;
+  box-shadow: 0 1.4cqw #aca0c5;
+}
+
+.guessReply {
+  margin: 43px auto 0;
+  min-height: 50px;
+  color: var(--gold);
+  font-size: 18px;
+  font-weight: 1000;
+  text-wrap: balance;
+}
+.solved .guessReply {
+  color: var(--mint);
+}
+.chooser {
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: 23px;
+}
+.chooser button,
+.redoLoot,
+.refreshFeed {
+  font-size: 16px;
+  font-weight: 1000;
+  border: 2px solid #7d72b9;
+  background: #1a143a;
+  padding: 9px 18px;
+  border-radius: 13px;
+  min-height: 44px;
+  text-align: center;
+  transition:
+    transform 0.15s var(--ease),
+    background-color 0.16s;
+}
+.chooser button[aria-pressed='true'],
+.gameCta {
+  background: linear-gradient(#ffe978, #ffcf39);
+  color: var(--ink);
+  border: 2px solid var(--gold);
+  box-shadow:
+    0 4px #e3891e,
+    0 7px #0f0b2b;
+}
+.duo {
+  width: 81%;
+  max-width: 430px;
+  gap: 7%;
+  justify-content: center;
+  margin: 0 auto 30px;
+  perspective: 1100px;
+}
+.flip {
+  width: 43%;
+  aspect-ratio: 5/7;
+  transform: rotate(-7deg);
+  flex-shrink: 0;
+  perspective: 900px;
+}
+.flip:nth-child(2) {
+  transform: rotate(7deg);
+}
+.flip > div {
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.34s var(--ease);
+}
+.flip.sealed > div {
+  transform: rotateY(180deg);
+}
+.flip img,
+.flip .factCard {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip img {
+  transform: rotateY(180deg);
+  filter: drop-shadow(0 7px #090827);
+}
+.seen {
+  min-height: 2.7em;
+  max-width: 435px;
+  margin: auto;
+  font-size: 18px;
+  font-weight: 920;
+  text-wrap: balance;
+}
+.flow {
+  gap: 11px;
+  justify-content: center;
+  color: #cddafa;
+  margin-top: 8px;
+  font-size: 16px;
+}
+.flow b {
+  color: var(--gold);
+}
+.spark {
+  position: absolute;
+  pointer-events: none;
+  left: 48%;
+  top: 50%;
+  width: clamp(9px, 1.05vw, 18px);
+  aspect-ratio: 1;
+  background: currentColor;
+  clip-path: polygon(50% 0, 63% 36%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 36%);
+  z-index: 5;
+}
+/* A two-part cosmetics case with a separate lid, catches and seal. */
+.caseActions {
+  margin: 24px 0 16px;
+  gap: 16px;
+}
+.gameCta {
+  padding: 12px 21px;
+  border-radius: 14px;
+  font: 400 19px Titan;
+  min-height: 48px;
+}
+.redoLoot,
+.refreshFeed {
+  display: grid;
+  place-items: center;
+  height: 46px;
+  width: 46px;
+  padding: 0;
+  font: 900 26px/1 Nunito;
+}
+.lootNote {
+  color: #ded9f9;
+  font-weight: 820;
+  font-size: 15px;
+}
+.lootButton {
+  display: block;
+  position: relative;
+  width: min(100%, 528px);
+  margin: auto;
+  aspect-ratio: 1.23;
+  isolation: isolate;
+  text-align: center;
+}
+.lootCase {
+  position: absolute;
+  width: 83%;
+  bottom: 7%;
+  left: 8.5%;
+  overflow: visible;
+  filter: drop-shadow(0 13px 6px #0b072666);
+  transition: transform 0.3s var(--ease);
+}
+.lootLock,
+.lootLid,
+.lootStars {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.lootLight {
+  position: absolute;
+  width: 70%;
+  height: 80%;
+  left: 15%;
+  top: 10%;
+  background: radial-gradient(ellipse, #cbfffba8, #44f9e751 38%, transparent 71%);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.lootFace,
+.showItem {
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: radial-gradient(ellipse at 50% 30%, #845ce1, #302577 95%);
+  border: 4px solid #bb9aff;
+  box-shadow:
+    inset 0 0 0 3px #2b155a,
+    0 6px var(--ink),
+    0 10px 19px #100d2b61;
+}
+.lootCards {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+.lootFace {
+  width: 29%;
+  position: absolute;
+  left: 19%;
+  top: 1%;
+  border-radius: 13%;
+  aspect-ratio: 0.88;
+  grid-template-rows: 19% 60% 21%;
+  padding: 1%;
+  rotate: -11deg;
+  container-type: inline-size;
+}
+.lootFace:nth-child(2) {
+  left: 53%;
+  rotate: 11deg;
+  background: radial-gradient(ellipse at 50% 40%, #3cd4c6, #175092);
+  border-color: #64ffed;
+}
+.lootFace img,
+.lootFace .skinArt {
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.lootFace small {
+  font: 1000 10cqw/1 Nunito;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.lootFace b {
+  font: 400 15cqw/1 Titan;
+  text-shadow: 0 3px var(--ink);
+}
+.lootButton.opened .lootCards {
+  opacity: 1;
+}
+.lootButton.opened .lootCase {
+  transform: translateY(18%) scale(0.89);
+}
+.opened .lootLid {
+  transform: translateY(-35%) scaleY(0.75);
+}
+.opened .lootLock {
+  transform: translateY(18%) scale(0.84);
+}
+.opened .lootLight {
+  opacity: 1;
+}
+.skinArt,
+.gearChoices button span {
+  display: block;
+  background-image: url(./studio/aurora.webp);
+  background-size: 600% 400%;
+  background-repeat: no-repeat;
+  aspect-ratio: 1;
+}
+.skinArt {
+  filter: drop-shadow(0 6px 0 #160d375c);
+}
+/* One outfit, item and skin selector. */
+.gearChoices {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 7px;
+  max-width: 412px;
+}
+.gearChoices button {
+  background: #372962;
+  border: 2px solid #69519b;
+  border-radius: 12px;
+  transition: transform 0.17s var(--ease);
+}
+.gearChoices button span {
+  width: 100%;
+  background-image: url(./studio/index.webp);
+  scale: 0.93;
+}
+.gearChoices button[aria-pressed='true'] {
+  background: #ffe373;
+  border-color: #fff4b3;
+  box-shadow: 0 4px var(--ink);
+}
+.looks button {
+  font-size: 15px;
+  padding: 7px 15px;
+}
+.looks .shuffleKit {
+  padding: 0;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+}
+.tryStage {
+  position: relative;
+  max-width: 560px;
+  aspect-ratio: 1.39;
+  margin: 0 auto;
+}
+.pad {
+  position: absolute;
+  left: 7%;
+  bottom: 1%;
+  width: 48%;
+  height: 12%;
+  background: radial-gradient(ellipse, #4137a1 0, #241351 68%);
+  border: 3px solid #a994ff;
+  border-radius: 50%;
+  box-shadow:
+    0 4px #6f55db,
+    0 9px #130d33,
+    0 1px 24px #ac80fc87;
+}
+.model {
+  position: absolute;
+  width: 80%;
+  height: auto;
+  left: -10%;
+  bottom: -5%;
+  filter: drop-shadow(0 6px 0 #0c0a3570);
+}
+.showItem {
+  --rim: #62f8df;
+  position: absolute;
+  right: 4%;
+  top: 17%;
+  width: 43%;
+  aspect-ratio: 1/1.08;
+  border-radius: 14%;
+  border-color: var(--rim);
+  overflow: hidden;
+  rotate: 8deg;
+  grid-template-rows: 83% 17%;
+  background: radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--rim) 45%, #342473), #211446 88%);
+}
+.showItem .skinArt {
+  height: 100%;
+  max-width: 100%;
+}
+.showItem b {
+  font: 400 clamp(13px, 1.3vw, 19px)/1 Titan;
+  align-self: start;
+}
+.shine {
+  position: absolute;
+  inset: -10% auto -10% 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, #fff8, transparent);
+  transform: translateX(-170%) skew(-19deg);
+}
+.paintBar {
+  justify-content: center;
+  margin: 26px auto 0;
+  gap: 21px;
+}
+.paintBar div {
+  min-width: 149px;
+}
+.paintBar small {
+  display: block;
+  font-weight: 1000;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: #cfc6f3;
+}
+.paintBar strong {
+  display: block;
+  font: 400 24px Titan;
+}
+.paintBar button {
+  font: 900 35px/1 Nunito;
+  display: grid;
+  place-content: center;
+  background: #171337b0;
+  color: var(--gold);
+  width: 46px;
+  height: 45px;
+  border: 2px solid #8573b9;
+  border-radius: 13px;
+}
+.swatches {
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 498px;
+  margin: 13px auto 0;
+}
+.swatches button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.swatches button:before {
+  content: '';
+  width: 25px;
+  aspect-ratio: 1;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paint);
+  transition: transform 0.18s var(--ease);
+}
+.swatches button[aria-pressed='true']:before {
+  box-shadow: 0 0 0 3px var(--paper);
+  transform: scale(1.04);
+}
+
+/* Recent settled games */
+#history {
+  background: radial-gradient(ellipse 58% 109% at 82% 48%, #463083, transparent 85%), #141233;
+}
+#history .wrap {
+  max-width: 1090px;
+}
+.historyTop,
+.feedTools,
+.fightMeta {
+  justify-content: space-between;
+}
+.feedTools,
+.fightMeta {
+  font-size: 14px;
+  color: #d4cdec;
+  font-weight: 830;
+  gap: 12px;
+}
+.refreshFeed:disabled {
+  opacity: 0.5;
+}
+#history .proofLayout {
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: clamp(32px, 4.8vw, 68px);
+}
+.fightList {
+  display: grid;
+  gap: 7px;
+}
+.fightList button {
+  display: grid;
+  grid-template-columns: 1.6fr 0.53fr 0.8fr 1fr;
+  align-items: center;
+  padding: 11px 16px;
+  text-align: center;
+  min-height: 55px;
+  gap: 6px;
+  border-radius: 13px;
+  border: 2px solid #504174;
+  background: #211941;
+  font-size: 16px;
+  font-weight: 970;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.fightList button span {
+  text-align: left;
+  white-space: nowrap;
+}
+.fightList button small {
+  font-size: 12px;
+  font-weight: 950;
+  color: #c6b4ff;
+}
+.fightList time {
+  text-align: right;
+  font-size: 14px;
+  color: #cbc3e3;
+  font-weight: 810;
+}
+.fightList strong {
+  font: 400 17px Titan;
+  white-space: nowrap;
+}
+.fightList b {
+  color: #dfd6fb;
+}
+.fightList button[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: linear-gradient(115deg, #4c3071, #382858);
+  box-shadow: 0 3px #110e26;
+}
+.fightList button[aria-pressed='true'] strong,
+.fightList button[aria-pressed='true'] b {
+  color: var(--gold);
+}
+.fightFocus {
+  min-width: 0;
+}
+.fightMeta {
+  justify-content: center;
+  gap: 5px;
+  margin-top: 14px;
+}
+.fightMeta .help {
+  width: 32px;
+  height: 32px;
+  font: 1000 15px Nunito;
+  border: 2px solid #9788bc;
+}
+#history .proofLinks {
+  justify-content: flex-start;
+  margin-top: 20px;
+}
+#history .matchRounds b {
+  font-size: clamp(14px, 1.5vw, 21px);
+}
+#history .matchResult strong {
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .guessHand button:hover {
+    transform: translateY(-13%);
+    z-index: 3;
+  }
+  .gearChoices button:hover,
+  .chooser button:hover,
+  .gameCta:hover,
+  .paintBar button:hover,
+  .refreshFeed:hover {
+    transform: translateY(-3px);
+    border-color: var(--paper);
+  }
+  .swatches button:hover:before {
+    transform: translateY(-3px);
+  }
+  .lootButton:not(.opened):hover .lootCase {
+    transform: translateY(-3%) rotate(2deg);
+  }
+  .lootButton.opened:hover .lootCase {
+    transform: translateY(16%) scale(0.9);
+  }
+  .fightList button:hover {
+    border-color: #ac92ed;
+  }
+}
+@media (max-width: 1000px) {
+  .looks button {
+    padding-inline: 10px;
+  }
+  .swatches {
+    max-width: 287px;
+  }
+  .swatches button {
+    width: 44px;
+    height: 44px;
+  }
+  .fightList button {
+    padding: 10px;
+    font-size: 15px;
+  }
+  .nav nav {
+    font-size: 15px;
+    gap: 16px;
+  }
+}
+@media (max-width: 860px) {
+  .story,
+  .story.reverse {
+    flex-direction: column;
+    gap: 35px;
+    width: min(87%, 540px);
+    padding: 50px 0;
+    min-height: 0;
+  }
+  .storyText,
+  .storyArt {
+    width: 100%;
+  }
+  .story h2 br {
+    display: none;
+  }
+  .story h2 br + em:before {
+    content: ' ';
+  }
+  .storyText .more {
+    margin-top: 12px;
+  }
+  .guessReply {
+    margin-top: 35px;
+    min-height: 34px;
+  }
+  .storyText .lead {
+    max-width: 500px;
+  }
+  .clue {
+    max-width: none;
+  }
+  .duo {
+    margin-bottom: 30px;
+  }
+  .seen {
+    max-width: 370px;
+    font-size: 16px;
+  }
+  .nav .kitJump {
+    display: none;
+  }
+  #history .wrap {
+    max-width: 530px;
+  }
+  #history .proofLayout {
+    grid-template-columns: 100%;
+    gap: 26px;
+    max-width: none;
+  }
+  #history .proofLinks {
+    justify-content: center;
+  }
+  .historyTop {
+    margin-bottom: 19px;
+    align-items: flex-end;
+  }
+  #home #history h2 {
+    margin-bottom: 0;
+  }
+  .feedTools {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .feedStatus {
+    max-width: 102px;
+    line-height: 1.26;
+    text-align: right;
+  }
+  .gearChoices {
+    max-width: none;
+  }
+  #collection .story {
+    display: grid;
+    grid-template-columns: 100%;
+    gap: 18px;
+    grid-template-areas: 'tag' 'head' 'desc' 'art' 'looks' 'gear' 'link';
+  }
+  #collection .storyText {
+    display: contents;
+  }
+  #collection .kicker {
+    grid-area: tag;
+    justify-self: start;
+  }
+  #home #collection h2 {
+    grid-area: head;
+    margin: 0;
+  }
+  #collection .lead {
+    grid-area: desc;
+  }
+  #collection .storyArt {
+    grid-area: art;
+  }
+  .tryStage {
+    max-width: 400px;
+  }
+  .looks {
+    grid-area: looks;
+    margin: 0;
+    justify-content: center;
+  }
+  .gearChoices {
+    grid-area: gear;
+    margin: 0;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+  }
+  #collection .more {
+    grid-area: link;
+    margin: 0;
+  }
+  .paintBar {
+    margin-top: 16px;
+  }
+  .swatches {
+    margin-top: 8px;
+  }
+  #chests .story {
+    gap: 4px;
+  }
+}
+@media (max-width: 680px) {
+  .nav nav {
+    font-size: 14px;
+  }
+  .nav nav .leagueJump {
+    display: none;
+  }
+  .heroBody .zamaBadge {
+    font-size: 13px;
+  }
+  .flow {
+    font-size: 14px;
+    gap: 7px;
+  }
+  #home #history h2 {
+    font-size: clamp(32px, 8vw, 46px);
+  }
+  .fightList time {
+    font-size: 13px;
+  }
+  .fightList button {
+    min-height: 50px;
+  }
+}
+@media (max-width: 550px) {
+  .guessHand {
+    display: grid;
+    grid-template-columns: 100%;
+    gap: 12px;
+    padding: 0;
+  }
+  .guessHand button:nth-child(n) {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    transform: none;
+  }
+  .guessHand .factCard {
+    aspect-ratio: auto;
+    grid-template-columns: 22% 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 1px 9px;
+    padding: 7px;
+    border-radius: 14px;
+    box-shadow: 0 4px #100b26;
+    text-align: left;
+  }
+  .guessHand .factCard b {
+    font: 400 17px Titan;
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .guessHand .factCard i {
+    grid-row: 1;
+    grid-column: 3;
+    font: 400 13px Titan;
+  }
+  .guessHand .factCard small {
+    display: none;
+  }
+  .guessHand .factCard .factSymbol {
+    grid-row: 1 / 3;
+    border-radius: 9px;
+    min-height: 55px;
+  }
+  .guessHand .factSymbol svg {
+    width: min(14cqw, 55px);
+  }
+  .guessHand .factRule {
+    grid-row: 2;
+    grid-column: 2 / 4;
+    background: none;
+    color: var(--paper);
+    box-shadow: none;
+    display: block;
+    padding: 0;
+    font: 790 13px/1.22 Nunito;
+  }
+  .clue {
+    font-size: clamp(13px, 3.7vw, 16px);
+    gap: 7px;
+  }
+  .guessReply {
+    margin-top: 18px;
+    font-size: 16px;
+  }
+  .duo {
+    width: 95%;
+  }
+  .gearChoices {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .looks {
+    gap: 6px;
+  }
+  .looks button {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+  .historyTop {
+    display: block;
+  }
+  .feedTools {
+    justify-content: space-between;
+    margin-top: 8px;
+  }
+  .feedStatus {
+    max-width: none;
+  }
+  .historyTop {
+    margin-bottom: 12px;
+  }
+  .fightList button {
+    font-size: 14px;
+    padding: 8px;
+    grid-template-columns: 1.45fr 0.37fr 0.85fr 0.9fr;
+  }
+  .fightList strong {
+    font-size: 15px;
+  }
+  .fightList time {
+    font-size: 12px;
+  }
+  #history .proofLinks {
+    gap: 14px;
+  }
+  .lootFace {
+    border-width: 3px;
+    width: 32%;
+    left: 16%;
+  }
+  .lootFace:nth-child(2) {
+    left: 52%;
+  }
+  .lootFace small {
+    font-size: 11cqw;
+  }
+  .paintBar {
+    gap: 11px;
+  }
+}
+@media (max-width: 370px) {
+  .looks button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+  .views button {
+    font-size: 14px;
+    padding-inline: 14px;
+  }
+  .nav nav {
+    gap: 11px;
+    font-size: 13px;
+  }
+  .gearChoices {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .fightList button {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .lootNote {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lootButton.opened .lootLid {
+    animation: liftCase 0.44s var(--ease) both;
+  }
+  .lootButton.opened .lootLock {
+    animation: unlockCase 0.33s var(--ease) both;
+  }
+  .lootButton.opened .lootLight {
+    animation: lightCase 0.62s ease-out both;
+  }
+  .lootButton.opened .lootFace {
+    animation: tossLoot 0.47s 0.21s var(--ease) both;
+    --from: 54%;
+  }
+  .lootButton.opened .lootFace:nth-child(2) {
+    --from: -54%;
+    animation-delay: 0.29s;
+  }
+  .lootButton.ready:not(.opened) .lootLock {
+    animation: casePulse 3.9s ease-in-out 2;
+  }
+  .ready .lootStars {
+    animation: caseStars 3s 2;
+  }
+  .flip:not(.sealed) .factSymbol svg {
+    animation: stamp 0.36s var(--ease);
+  }
+
+  .prizes .treasure.ready img {
+    animation: prizeBob 4.2s ease-in-out 2;
+  }
+}
+@keyframes liftCase {
+  0%,
+  15% {
+    transform: none;
+  }
+  70% {
+    transform: translateY(-51%) scaleY(0.66);
+  }
+  100% {
+    transform: translateY(-35%) scaleY(0.75);
+  }
+}
+@keyframes unlockCase {
+  0% {
+    transform: none;
+  }
+  26% {
+    transform: scale(0.92);
+  }
+  58% {
+    transform: rotate(25deg) scale(1.1);
+  }
+  to {
+    transform: translateY(18%) scale(0.84);
+  }
+}
+@keyframes lightCase {
+  0%,
+  17% {
+    opacity: 0.1;
+    transform: scale(0.54);
+  }
+  54% {
+    opacity: 1;
+    transform: scale(1.23);
+  }
+  to {
+    opacity: 0.94;
+    transform: none;
+  }
+}
+@keyframes tossLoot {
+  0% {
+    transform: translate(var(--from), 110%) scale(0.4);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(-6%) scale(1.05);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes casePulse {
+  0%,
+  65%,
+  100% {
+    transform: none;
+  }
+  72%,
+  84% {
+    transform: scale(1.09);
+  }
+  78% {
+    transform: scale(0.96);
+  }
+}
+@keyframes caseStars {
+  0%,
+  50%,
+  100% {
+    opacity: 0.42;
+  }
+  25%,
+  75% {
+    opacity: 1;
+  }
+}
+@keyframes stamp {
+  from {
+    transform: scale(0.77);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes prizeBob {
+  50% {
+    transform: translateY(-2.5%) rotate(1deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .feature *,
+  .fightList button,
+  .fightFocus * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.tryStage {
+  touch-action: pan-y pinch-zoom;
+}
+.styleHero,
+.showItem {
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.styleHero {
+  position: absolute;
+  inset: 0 46% 0 0;
+  border-radius: 20%;
+}
+.styleHero .model {
+  pointer-events: none;
+  max-width: none;
+  left: -18.5%;
+  width: 148%;
+}
+.styleHero:active {
+  transform: scale(0.98);
+}
+.showItem:active {
+  transform: scale(0.95);
+}
+.lootButton.opened::before {
+  content: '';
+  position: absolute;
+  inset: 44% 20% 25%;
+  background: linear-gradient(180deg, transparent, #38ffdd75 46%, #e6fff8 66%, transparent 87%);
+  clip-path: polygon(
+    0 0,
+    20% 19%,
+    24% 0,
+    40% 28%,
+    54% 0,
+    56% 21%,
+    89% 0,
+    81% 30%,
+    100% 8%,
+    86% 97%,
+    11% 100%
+  );
+}
+.secretInfo {
+  width: 30px;
+  height: 30px;
+  font: 1000 17px Nunito;
+  border: 2px solid;
+  margin-left: 12px;
+  vertical-align: middle;
+  text-shadow: none;
+}
+#collection:focus {
+  outline: none;
+}
+@media (max-width: 680px) {
+  .nav nav .leagueJump {
+    display: inline-flex;
+  }
+  .nav nav .leagueJump span {
+    display: none;
+  }
+  .nav nav {
+    gap: 12px;
+  }
+  .brand img {
+    width: clamp(109px, 35vw, 165px);
+  }
+}
+@media (max-width: 370px) {
+  .nav nav {
+    gap: 9px;
+  }
+  .nav .docsLink {
+    gap: 3px;
+  }
+  .nav .docsLink svg {
+    width: 17px;
+  }
+  .secretInfo {
+    margin-left: 6px;
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .styleHero:hover .model {
+    transform: translateY(-2%) rotate(-2deg);
+  }
+  .showItem:hover .skinArt {
+    transform: scale(1.065) rotate(-3deg);
+  }
+  .styleHero .model,
+  .showItem .skinArt {
+    transition: transform 0.23s var(--ease);
+  }
+}

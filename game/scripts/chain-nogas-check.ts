@@ -128,7 +128,7 @@ try {
   const terms = page.locator('#solo-terms');
   assert.equal(await page.locator('#bf-setup').count(), 0, 'no legacy paintTitle target');
   assert.equal(await play.getAttribute('aria-describedby'), 'solo-terms');
-  assert.match(await terms.innerText(), /Medium bot · (Season not started|Unranked)/i);
+  assert.match(await terms.innerText(), /Medium bot · (Season 1|Season not started|Unranked)/i);
   assert(await terms.isVisible());
   await page.waitForTimeout(1200);
   assert.equal(sdkLoads, 0, 'Unsolicited SDK import on the title');

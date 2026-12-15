@@ -10,7 +10,7 @@ Design source: `context/10-build/league/ARCH.md`.
 |---|---|
 | 7 days from `startSeason()`; `day = (now - seasonStart) / DAY` | `SecretLeague.currentDay` |
 | Season never starts on deploy (`seasonStart = 0`); owner starts it once | `startSeason`, `scripts/league-start.ts` |
-| One secret faction per player per day (0 Red, 1 Blue, 2 Yellow; other values count as 0) | `pickFaction(externalEuint8, proof)` |
+| One secret faction per player per day (0 Ember, 1 Tide, 2 Volt in the client; other values count as 0) | `pickFaction(externalEuint8, proof)` |
 | A rated match is a fresh v6 Bot match of the caller (Active, no report yet), with a pick for today | `startRated(matchId)` |
 | Max 10 rated starts per player per season; an aborted match still uses its start | `starts`, `MAX_STARTS` |
 | At settle, v6 hands the encrypted D5 total to the league for one tx and the league adds it to the picked faction | v6 `settle` → `credit` |
@@ -18,7 +18,7 @@ Design source: `context/10-build/league/ARCH.md`.
 | Day d is closed strictly after C (`_closed`). Then anyone reveals it: 3 faction totals + 3 pick counts. A settle and a reveal never share a timestamp | `revealDay`, `publishDay` |
 | After day 6 is closed anyone reveals per-player faction points | `revealPlayers`, `publishPlayers` |
 | `startSeason` reverts `GameNotLinked` unless `BlindFightV6.league()` is this league | `startSeason` |
-| Jackpot (1,250 Gems) is computed off chain by the server from published values | `server/src/gems.ts` |
+| Jackpot (1,250 in-game Gems) is computed off chain by the server from published values: factions rank by season points, the best player of the 1st/2nd/3rd faction gets 600/300/100 (a player counts for the faction where they scored most), 250 for Top Overall, ties split. Pick counts are info only | `server/src/gems.ts` |
 
 Factions are combat-neutral: the faction never changes a fight, only where the points go.
 
@@ -120,6 +120,8 @@ SECRET_LEAGUE_ADDRESS=<rehearsal> PHASE=play npx hardhat run scripts/league-rehe
 # when chain time > dayEnd(0) + GRACE (over 10 min after start with 300/300), run it again with PHASE=publish
 npx hardhat deploy --network sepolia --tags SecretLeague                     # live 86400/1800, setLeague(live), NOT started
 ```
+
+Production league `0xD2cFBFE24eE441175DC212c0325e77B250C231C9` started on 2026-12-14 14:42:48 UTC: `startSeason` tx `0x26d065fbece5e30472e8535264350647071a3a7d026498cc0cd62184694f7ffc`, block 12336552, `seasonStart = 1797259368`. The season ends 2026-12-21 14:42:48 UTC.
 
 Record addresses and hashes in `docs/league-deploy.json`. `deployments/sepolia/BlindFight.json` (D5) is never touched.
 
