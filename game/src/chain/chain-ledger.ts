@@ -71,8 +71,6 @@ export async function newChainClient(cfg: ChainConfig, cooperativePvp = false, e
   const storeKey = slot?.key ?? `${cfg.address}:${crypto.randomUUID()}`;
   return new sdk.BlindFightClient(port, { store, storeKey, cooperativePvp, timeouts: browserTimeouts,
     verifyStart: slot ? () => verifySlot(cfg.address, store, slot) : undefined,
-    // End-of-match pipelining stays opt-in (?pipeline) until its last F7 review passes.
-    pipeline: new URLSearchParams(globalThis.location?.search).has("pipeline"),
     safeStart: !cooperativePvp, funder: sponsorFunder(cfg.sponsorUrl, cfg.invite), fundingWaitMs: cooperativePvp ? 180_000 : 75_000 });
 }
 
