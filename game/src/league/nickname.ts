@@ -63,9 +63,13 @@ function suggestion(): string {
 
 const MESSAGES: Record<'taken' | 'invalid', string> = { taken: 'Name taken', invalid: '3–16 letters or numbers' };
 
+/** Set when any name dialog opened during this page visit: the automatic prompt then waits for the next visit. */
+let askedThisVisit = false;
+
 /** Opens the name dialog. `mandatory` (first visit, or a pending name to confirm): no close button, Escape keeps the shown suggestion. */
 export function askNickname(click: () => void = () => undefined, mandatory = !nickname()): void {
   if (document.getElementById('bf-nick')) return;
+  askedThisVisit = true;
   const current = nickname();
   const first = mandatory;
   const dialog = document.createElement('dialog');
@@ -175,7 +179,7 @@ export function initNickname(click: () => void): void {
   play?.addEventListener('pointerdown', onPlay, { capture: true });
   play?.addEventListener('click', onPlay, { capture: true });
   const timer = window.setInterval(() => {
-    if (!needed() || started) { window.clearInterval(timer); return; }
+    if (!needed() || started || askedThisVisit) { window.clearInterval(timer); return; }
     if (home.hidden || !home.getClientRects().length || document.querySelector('dialog[open], [aria-busy="true"]')) return;
     window.clearInterval(timer);
     askNickname(click, true);

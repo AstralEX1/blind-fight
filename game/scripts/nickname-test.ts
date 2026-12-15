@@ -149,6 +149,22 @@ try {
   await dialog(f).waitFor({ state: 'detached', timeout: 15000 });
   assert.equal(await f.evaluate(() => localStorage.getItem('bf.nick.synced.v1')), fresh);
 
+  // 9. League server down, name saved via Menu before the automatic prompt: no second prompt in the same visit.
+  const g = await open(1366, 768);
+  await g.routeWebSocket(/:8799|\/ws/, ws => ws.close());
+  await g.goto(origin + '?nick&nolf', { waitUntil: 'commit' });
+  await g.waitForFunction(() => {
+    const b = document.querySelector<HTMLButtonElement>('#bf-name-edit');
+    if (b && !document.querySelector('#bf-nick')) b.click();
+    return !!document.querySelector('#bf-nick');
+  }, null, { polling: 20, timeout: 60000 });
+  await g.locator('#bf-nick-input').fill('Menu Saved');
+  await g.keyboard.press('Enter');
+  await dialog(g).waitFor({ state: 'detached', timeout: 30000 });
+  await g.waitForTimeout(2500);
+  assert.equal(await dialog(g).count(), 0, 'no second prompt in the same visit');
+  assert.equal(await g.evaluate(() => localStorage.getItem('bf.nick.synced.v1')), null, 'kept as pending');
+
   assert.deepEqual(blocked.filter(x => x.startsWith('pageerror')), [], 'no page errors');
   console.log('nickname journey OK; external requests blocked:', [...new Set(blocked)].join(', ') || 'none');
 } finally {
