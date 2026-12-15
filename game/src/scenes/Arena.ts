@@ -34,6 +34,7 @@ import { warmBackdropStep } from '../render/backdrop';
 import { Lighting } from '../render/light';
 import { IDLE_INPUT, type Player, PlayerInput, SimEvent, World, makeWorld, step, winnerOf } from '../sim/world';
 import { initLeague, showCupResult, showLeagueLobby } from '../league/panel';
+import { nickname } from '../league/nickname';
 import { seasonLook } from '../league/skin';
 import { initTitle } from '../ui/title';
 import { initDocs } from '../docs';
@@ -858,8 +859,8 @@ export class Arena extends Phaser.Scene {
     this.net = net;
     this.applyNetLooks();
     if (ranked) net.session.queue(this.look);
-    else if (host) net.session.create(this.fighterName(0), this.look, wantDuel);
-    else net.session.join(code, this.fighterName(0), this.look);
+    else if (host) net.session.create(nickname() ?? this.fighterName(0), this.look, wantDuel);
+    else net.session.join(code, nickname() ?? this.fighterName(0), this.look);
     if (import.meta.env.DEV || AUTOPLAY) (window as unknown as { __net: NetClient }).__net = net;
   }
 

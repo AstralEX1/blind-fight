@@ -1,6 +1,7 @@
 import { leagueRequest, leagueUrl, serverUrl } from '../net/client';
 import type { SeatInfo } from '../net/protocol';
 import { hasProfile, savedProfile } from './identity';
+import { rememberNickname } from './nickname';
 import { setSolarCrown } from './skin';
 import { RULES, type CupResult, type LeagueAction, type Standings } from './types';
 import { cup } from './emblems';
@@ -82,6 +83,7 @@ export function initLeague(queue: () => void, changed: () => void, home: () => v
       let fresh = await leagueRequest(action);
       if (request !== version) return;
       if (action.op==='create' || action.op==='join') next = {tab:'Clans',clanId:fresh.me.clanId!};
+      if (action.op==='rename') rememberNickname(fresh.me.name);
       if (action.op==='rename' || (action.op==='equip' && next.fighterId)) {
         fresh = await leagueRequest(view(next));
         if (request !== version) return;

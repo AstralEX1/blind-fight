@@ -1,0 +1,19 @@
+/* First-visit nickname dialog (league/nickname.ts). Reuses the home-sheet frame from ui/title.css. */
+#screen-start .bf-nick { width:min(92vw,400px); }
+.bf-nick form { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.bf-nick header { margin-bottom:0; }
+.bf-nick-row { display:flex; gap:8px; }
+.bf-nick input {
+  flex:1; min-width:0; width:100%; box-sizing:border-box; height:50px; padding:0 14px; border:2px solid #8279c7; border-radius:13px;
+  background:#151236; color:var(--bf-paper); font:400 22px/1 var(--bf-display); letter-spacing:.02em;
+}
+.bf-nick input:focus-visible { outline:3px solid #ffd451; outline-offset:2px; }
+.bf-nick input[aria-invalid=true] { border-color:#ff6b7a; }
+#screen-start .bf-nick .bf-nick-dice { width:50px; height:50px; padding:0; font-size:24px; flex:none; }
+.bf-nick-msg { min-height:1.2em; margin:-4px 2px 0; color:#ffb1b9; font:600 14px/1.2 system-ui,sans-serif; }
+#screen-start .bf-nick .bf-nick-ok {
+  height:52px; font-size:24px; color:#15112c; border-color:#15112c;
+  background:linear-gradient(#fff27a,#ffc93c); box-shadow:0 4px #8a5a00;
+}
+#screen-start .bf-nick .bf-nick-ok:disabled { opacity:.5; cursor:not-allowed; }
+#screen-start #bf-name-edit { width:100%; margin-top:10px; }

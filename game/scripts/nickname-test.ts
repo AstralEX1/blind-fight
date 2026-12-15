@@ -1,0 +1,103 @@
+// Nickname journey: first visit shows the name dialog, OK saves it and renames the league profile,
+// a second browser cannot take the same name, a reload does not ask again, and the Menu entry reopens it.
+// Local only: Vite dev client + local league server on a temporary database. No Sepolia, no sponsor.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { chromium, type Page } from 'playwright';
+import { createServer } from 'vite';
+
+const out = 'test-artifacts/nickname';
+await mkdir(out, { recursive: true });
+const vite = await createServer({ envDir: false, cacheDir: out + '/vite', server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
+  define: { 'import.meta.env.VITE_MP_PORT': JSON.stringify(process.env.MP_PORT ?? '8799') } });
+await vite.listen();
+const origin = vite.resolvedUrls!.local[0];
+const browser = await chromium.launch();
+const blocked: string[] = [];
+async function open(width: number, height: number, touch = false): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: touch, reducedMotion: 'reduce' });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => blocked.push('pageerror ' + e.message));
+  await p.route('**/*', r => {
+    const u = new URL(r.request().url());
+    if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') return r.continue();
+    blocked.push(r.request().method() + ' ' + u.host);
+    return r.abort();
+  });
+  return p;
+}
+const NAME = 'Tester ' + String(Date.now() % 100000);
+const dialog = (p: Page) => p.locator('#bf-nick');
+try {
+  // 1. First visit, desktop.
+  const a = await open(1440, 900);
+  await a.goto(origin + '?nick&nolf');
+  await dialog(a).waitFor({ state: 'visible', timeout: 60000 });
+  const suggested = await a.locator('#bf-nick-input').inputValue();
+  assert.match(suggested, /^[A-Za-z]+\d{2}$/, 'a random name is suggested');
+  assert.equal(await a.evaluate(() => document.activeElement?.id), 'bf-nick-input', 'input has focus');
+  await a.screenshot({ path: out + '/1440-first.png' });
+  // Invalid input disables OK.
+  await a.locator('#bf-nick-input').fill('a');
+  assert.equal(await a.locator('.bf-nick-ok').isDisabled(), true);
+  await a.locator('#bf-nick-input').fill(NAME);
+  await a.keyboard.press('Enter');
+  await dialog(a).waitFor({ state: 'detached', timeout: 15000 });
+  assert.equal(await a.evaluate(() => localStorage.getItem('bf.nick.v1')), NAME);
+  assert.equal(await a.evaluate(() => localStorage.getItem('bf.nick.synced.v1')), NAME, 'league copy confirmed');
+  // League profile shows the name.
+  await a.evaluate(() => (document.querySelector('#btn-league') as HTMLButtonElement).click());
+  await a.locator('#bf-league .lg-main').waitFor({ timeout: 15000 });
+  assert.ok((await a.locator('#bf-league').innerText()).includes(NAME), 'league board lists the new name');
+  await a.keyboard.press('Escape');
+  // Reload: no dialog again.
+  await a.reload();
+  await a.locator('#btn-play').waitFor({ timeout: 60000 });
+  await a.waitForTimeout(1500);
+  assert.equal(await dialog(a).count(), 0, 'no dialog on a later visit');
+  // Menu entry reopens it with the saved name and a close button.
+  await a.locator('#open-options').click();
+  assert.equal(await a.locator('#bf-name-edit').innerText(), NAME);
+  await a.locator('#bf-name-edit').click();
+  await dialog(a).waitFor({ state: 'visible' });
+  assert.equal(await a.locator('#bf-nick-input').inputValue(), NAME);
+  await a.keyboard.press('Escape');
+  await dialog(a).waitFor({ state: 'detached' });
+
+  // 2. Second browser, phone portrait with touch: the same name is taken.
+  const b = await open(390, 844, true);
+  await b.goto(origin + '?nick&nolf');
+  await dialog(b).waitFor({ state: 'visible', timeout: 60000 });
+  const box = await dialog(b).boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844, 'dialog fits the phone');
+  await b.locator('#bf-nick-input').fill(NAME.toLowerCase());
+  await b.locator('.bf-nick-ok').tap();
+  await b.locator('.bf-nick-msg', { hasText: 'Name taken' }).waitFor({ timeout: 15000 });
+  await b.screenshot({ path: out + '/390-taken.png' });
+  // Escape on first visit keeps a valid name instead of closing nameless.
+  await b.locator('.bf-nick-dice').tap();
+  await b.keyboard.press('Escape');
+  await dialog(b).waitFor({ state: 'detached', timeout: 15000 });
+  assert.match(String(await b.evaluate(() => localStorage.getItem('bf.nick.v1'))), /^[A-Za-z]+\d{2}$/);
+
+  // 3. Landscape phone layout.
+  const c = await open(844, 390, true);
+  await c.goto(origin + '?nick&nolf');
+  await dialog(c).waitFor({ state: 'visible', timeout: 60000 });
+  const cb = await c.locator('.bf-nick-ok').boundingBox();
+  assert.ok(cb && cb.y + cb.height <= 390, 'OK visible in landscape');
+  await c.screenshot({ path: out + '/844-landscape.png' });
+
+  // 4. Without ?nick an automated browser is not interrupted (other suites).
+  const d = await open(1366, 768);
+  await d.goto(origin + '?nolf');
+  await d.locator('#btn-play').waitFor({ timeout: 60000 });
+  await d.waitForTimeout(1500);
+  assert.equal(await dialog(d).count(), 0);
+
+  assert.deepEqual(blocked.filter(x => x.startsWith('pageerror')), [], 'no page errors');
+  console.log('nickname journey OK; external requests blocked:', [...new Set(blocked)].join(', ') || 'none');
+} finally {
+  await browser.close();
+  await vite.close();
+}

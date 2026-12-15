@@ -2,6 +2,8 @@ import { cup } from '../league/emblems';
 import { chainConfig } from '../chain/config';
 import { mountSecretLeague } from '../league/secret-league';
 import '../league/secret-league.css';
+import { initNickname } from '../league/nickname';
+import '../league/nickname.css';
 
 const PLAY_LABEL = 'PLAY';
 
@@ -34,6 +36,7 @@ export function initHome(click: () => void): void {
   play.dataset.bfTip = practice ? 'Six rounds against a bot. No transactions.'
     : chain ? 'Secret League match against the Medium bot. Sends Sepolia transactions.' : 'Secret League match against the Medium bot.';
   if (!practice) mountSecretLeague();
+  initNickname(click);
   // `?rooms` keeps the old room sheet (matchmaking, create room, code) reachable as a deep link, like ?room= and ?invite=.
   if (new URLSearchParams(location.search).has('rooms')) {
     button('choose-mode').setAttribute('aria-haspopup', 'dialog');
