@@ -101,10 +101,15 @@ export function marksHtml(used: number): string {
     Array.from({ length: MAX_STARTS }, (_, i) => `<i class="${i < u ? 'used' : ''}"></i>`).join('')}</span>`;
 }
 
-/** The day's winning faction (highest points); a tie has no winner. */
+/**
+ * The day's underdog: the faction with the lowest positive total wears the crown (ask 59). This matches the jackpot,
+ * where the fewest season points pays most. Zero totals sit out; a tie for lowest has no crown.
+ */
 function winnerOf(d: DayResult): number {
-  const top = Math.max(...d.pts);
-  return top > 0 && d.pts.filter(p => p === top).length === 1 ? d.pts.indexOf(top) : -1;
+  const live = d.pts.filter(p => p > 0);
+  if (!live.length) return -1;
+  const low = Math.min(...live);
+  return live.filter(p => p === low).length === 1 ? d.pts.indexOf(low) : -1;
 }
 
 function cell(v: LeagueView, d: DayResult | undefined, day: number, f: FactionId): string {
@@ -112,7 +117,7 @@ function cell(v: LeagueView, d: DayResult | undefined, day: number, f: FactionId
   const t = today ? ' sl-col-today' : '';
   if (d?.published) {
     const win = winnerOf(d) === f;
-    return `<td class="sl-open${win ? ' sl-win' : ''}${t}" data-bf-tip="${factionOf(f).label} · Day ${day + 1} · ${num(d.pts[f])} points · ${num(d.counts[f])} ${COUNT_NOTE}${win ? ' · day winner' : ''}" tabindex="0">${win ? CROWN : ''}<b>${num(d.pts[f])}</b></td>`;
+    return `<td class="sl-open${win ? ' sl-win' : ''}${t}" data-bf-tip="${factionOf(f).label} · Day ${day + 1} · ${num(d.pts[f])} points · ${num(d.counts[f])} ${COUNT_NOTE}${win ? ' · day winner: fewest points' : ''}" tabindex="0">${win ? CROWN : ''}<b>${num(d.pts[f])}</b></td>`;
   }
   const past = v.live ? v.season.started && (day < v.season.day || v.season.ended) : day <= v.season.day;
   if (past || today) return `<td class="sl-sealed${t}" data-bf-tip="Sealed. Points and pick counts open after the day ends." tabindex="0">${LOCK}<span class="sl-sr">sealed</span></td>`;
@@ -162,7 +167,7 @@ export function factionHtml(v: LeagueView, chosen: FactionId | null): string {
   const y = v.days.find(d => d.day === v.season.day - 1);
   const yWin = y?.published ? winnerOf(y) : -1;
   const yesterday = (f: FactionId) => y?.published
-    ? `<span class="sl-yday" data-bf-tip="Yesterday: ${num(y.pts[f])} points · ${num(y.counts[f])} ${COUNT_NOTE}">${f === yWin ? CROWN : ''}<b>${num(y.pts[f])}</b><small>yesterday</small></span>`
+    ? `<span class="sl-yday" data-bf-tip="Yesterday: ${num(y.pts[f])} points · ${num(y.counts[f])} ${COUNT_NOTE}${f === yWin ? ' · day winner: fewest points' : ''}">${f === yWin ? CROWN : ''}<b>${num(y.pts[f])}</b><small>yesterday</small></span>`
     : v.season.day > 0 ? `<span class="sl-yday sl-ysealed" data-bf-tip="Yesterday is sealed until its totals open.">${LOCK}<small>sealed</small></span>` : '';
   const choices = FACTIONS.map(f => `<button type="button" class="sl-faction" data-faction="${f.id}" aria-pressed="${chosen === f.id}" style="${fvars(f.id)}"${open ? '' : ' disabled'}>
       <span class="sl-art">${crest(f)}</span><span class="sl-name">${f.label}</span>${yesterday(f.id)}<i class="sl-check" aria-hidden="true"></i></button>`).join('');

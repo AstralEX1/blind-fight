@@ -53,6 +53,14 @@ for (const s of ['1,250', '1,000', '600 · 300 · 100', '250', 'Season 1']) asse
 assert.equal(pick.match(/class="sl-crest"/g)?.length, 3, 'one crest per faction card');
 assert.equal(pick.match(/class="sl-yday"/g)?.length, 3, "yesterday's total on each card");
 assert.equal(board.match(/class="sl-open sl-win/g)?.length, 2, 'one winner per revealed day');
+// Ask 59 (2026-12-15): the day crown marks the LOWEST positive faction total (the underdog), never the highest.
+const crowned = (html: string) => [...html.matchAll(/class="sl-open sl-win[^"]*" data-bf-tip="(\w+) · Day (\d) · (\d+) points[^"]*· day winner/g)]
+  .map(m => `${m[1]} D${m[2]} ${m[3]}`);
+assert.deepEqual(crowned(board), ['Tide D1 54', 'Volt D2 47'], 'crown on the fewest points of each day');
+const edgeDays: LeagueView['days'] = [{ day: 0, published: true, pts: [0, 30, 50], counts: [0, 2, 3] }, { day: 1, published: true, pts: [40, 40, 90], counts: [2, 2, 5] }];
+assert.deepEqual(crowned(boardHtml({ ...view, days: edgeDays })), ['Tide D1 30'], 'zero totals sit out; a tie for lowest has no crown');
+assert.match(pick, /class="sl-yday" data-bf-tip="Yesterday: 47 points[^"]*"><svg class="sl-crown"/, "yesterday's crown on the fewest-points card");
+assert.equal(pick.match(/class="sl-crown"/g)?.length, 1, 'one crown on the faction cards');
 assert.doesNotMatch(board, /TODAY|sl-col-today/);
 assert.doesNotMatch(boardHtml({ ...view, live: true, season: { ...view.season, day: 0 } }), /TODAY|sl-col-today/);
 assert.equal(board.match(/class="sl-chipcard/g)?.length, 4, 'three faction chips + overall');
