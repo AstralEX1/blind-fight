@@ -100,9 +100,13 @@ export interface ChainPort {
     /** Paired retries also need an exact hash when the send response is lost. */
     journalHash?: boolean;
     nonce?: number;
+    /** Only a known pending transaction at this nonce needs a fee bump. */
+    replacement?: boolean;
     /** Recheck consent and journal a locally signed child immediately before broadcast. */
     beforeSend?: (nonce?: number, signedHash?: Hex) => void;
   }): Promise<Hex>;
+  /** Live RPC lookup, not the local cache of submitted transactions. */
+  transactionByHash?(hash: Hex): Promise<{ nonce: number; pending: boolean } | null>;
   /** R2-4: the nonce of a tx this port sent (or the node knows); null if unknown. */
   txNonce?(hash: Hex): Promise<number | null>;
   /** R2-4: number of mined txs of this burner, at latest or a pinned block. */
@@ -1094,6 +1098,17 @@ export class BlindFightClient {
     const parent = this.saved.pipeline;
     const child = parent && PAIRS[parent].key;
     const paired = !!child && (key === parent || key === child);
+    // A pinned nonce may just fill a gap. Only replace a visible transaction
+    // for this same operation; safe starts and dependent sends never replace.
+    const prev = key && this.saved.hashes[key];
+    if (prev && opts?.nonce !== undefined && opts.gas === undefined && this.port.transactionByHash) {
+      const tx = await this.rpc(() => this.port.transactionByHash!(prev));
+      if (tx?.nonce === opts.nonce) {
+        if (!tx.pending || this.opts.safeStart || key === child) throw new NonRetryable("transaction receipt pending");
+        opts = { ...opts, replacement: true };
+      }
+      this.requireConsent();
+    }
     if ((!this.opts.safeStart && !paired) || !key) {
       const options = this.cooperative ? { ...opts, beforeSend: () => this.requireConsent() } : opts;
       return this.rpc(() => this.port.send(fn, args, options));
@@ -1123,9 +1138,12 @@ export class BlindFightClient {
     try {
       return await this.rpc(() => this.port.send(fn, args, { ...opts, journalHash: paired, beforeSend }));
     } catch (error) {
-      // No receipt can arrive for a rejected child. Let its normal job
-      // estimate again after the parent, even if a fallback was rejected too.
+      // A different backend may already have accepted the signed child.
+      // Keep its journal on a hit or lookup error; a miss permits a serial estimate.
       if (key === child && this.saved.sending === key && rejectedBroadcast(error)) {
+        const hash = this.saved.hashes[key];
+        if (hash && this.port.transactionByHash && await this.rpc(() => this.port.transactionByHash!(hash))) throw error;
+        this.verifySession();
         delete this.saved.sending;
         delete this.saved.hashes[key];
         if (this.saved.nonces) delete this.saved.nonces[key];
@@ -1198,9 +1216,14 @@ export class BlindFightClient {
   private async pairReceipt(fn: TxOperation, hash: Hex, round?: number) {
     const known = await this.peekReceipt(fn, hash, round);
     if (known !== null) return known;
+    // The parent already had its full wait. A speculative child has not,
+    // but avoid a long stall for a signed hash that never reached the pool.
+    const child = this.saved.pipeline && PAIRS[this.saved.pipeline].fn === fn;
+    const visible = child && this.saved.speculative && this.port.transactionByHash
+      ? await this.rpc(() => this.port.transactionByHash!(hash)).catch(() => null) : null;
+    const full = child && (!this.saved.speculative || visible?.pending);
     try {
-      const short = this.saved.speculative && this.saved.pipeline && PAIRS[this.saved.pipeline].fn === fn;
-      return await this.receipt(fn, hash, round, short ? Math.min(this.t.receiptMs, 12_000) : this.t.receiptMs);
+      return await this.receipt(fn, hash, round, full ? this.t.receiptMs : Math.min(this.t.receiptMs, 12_000));
     } catch (e) {
       if (isMinedRevert(e)) {
         if (e.hash !== hash || !Number.isSafeInteger(e.blockNumber) || e.blockNumber <= 0) throw e;
@@ -1227,7 +1250,11 @@ export class BlindFightClient {
     if (latest > nonce) return; // Consumed without this effect: estimate again in serial order.
     const child = this.saved.pipeline && PAIRS[this.saved.pipeline].key === key;
     if (latest !== nonce || ((this.opts.safeStart || child) && (!this.port.pendingNonce ||
-        await this.rpc(() => this.port.pendingNonce!()) !== nonce))) throw new Error("transaction receipt pending");
+        await this.rpc(() => this.port.pendingNonce!()) !== nonce))) {
+      // Match the serial safe-start lane: surface Retry after one short recheck.
+      if (!child && this.opts.safeStart) throw new NonRetryable("transaction receipt pending");
+      throw new Error("transaction receipt pending");
+    }
     return nonce;
   }
 

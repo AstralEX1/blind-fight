@@ -14,9 +14,9 @@ const keys: Record<string, string> = { report: 'report6', finalize: 'finalize', 
 type Write = { fn: string; hash: Hex; nonce: number; gas?: bigint; multiplier?: number };
 const rejected = ['insufficient funds for gas * price + value', 'nonce too high', 'nonce gap', 'transaction underpriced'] as const;
 type Failure = 'revert' | 'out of gas' | 'drop' | 'replace' | 'lost response' | 'preflight' | 'pending' | 'revert+drop' | 'changed journal' | 'no nonce' | 'other settlement'
-  | 'owner lost' | 'unsigned timeout' | 'signed timeout' | typeof rejected[number];
+  | 'owner lost' | 'unsigned timeout' | 'signed timeout' | 'accepted then rejected' | 'slow' | typeof rejected[number];
 
-function game(fault?: [string, Failure], pvp = false) {
+function game(fault?: [string, Failure], pvp = false, recoveryBalance?: bigint) {
   const store = new MemoryStore();
   const journal = () => JSON.parse(store.getItem(key)!);
   const m = { mode: pvp ? 2 : 1, seatA: address, phase: Number(PHASE.Active), reportsDone: 0, drafted: 0,
@@ -38,6 +38,11 @@ function game(fault?: [string, Failure], pvp = false) {
       const w = writes.find(x => x.hash === hash)!;
       if (w.fn === fault?.[0] && fault[1] === 'no nonce') return null;
       return w.nonce;
+    },
+    transactionByHash: async (hash: Hex) => {
+      const w = writes.find(x => x.hash === hash);
+      if (!w || (pending.get(w.nonce) !== w && !mined.has(hash))) return null;
+      return { nonce: w.nonce, pending: !mined.has(hash) };
     },
     accountNonce: async () => next, pendingNonce: async () => firstFree(),
     readAt: async (_b: number, fn: string, args: unknown[]) => {
@@ -73,10 +78,18 @@ function game(fault?: [string, Failure], pvp = false) {
           throw Error(failure);
         }
       }
+      if (opts?.replacement) trace.push(`replace:${fn}:${w.nonce}`);
+      if (failed && !w.gas && recoveryBalance !== undefined) {
+        const limits = chain.transactionLimits(3_000_000n, { maxFeePerGas: 10n, maxPriorityFeePerGas: 2n }, opts);
+        const cap = limits.gas * limits.maxFeePerGas;
+        trace.push(`cap:${fn}:${w.nonce}:${cap}`);
+        if (cap > recoveryBalance) throw Error(`insufficient funds: ${cap} > ${recoveryBalance}`);
+      }
       if (failure === 'owner lost') { owner = false; failed = true; }
       trace.push(`send:${fn}`);
       writes.push(w);
       pending.set(w.nonce, w);
+      if (failure === 'accepted then rejected') { failed = true; throw Error('transaction underpriced'); }
       if (fn === fault?.[0] && !failed && fault[1] === 'lost response') { failed = true; throw Error('lost response'); }
       return w.hash;
     },
@@ -90,6 +103,10 @@ function game(fault?: [string, Failure], pvp = false) {
       if (!snapshots.has(fn)) snapshots.set(fn, { raw: store.getItem(key)!, state: { ...m }, next });
       trace.push(`wait:${fn}`);
       if (nonce !== next || pending.get(next) !== w) throw Error('not in pool or nonce gap');
+      if (fn === fault?.[0] && fault[1] === 'slow') {
+        if (ms < 30_000) throw Error('receipt timeout');
+        failed = true;
+      }
       if (fn === fault?.[0] && fault[1] === 'pending') throw Error('receipt timeout');
       pending.delete(next);
       const failure = !failed && fn === fault?.[0] && fault[1] !== 'no nonce' ? fault[1] : undefined;
@@ -162,7 +179,7 @@ test('both bot pairs persist in nonce order before the first receipt; proof gate
     'send:report', 'parent:true', 'send:finalize', 'wait:report', 'wait:finalize', 'proof',
     'send:settle', 'parent:true', 'send:discloseBreakdown', 'wait:settle', 'wait:discloseBreakdown',
   ]);
-  assert.deepEqual(g.waits.filter(([fn]) => keys[fn]), [['report', 180000], ['finalize', 12000], ['settle', 180000], ['discloseBreakdown', 12000]]);
+  assert.deepEqual(g.waits.filter(([fn]) => keys[fn]), [['report', 180000], ['finalize', 180000], ['settle', 180000], ['discloseBreakdown', 180000]]);
   for (const [parent, child, gas] of [['report', 'finalize', 5_346_019n], ['settle', 'discloseBreakdown', 2_620_984n]] as const) {
     const j = JSON.parse(g.snapshots.get(parent)!.raw);
     const w = g.writes.find(x => x.fn === child)!;
@@ -198,6 +215,47 @@ test('no parent nonce means no speculation', async () => {
   assert.deepEqual(await g.run(true), []);
   assert.equal(end(g)[1].gas, undefined);
   assert.ok(g.trace.indexOf('wait:report') < g.trace.indexOf('send:finalize'));
+});
+const browser = { timeouts: { receiptMs: 36_000 } };
+test('free child nonce: settle recovery fits the normal fee cap after revert+drop', async () => {
+  const g = game(['settle', 'revert+drop'], false, 45_000_000n);
+  const failures = await g.run(true, browser);
+  assert.deepEqual(g.trace.filter(s => s.startsWith('cap:settle:')), ['cap:settle:44:38000000']);
+  assert.deepEqual(failures, []);
+  assert.ok(g.m.breakdownDisclosed);
+});
+test('serial non-safe retry bumps only a visible same-nonce replacement', async () => {
+  for (const failure of ['pending', 'drop'] as const) {
+    const g = game(['report', failure]);
+    await g.run(true, { ...browser, pipeline: false, safeStart: false });
+    const [original, retry] = end(g);
+    assert.equal(retry.nonce, original.nonce);
+    assert.equal(g.trace.includes(`replace:report:${original.nonce}`), failure === 'pending');
+  }
+});
+test('stuck parent: one full wait and one short reconciliation before Retry', async () => {
+  const g = game(['report', 'pending']);
+  const failures = await g.run(true, browser);
+  assert.deepEqual(g.waits.filter(([fn]) => fn === 'report'), [['report', 36_000], ['report', 12_000]]);
+  assert.match(failures[0]?.error ?? '', /receipt pending/);
+  assert.deepEqual(end(g).map(w => w.fn), ['report', 'finalize']);
+});
+test('slow child: a visible pending hash gets the full receipt window', async () => {
+  const g = game(['finalize', 'slow']);
+  const failures = await g.run(true, browser);
+  assert.deepEqual(g.waits.filter(([fn]) => fn === 'finalize'), [['finalize', 36_000]]);
+  assert.deepEqual(failures, []);
+  assert.ok(g.m.breakdownDisclosed);
+});
+test('accepted then rejected: keep the signed child if another RPC sees it', async () => {
+  const g = game(['finalize', 'accepted then rejected']);
+  const failures = await g.run(true, browser);
+  const hash = end(g)[1].hash;
+  assert.equal(JSON.parse(g.snapshots.get('report')!.raw).hashes.finalize, hash);
+  assert.ok(g.checked.includes(hash));
+  assert.equal(end(g).filter(w => w.fn === 'finalize').length, 1);
+  assert.deepEqual(failures, []);
+  assert.ok(g.m.breakdownDisclosed);
 });
 test('an unmined but still pending child never gets a new send', async () => {
   const g = game(['finalize', 'pending']);
@@ -384,7 +442,8 @@ test('chain: fixed gas never doubles fees, balance must cover both caps; only re
   const child = { gas: 100n, nonce: 4 };
   assert.throws(() => chain.transactionLimits(1n, fees, child, { balance: 1199n, parentCost: 200n }), /balance/);
   assert.deepEqual(chain.transactionLimits(1n, fees, child, { balance: 1200n, parentCost: 200n }), { gas: 100n, ...fees });
-  assert.deepEqual(chain.transactionLimits(100n, fees, { nonce: 4 }), { gas: 50125n, maxFeePerGas: 20n, maxPriorityFeePerGas: 4n });
+  assert.deepEqual(chain.transactionLimits(100n, fees, { nonce: 4 }), { gas: 50125n, ...fees });
+  assert.deepEqual(chain.transactionLimits(100n, fees, { nonce: 4, replacement: true }), { gas: 50125n, maxFeePerGas: 20n, maxPriorityFeePerGas: 4n });
   assert.deepEqual(chain.transactionLimits(100n, fees), { gas: 50125n, ...fees });
 });
 for (const missing of ['report6', 'finalize']) test(`a torn ${missing} journal cannot trigger a blind send`, async () => {

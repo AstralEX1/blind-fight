@@ -1,7 +1,7 @@
 // D5 source: contracts/client/chain.ts. Sync changes from the contract workspace.
 // Real ChainPort: viem (burner account, Sepolia) + @zama-fhe/sdk through the helpers of fhe.ts.
 // Kept apart from sdk.ts so the SDK logic and its tests never load the browser FHE stack.
-import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseEventLogs, TransactionReceiptNotFoundError } from "viem";
+import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseEventLogs, TransactionNotFoundError, TransactionReceiptNotFoundError } from "viem";
 import type { Abi, Hex, PublicClient, TransactionReceipt, WalletClient } from "viem";
 import { sepolia } from "viem/chains";
 import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
@@ -176,7 +176,7 @@ export function transactionLimits(
   budget?: { balance: bigint; parentCost: bigint },
 ) {
   const gas = opts?.gas ?? gasWithHeadroom(estimate, opts?.gasMultiplier ?? 1);
-  const factor = opts?.nonce !== undefined && opts.gas === undefined ? 2n : 1n;
+  const factor = opts?.replacement && opts.nonce !== undefined && opts.gas === undefined ? 2n : 1n;
   const maxFeePerGas = fees.maxFeePerGas * factor;
   if (opts?.gas !== undefined && (!budget || budget.balance < budget.parentCost + gas * maxFeePerGas)) {
     throw new Error("insufficient balance for both pending transactions");
@@ -302,6 +302,16 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       }
       sent.set(hash, { nonce, cost: limits.gas * limits.maxFeePerGas });
       return hash;
+    },
+    async transactionByHash(hash) {
+      try {
+        const tx = await publicClient.getTransaction({ hash });
+        if (tx.hash.toLowerCase() !== hash.toLowerCase()) throw new Error("unexpected transaction hash");
+        return { nonce: tx.nonce, pending: tx.blockNumber === null };
+      } catch (e) {
+        if (e instanceof TransactionNotFoundError) return null;
+        throw e;
+      }
     },
     async txNonce(hash) {
       const known = sent.get(hash)?.nonce;
