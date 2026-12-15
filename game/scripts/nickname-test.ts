@@ -72,7 +72,7 @@ try {
   assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844, 'dialog fits the phone');
   await b.locator('#bf-nick-input').fill(NAME.toLowerCase());
   await b.locator('.bf-nick-ok').tap();
-  await b.locator('.bf-nick-msg', { hasText: 'Name taken' }).waitFor({ timeout: 15000 });
+  await b.locator('.bf-nick-msg', { hasText: 'is taken' }).waitFor({ timeout: 15000 });
   await b.screenshot({ path: out + '/390-taken.png' });
   // Escape on first visit keeps a valid name instead of closing nameless.
   await b.locator('.bf-nick-dice').tap();
@@ -117,8 +117,7 @@ try {
   assert.equal(sockets, 0, 'no league socket in Practice');
   assert.equal(await f.evaluate(() => localStorage.getItem('bf.nick.synced.v1')), null, 'Practice name stays pending');
 
-  // 7. A stale pending name never overwrites a newer server rename: browser a (synced NAME) renames on the
-  //    server via the profile page path, then a stale pending value is planted; the reload adopts the server name.
+  // 7. A pending name is never sent silently: the reload asks to confirm it and the server keeps the newer name meanwhile.
   const newer = 'Newer ' + String(Date.now() % 100000);
   await a.goto(origin + '?nolf');
   await a.locator('#btn-play').waitFor({ timeout: 60000 });
@@ -127,16 +126,28 @@ try {
     await leagueRequest({ op: 'rename', name: n });
   }, newer);
   await a.evaluate(() => localStorage.setItem('bf.nick.v1', 'Stale Old'));
-  await a.reload();
-  await a.locator('#btn-play').waitFor({ timeout: 60000 });
-  await a.waitForFunction((n) => localStorage.getItem('bf.nick.v1') === n, newer, { timeout: 15000 });
+  await a.goto(origin + '?nolf&nick');
+  await dialog(a).waitFor({ state: 'visible', timeout: 60000 });
+  assert.equal(await a.locator('#bf-nick-input').inputValue(), 'Stale Old', 'pending name prefilled');
+  assert.equal(await a.locator('#bf-nick [data-close]').count(), 0, 'confirmation is mandatory');
+  const serverName = await a.evaluate(async () => {
+    const { leagueRequest } = await import('/src/net/client.ts');
+    return (await leagueRequest({ op: 'view' })).me.name;
+  });
+  assert.equal(serverName, newer, 'no silent rename');
 
-  // 8. A pending name that someone else took meanwhile reopens the dialog with "Name taken".
+  // 8. A pending name that someone else took: "is taken" plus a fresh visible suggestion; Escape keeps that suggestion.
   await f.goto(origin + '?nolf&nick');
   await f.evaluate((n) => { localStorage.setItem('bf.nick.v1', n); localStorage.removeItem('bf.nick.synced.v1'); }, newer);
   await f.reload();
-  await f.locator('.bf-nick-msg', { hasText: 'Name taken' }).waitFor({ timeout: 20000 });
-  assert.equal(await f.locator('#bf-nick [data-close]').count(), 0, 'must pick a new name');
+  await dialog(f).waitFor({ state: 'visible', timeout: 60000 });
+  await f.keyboard.press('Enter');
+  await f.locator('.bf-nick-msg', { hasText: 'is taken' }).waitFor({ timeout: 20000 });
+  const fresh = await f.locator('#bf-nick-input').inputValue();
+  assert.notEqual(fresh, newer, 'fresh suggestion shown');
+  await f.keyboard.press('Escape');
+  await dialog(f).waitFor({ state: 'detached', timeout: 15000 });
+  assert.equal(await f.evaluate(() => localStorage.getItem('bf.nick.synced.v1')), fresh);
 
   assert.deepEqual(blocked.filter(x => x.startsWith('pageerror')), [], 'no page errors');
   console.log('nickname journey OK; external requests blocked:', [...new Set(blocked)].join(', ') || 'none');

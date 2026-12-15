@@ -5,15 +5,15 @@
 // while the player types.
 //
 // Two keys: KEY = the name this browser wants; SYNCED = the last name the league server confirmed for this profile.
-// KEY !== SYNCED means a copy is pending. A pending copy is sent only if the server still holds SYNCED (or the
-// untouched default 'Rook XXXXXXXX'); otherwise another tab or the profile page renamed it later and that wins.
+// KEY !== SYNCED means the name was saved in Practice, on a custom server or offline. There is no silent background
+// rename (it could race a newer rename from another tab): on the next idle league visit the dialog opens again,
+// prefilled with the pending name, and the player confirms it.
 import { leagueRequest, leagueUrl, serverUrl } from '../net/client';
 
 const KEY = 'bf.nick.v1';
 const SYNCED = 'bf.nick.synced.v1';
 /** Same rule as the server's nameOf() in server/src/league.ts. */
 export const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{2,15}$/u;
-const DEFAULT_RE = /^Rook [0-9A-F]{8}$/; // server/src/league.ts identify()
 const SKIP_PARAMS = ['receipt', 'scanner', 'duel'];
 
 const params = () => new URLSearchParams(location.search);
@@ -52,17 +52,7 @@ async function pushName(name: string): Promise<PushResult> {
   }
 }
 
-/** Later visit with a pending copy: send it only if nobody renamed the profile since our last confirmed copy. */
-async function retryPending(click: () => void): Promise<void> {
-  if (!leagueReachable() || !pending()) return;
-  let server: string;
-  try { server = (await leagueRequest({ op: 'view' })).me.name; } catch { return; }
-  const want = nickname()!, last = read(SYNCED);
-  if (server === want) { store(want, true); return; }
-  if (last ? server !== last : !DEFAULT_RE.test(server)) { store(server, true); return; } // A newer rename elsewhere wins.
-  const result = await pushName(want);
-  if (result === 'taken' || result === 'invalid') askNickname(click, MESSAGES[result]);
-}
+
 
 const ADJ = ['Swift', 'Silent', 'Iron', 'Lucky', 'Wild', 'Sly', 'Bold', 'Neon', 'Shadow', 'Frost', 'Blaze', 'Rapid'];
 const NOUN = ['Fox', 'Wolf', 'Hawk', 'Viper', 'Tiger', 'Raven', 'Shark', 'Cobra', 'Lynx', 'Bear', 'Falcon', 'Mantis'];
@@ -73,11 +63,11 @@ function suggestion(): string {
 
 const MESSAGES: Record<'taken' | 'invalid', string> = { taken: 'Name taken', invalid: '3–16 letters or numbers' };
 
-/** Opens the name dialog. Without a usable saved name (first visit, or a pending name was taken) Escape keeps the suggestion. */
-export function askNickname(click: () => void = () => undefined, error = ''): void {
+/** Opens the name dialog. `mandatory` (first visit, or a pending name to confirm): no close button, Escape keeps the shown suggestion. */
+export function askNickname(click: () => void = () => undefined, mandatory = !nickname()): void {
   if (document.getElementById('bf-nick')) return;
   const current = nickname();
-  const first = !current || !!error;
+  const first = mandatory;
   const dialog = document.createElement('dialog');
   dialog.id = 'bf-nick';
   dialog.className = 'home-sheet bf-nick';
@@ -97,8 +87,9 @@ export function askNickname(click: () => void = () => undefined, error = ''): vo
   const msg = dialog.querySelector<HTMLElement>('.bf-nick-msg')!;
   const ok = dialog.querySelector<HTMLButtonElement>('.bf-nick-ok')!;
   const dice = dialog.querySelector<HTMLButtonElement>('.bf-nick-dice')!;
-  let suggested = suggestion();
-  input.value = error || !current ? suggested : current;
+  // A pending name (saved in Practice or offline) is the suggestion to confirm.
+  let suggested = current ?? suggestion();
+  input.value = suggested;
   let busy = false;
   const valid = () => NAME_RE.test(cleanName(input.value));
   const refresh = () => {
@@ -119,18 +110,23 @@ export function askNickname(click: () => void = () => undefined, error = ''): vo
   dialog.querySelector<HTMLButtonElement>('[data-close]')?.addEventListener('click', () => { if (!busy) { click(); dialog.close(); } });
   const submit = async (name: string) => {
     if (busy || !NAME_RE.test(name)) return;
-    if (name === current && !pending() && !error) { dialog.close(); return; }
+    if (name === current && !pending()) { dialog.close(); return; }
     lock(true);
     const result = await pushName(name);
     lock(false);
+    if (!dialog.open) return;
     if (result === 'taken' || result === 'invalid') {
-      msg.textContent = MESSAGES[result];
+      // Show a fresh free-looking suggestion, so Escape or OK never resubmits the name that just failed.
+      suggested = suggestion();
+      input.value = suggested;
+      refresh();
+      msg.textContent = result === 'taken' ? `${name} is taken` : MESSAGES.invalid;
       input.focus();
       input.select();
       return;
     }
-    // Offline, Practice or a custom server: keep the name here; the next league visit copies it (retryPending).
-    store(name, result === null);
+    // pushName already stored a confirmed name. Offline, Practice or a custom server: keep it here as pending.
+    if (result !== null) store(name, false);
     dialog.close();
   };
   dialog.addEventListener('cancel', e => {
@@ -142,13 +138,12 @@ export function askNickname(click: () => void = () => undefined, error = ''): vo
   dialog.querySelector('form')!.addEventListener('submit', e => { e.preventDefault(); click(); void submit(cleanName(input.value)); });
   dialog.addEventListener('close', () => dialog.remove());
   refresh();
-  if (error) msg.textContent = error;
   dialog.showModal();
   input.focus();
   input.select();
 }
 
-/** On the home screen: ask once on the first visit; later visits retry a pending league copy. */
+/** On the home screen: ask on the first visit, or to confirm a pending name; Menu reopens it any time. */
 export function initNickname(click: () => void): void {
   const p = params();
   if (SKIP_PARAMS.some(name => p.has(name))) return;
@@ -168,7 +163,9 @@ export function initNickname(click: () => void): void {
     window.addEventListener('bf:nickname', label);
     guide.before(edit);
   }
-  if (nickname()) { void retryPending(click); return; }
+  // Ask on the first visit, or to confirm a name saved earlier in Practice/offline once the league is reachable.
+  const needed = () => !nickname() || (pending() && leagueReachable());
+  if (!needed()) return;
   // Automated browser suites start fresh and would meet this modal on every run; `?nick` forces it for its own test.
   if (navigator.webdriver && !p.has('nick')) return;
   // Wait until home is visible and idle. A player who already pressed PLAY is not interrupted; ask on the next visit.
@@ -178,10 +175,10 @@ export function initNickname(click: () => void): void {
   play?.addEventListener('pointerdown', onPlay, { capture: true });
   play?.addEventListener('click', onPlay, { capture: true });
   const timer = window.setInterval(() => {
-    if (nickname() || started) { window.clearInterval(timer); return; }
+    if (!needed() || started) { window.clearInterval(timer); return; }
     if (home.hidden || !home.getClientRects().length || document.querySelector('dialog[open], [aria-busy="true"]')) return;
     window.clearInterval(timer);
-    askNickname(click);
+    askNickname(click, true);
   }, 400);
 }
 
