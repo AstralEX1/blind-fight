@@ -392,3 +392,43 @@
     }
   }
 }
+
+#home .underdogRule {
+  width: min(92%, 720px);
+  margin: 14px auto 0;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--paper);
+  font: 800 clamp(15px, 1.45vw, 20px)/1.42 Nunito;
+}
+.underdogRule strong { color: var(--mint); }
+.underdogRule b, .prizeOrder div:first-child b { color: var(--gold); }
+.prizeOrder {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 470px;
+  text-align: center;
+  padding: 12px 0;
+  border-block: 1px solid #cbb6ff44;
+}
+.prizeOrder div + div { border-left: 1px solid #cbb6ff44; }
+.prizeOrder span { color: #e4dbff; font: 850 clamp(12px, 1.1vw, 15px)/1.2 Nunito; }
+.prizeOrder b {
+  display: block;
+  margin-top: 4px;
+  color: var(--paper);
+  font: 400 clamp(22px, 2vw, 29px)/1.1 Titan;
+  text-shadow: 0 3px #170e32;
+}
+#home .prizeRule {
+  margin: 12px 0;
+  max-width: 470px;
+  font: 750 15px/1.45 Nunito;
+  color: #e4dbff;
+  text-wrap: pretty;
+}
+.prizeRule a { font-weight: 950; color: var(--mint); white-space: nowrap; }
+@media (max-width: 660px) {
+  .prizeOrder, #home .prizeRule { margin-inline: auto; }
+  #home .prizeRule { font-size: 14px; }
+}

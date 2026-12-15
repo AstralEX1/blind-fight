@@ -6,21 +6,21 @@ const stages = [
     hold: 3400,
     short: 'Secret pick',
     color: '#ff6c83',
-    note: 'You pick Ember in secret. Volt has the fewest points so far.',
+    note: 'Volt has only 120 points. Its leader is on track for 600 Gems.',
   },
   {
     name: 'Day 2',
     hold: 4000,
     short: 'Switch sides',
     color: '#ffdb48',
-    note: 'You switch to Volt. Yesterday’s points stay with Ember.',
+    note: 'You switch from Ember to Volt. Others follow. Now Tide has the fewest points and the 600-Gem prize.',
   },
   {
     name: 'Final',
     hold: 4800,
     short: 'Day 7',
     color: '#ffdc51',
-    note: 'Ember finishes with the fewest points (770). Its top player wins 600 Gems.',
+    note: 'Ember finishes lowest with 770 points. Its leader wins 600 Gems. Volt has the most points, so its leader gets 100.',
   },
 ];
 const iconPaths = {

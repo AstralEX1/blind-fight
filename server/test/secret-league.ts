@@ -1,7 +1,8 @@
 // S6 Secret League server: jackpot tables, EIP-191 wallet link, no legacy cups, Gems idempotency and the
 // chain reader against a mocked JSON-RPC. No network, no keys, no chain transactions.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -27,6 +28,21 @@ test('jackpot: factions rank by ascending positive season points 600/300/100, to
   assert.deepEqual(table(rows), [
     [1, 'faction', 0, 600], [3, 'faction', 1, 300], [5, 'faction', 2, 100], [1, 'overall', null, 250]]);
   assert.equal(JACKPOT_TOTAL, 600 + 300 + 100 + 250);
+});
+
+test('jackpot: every landing scene agrees with the server, including projected prizes', () => {
+  const read = (file: string) => readFileSync(new URL('../../assets/' + file, import.meta.url), 'utf8');
+  const scenes: { points: number[]; gems: number[] }[] =
+    runInNewContext(read('landing/arena.js') + '\nseasonData', {}, { timeout: 1000 });
+  assert.equal(scenes.length, 3);
+  for (const { points, gems } of scenes) {
+    const players = [P(1, [points[0], 0, 0]), P(2, [0, points[1], 0]), P(3, [0, 0, points[2]])];
+    const awards = jackpot(players).awards.filter(a => a.reason === 'faction');
+    assert.deepEqual(awards.map(a => a.amount), Array.from(gems));
+  }
+  const html = read('landing.html');
+  const order = html.split('class="prizeOrder"')[1].split('class="prizeRule"')[0];
+  assert.match(order, /Fewest points.*>600<.*Middle.*>300<.*Most points.*>100</s);
 });
 
 test('jackpot: published guide example and a tie for the lowest total', () => {
