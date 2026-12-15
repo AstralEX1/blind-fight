@@ -65,6 +65,8 @@ You [choose a secret Twist](game/src/sim/match.ts#L16-L26) before round two. It 
 
 [`_deal`](contracts/contracts/BlindFightV6.sol#L242-L260) draws random values on-chain with `FHE.randEuint32`. The browser sends masked picks and public [round reports](contracts/docs/WIRE.md). `_scoreKill` compares knockout facts with the encrypted cards. `finalize` applies the twists. Zama’s key management service decrypts the verdict off-chain, and `settle` checks the signed proof.
 
+![BlindFightV6 verifies the public deal and scores six rounds using encrypted cards and browser reports. Settlement requires both the published deal and a verdict signed by Zama KMS. The result is public. In bot matches, SecretLeague receives the encrypted score.](.github/assets/match-flow.png)
+
 **What a receipt proves.** Open **Receipt** after a rated match, or compare matches 7 and 5 in the [receipt guide](https://blindfight.xyz/docs/receipts). Both settled, but only match 7 counted toward the league. You can check the verdict without a wallet.
 
 **What it can’t prove.** In a bot match, [the player’s browser reports the fight](contracts/contracts/BlindFightV6.sol#L407-L432). A modified client can report events that never happened. FHE protects the cards, not the accuracy of those reports. In an [FHE duel](contracts/docs/COOPERATIVE.md), both players sign each report.
