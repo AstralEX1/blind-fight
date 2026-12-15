@@ -1216,7 +1216,6 @@ export class FlowView {
       }).join('');
     };
     let dataIn = false;
-    let revealing = false;
 
     let skip = !local || calm;
     const tip = q<HTMLElement>('#bf-tip');
@@ -1363,11 +1362,33 @@ export class FlowView {
       q<HTMLElement>('#bf-score-summary').textContent = [roundScore, explanation].filter(Boolean).join(' ');
     };
 
+    const paintVerdict = () => {
+      const result = m.draw ? 'draw' : m.outcome === 0 ? 'win' : 'lose';
+      // Do not replay the animation unless settlement corrects the decrypted result.
+      if (verdictEl.classList.contains(result)) return;
+      verdictEl.hidden = false;
+      verdictEl.className = `bf-verdict ${result}`;
+      verdictEl.innerHTML = `<b>${m.draw ? 'DRAW' : result === 'win' ? 'YOU WIN' : 'YOU LOSE'}</b>`;
+      q<HTMLElement>('#bf-settle-title').textContent = 'MATCH RESULT';
+      if (result === 'win' && !calm) {
+        const sparks = h('span', 'bf-victory');
+        sparks.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 18; i++) {
+          const bit = h('i');
+          bit.style.setProperty('--angle', (i * 20) + 'deg');
+          bit.style.setProperty('--len', (45 + i % 5 * 9) + 'px');
+          sparks.append(bit);
+        }
+        verdictEl.append(sparks);
+      }
+    };
+
     const reveal = async () => {
-      if (revealing || m.outcome === null || (!local && !m.verified)) return;
-      revealing = true;
+      if (dataIn || m.outcome === null || (sealedPvp && !m.verified)) return;
       this.recap?.dispose();
       this.recap = null;
+      // Show the bot verdict without unlocking Play Again or exposing score details early.
+      if (!local && !m.verified) { paintVerdict(); return; }
       dataIn = true;
       this.ticks.delete(upd);
       if (local) {
@@ -1378,7 +1399,6 @@ export class FlowView {
       } else if (m.settleLines || m.personalScore) void showRows();
       const win = m.outcome;
       const draw = m.draw;
-      const youWin = !draw && win === 0;
       const L = m.settleLines;
       if (!local) paintSummary();
       else {
@@ -1413,26 +1433,12 @@ export class FlowView {
           q<HTMLElement>('.bf-steps').hidden = true;
         }
       }
-      verdictEl.hidden = false;
-      verdictEl.className = `bf-verdict ${draw ? 'draw' : youWin ? 'win' : 'lose'}`;
-      verdictEl.innerHTML = `<b>${draw ? 'DRAW' : youWin ? 'YOU WIN' : 'YOU LOSE'}</b>`;
-      q<HTMLElement>('#bf-settle-title').textContent = 'MATCH RESULT';
+      paintVerdict();
       if (m.offline) {
         proof.textContent = 'Example receipt #4 ↗';
         proof.href = '?scanner=4';
         proof.dataset.bfTip = 'Public example in Scanner. This practice match is local and has no receipt.';
         proof.hidden = false;
-      }
-      if (youWin && !calm) {
-        const sparks = h('span', 'bf-victory');
-        sparks.setAttribute('aria-hidden', 'true');
-        for (let i = 0; i < 18; i++) {
-          const bit = h('i');
-          bit.style.setProperty('--angle', (i * 20) + 'deg');
-          bit.style.setProperty('--len', (45 + i % 5 * 9) + 'px');
-          sparks.append(bit);
-        }
-        verdictEl.append(sparks);
       }
       s.classList.add('done');
       againBtn.hidden = sealedPvp;
@@ -1467,7 +1473,7 @@ export class FlowView {
       updateVerification();
       if (event.e.t === 'chain.tx' && !receipt.hidden) this.paintChainBox(receipt);
       if (event.e.t === 'chain.tx' || event.e.t === 'settled') updateLink();
-      if (event.e.t === 'settled') void reveal();
+      if (event.e.t === 'outcome.ready' || event.e.t === 'settled') void reveal();
       const lateTwist = event.e.t === 'card.ready' && event.e.round === 6 && m.personalScore;
       if (dataIn && (lateTwist || event.e.t === 'breakdown.ready' || event.e.t === 'breakdown.private' || event.e.t === 'breakdown.unavailable')) {
         paintSummary();

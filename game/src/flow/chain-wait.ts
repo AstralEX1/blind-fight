@@ -39,7 +39,7 @@ export function warmupStage(model: FlowModel, elapsed = fundingSeconds(model)): 
 
 export function verificationStage(model: FlowModel): string {
   if (model.ledger.txs?.at(-1)?.status === 'unknown') return 'Rechecking the last transaction on Sepolia';
-  if (model.outcome !== null) return 'Score decrypted · Confirming on Sepolia';
+  if (model.outcome !== null) return model.pvp ? 'Score decrypted · Confirming on Sepolia' : 'Recording on chain…';
   if (model.ledger.log.some(({ e }) => e.t === 'final.mined')) return 'Opening the encrypted result';
   const reports = new Set<number>();
   for (const { e } of model.ledger.log) if (e.t === 'report.mined') reports.add(e.round);

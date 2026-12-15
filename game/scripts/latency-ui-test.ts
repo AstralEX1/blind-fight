@@ -96,10 +96,9 @@ try {
     await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', repeat:true})));
     assert.equal(await page.locator('.bf-cards .cv.is-picked').count(), 0, 'Held warm-up inputs cannot select a card');
     for (const category of ['mission','vulnerability']) {
-      const row = page.locator(`.bf-draft[data-category="${category}"]:not(.locked)`);
-      await row.locator('.bf-cards .cv:enabled').first().click();
-      await row.locator('.bf-lock:enabled').click();
+      await page.locator(`.bf-cards[data-category="${category}"] .cv:enabled`).first().click();
     }
+    await page.locator('.bf-draft .bf-lock:enabled').click();
     await page.waitForFunction(() => (window as any).__bf.phase() === 'fight');
     await page.waitForTimeout(850);
     await page.evaluate(() => {
@@ -144,15 +143,27 @@ try {
     assert.equal(await page.locator('#bf-chain').isVisible(), true);
     await page.locator('#bf-receipt').click();
     assert.equal(await page.locator('.bf-ledger').isVisible(), true);
-    await page.evaluate(() => (window as any).__arena.flow.model.onChain({ t:'outcome.ready', winner:1 }));
-    assert.equal(await page.locator('#bf-verdict').isVisible(), false);
-    assert.match(await page.locator('#bf-verify').innerText(), /confirm/i);
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: dir + '/pending-' + width + '.png' });
     await page.locator('[data-toggle-replay]').click();
-    await page.evaluate(() => (window as any).__arena.flow.model.onChain({ t:'settled', winner:0 }));
-    await page.locator('#bf-verify.ok').waitFor({ timeout: 1000 });
-    assert.match(await page.locator('#bf-verdict').innerText(), /YOU WIN/);
+    assert.equal(await page.locator('#bf-verdict').isVisible(), false);
+    const outcome = width === 390 ? 0 : 1;
+    await page.evaluate(outcome => (window as any).__arena.flow.model.ledger.onSdk('outcome.ready', {
+      outcome, winner: outcome ? 'me' : 'draw', signatures: 3, verified: false,
+    }), outcome);
+    assert.ok(await page.locator('#bf-verdict').isVisible(), 'decryption replaces highlights immediately');
+    assert.equal(await page.locator('#bf-verdict').innerText(), outcome ? 'YOU WIN' : 'DRAW');
+    assert.equal(await page.locator('#bf-verify').innerText(), 'Recording on chain…');
+    assert.doesNotMatch(await page.locator('#bf-verify').innerText(), /verified/i);
+    await page.screenshot({ path: dir + '/pending-' + width + '.png', animations: 'disabled' });
+    const hash = '0x' + '2'.repeat(64);
+    await page.evaluate(hash => (window as any).__arena.flow.model.ledger.onSdk('tx.progress', {
+      operation: 'settle', hash, status: 'confirmed', block: 321,
+    }), hash);
+    assert.equal(await page.locator('#bf-verify').innerText(), 'Recording on chain…', 'mining alone is not verification');
+    await page.evaluate(({ outcome, hash }) => (window as any).__arena.flow.model.ledger.onSdk('settled', {
+      outcome, hash, verified: true,
+    }), { outcome, hash });
+    assert.match(await page.locator('#bf-verify.ok').innerText(), /✓\s*Score verified on chain/);
+    assert.equal(await page.locator('#bf-verdict').innerText(), outcome ? 'YOU WIN' : 'DRAW');
     assert.equal(await page.locator('.bf-round-recap').count(), 0);
     assert.equal(await page.locator('.bf-ledger').isVisible(), true);
     assert.equal(errors, 0);

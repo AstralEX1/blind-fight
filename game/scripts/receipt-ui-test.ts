@@ -191,9 +191,14 @@ try {
       w.tx = (status: string, block?: number) => w.emitSdk('tx.progress', { operation: 'settle', hash: '0x' + '2'.repeat(64), status, block });
       w.tx('submitted');
     });
-    assert.equal(await page.locator('#bf-verdict').isVisible(), false);
+    assert.ok(await page.locator('#bf-verdict').isVisible(), 'KMS verdict appears before settlement');
+    assert.equal(await page.locator('#bf-verdict').innerText(), 'YOU LOSE');
     assert.match(await page.locator('#bf-score-summary').innerText(), /Rounds 4–2/i);
-    assert.match(await page.locator('#bf-settle-title').innerText(), /Scoring secret cards…/i);
+    assert.equal(await page.locator('#bf-settle-title').innerText(), 'MATCH RESULT');
+    assert.equal(await page.locator('#bf-verify').innerText(), 'Recording on chain…');
+    assert.ok(await page.locator('#bf-verify[data-waiting] .bf-spin').isVisible());
+    assert.equal(await page.locator('#bf-again').isVisible(), false, 'cannot abandon the pending settlement');
+    assert.deepEqual(await page.locator('[data-row=total] td').allTextContents(), ['Sealed', 'Sealed']);
     assert.equal(await page.getByRole('link', { name: /Receipt/i }).count(), 1);
     assert.equal(await page.getByRole('button', { name: /^transactions$/i }).count(), 1);
     assert.equal(await page.locator('#bf-chain').isVisible(), false);

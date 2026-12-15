@@ -125,12 +125,20 @@ try {
     const model = new w.FlowModel('', 17, {ledger});
     w.view.attach(model);
     w.view.settlement({ wins:[4,2], again(){} });
+    model.onChain({t:'outcome.ready', winner:0, draw:false});
+  });
+  assert.equal(await page.locator('#bf-verdict').isVisible(), false, 'a sealed duel still waits for settlement');
+  assert.doesNotMatch(await page.locator('#bf-verify').innerText(), /verified/i);
+  await page.evaluate(() => {
+    const model = (window as any).view.model;
     model.onChain({t:'settled', winner:0, draw:false});
     model.onChain({t:'breakdown.private', mine:{total:24,vulnPts:2,missionPts:4,bonus:2,paidHitsOn:1}});
     model.onChain({t:'card.ready',kind:'intrigue',round:6,card:'int_final_blow'});
   });
   await page.waitForFunction(() => document.querySelector('[data-c=total0]')?.textContent === '20');
   assert.equal(await page.locator('[data-c=vuln0]').textContent(),'−2');
+  assert.equal(await page.locator('#bf-verdict').innerText(), 'YOU WIN');
+  assert.match(await page.locator('#bf-verify').innerText(), /Score verified on chain/);
   assert.equal(await page.locator('[data-c=total1]').textContent(),'Sealed');
   assert.equal(await page.locator('#bf-again').isVisible(),false);
   assert.equal(await page.locator('#league-home').isVisible(),true);
