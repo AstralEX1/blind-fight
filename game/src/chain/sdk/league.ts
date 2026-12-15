@@ -154,8 +154,9 @@ export class LeagueClient {
         break;
       } catch (e) {
         const name = SKIP_ERRORS.find((n) => errText(e).includes(n));
-        // A lagging RPC may not show the new match yet: NotFreshBotMatch is retried a few times before it counts as a skip.
-        if (name === "NotFreshBotMatch" && attempt < this.matchVisibleRetries) {
+        // A load-balanced RPC may not show the new match or the just-mined pick yet: NotFreshBotMatch and NoPick are
+        // retried a few times before they count as a skip.
+        if ((name === "NotFreshBotMatch" || name === "NoPick") && attempt < this.matchVisibleRetries) {
           await sleep(this.retryMs);
           continue;
         }
