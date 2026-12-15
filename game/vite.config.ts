@@ -53,12 +53,32 @@ function omitLocalRelayer(): Plugin {
   };
 }
 
+// landing.html is copied verbatim from publicDir. Give its small entry a stable URL;
+// the burner and its viem dependencies stay in shared, lazy, hashed game chunks.
+function landingPrefund(): Plugin {
+  const url = '/landing/prefund.js';
+  const entry = '/src/chain/landing-prefund.ts';
+  return {
+    name: 'landing-prefund',
+    configureServer(server) {
+      server.middlewares.use(url, (_req, res) => {
+        res.setHeader('Content-Type', 'text/javascript');
+        res.end(`import '${entry}'`);
+      });
+    },
+    buildStart() {
+      if (this.meta.watchMode) return;
+      this.emitFile({ type: 'chunk', id: path.resolve(entry.slice(1)), fileName: url.slice(1) });
+    },
+  };
+}
+
 // Only public deployment coordinates belong in the read-only scanner.
 const d5 = require('../contracts/deployments/sepolia/BlindFight.json');
 export default defineConfig({
   define: { __LANDFALL_SFX__: lf, __LANDFALL_MUSIC__: JSON.stringify(lfMusic), __D5_DEPLOYMENT__: JSON.stringify({address:d5.address, block:d5.receipt.blockNumber}) },
   publicDir: '../assets',
-  plugins: [omitLocalRelayer(), encryptWorker()],
+  plugins: [omitLocalRelayer(), encryptWorker(), landingPrefund()],
   server: { port: 5180, host: true, headers },
   preview: { headers },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },

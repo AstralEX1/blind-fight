@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { beforeAudio } from '../chain/startup-assets';
 
 // Local audio assets are listed in assets/LICENSES.md. Each variant key is name_1..N.
 // Music is queued with the effects, but it starts only after startMusic() is called.
@@ -59,7 +60,24 @@ const FALLBACK: Record<string, string> = {
   wind: '', footstep: '', parry: 'block', edge_ko: '',
 };
 
-export function preloadSfx(scene: Phaser.Scene): void {
+// A quick Play can precede the download. startMusic already waits for loader completion,
+// and only the initial shuffle can catch up while its animation is still running.
+export function deferAudio(scene: Phaser.Scene): void {
+  const inputs = new AbortController();
+  const start = async () => {
+    inputs.abort();
+    await beforeAudio();
+    if (!scene.sys.isActive()) return;
+    preloadSfx(scene);
+    scene.load.start();
+  };
+  for (const name of ['pointerdown', 'keydown', 'touchstart', 'click']) {
+    window.addEventListener(name, start, { capture: true, passive: true, signal: inputs.signal });
+  }
+  scene.events.once('shutdown', () => inputs.abort());
+}
+
+function preloadSfx(scene: Phaser.Scene): void {
   for (const [name, n] of Object.entries(SFX)) {
     const extension = CARD_WAV.has(name) ? 'wav' : 'ogg';
     for (let i = 1; i <= n; i++) scene.load.audio(`${name}_${i}`, `sfx/${name}_${i}.${extension}`);
@@ -89,11 +107,21 @@ export class Audio {
       return;
     }
     const key = pick(SFX[name]);
-    if (!this.scene.cache.audio.exists(key)) return;
-    const jitter = opts.jitter ?? (name in CARD_GAIN ? 0.025 : 0.1);
-    const rate = (opts.pitch ?? 1) * (1 + (Math.random() * 2 - 1) * jitter);
-    const volume = Math.min(1, (opts.volume ?? 0.5) * (CARD_GAIN[name] ?? 1));
-    this.scene.sound.play(key, { volume, rate });
+    // In practice the shuffle starts on the very same click that kicks off loading.
+    // Let it play during the opening animation, but never replay stale combat cues.
+    const play = () => {
+      const jitter = opts.jitter ?? (name in CARD_GAIN ? 0.025 : 0.1);
+      const rate = (opts.pitch ?? 1) * (1 + (Math.random() * 2 - 1) * jitter);
+      const volume = Math.min(1, (opts.volume ?? 0.5) * (CARD_GAIN[name] ?? 1));
+      this.scene.sound.play(key, { volume, rate });
+    };
+    if (this.scene.cache.audio.exists(key)) play();
+    else if (name === 'card_shuffle') {
+      const until = performance.now() + 1200;
+      this.scene.load.once(`filecomplete-audio-${key}`, () => {
+        if (!this.muted && performance.now() < until) play();
+      });
+    }
   }
 
   /** Call from the Play gesture. Repeated calls do not restart the current track. */

@@ -10,6 +10,22 @@ export function loadChainModules() {
 }
 
 let offered = false;
+let keyReady: Promise<unknown> | undefined;
+let modulesReady: Promise<unknown> | undefined;
+
+// Wait only for work already scheduled by the title. No new network requests in
+// practice or on data-saving connections. A stalled mirror must not silence play.
+export async function beforeAudio(): Promise<void> {
+  if (!offered) return;
+  await Promise.race([
+    (async () => {
+      // Give the current gesture a head start on imports and the burner lookup.
+      await Promise.all([keyReady, new Promise(resolve => setTimeout(resolve, 250))]);
+      await modulesReady;
+    })(),
+    new Promise(resolve => setTimeout(resolve, 4000)),
+  ]);
+}
 
 export function hintChainAssets(): void {
   if (offered || typeof document === 'undefined') return;
@@ -33,14 +49,16 @@ export function hintChainAssets(): void {
   // The mirrored FHE key and CRS (about 4.6 MB, same origin) are the slowest part of the first
   // encryption. Fetch them once the title has settled, so Play does not wait for them.
   const idle = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500));
-  const warmKey = () => setTimeout(() => idle(() => void preloadFheKey()), 1200);
-  if (document.readyState === 'complete') warmKey();
-  else addEventListener('load', warmKey, { once: true });
+  keyReady = new Promise(resolve => {
+    const warmKey = () => setTimeout(() => idle(() => resolve(preloadFheKey())), 1200);
+    if (document.readyState === 'complete') warmKey();
+    else addEventListener('load', warmKey, { once: true });
+  });
 
   // Fetch JS on intent. Navigation and Play never wait for the hint to succeed.
   const intent = () => {
     for (const event of events) play.removeEventListener(event, intent);
-    void loadChainModules().catch(() => undefined);
+    modulesReady = loadChainModules().catch(() => undefined);
   };
   const events = ['pointerenter', 'pointerdown', 'focus'];
   for (const event of events) play.addEventListener(event, intent);

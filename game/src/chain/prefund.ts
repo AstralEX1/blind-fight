@@ -1,5 +1,5 @@
-// Visit prefund (owner decision FAST-START, 2026-12-14): on the /play/ title, after the first human input, the
-// browser creates its burner account (if missing) and asks the sponsor for test gas. PLAY then usually finds the
+// Visit prefund (FAST-START): on the landing PLAY gesture or the first input on the /play/ title,
+// the browser creates its burner account (if missing) and asks the sponsor for test gas. PLAY then usually finds the
 // burner funded and skips one Sepolia block of waiting.
 //
 // Limits of this step:
@@ -12,7 +12,8 @@
 //   (bounded), so the title and PLAY never both ask for gas or create the burner at the same time.
 // - It is best effort. Any error is ignored; PLAY still runs the SDK's normal funding check.
 // - One tab at a time (Web Lock, ifAvailable). A second tab skips instead of racing the burner key.
-import type { ChainConfig } from './config';
+import { D5_ADDRESS, type ChainConfig } from './config';
+import { currentStart } from './saved-start';
 
 export const PREFUND_MATCH_GAS = 45_000_000n;
 const LOCK = 'blind-fight-prefund';
@@ -91,6 +92,11 @@ let inflight: Promise<unknown> | null = null;
  */
 export function settlePrefund(): Promise<void> {
   cancelled = true;
+  // PLAY may have opened a new tab while the landing is still funding. Queue behind
+  // that same Web Lock, not just this page's promise. Never block the SDK indefinitely.
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request(LOCK, { signal: AbortSignal.timeout(SETTLE_MS) }, () => {}).catch(() => undefined);
+  }
   if (!inflight) return Promise.resolve();
   return Promise.race([inflight, new Promise(r => setTimeout(r, SETTLE_MS))]).then(() => undefined, () => undefined);
 }
@@ -98,7 +104,7 @@ export function settlePrefund(): Promise<void> {
 const INPUTS = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'] as const;
 
 /** Browser wiring: once per page, after the first human input in a visible tab. Build opt-out: VITE_PREFUND=0. */
-export function prefundOnVisit(cfg: ChainConfig, savedStart: () => boolean): void {
+export function prefundOnVisit(cfg: ChainConfig, trigger: 'title' | 'landing-play' = 'title'): void {
   if (offered || cancelled || typeof document === 'undefined' || !cfg.sponsorUrl) return;
   const env = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env) ?? {};
   if ((env.VITE_PREFUND ?? '').trim() === '0') return;
@@ -115,10 +121,11 @@ export function prefundOnVisit(cfg: ChainConfig, savedStart: () => boolean): voi
         const { loadBurner, browserStore } = await import('./sdk/burner');
         return loadBurner(browserStore()).account.address;
       },
-      savedStart,
+      savedStart: () => !!currentStart(cfg.address) || (!!D5_ADDRESS && !!currentStart(D5_ADDRESS)),
       cancelled: () => cancelled,
       locks: (navigator as Navigator & { locks?: PrefundDeps['locks'] }).locks,
     }).finally(() => { inflight = null; });
   };
+  if (trigger === 'landing-play') return go();
   for (const name of INPUTS) addEventListener(name, go, { capture: true, passive: true });
 }
