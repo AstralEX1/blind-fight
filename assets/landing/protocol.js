@@ -84,7 +84,6 @@ const fightGuide = (() => {
   const links = [
     ['BlindFightV6', '0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416', 'Current match contract'],
     ['SecretLeague', '0xD2cFBFE24eE441175DC212c0325e77B250C231C9', 'Season 1 contract'],
-    ['BlindFight · D5', '0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B', 'Earlier matches in Scanner'],
   ];
   const learn = `<div class="links">${external('https://docs.zama.org/protocol/protocol/overview', 'Zama protocol')}${external('https://docs.zama.org/protocol/solidity-guides/smart-contract/acl', 'Access permissions')}</div>`;
   function network() {
@@ -131,7 +130,7 @@ const fightGuide = (() => {
  <p>Look for <code>MatchFinalized</code> when the encrypted outcome is ready. Once the contract verifies the decryption proof, <code>MatchSettled</code> records the verdict. The proof covers the calculation from the submitted facts. It can’t replay the fight or check a collision.</p>
  ${glossary('Permission to compute and permission to read', `<p>The access control list (ACL) records which addresses can use each encrypted value. <code>FHE.allowThis</code> keeps the contract’s access. <code>FHE.allow</code> gives a specific player access, for example to a private hit clue.</p><p>The browser uses the relayer to request decryption. Authorized players can read private results. A separate public decryption path returns clear values and a proof for outputs the contract has marked public.</p>`)}
  ${learn}
- <h2>Deployed contracts</h2><p>Open a public address on Sepolia to inspect its transactions. The D5 archive has its own match numbers.</p>
+ <h2>Deployed contracts</h2><p>Open a public address on Sepolia to inspect its transactions.</p>
  <div class="fheAddresses">${links.map(([name, address, role]) => `<div><b>${name}</b> <span>${role}</span>${external(explorer + 'address/' + address, address)}</div>`).join('')}</div>
  <div class="links">${link('receipts', 'Read a receipt')}${link('chests', 'Follow a chest drop')}</div>`;
   }
