@@ -145,12 +145,17 @@ try {
     assert.equal(await page.locator('.bf-ledger').isVisible(), true);
     await page.locator('[data-toggle-replay]').click();
     assert.equal(await page.locator('#bf-verdict').isVisible(), false);
+    const control = page.locator(width === 1360 ? '[data-toggle-replay]' : '[data-replay-round="1"]');
+    await control.focus();
+    assert.ok(await control.evaluate(el => el === document.activeElement));
     const outcome = width === 390 ? 0 : 1;
     await page.evaluate(outcome => (window as any).__arena.flow.model.ledger.onSdk('outcome.ready', {
       outcome, winner: outcome ? 'me' : 'draw', signatures: 3, verified: false,
     }), outcome);
     assert.ok(await page.locator('#bf-verdict').isVisible(), 'decryption replaces highlights immediately');
     assert.equal(await page.locator('#bf-verdict').innerText(), outcome ? 'YOU WIN' : 'DRAW');
+    assert.equal(await page.locator('.bf-victory').count(), outcome ? 1 : 0);
+    const earlyFocus = await page.evaluate(() => document.activeElement?.id);
     assert.equal(await page.locator('#bf-verify').innerText(), 'Recording on chain…');
     assert.doesNotMatch(await page.locator('#bf-verify').innerText(), /verified/i);
     await page.screenshot({ path: dir + '/pending-' + width + '.png', animations: 'disabled' });
@@ -159,11 +164,14 @@ try {
       operation: 'settle', hash, status: 'confirmed', block: 321,
     }), hash);
     assert.equal(await page.locator('#bf-verify').innerText(), 'Recording on chain…', 'mining alone is not verification');
+    const settled = width === 1360 ? 2 : outcome;
     await page.evaluate(({ outcome, hash }) => (window as any).__arena.flow.model.ledger.onSdk('settled', {
       outcome, hash, verified: true,
-    }), { outcome, hash });
+    }), { outcome: settled, hash });
     assert.match(await page.locator('#bf-verify.ok').innerText(), /✓\s*Score verified on chain/);
-    assert.equal(await page.locator('#bf-verdict').innerText(), outcome ? 'YOU WIN' : 'DRAW');
+    assert.equal(await page.locator('#bf-verdict').innerText(), ['DRAW', 'YOU WIN', 'YOU LOSE'][settled]);
+    assert.equal(await page.locator('.bf-victory').count(), settled === 1 ? 1 : 0);
+    assert.equal(earlyFocus, 'bf-receipt', 'removing the recap must keep focus on the result screen');
     assert.equal(await page.locator('.bf-round-recap').count(), 0);
     assert.equal(await page.locator('.bf-ledger').isVisible(), true);
     assert.equal(errors, 0);

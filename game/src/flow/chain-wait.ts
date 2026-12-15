@@ -37,7 +37,13 @@ export function warmupStage(model: FlowModel, elapsed = fundingSeconds(model)): 
   return 'Connecting to Sepolia';
 }
 
-export function verificationStage(model: FlowModel): string {
+export function recordingBlocked(model: FlowModel): boolean {
+  if (model.pvp || model.verified || model.outcome === null) return false;
+  return !!model.chainFail || model.ledger.txs?.filter(tx => tx.operation === 'settle').at(-1)?.status === 'failed';
+}
+
+export function verificationStage(model: FlowModel, blocked = recordingBlocked(model)): string {
+  if (blocked) return 'Result not recorded yet · Retry to record';
   if (model.ledger.txs?.at(-1)?.status === 'unknown') return 'Rechecking the last transaction on Sepolia';
   if (model.outcome !== null) return model.pvp ? 'Score decrypted · Confirming on Sepolia' : 'Recording on chain…';
   if (model.ledger.log.some(({ e }) => e.t === 'final.mined')) return 'Opening the encrypted result';
@@ -110,7 +116,10 @@ export class RoundRecap {
     this.bar = null;
   }
 
-  dispose(): void {
+  dispose(focusTarget?: HTMLElement): void {
+    if (document.activeElement === this.toggle || this.el.contains(document.activeElement)) {
+      focusTarget?.focus({ preventScroll: true });
+    }
     this.hide();
     this.el.remove();
     this.toggle.remove();

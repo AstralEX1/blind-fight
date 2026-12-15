@@ -31,7 +31,7 @@ import './battle.css';
 import { paintRead, readHeadline, trigger } from './read-panel';
 import './read.css';
 import './result.css';
-import { fundingSeconds, RoundRecap, type PlayHighlight, verificationStage, warmupStage, warmupTx } from './chain-wait';
+import { fundingSeconds, recordingBlocked, RoundRecap, type PlayHighlight, verificationStage, warmupStage, warmupTx } from './chain-wait';
 import './chain-wait.css';
 import { TransactionChip, shortHash, txName, TX_STATE } from './transactions';
 
@@ -1236,10 +1236,15 @@ export class FlowView {
     const skipBtn = q<HTMLButtonElement>('#bf-skip');
     const receipt = q<HTMLElement>('#bf-chain');
     const receiptBtn = q<HTMLButtonElement>('#bf-receipt');
+    const spinner = verify.querySelector('.bf-spin');
     const updateVerification = () => {
       if (local || m.verified) return;
+      const blocked = recordingBlocked(m);
+      verify.toggleAttribute('data-waiting', !blocked);
+      if (blocked) spinner?.remove();
+      else if (spinner && !spinner.parentElement) verify.prepend(spinner);
       verify.querySelector('span:last-child')!.textContent = sealedPvp && m.duelIssue
-        ? 'Retry Sepolia. Leaving stops unsent transactions.' : verificationStage(m);
+        ? 'Retry Sepolia. Leaving stops unsent transactions.' : verificationStage(m, blocked);
     };
     if (sealedPvp) {
       const exit = q<HTMLButtonElement>('#league-home');
@@ -1385,7 +1390,7 @@ export class FlowView {
 
     const reveal = async () => {
       if (dataIn || m.outcome === null || (sealedPvp && !m.verified)) return;
-      this.recap?.dispose();
+      this.recap?.dispose(receiptBtn);
       this.recap = null;
       // Show the bot verdict without unlocking Play Again or exposing score details early.
       if (!local && !m.verified) { paintVerdict(); return; }

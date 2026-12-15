@@ -319,6 +319,17 @@ test('players see a delayed receipt, then normal progress resumes after a replac
   assert.doesNotMatch(verificationStage(model), /rechecking/i);
 });
 
+test('a blocking failure overrides a delayed settle receipt until retry', () => {
+  const ledger = new ChainLedger({ address }, { client: async () => { throw Error('no network'); } });
+  const model = { outcome: 0, ledger } as unknown as FlowModel;
+  ledger.txs.push({ operation: 'settle', hash, status: 'unknown' });
+  assert.match(verificationStage(model), /rechecking/i);
+  model.chainFail = { reason: 'tx', label: 'result', error: 'Unable to confirm this step.' };
+  assert.match(verificationStage(model), /not recorded yet/i);
+  model.chainFail = null;
+  assert.match(verificationStage(model), /rechecking/i);
+});
+
 test('one mined grant covers the full current budget despite fee drift and a stale balance', async () => {
   const g = game({ safeStart: true, grantLag: true });
   g.ledger.activate();

@@ -193,6 +193,7 @@ try {
     });
     assert.ok(await page.locator('#bf-verdict').isVisible(), 'KMS verdict appears before settlement');
     assert.equal(await page.locator('#bf-verdict').innerText(), 'YOU LOSE');
+    assert.equal(await page.locator('.bf-victory').count(), 0);
     assert.match(await page.locator('#bf-score-summary').innerText(), /Rounds 4–2/i);
     assert.equal(await page.locator('#bf-settle-title').innerText(), 'MATCH RESULT');
     assert.equal(await page.locator('#bf-verify').innerText(), 'Recording on chain…');
@@ -271,6 +272,40 @@ try {
       return box.top >= 0 && box.bottom <= innerHeight && box.height > 0;
     }));
     assert.ok(visible, `${width}: verdict, replay and verification fit after closing the receipt`);
+    assert.equal(await page.locator('.bf-victory').count(), width === 390 ? 0 : 1,
+      'a corrected win adds one spark set unless motion is reduced');
+
+    // A reverted settle can reach the receipt list before the blocking retry dialog.
+    await page.evaluate(() => {
+      const w = window as any;
+      const model = new w.FlowModel('');
+      model.ledger.started = true;
+      w.view.attach(model);
+      w.emitSdk = model.ledger.onSdk.bind(model.ledger);
+      w.emitSdk('match.created', { matchId: '8' });
+      w.view.settlement({ wins: [3, 3], again() {} });
+      w.emitSdk('outcome.ready', { outcome: 1, verified: false });
+      w.tx('failed', 323);
+    });
+    const verify = page.locator('#bf-verify');
+    const beforeDialog = await verify.innerText();
+    await page.evaluate(() => (window as any).emitSdk('tx.failed', {
+      jobId: 's', kind: 'tx', label: 'settle', error: 'test revert',
+    }));
+    assert.ok(await page.locator('dialog.bf-fail[open] [data-a=retry]').isVisible());
+    assert.equal(await page.locator('#bf-verdict').innerText(), 'YOU WIN');
+    assert.equal(await page.locator('#bf-again').isVisible(), false);
+    assert.match(await verify.innerText(), /not recorded yet.*retry/i);
+    assert.equal(beforeDialog, await verify.innerText());
+    assert.equal(await page.locator('#bf-verify.ok, #bf-verify[data-waiting], #bf-verify .bf-spin').count(), 0);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.view.model.onChain({ t: 'chain.ok' });
+      w.emitSdk('tx.progress', { operation: 'settle', hash: '0x' + '4'.repeat(64), status: 'submitted' });
+    });
+    assert.equal(await page.locator('.bf-fail').count(), 0);
+    assert.equal(await verify.innerText(), 'Recording on chain…');
+    assert.ok(await page.locator('#bf-verify[data-waiting] .bf-spin').isVisible());
 
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}×${height}: practice stamp, receipt states, verified winner, late optional failure, stable focus`);
