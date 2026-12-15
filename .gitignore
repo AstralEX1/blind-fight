@@ -8,6 +8,11 @@ game/dist/
 game/test-artifacts/
 
 # Development tools and local reports
+/.agents/
+/AGENTS.md
+/CLAUDE.md
+/.claude/
+/.codex/
 .codegraph/
 .cache/
 .DS_Store

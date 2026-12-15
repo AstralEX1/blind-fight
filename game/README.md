@@ -13,20 +13,20 @@ Open [Practice](http://localhost:5180/?practice=1&lat=0&nolf), choose Easy, Norm
 - **PLAY** starts a match against the Medium bot. While the Secret League season is active, it is a rated match: pick today's faction first, and the match uses one of your 10 rated starts. Season 1 is live on Sepolia since 2026-12-14 14:42 UTC and runs for seven days. On a Sepolia build this starts testnet transactions.
 - **PLAY VS FRIENDS** opens matchmaking against a real player. These matches are unranked. Rooms, codes and FHE invitations stay reachable through `?rooms`, `?room=` and `?invite=` links.
 - **PRACTICE** is a bot match with a difficulty choice. It sends no transactions.
-- **HISTORY** opens the read-only Scanner. **Menu** includes settings, Docs and **Profile & clans**.
+- **HISTORY** opens the read-only Scanner for earlier matches. For a Season 1 result, open **Receipt** after the match. **Menu** includes settings, Docs and **Profile & clans**.
 - **JACKPOT** (top left) opens the Secret League sheet: the jackpot strip (1,250 in-game Gems, season clock), the 7-day faction board (Ember, Tide, Volt; each day stays sealed until it ends) and **Yours** (rated starts used of 10, your four sealed point chips, **Reveal mine**). Season 1 is live until 2026-12-21 14:42 UTC. Secret League is the only ranking.
 
 ### Cards, Docs and your collection
 
 Open **Collection → Cards** to inspect the deck for the current mode. The Docs button on a card jumps to its rules. Close Docs to return to the same card. From the title, **Menu → Docs** also covers controls, scoring and the arena atlas.
 
-Finish all six rounds to earn [chests](CHESTS.md). The client awards one for finishing and one per round won, up to five. A private D5 bot deal reserves one slot for a verified weakness hit. Open chests in results or later in **Collection → Chests**. Clearing site data removes your local inventory.
+Finish all six rounds to earn [chests](CHESTS.md). The client awards one for finishing and one per round won, up to five. In a Sepolia bot match, one slot is reserved for a verified weakness hit. Open chests in results or later in **Collection → Chests**. Clearing site data removes your local inventory.
 
 ### Building a fighter
 
 Both fighters start empty-handed. Pick up equipment in the arena. Use number keys or arrows to preview a card, then Enter to lock it in. On touch, tap a card and then **Lock In**. In Practice, the die previews a random choice. Tap a build slot to inspect it.
 
-| Before round | Standard D5 and rooms | Practice | Scoring change |
+| Before round | Standard and rooms | Practice | Scoring change |
 | --- | --- | --- | --- |
 | 1 | Mission, weakness | Mission | Standard activates the weakness. Practice starts mission scoring. |
 | 2 | Twist | Weakness, twist | Both the mission and weakness now count. |
@@ -37,7 +37,7 @@ Both fighters start empty-handed. Pick up equipment in the arena. Use number key
 
 Standard power hands have four D5 offers and one client-side option: Double Shot, Grow or Drill. Press **5** to preview that option. Practice offers four powers. Both players can take the same power.
 
-Win two fights for a round worth +4. The first three matching KOs across both missions earn +2 each. A KO matching your current weakness costs you 2 points. Twists can change these amounts. Self-outs do not trigger secret cards. Ties go to more rounds, then the final round.
+Win two fights for a round worth +4. The first three matching KOs across both missions earn +2 each. In [BlindFightV6](../contracts/contracts/BlindFightV6.sol), a KO matching your weakness gives your rival 2 points. Twists can change these amounts. Self-outs do not trigger secret cards. Ties go to more rounds, then the final round.
 
 ### Local checks
 
@@ -96,7 +96,7 @@ incomplete transaction or recover a game in progress. A pending match may need t
 
 ## Private duel on Sepolia
 
-Choose **PvP → Create room → FHE Duel** and share the room link. The option requires `VITE_SEALED_DUELS=1`, a configured contract and sponsor, and the league server. Use separate browser profiles. Both players must press **Seal on Sepolia** before play. Keep both tabs open. The **Read** tray uses private answers about your own KOs. Select a linked mission from the tray and confirm the pick yourself. A new weakness in round four clears the previous deductions. Practice simulates the same mechanic locally. [Rules and limits](../contracts/docs/COOPERATIVE.md).
+Open [Rooms](https://blindfight.xyz/play/?rooms), choose **Create room → FHE Duel** and share the room link. The option requires `VITE_SEALED_DUELS=1`, a configured contract and sponsor, and the league server. Use separate browser profiles. Both players must press **Seal on Sepolia** before play. Keep both tabs open. The **Read** tray uses private answers about your own KOs. It shows how a clue fits your current mission. You cannot pick a new card in the tray. A new weakness in round four clears the previous deductions. Practice simulates the same mechanic locally. [Rules and limits](../contracts/docs/COOPERATIVE.md).
 
 ## PvP on two devices (same Wi-Fi)
 

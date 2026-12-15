@@ -1,5 +1,0 @@
-source: https://github.com/zama-ai/skills (skills/zama-protocol)
-commit: c3bc1c5c0a675f9f06afcc37aa7cd03b9134ed73
-license: BSD-3-Clause-Clear (LICENSE.md)
-vetted: 2026-12-10, every file read, no remote-exec/telemetry/exfil
-update: re-clone and re-vet; do not run npx skills update blindly

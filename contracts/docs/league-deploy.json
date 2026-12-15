@@ -1,10 +1,14 @@
 {
-  "note": "Filled by the owner during the Sepolia deploy (ARCH §7). Nothing is deployed yet. Local dry run: npx hardhat deploy --tags BlindFightV6,SecretLeague (in-process network, 2026-12-14).",
+  "note": "Season 1 on Sepolia. The last LeagueSet event connects BlindFightV6 to the live SecretLeague. The rehearsal section records a separate test run, not Season 1 results.",
   "chainId": 11155111,
   "blindFightV6": {
-    "address": null,
-    "tx": null,
-    "setLeagueTxs": []
+    "address": "0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416",
+    "tx": "0xa18c4a12b75e26788d273b8b76c503bb79f63f1334445b5da9e357eb7e4297bb",
+    "block": 12335043,
+    "setLeagueTxs": [
+      "0x1013d84e8c22bf1eb03f3f57920234effb0b9b8870ce00bf07372eb1b86a5115",
+      "0xde63a1c9574ffe67add250881aa46ad2bf1745a146ffb78334a9718948c2a7c0"
+    ]
   },
   "rehearsal": {
     "name": "SecretLeagueRehearsal",
@@ -55,9 +59,12 @@
     "name": "SecretLeague",
     "day": 86400,
     "grace": 1800,
-    "address": null,
-    "tx": null,
-    "started": false
+    "address": "0xD2cFBFE24eE441175DC212c0325e77B250C231C9",
+    "tx": "0xff26c6fc2c999bdd2224b7beb3375b22c718b57c557119fb3954c50ce5ddfb00",
+    "block": 12335236,
+    "started": true,
+    "startSeasonTx": "0x26d065fbece5e30472e8535264350647071a3a7d026498cc0cd62184694f7ffc",
+    "seasonStart": 1797259368
   },
   "keeper": {
     "address": null

@@ -1,82 +1,100 @@
-# BLIND FIGHT
+# Blind Fight
 
-[Play the current release](https://blindfight.xyz/) · [Read match 1](https://blindfight.xyz/?receipt=1&contract=0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B&tx=0x957fbea6a087a652ee53089f2307f7d95fa0fb7cbb7e6d559873f6c57be59755) · [D5 on Sepolia](https://sepolia.etherscan.io/address/0xaD0CC4A0b0EF11CB869F211AC33EA63Bec88C58B)
+**You can win more rounds and still lose the match.** In this six-round arena duel, secret cards change what a knockout is worth. Zama FHE lets the contract score those cards on Sepolia without showing them to your rival.
 
-One client serves the game and public receipts. The primary branch is `AstralEX1/blind-fight` on `main`. The earlier mirror receives no releases.
+**[Play Blind Fight](https://blindfight.xyz/play/)** · [Trailer · 0:56](https://blindfight.xyz/landing/trailer.mp4) · [Verify a result](https://blindfight.xyz/docs/receipts) · [Scanner: earlier matches](https://blindfight.xyz/play/?scanner) · [Smart contracts](contracts/README.md) · [Guide](https://blindfight.xyz/docs)
 
-## What runs where
+[![Watch the 56-second Blind Fight trailer](.github/assets/trailer.png)](https://blindfight.xyz/landing/trailer.mp4)
 
-- **PLAY** starts a six-round match against the Medium bot. When the Secret League season is active, PLAY is a rated match: you pick today's faction first, and the match uses one of your 10 rated starts. Season 1 is live on Sepolia since 2026-12-14 14:42 UTC and runs for seven days. With Sepolia configured, this click starts testnet transactions. The browser runs combat, reports outcomes and signs with a local game account. Zama FHEVM handles private picks and encrypted scoring on Sepolia (chain ID 11155111, ruleset 5). The contract does not independently simulate the fight.
-- **PLAY VS FRIENDS** finds a real rival through matchmaking. The room sheet (`?rooms`) still supports **Create room** with links, codes and QR codes. Matchmaking and Classic rooms check commitments after round six. These matches are unranked.
-- **Create room → FHE Duel** (through `?rooms` or an invitation link), when enabled, uses two browser accounts on Sepolia. Both players must confirm. A private KO clue can rule out weaknesses and highlight a mission that fits the same KO. Only you can open your own score. Open **TX** to inspect your transactions. [How the encrypted duel works](contracts/docs/COOPERATIVE.md).
-- **JACKPOT** (top left) opens the Secret League sheet. From top to bottom it shows the jackpot (1,250 in-game Gems and the season clock), the 7-day board for Ember, Tide and Volt, and **Yours**: rated starts used of 10, your four sealed point chips and **Reveal mine**. Season 1 runs from 2026-12-14 14:42 UTC to 2026-12-21 14:42 UTC; each day's faction totals are revealed 30 minutes after the day ends. Secret League is the only ranking. Gems are in-game rewards, not money or a token. See [the league rules](contracts/docs/LEAGUE.md). **Menu → Profile & clans** keeps profiles, clans and old room records readable. Optional room credits have no cash value and require both players’ consent. See [room rules and storage](server/LEAGUE.md).
-- **[PRACTICE](https://blindfight.xyz/?practice=1&lat=0)** is a bot match that lets you choose Easy, Normal or Hard. It runs locally without a wallet or room. Both fighters start empty-handed. Shared equipment drops during play.
-- **Collection** groups Cards, Chests and Customize. Open **Menu → Docs** for scoring, arenas and controls. [Your collection](game/CHESTS.md) stays in this browser.
-- **[Duel 10](https://blindfight.xyz/?duel=10)** is a read-only Sepolia example. The optional Duel Arena and Mission Cup contracts are disabled for live play in this build.
-- **HISTORY** opens the read-only D5 Scanner. Use `?scanner=10` for a specific match. The winner comes from settlement. Round reports, the public deal, accounts and blocks link to Sepolia Etherscan. **Builds** shows up to 100 locally recorded combat builds from settled matches and the reproducible Duel 10 replay. Other matches show the available public cards. Private picks are never archived.
-- **Public receipts** load a read-only page. The link above includes the settlement transaction. The page checks the result and the six reports without opening a wallet.
+Try **Practice** without a transaction. **Play vs Friends** is unranked. During Season 1, **Play** starts a rated bot match on Sepolia. Each rated match uses one of your ten starts, even if you leave early.
 
-### While Sepolia confirms a match
+**Season 1 rewards the highest faction score.** The trailer shows an earlier idea. Here’s how the same week plays out under both rules.
 
-Play opens an unscored warm-up arena. Move, jump and practise against a bot while the deal is encrypted. The first draft opens automatically. The warm-up never spends a pick, advances the round or submits a combat report.
+## Strategy
 
-After round six you can watch the decisive moments from each round, switch to the scorecard or open the receipt. The replay shows public round wins. Secret cards can still change the winner. The client displays the verdict once the contract reaches `Settled`. Portrait screens and devices with reduced motion start on the scorecard.
+### The faction with the fewest points wins (trailer rule)
 
-See [the game guide](game/README.md) for controls, builds and lobby setup, [the contract guide](contracts/README.md) for the deployment, and [asset licenses](assets/LICENSES.md) for attribution.
+In Secret League you pick Ember, Tide or Volt in secret each day. You can switch tomorrow, but yesterday’s points stay put. Even a loss can add points.
 
-### Card credits
+Watch what happens when players chase last place. Volt starts with just 120 points. You switch to Volt for the biggest prize. So do other players. By the next reveal, Volt leads and **Tide** has the fewest points.
 
-Card icons made by Lorc, Delapouite, Sbed, Skoll, Caro Asercion and Carl Olsen. Available on [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Icons are recoloured and cropped (background square removed). See the [icon list and licences](game/src/flow/v4/CREDITS.md).
+[![Sample week: the lowest total changes from Volt to Tide to Ember. With the same final scores, Season 1 rewards Volt instead.](.github/assets/league.gif)](https://blindfight.xyz/docs/league)
 
-Fonts: Titan One (c) 2011 Rodrigo Fuenzalida, Nunito (c) 2014 The Nunito Project Authors; both SIL Open Font License 1.1.
+*Simulation using the [sample week](https://blindfight.xyz/docs/league). Ember wins the trailer version with 770 points. In Season 1, the highest total wins: Volt with 1,220.*
 
-## Build and check
+### Season 1: the highest score wins the biggest share of 1,250 Gems
 
-Use Node.js 22.13 or newer and npm. The room server uses the built-in SQLite driver. Run these commands at the repository root. Install Playwright Chromium for browser tests.
+Your best choice depends on who else picks your side. More teammates can help your faction finish first, but they’re also your competition for its prize. Finish second on the winning team and you miss its 600 Gems. Lead the runner-up and you could take home 300.
 
-```sh
-npm --prefix contracts ci
-npm --prefix game ci
-npm --prefix server ci
-(cd game && npx playwright install chromium)
-(cd contracts && GAME_ROOT=../game npm test && npm run typecheck:client)
-(cd game && npm run typecheck && npm run test:chain && node scripts/chain-parity-test.cjs)
-(cd game && npm run test:latency && npm run test:chain:browser)
-(cd game && npm run test:match && npm run test:builds && npm run test:build-ui)
-(cd server && npm run typecheck && npm test)
-npm --prefix game run test:league
-npm --prefix game run test:scanner
-npm --prefix game run test:home
-npm --prefix game run test:docs
-npm --prefix game run test:loot
-npm --prefix game run test:journey:pvp
-./deploy/build-client.sh
-./deploy/build-services.sh ./server/dist
-```
+[![Secret League jackpot: 1,250 Gems. Faction leaders share 1,000 and the overall leader earns 250.](.github/assets/jackpot.jpg)](https://blindfight.xyz/season-1)
 
-For local play run `npm --prefix game run dev` with no chain settings. The production script reads the public address from the deployment manifest. It builds the static files in `game/dist`. The service build emits `rooms.mjs` and `sponsor.cjs`. Keep signing material and private environment settings out of the checkout and the client.
+| Season 1 prize | Who earns it |
+| --- | --- |
+| 600 / 300 / 100 Gems | The top eligible player in the first, second and third factions, respectively. |
+| 250 extra Gems | The highest individual score across all factions. The same player can win both prizes. |
 
-## Production handoff
+You compete for the prize of the faction where you scored the most points. Tied leaders split their prize.
 
-See the [deployment and rollback guide](deploy/OPERATIONS.md) for the dedicated Node.js 24 runtime, database and read-only checks.
+### SecretLeague on Sepolia
 
-The December 13 release serves a single entry point from the `/var/www/blind-fight-league` symlink. The build emits gzip copies alongside the original files. Upload both to a new release directory, verify their checksums and switch the symlink atomically. [The nginx include](deploy/blind-fight.inc) routes old entry URLs to this client. The isolated page and encryption worker require HTTPS and the isolation headers in the include. Keep previous hashed assets available so players with an open tab can finish their matches. The encryption worker has a short cache lifetime and must remain compatible with open tabs.
+[Contract on Blockscout](https://eth-sepolia.blockscout.com/address/0xD2cFBFE24eE441175DC212c0325e77B250C231C9) · [Solidity](contracts/contracts/SecretLeague.sol) · [League rules](contracts/docs/LEAGUE.md) · [Tests](contracts/test/SecretLeague.ts)
 
-- The [room service](deploy/blind-fight-league.service) accepts the site's `/v5/ws` traffic on loopback port 21878. The public `/health` endpoint returns `ok`. The league build needs the updated systemd unit and a persistent `/var/lib/blind-fight-rooms` directory. Keep it across upgrades.
-- The [gas sponsor](deploy/blind-fight-sponsor.service) accepts same-origin requests via `POST /gas/fund` on loopback port 21877. It uses a separate Sepolia account with a 0.009 ETH aggregate grant cap. State persists in `/var/lib/blind-fight-sponsor`. Preserve this directory across releases.
-- Check service status with `systemctl is-active blind-fight-league blind-fight-sponsor nginx`. Service logs stay in the systemd journal. Browser checks write local diagnostics under `game/test-artifacts`. Keep these out of Git.
-- For subsequent releases, compare the static checksums, verify sponsor balance and remaining allowance locally on the server, then test a room and a receipt from a clean browser. Retain a working nginx route until those checks pass. Never refill a sponsor automatically.
+Zama’s fully homomorphic encryption (FHE) lets the contract add points without revealing your faction. You can study yesterday’s totals, but you can’t copy today’s leader just before the deadline.
 
-The deployed bot match is a testnet demo. Public testnet services can delay encryption, funding and settlement. Keep the original tab open until the verdict appears. A receipt can verify a completed game, but cannot resume an unfinished one.
+![An encrypted daily pick and a fresh match ID let SecretLeague credit the player’s encrypted score. After the day closes, it publishes faction totals and pick counts.](.github/assets/league-flow.png)
 
-### D5 private build
+`startRated` registers a fresh bot match before the first report. At settlement, `BlindFightV6` grants the league access to your encrypted score for one transaction. `credit` adds your points to the chosen faction and zero to the others.
 
-[Game rules and scoring](game/PRIVATE-BUILD.md) describe the six rounds, private choices and public drafts. Run `npm --prefix game run test:final` for the scoring, equipment and combat checks. The December 13 source baseline reproduced the live HTML and room bundle (SHA-256 prefixes `63e5c2a02e92` and `5cc9fdc20500`) and passed all 56 checks. Keep the room and client rules together. The Sepolia deployment manifest still identifies the original D5 bytecode. The later Solidity optimization is for local testing until a separate deployment is approved.
+After the day ends and a 30-minute grace period passes, `publishDay` verifies a proof of the totals and pick counts. At season close, `publishPlayers` reveals each player’s totals by faction. These can give away some picks. The [game server](server/src/gems.ts) calculates prizes.
 
-Warm-up shows the current confirmation step, an explorer link once a transaction exists, and rotating tips. It never awards match points. Run `npm --prefix game run test:latency` and `(cd game && node --import tsx scripts/tx-ui-test.ts)` to check the overlay and transaction panel. Both passed on desktop and touch layouts using synthetic events.
+## Tactics
 
-### Scanner and exhibition history
+### One knockout can be worth a whole round
 
-Use `npm --prefix game run test:scanner` to check settlement indexing, seat order, local storage, public bonuses and both recorded duels. Current matches record public powers in rounds 4 and 6 and the curse in round 5. The scanner shows only contract offers when no build is available. It keeps bonus powers separate from the on-chain offers.
+Win two fights to take a round worth four points. Now watch a rival who keeps avoiding the high platforms. They might be hiding **Clipped Wings**.
 
-The two historical CPU exhibitions use the simulator bundled from `707d7bd` in `game/src/economy/exhibition.mjs`. Only the historical replay loads it. Duel 10 matches all six public rounds. Duel 8 matches its recorded simulation seed but still differs on the published map. To reproduce the frozen module in a checkout with that commit, run `(cd game && node scripts/freeze-duel-replay.mjs)`. Keep this module independent of future combat tuning.
+[![Skeet rewards a midair knockout. Clipped Wings rewards the opponent for the same knockout. All In puts your mission points at risk in round six.](.github/assets/cards.png)](https://blindfight.xyz/docs/cards)
+
+Pick your mission and weakness before round one. From round two, **Skeet** earns 2 mission points for a midair knockout. If your rival has **Clipped Wings**, you earn another 2. That’s **4 points from one knockout**, before twists. Your weakness changes in round four and your mission in round five.
+
+You [choose a secret Twist](game/src/sim/match.ts#L16-L26) before round two. It resolves after round six. With **All In**, land a mission knockout in round six to double your counted mission points. Miss and your rival gets 2 points. **Final Blow** pays 3 for the last knockout. There’s no separate *Final Gambit* guessing step in Season 1.
+
+### BlindFightV6 on Sepolia
+
+[Contract on Blockscout](https://eth-sepolia.blockscout.com/address/0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416) · [Solidity](contracts/contracts/BlindFightV6.sol) · [Scoring](https://blindfight.xyz/docs/scoring) · [Tests](contracts/test/BlindFightV6.ts)
+
+[`_deal`](contracts/contracts/BlindFightV6.sol#L242-L260) draws random values on-chain with `FHE.randEuint32`. The browser sends masked picks and public [round reports](contracts/docs/WIRE.md). `_scoreKill` compares knockout facts with the encrypted cards. `finalize` applies the twists. Zama’s key management service decrypts the verdict off-chain, and `settle` checks the signed proof.
+
+**What a receipt proves.** Open **Receipt** after a rated match, or compare matches 7 and 5 in the [receipt guide](https://blindfight.xyz/docs/receipts). Both settled, but only match 7 counted toward the league. You can check the verdict without a wallet.
+
+**What it can’t prove.** In a bot match, [the player’s browser reports the fight](contracts/contracts/BlindFightV6.sol#L407-L432). A modified client can report events that never happened. FHE protects the cards, not the accuracy of those reports. In an [FHE duel](contracts/docs/COOPERATIVE.md), both players sign each report.
+
+[Contract diagram](.github/assets/contracts.png) · [Protocol guide](https://blindfight.xyz/docs/contracts) · [Client and tests](game/README.md#tests) · [Contract checks](contracts/README.md#local-checks)
+
+## Skill
+
+### Read the arena
+
+[![Three Blind Fight arenas with different platforms and hazards](.github/assets/arenas.png)](https://blindfight.xyz/docs/arenas)
+
+Across [49 maps in 10 worlds](https://blindfight.xyz/docs/arenas), the same jump can land you on a spring, a patch of ice or a collapsing floor. **Double Jump** gives you a second chance in midair. **Lead Boots** cuts your rival’s jump height by 25%. Both players can see powers and curses, unlike the secret cards in the [51-card deck](https://blindfight.xyz/docs/cards).
+
+### Gear, skins and chests
+
+[![All 22 arena pickups in different finishes, plus a crown, a wizard hat, a unicorn outfit and a reward chest](.github/assets/gear.png)](https://blindfight.xyz/collection)
+
+Both fighters start empty-handed. Your weapon skin follows you when you change gear. The [collection](https://blindfight.xyz/docs/collection) includes 12 weapon skins and 110 clothing items across six slots. They change how you look, never your stats.
+
+Finish a match for a chest. Round wins can bring the total to five. In Sepolia bot matches, the browser uses your [private deal](game/src/loot/fhe.ts) to choose Aurora or Solstice for the first legendary chest. A private weakness hit can unlock the fifth slot. Duplicates become shards. Your [chest drops](https://blindfight.xyz/docs/chests) stay in this browser.
+
+## Seasons
+
+**[Season 1 · Sepolia testnet](https://blindfight.xyz/season-1) · 14–21 December 2026.** Play for in-game Gems. Every participant qualifies for an exclusive NFT skin and a Season 1 player role. These rewards are separate from the cosmetics stored in your browser.
+
+**[Season 2 · Mainnet](https://blindfight.xyz/season-2) · Planned.** We’re exploring matches where both players put up ETH, a new league with hidden choices powered by Zama FHE, and ways to use Season 1 Gems and NFT skins. These features aren’t live.
+
+This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
+<p align="center">
+  <a href="https://blindfight.xyz/play/"><img src=".github/assets/play.png" width="260" alt="Play Game"></a>
+</p>

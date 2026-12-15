@@ -2,7 +2,7 @@
 
 Two contracts. **BlindFightV6** is D5 (`contracts/BlindFight.sol`) plus one settle hook. **SecretLeague** holds the
 season: secret daily factions, the 10-start cap, encrypted points, daily reveal and season close.
-Design source: `context/10-build/league/ARCH.md`.
+Source: [BlindFightV6](../contracts/BlindFightV6.sol) and [SecretLeague](../contracts/SecretLeague.sol). See the [two-contract flow](../../.github/assets/contracts.png).
 
 ## Game rules on chain
 
@@ -123,7 +123,7 @@ npx hardhat deploy --network sepolia --tags SecretLeague                     # l
 
 Production league `0xD2cFBFE24eE441175DC212c0325e77B250C231C9` started on 2026-12-14 14:42:48 UTC: `startSeason` tx `0x26d065fbece5e30472e8535264350647071a3a7d026498cc0cd62184694f7ffc`, block 12336552, `seasonStart = 1797259368`. The season ends 2026-12-21 14:42:48 UTC.
 
-Record addresses and hashes in `docs/league-deploy.json`. `deployments/sepolia/BlindFight.json` (D5) is never touched.
+The [deployment record](league-deploy.json) lists the Season 1 addresses and hashes. Its `rehearsal` section refers to an earlier test. The historical `deployments/sepolia/BlindFight.json` (D5) is unchanged.
 
 ## Known limitations
 

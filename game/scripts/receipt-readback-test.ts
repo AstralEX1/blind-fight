@@ -6,9 +6,9 @@ import { createServer } from 'vite';
 import { encodeEventTopics, encodeAbiParameters, encodeFunctionResult, toFunctionSelector, toHex, zeroAddress, zeroHash, type Abi } from 'viem';
 import abi from '../src/chain/BlindFight.abi.json';
 const v6 = '0x2d76f2535b0C7FF381617ffbA8C91F7A2f1ee416';
-const readme = await readFile('../README.md', 'utf8');
-const historical = new URL(readme.match(/\[Read match 1\]\(([^)]+)\)/)![1]);
-const d5 = historical.searchParams.get('contract')!;
+const historical = JSON.parse(await readFile('../contracts/docs/d5-match.json', 'utf8'));
+assert.equal(historical.chainId, 11155111);
+assert.equal(historical.matchId, 1);
 let contract = v6, matchId = 7, hash = '0x' + '2'.repeat(64);
 const player = ('0x' + '3'.repeat(40)) as `0x${string}`;
 const rival = ('0x' + '4'.repeat(40)) as `0x${string}`;
@@ -116,10 +116,10 @@ try {
   }
   await check('player', 'Player wins', link);
   assert.equal(await page.locator('footer a').count(), 1);
-  contract = d5;
-  hash = historical.searchParams.get('tx')!;
-  matchId = 1;
-  const oldLink = base + historical.search;
+  contract = historical.contract;
+  hash = historical.settlement;
+  matchId = historical.matchId;
+  const oldLink = base + `?receipt=${matchId}&contract=${contract}&tx=${hash}`;
   await check('cross-tx', 'Not verified', oldLink);
   await check('cross-log', 'Not verified', oldLink);
   await check('player', 'Player wins', oldLink);
@@ -133,7 +133,7 @@ try {
   await page.locator('.verified').waitFor({ timeout: 10000 });
   assert.equal(page.url(), oldLink);
   assert.deepEqual(errors, []);
-  console.log('PASS README D5 receipt + reload, V6 receipt, unknown address and cross-deployment tx/log rejected, no wallet or writes');
+  console.log('PASS D5 receipt fixture + reload, V6 receipt, unknown address and cross-deployment tx/log rejected, no wallet or writes');
 } finally {
   await browser?.close();
   await app.close();
