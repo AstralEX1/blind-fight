@@ -308,15 +308,6 @@ const PAIRS = {
   settle: { key: "breakdown", fn: "discloseBreakdown", gas: 2_620_984n },
 } as const;
 
-// Only explicit admission failures. Timeouts, 'already known' and 'nonce too low'
-// can all mean that this exact transaction reached the network.
-function rejectedBroadcast(error: unknown): boolean {
-  for (let e = error, i = 0; e && i < 6; i++, e = (e as Error).cause) {
-    if (/insufficient funds|nonce (?:gap|too high)|underpriced|max fee per gas less than block base fee/i.test(String(e))) return true;
-  }
-  return false;
-}
-
 type Done = (m: MatchViewLite) => boolean;
 type ChestDraw = Readonly<{ legendary: number; bonus: number }>;
 
@@ -1137,21 +1128,9 @@ export class BlindFightClient {
       this.verifySession();
     };
     try {
+      // Even an explicit rejection may follow acceptance by another RPC.
+      // Leave the signed hash and nonce for pairReceipt and pairRetry.
       return await this.rpc(() => this.port.send(fn, args, { ...opts, journalHash: paired, beforeSend }));
-    } catch (error) {
-      // A different backend may already have accepted the signed child.
-      // Keep its journal on a hit or lookup error; a miss permits a serial estimate.
-      if (key === child && this.saved.sending === key && rejectedBroadcast(error)) {
-        const hash = this.saved.hashes[key];
-        if (hash && this.port.transactionByHash && await this.rpc(() => this.port.transactionByHash!(hash))) throw error;
-        this.verifySession();
-        delete this.saved.sending;
-        delete this.saved.hashes[key];
-        if (this.saved.nonces) delete this.saved.nonces[key];
-        delete this.saved.speculative;
-        this.save("rejected child");
-      }
-      throw error;
     } finally {
       // A timed-out estimate must not hand a write to the wallet later.
       active = false;
@@ -1212,19 +1191,32 @@ export class BlindFightClient {
     return rc;
   }
 
+  // A transient RPC failure during nonce reconciliation must not restart
+  // the same child's wait windows. Always check its receipt again, though.
+  private waitedChild?: Hex;
+
   /** An already-submitted child is not an ordinary retry. It can still be
    * pending when the parent fails, or already mined in the parent's block. */
   private async pairReceipt(fn: TxOperation, hash: Hex, round?: number) {
     const known = await this.peekReceipt(fn, hash, round);
-    if (known !== null) return known;
-    // The parent already had its full wait. A speculative child has not,
-    // but avoid a long stall for a signed hash that never reached the pool.
+    if (known !== null || this.waitedChild === hash) return known;
+    // Parents and serial resends already waited in tx(). Only a visible
+    // speculative child still needs its initial full receipt window.
     const child = this.saved.pipeline && PAIRS[this.saved.pipeline].fn === fn;
-    const visible = child && this.saved.speculative && this.port.transactionByHash
-      ? await this.rpc(() => this.port.transactionByHash!(hash)).catch(() => null) : null;
-    const full = child && (!this.saved.speculative || visible?.pending);
+    if (child) this.waitedChild = hash;
+    if (child && this.saved.speculative && this.port.transactionByHash) {
+      const pending = async () => (await this.rpc(() => this.port.transactionByHash!(hash)).catch(() => null))?.pending;
+      if (await pending()) {
+        const result = await this.waitPairReceipt(fn, hash, round, this.t.receiptMs);
+        if (result !== null || !(await pending())) return result;
+      }
+    }
+    return this.waitPairReceipt(fn, hash, round, Math.min(this.t.receiptMs, 12_000));
+  }
+
+  private async waitPairReceipt(fn: TxOperation, hash: Hex, round: number | undefined, ms: number) {
     try {
-      return await this.receipt(fn, hash, round, full ? this.t.receiptMs : Math.min(this.t.receiptMs, 12_000));
+      return await this.receipt(fn, hash, round, ms);
     } catch (e) {
       if (isMinedRevert(e)) {
         if (e.hash !== hash || !Number.isSafeInteger(e.blockNumber) || e.blockNumber <= 0) throw e;
@@ -1253,7 +1245,7 @@ export class BlindFightClient {
     if (latest !== nonce || ((this.opts.safeStart || child) && (!this.port.pendingNonce ||
         await this.rpc(() => this.port.pendingNonce!()) !== nonce))) {
       // Match the serial safe-start lane: surface Retry after one short recheck.
-      if (!child && this.opts.safeStart) throw new NonRetryable("transaction receipt pending");
+      if (child || this.opts.safeStart) throw new NonRetryable("transaction receipt pending");
       throw new Error("transaction receipt pending");
     }
     return nonce;

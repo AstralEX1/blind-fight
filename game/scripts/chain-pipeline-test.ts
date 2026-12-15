@@ -14,7 +14,8 @@ const keys: Record<string, string> = { report: 'report6', finalize: 'finalize', 
 type Write = { fn: string; hash: Hex; nonce: number; gas?: bigint; multiplier?: number };
 const rejected = ['insufficient funds for gas * price + value', 'nonce too high', 'nonce gap', 'transaction underpriced'] as const;
 type Failure = 'revert' | 'out of gas' | 'drop' | 'replace' | 'lost response' | 'preflight' | 'pending' | 'revert+drop' | 'changed journal' | 'no nonce' | 'other settlement'
-  | 'owner lost' | 'unsigned timeout' | 'signed timeout' | 'accepted then rejected' | 'slow' | typeof rejected[number];
+  | 'owner lost' | 'unsigned timeout' | 'signed timeout' | 'accepted then rejected' | 'stale rejection' | 'slow'
+  | 'pending with RPC failure' | typeof rejected[number];
 
 function game(fault?: [string, Failure], pvp = false, recoveryBalance?: bigint) {
   const store = new MemoryStore();
@@ -30,6 +31,7 @@ function game(fault?: [string, Failure], pvp = false, recoveryBalance?: bigint) 
   const pending = new Map<number, Write>();
   const snapshots = new Map<string, { raw: string; state: typeof m; next: number }>();
   let next = 30, failed = false, owner = true, attempts = 0;
+  let staleHash: Hex | undefined;
   const waits: [string, number][] = [];
   const firstFree = () => { let n = next; while (pending.has(n)) n++; return n; };
   const port = {
@@ -40,11 +42,16 @@ function game(fault?: [string, Failure], pvp = false, recoveryBalance?: bigint) 
       return w.nonce;
     },
     transactionByHash: async (hash: Hex) => {
+      if (staleHash === hash) { staleHash = undefined; return null; }
       const w = writes.find(x => x.hash === hash);
       if (!w || (pending.get(w.nonce) !== w && !mined.has(hash))) return null;
       return { nonce: w.nonce, pending: !mined.has(hash) };
     },
-    accountNonce: async () => next, pendingNonce: async () => firstFree(),
+    accountNonce: async () => next,
+    pendingNonce: async () => {
+      if (fault?.[1] === 'pending with RPC failure' && !failed) { failed = true; throw Error('RPC unavailable'); }
+      return firstFree();
+    },
     readAt: async (_b: number, fn: string, args: unknown[]) => {
       if (fn === 'getMatch') return { ...m };
       if (fn === 'hintOf') return h(0);
@@ -89,7 +96,11 @@ function game(fault?: [string, Failure], pvp = false, recoveryBalance?: bigint) 
       trace.push(`send:${fn}`);
       writes.push(w);
       pending.set(w.nonce, w);
-      if (failure === 'accepted then rejected') { failed = true; throw Error('transaction underpriced'); }
+      if (failure === 'accepted then rejected' || failure === 'stale rejection') {
+        if (failure === 'stale rejection') staleHash = w.hash; // pending count still sees this nonce
+        failed = true;
+        throw Error('transaction underpriced');
+      }
       if (fn === fault?.[0] && !failed && fault[1] === 'lost response') { failed = true; throw Error('lost response'); }
       return w.hash;
     },
@@ -107,7 +118,7 @@ function game(fault?: [string, Failure], pvp = false, recoveryBalance?: bigint) 
         if (ms < 30_000) throw Error('receipt timeout');
         failed = true;
       }
-      if (fn === fault?.[0] && fault[1] === 'pending') throw Error('receipt timeout');
+      if (fn === fault?.[0] && (fault[1] === 'pending' || fault[1] === 'pending with RPC failure')) throw Error('receipt timeout');
       pending.delete(next);
       const failure = !failed && fn === fault?.[0] && fault[1] !== 'no nonce' ? fault[1] : undefined;
       if (failure === 'revert+drop') pending.delete(next + 1);
@@ -257,6 +268,30 @@ test('accepted then rejected: keep the signed child if another RPC sees it', asy
   assert.deepEqual(failures, []);
   assert.ok(g.m.breakdownDisclosed);
 });
+for (const child of ['finalize', 'discloseBreakdown']) {
+  test(`${child}: one stale hash miss after rejection cannot free the signed nonce`, async () => {
+    const g = game([child, 'stale rejection']);
+    const failures = await g.run(true, browser);
+    const marker = JSON.parse(g.snapshots.get(`marker:${child}`)!.raw);
+    const nonce = marker.nonces[keys[child]], hash = marker.hashes[keys[child]];
+    assert.deepEqual(end(g).filter(w => w.fn === child).map(w => w.nonce), [nonce]);
+    const parent = JSON.parse(g.snapshots.get(child === 'finalize' ? 'report' : 'settle')!.raw);
+    assert.equal(parent.hashes[keys[child]], hash);
+    assert.equal(parent.nonces[keys[child]], nonce);
+    assert.ok(g.checked.includes(hash));
+    assert.deepEqual(failures, []);
+    assert.ok(g.m.breakdownDisclosed);
+  });
+  for (const failure of ['pending', 'pending with RPC failure'] as const) {
+    test(`${child} ${failure}: stuck child gets one full wait and one short reconciliation before Retry`, async () => {
+      const g = game([child, failure]);
+      const failures = await g.run(true, browser);
+      assert.deepEqual(g.waits.filter(([fn]) => fn === child), [[child, 36_000], [child, 12_000]]);
+      assert.match(failures[0]?.error ?? '', /receipt pending/);
+      assert.equal(end(g).filter(w => w.fn === child).length, 1);
+    });
+  }
+}
 test('an unmined but still pending child never gets a new send', async () => {
   const g = game(['finalize', 'pending']);
   assert.equal((await g.run(true))[0]?.label, 'finalize');
@@ -353,7 +388,7 @@ for (const child of ['finalize', 'discloseBreakdown']) {
       assert.equal(w.gas, undefined);
       const parent = child === 'finalize' ? 'report' : 'settle';
       assert.ok(g.trace.indexOf(`wait:${parent}`) < g.trace.indexOf(`send:${child}`));
-      assert.equal(g.checked.includes(marker.hashes[keys[child]]), failure === 'signed timeout');
+      if (failure !== 'unsigned timeout') assert.ok(g.checked.includes(marker.hashes[keys[child]]));
       assert.ok(g.m.breakdownDisclosed);
       assert.equal(g.journal().sending, undefined);
     });
