@@ -1,6 +1,6 @@
 // Real ChainPort: viem (burner account, Sepolia) + @zama-fhe/sdk through the helpers of fhe.ts.
 // Kept apart from sdk.ts so the SDK logic and its tests never load the browser FHE stack.
-import { createPublicClient, createWalletClient, http, parseEventLogs, TransactionReceiptNotFoundError } from "viem";
+import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseEventLogs, TransactionNotFoundError, TransactionReceiptNotFoundError } from "viem";
 import type { Abi, Hex, PublicClient, TransactionReceipt, WalletClient } from "viem";
 import { sepolia } from "viem/chains";
 import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
@@ -167,6 +167,22 @@ function pageWriter(address: Hex): Promise<boolean> {
   return pending;
 }
 
+/** Price the exact limits used for signing. A fixed-gas child is a new nonce, not a replacement. */
+export function transactionLimits(
+  estimate: bigint,
+  fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+  opts?: Parameters<ChainPort["send"]>[2],
+  budget?: { balance: bigint; parentCost: bigint },
+) {
+  const gas = opts?.gas ?? gasWithHeadroom(estimate, opts?.gasMultiplier ?? 1);
+  const factor = opts?.replacement && opts.nonce !== undefined && opts.gas === undefined ? 2n : 1n;
+  const maxFeePerGas = fees.maxFeePerGas * factor;
+  if (opts?.gas !== undefined && (!budget || budget.balance < budget.parentCost + gas * maxFeePerGas)) {
+    throw new Error("insufficient balance for both pending transactions");
+  }
+  return { gas, maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas * factor };
+}
+
 export function createRealChain(opts: RealChainOptions): ChainPort {
   assertD5Abi(opts.abi);
   if (!/^0x[0-9a-fA-F]{40}$/.test(opts.contract) || /^0x0{40}$/.test(opts.contract)) {
@@ -192,7 +208,7 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
   })();
   const address = account.address;
   const writer = pageWriter(address);
-  const sentNonces = new Map<Hex, number>();
+  const sent = new Map<Hex, { nonce: number; cost: bigint }>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pc = publicClient as any;
   // A reverted receipt that used its whole gas limit ran out of gas (R2-2).
@@ -254,32 +270,50 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
       await assertSepolia(publicClient);
       const call = { address: opts.contract, abi: opts.abi, functionName: fn, args: args as unknown[], account } as never;
       // One round trip for independent reads. A write still needs all checks, in nonce order.
-      const [, estimate, nonce, fees] = await Promise.all([
+      const parent = o?.parentHash && sent.get(o.parentHash);
+      const [, estimate, nonce, fees, balance] = await Promise.all([
         assertRuleset(publicClient, opts.contract),
-        publicClient.estimateContractGas(call),
+        o?.gas ?? publicClient.estimateContractGas(call),
         o?.nonce ?? publicClient.getTransactionCount({ address, blockTag: "pending" }),
         publicClient.estimateFeesPerGas(),
+        parent ? publicClient.getBalance({ address }) : undefined,
       ]);
-      const gas = gasWithHeadroom(estimate, o?.gasMultiplier ?? 1);
-      // A replacement (same nonce) must pay more than the stuck tx.
-      const factor = o?.nonce !== undefined ? 2n : 1n;
-      // A room may have closed while RPC checks, gas estimation or nonce lookup were in flight.
-      verifyAccount();
-      o?.beforeSend?.();
-      const hash = await walletClient.writeContract({
-        ...(call as object),
-        chain: sepolia,
-        chainId: sepolia.id,
-        gas,
-        nonce,
-        maxFeePerGas: fees.maxFeePerGas * factor,
-        maxPriorityFeePerGas: fees.maxPriorityFeePerGas * factor,
-      } as never);
-      sentNonces.set(hash, nonce);
+      const limits = transactionLimits(estimate, fees, o, parent && parent.nonce + 1 === nonce && balance !== undefined
+        ? { balance, parentCost: parent.cost } : undefined);
+      let hash: Hex;
+      if (o?.gas !== undefined || o?.journalHash) {
+        // Sign locally so even a lost RPC response leaves the exact hash in the journal.
+        const data = encodeFunctionData({ abi: opts.abi, functionName: fn, args });
+        const serializedTransaction = await account.signTransaction({
+          type: "eip1559", to: opts.contract, data, chainId: sepolia.id, nonce, ...limits,
+        });
+        hash = keccak256(serializedTransaction);
+        verifyAccount();
+        o.beforeSend?.(nonce, hash);
+        const accepted = await walletClient.sendRawTransaction({ serializedTransaction });
+        if (accepted.toLowerCase() !== hash) throw new Error("unexpected transaction hash");
+      } else {
+        verifyAccount();
+        o?.beforeSend?.(nonce);
+        hash = await walletClient.writeContract({
+          ...(call as object), chain: sepolia, chainId: sepolia.id, nonce, ...limits,
+        } as never);
+      }
+      sent.set(hash, { nonce, cost: limits.gas * limits.maxFeePerGas });
       return hash;
     },
+    async transactionByHash(hash) {
+      try {
+        const tx = await publicClient.getTransaction({ hash });
+        if (tx.hash.toLowerCase() !== hash.toLowerCase()) throw new Error("unexpected transaction hash");
+        return { nonce: tx.nonce, pending: tx.blockNumber === null };
+      } catch (e) {
+        if (e instanceof TransactionNotFoundError) return null;
+        throw e;
+      }
+    },
     async txNonce(hash) {
-      const known = sentNonces.get(hash);
+      const known = sent.get(hash)?.nonce;
       if (known !== undefined) return known;
       try {
         return (await publicClient.getTransaction({ hash })).nonce;
@@ -287,7 +321,8 @@ export function createRealChain(opts: RealChainOptions): ChainPort {
         return null;
       }
     },
-    accountNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "latest" }),
+    accountNonce: (block) => publicClient.getTransactionCount({ address, blockNumber: block === undefined ? undefined : BigInt(block) }),
+    pendingNonce: () => publicClient.getTransactionCount({ address, blockTag: "pending" }),
     async waitReceipt(hash, timeoutMs = 120_000): Promise<TxReceipt> {
       const rc = await pollMinedReceipt(hash, () => publicClient.getTransactionReceipt({ hash }), outOfGas, timeoutMs);
       return parse(rc);
