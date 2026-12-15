@@ -1200,15 +1200,20 @@ export class BlindFightClient {
   private async pairReceipt(fn: TxOperation, hash: Hex, round?: number) {
     const known = await this.peekReceipt(fn, hash, round);
     if (known !== null || this.waitedChild === hash) return known;
-    // Parents and serial resends already waited in tx(). Only a visible
-    // speculative child still needs its initial full receipt window.
+    // Parents and serial resends already waited in tx(). A speculative child has not.
     const child = this.saved.pipeline && PAIRS[this.saved.pipeline].fn === fn;
     if (child) this.waitedChild = hash;
-    if (child && this.saved.speculative && this.port.transactionByHash) {
-      const pending = async () => (await this.rpc(() => this.port.transactionByHash!(hash)).catch(() => null))?.pending;
-      if (await pending()) {
+    if (child && this.saved.speculative) {
+      // RPC backends can disagree. Only two explicit misses may shorten either
+      // window; an RPC error or a mined hash without a receipt is not a miss.
+      const absent = async () => {
+        if (!this.port.transactionByHash) return false;
+        const lookup = () => this.rpc(() => this.port.transactionByHash!(hash)).catch(() => undefined);
+        return await lookup() === null && await lookup() === null;
+      };
+      if (!(await absent())) {
         const result = await this.waitPairReceipt(fn, hash, round, this.t.receiptMs);
-        if (result !== null || !(await pending())) return result;
+        if (result !== null || await absent()) return result;
       }
     }
     return this.waitPairReceipt(fn, hash, round, Math.min(this.t.receiptMs, 12_000));
