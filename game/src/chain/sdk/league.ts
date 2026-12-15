@@ -194,7 +194,17 @@ export class LeagueClient {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rpc = this.rpc as any;
     const account = this.wallet.account!;
-    const gas = (await rpc.estimateContractGas({ address: this.cfg.league, abi: SECRET_LEAGUE_ABI, functionName, args, account })) as bigint;
+    // The estimate can reach a node that lags behind the simulation that just passed: retry the same lag errors.
+    let gas: bigint;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        gas = (await rpc.estimateContractGas({ address: this.cfg.league, abi: SECRET_LEAGUE_ABI, functionName, args, account })) as bigint;
+        break;
+      } catch (e) {
+        if (attempt < this.matchVisibleRetries && /NoPick|NotFreshBotMatch/.test(errText(e))) { await sleep(this.retryMs); continue; }
+        throw e;
+      }
+    }
     for (let attempt = 0; ; attempt++) {
       const nonce = await this.rpc.getTransactionCount({ address: account.address, blockTag: "pending" });
       try {
@@ -207,7 +217,7 @@ export class LeagueClient {
         if (rc.status !== "success") throw new Error(`${functionName} reverted: ${hash}`);
         return hash;
       } catch (e) {
-        if (attempt === 0 && /nonce too low|replacement (transaction )?underpriced/i.test(errText(e))) {
+        if (attempt < 3 && /nonce too low|replacement (transaction )?underpriced/i.test(errText(e))) {
           await sleep(this.retryMs);
           continue;
         }
