@@ -4,6 +4,7 @@ import test from 'node:test';
 import type { Hex } from 'viem';
 import { publicDeals, SECRET_ROUNDS } from '../src/chain/sdk/blindfight';
 import { MemoryStore } from '../src/chain/sdk/burner';
+import * as chain from '../src/chain/sdk/chain';
 import { BlindFightClient, MinedRevert, PHASE, type ChainPort, type ClientOptions, type TxReceipt } from '../src/chain/sdk/sdk';
 
 const address = '0x0000000000000000000000000000000000000001';
@@ -11,7 +12,9 @@ const key = `blindfight.match.v5:default:${address}`;
 const h = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as Hex;
 const keys: Record<string, string> = { report: 'report6', finalize: 'finalize', settle: 'settle', discloseBreakdown: 'breakdown' };
 type Write = { fn: string; hash: Hex; nonce: number; gas?: bigint; multiplier?: number };
-type Failure = 'revert' | 'out of gas' | 'drop' | 'replace' | 'lost response' | 'preflight' | 'pending' | 'revert+drop' | 'changed journal' | 'no nonce' | 'other settlement';
+const rejected = ['insufficient funds for gas * price + value', 'nonce too high', 'nonce gap', 'transaction underpriced'] as const;
+type Failure = 'revert' | 'out of gas' | 'drop' | 'replace' | 'lost response' | 'preflight' | 'pending' | 'revert+drop' | 'changed journal' | 'no nonce' | 'other settlement'
+  | 'owner lost' | 'unsigned timeout' | 'signed timeout' | typeof rejected[number];
 
 function game(fault?: [string, Failure], pvp = false) {
   const store = new MemoryStore();
@@ -26,7 +29,9 @@ function game(fault?: [string, Failure], pvp = false) {
   const mined = new Map<Hex, TxReceipt | MinedRevert>();
   const pending = new Map<number, Write>();
   const snapshots = new Map<string, { raw: string; state: typeof m; next: number }>();
-  let next = 30, failed = false, owner = true;
+  let next = 30, failed = false, owner = true, attempts = 0;
+  const waits: [string, number][] = [];
+  const firstFree = () => { let n = next; while (pending.has(n)) n++; return n; };
   const port = {
     address, sessionOwner: async () => owner, latestBlock: async () => next,
     txNonce: async (hash: Hex) => {
@@ -34,7 +39,7 @@ function game(fault?: [string, Failure], pvp = false) {
       if (w.fn === fault?.[0] && fault[1] === 'no nonce') return null;
       return w.nonce;
     },
-    accountNonce: async () => next, pendingNonce: async () => next + pending.size,
+    accountNonce: async () => next, pendingNonce: async () => firstFree(),
     readAt: async (_b: number, fn: string, args: unknown[]) => {
       if (fn === 'getMatch') return { ...m };
       if (fn === 'hintOf') return h(0);
@@ -55,12 +60,20 @@ function game(fault?: [string, Failure], pvp = false) {
         snapshots.set(`preflight:${fn}`, { raw: store.getItem(key)!, state: { ...m }, next });
         const parent = fn === 'finalize' ? 'report6' : 'settle';
         const j = journal();
-        trace.push(`parent:${j.hashes[parent] === writes.at(-1)?.hash && j.nonces[parent] + 1 === opts.nonce}`);
+        trace.push(`parent:${j.hashes[parent] === opts.parentHash && opts.parentHash === writes.at(-1)?.hash && j.nonces[parent] + 1 === opts.nonce}`);
       }
       if (fn === fault?.[0] && fault[1] === 'changed journal') store.setItem(key, JSON.stringify({ newer: true }));
-      opts?.beforeSend?.();
-      if (!pvp && journal().sending !== (keys[fn] ?? (fn.startsWith('draft') ? fn.replace('draft', 'pick') : fn))) trace.push('missing marker');
-      const w = { fn, hash: h(100 + writes.length), nonce: opts?.nonce ?? next + pending.size, gas: opts?.gas, multiplier: opts?.gasMultiplier };
+      const w = { fn, hash: h(100 + attempts++), nonce: opts?.nonce ?? firstFree(), gas: opts?.gas, multiplier: opts?.gasMultiplier };
+      const failure = fn === fault?.[0] && !failed ? fault[1] : undefined;
+      opts?.beforeSend?.(w.nonce, opts.journalHash && failure !== 'unsigned timeout' ? w.hash : undefined);
+      if (w.gas) {
+        snapshots.set(`marker:${fn}`, { raw: store.getItem(key)!, state: { ...m }, next });
+        if (failure && (rejected.some(s => s === failure) || failure.endsWith('timeout'))) {
+          failed = true;
+          throw Error(failure);
+        }
+      }
+      if (failure === 'owner lost') { owner = false; failed = true; }
       trace.push(`send:${fn}`);
       writes.push(w);
       pending.set(w.nonce, w);
@@ -68,10 +81,12 @@ function game(fault?: [string, Failure], pvp = false) {
       return w.hash;
     },
     receiptOf: async (hash: Hex) => { checked.push(hash); return mined.get(hash) ?? null; },
-    waitReceipt: async (hash: Hex) => {
+    waitReceipt: async (hash: Hex, ms: number) => {
       checked.push(hash);
-      const w = writes.find(x => x.hash === hash)!;
+      const w = writes.find(x => x.hash === hash);
+      if (!w) throw Error('receipt timeout');
       const { fn, nonce } = w;
+      waits.push([fn, ms]);
       if (!snapshots.has(fn)) snapshots.set(fn, { raw: store.getItem(key)!, state: { ...m }, next });
       trace.push(`wait:${fn}`);
       if (nonce !== next || pending.get(next) !== w) throw Error('not in pool or nonce gap');
@@ -136,7 +151,7 @@ function game(fault?: [string, Failure], pvp = false) {
     checked.length = events.length = trace.length = 0;
     return j;
   }
-  return { run, reload, journal, store, writes, checked, events, trace, snapshots, m, pending };
+  return { run, reload, journal, store, writes, checked, events, trace, snapshots, m, pending, waits, consume: () => pending.delete(next++) };
 }
 
 const end = (g: ReturnType<typeof game>) => g.writes.filter(w => keys[w.fn]);
@@ -147,9 +162,14 @@ test('both bot pairs persist in nonce order before the first receipt; proof gate
     'send:report', 'parent:true', 'send:finalize', 'wait:report', 'wait:finalize', 'proof',
     'send:settle', 'parent:true', 'send:discloseBreakdown', 'wait:settle', 'wait:discloseBreakdown',
   ]);
-  for (const [parent, child, gas] of [['report', 'finalize', 6_000_000n], ['settle', 'discloseBreakdown', 3_000_000n]] as const) {
+  assert.deepEqual(g.waits.filter(([fn]) => keys[fn]), [['report', 180000], ['finalize', 12000], ['settle', 180000], ['discloseBreakdown', 12000]]);
+  for (const [parent, child, gas] of [['report', 'finalize', 5_346_019n], ['settle', 'discloseBreakdown', 2_620_984n]] as const) {
     const j = JSON.parse(g.snapshots.get(parent)!.raw);
     const w = g.writes.find(x => x.fn === child)!;
+    const marker = JSON.parse(g.snapshots.get(`marker:${child}`)!.raw);
+    assert.equal(marker.sending, keys[child]);
+    assert.equal(marker.nonces[keys[child]], w.nonce);
+    assert.equal(marker.hashes[keys[child]], w.hash);
     assert.equal(w.gas, gas);
     assert.equal(w.nonce, j.nonces[keys[parent]] + 1);
     assert.equal(j.hashes[keys[child]], w.hash);
@@ -241,6 +261,7 @@ for (const before of ['report', 'finalize', 'settle', 'discloseBreakdown']) {
     assert.deepEqual(await g.run(false, { pipeline: false }), []);
     for (const k of pair) assert.ok(g.checked.includes(j.hashes[k]), k);
     assert.equal(end(g).length, first ? 6 : 4);
+    assert.equal(g.trace.includes('proof'), first);
     assert.ok(g.m.breakdownDisclosed);
   });
 }
@@ -254,12 +275,117 @@ test('reload after a mined dependent revert checks its exact hash before a fresh
   assert.deepEqual(end(g).slice(prior).map(w => w.fn), ['finalize', 'settle', 'discloseBreakdown']);
   assert.equal(end(g)[prior].gas, undefined);
 });
-test('lost wallet response preserves the marker and never replays the handoff', async () => {
+test('wallet lost the response: recover by the signed hash, including a reload at handoff', async () => {
   const g = game(['finalize', 'lost response']);
-  assert.equal((await g.run(true))[0]?.label, 'finalize');
-  assert.equal(g.journal().sending, 'finalize');
-  assert.equal((await g.run(false))[0]?.label, 'finalize');
-  assert.deepEqual(end(g).map(w => w.fn), ['report', 'finalize']);
+  assert.deepEqual(await g.run(true), []);
+  const j = g.reload('marker:finalize');
+  assert.deepEqual(await g.run(false), []);
+  assert.ok(g.checked.includes(j.hashes.finalize));
+  assert.equal(end(g).filter(w => w.fn === 'finalize').length, 1);
+  assert.ok(g.m.breakdownDisclosed);
+});
+for (const child of ['finalize', 'discloseBreakdown']) {
+  for (const failure of [...rejected, 'unsigned timeout', 'signed timeout'] as const) {
+    test(`${child}: ${failure} after handoff falls back to a serial estimate`, async () => {
+      const g = game([child, failure]);
+      assert.deepEqual(await g.run(true), []);
+      const marker = JSON.parse(g.snapshots.get(`marker:${child}`)!.raw);
+      const [w] = end(g).filter(w => w.fn === child);
+      assert.equal(marker.nonces[keys[child]], w.nonce);
+      assert.equal(w.gas, undefined);
+      const parent = child === 'finalize' ? 'report' : 'settle';
+      assert.ok(g.trace.indexOf(`wait:${parent}`) < g.trace.indexOf(`send:${child}`));
+      assert.equal(g.checked.includes(marker.hashes[keys[child]]), failure === 'signed timeout');
+      assert.ok(g.m.breakdownDisclosed);
+      assert.equal(g.journal().sending, undefined);
+    });
+  }
+}
+for (const consumed of ['pending', 'used', 'done'] as const) test(`hashless child marker: ${consumed}`, async () => {
+  const g = game();
+  await g.run(true);
+  const j = g.reload('finalize');
+  delete j.hashes.finalize;
+  j.sending = 'finalize';
+  g.store.setItem(key, JSON.stringify(j));
+  if (consumed === 'pending') {
+    assert.match((await g.run(false))[0]?.error ?? '', /receipt pending/);
+    assert.equal(end(g).length, 4);
+    g.pending.clear();
+  } else g.consume();
+  if (consumed === 'done') g.m.phase = PHASE.Finalized;
+  assert.deepEqual(await g.run(false), []);
+  const follow = end(g).slice(4);
+  assert.equal(follow[0].fn, consumed === 'done' ? 'settle' : 'finalize');
+  assert.equal(follow[0].nonce, j.nonces.finalize + Number(consumed !== 'pending'));
+  assert.ok(g.m.breakdownDisclosed);
+});
+test('old child marker without a nonce recovers the slot from its parent', async () => {
+  const g = game();
+  await g.run(true);
+  const j = g.reload('finalize');
+  j.sending = 'finalize';
+  delete j.hashes.finalize;
+  delete j.nonces.finalize;
+  delete j.speculative;
+  g.store.setItem(key, JSON.stringify(j));
+  g.pending.clear();
+  assert.deepEqual(await g.run(false), []);
+  assert.equal(end(g)[4].nonce, j.nonces.report6 + 1);
+  assert.equal(end(g)[4].gas, undefined);
+});
+test('a gapped child does not hide a dropped parent; reuse only the parent nonce', async () => {
+  const g = game(['report', 'drop']);
+  assert.deepEqual(await g.run(true), []);
+  const [parent, child, retry] = end(g);
+  assert.equal(retry.nonce, parent.nonce);
+  assert.equal(child.fn, 'finalize');
+  assert.equal(end(g).filter(w => w.fn === child.fn).length, 1);
+  assert.ok(g.m.breakdownDisclosed);
+});
+test('a hashless child does not block a consumed parent with no effect', async () => {
+  const g = game(['report', 'revert+drop']);
+  await g.run(true);
+  const j = g.reload('revert:report');
+  delete j.hashes.finalize;
+  j.sending = 'finalize';
+  g.store.setItem(key, JSON.stringify(j));
+  g.pending.clear();
+  const n = end(g).length;
+  assert.deepEqual(await g.run(false), []);
+  const [report, finalize] = end(g).slice(n);
+  assert.equal(report.nonce, j.nonces.finalize);
+  assert.equal(finalize.nonce, report.nonce + 1);
+  assert.equal(finalize.gas, undefined);
+});
+test('non-safeStart bot also journals children and recovers a lost handoff', async () => {
+  const g = game(['discloseBreakdown', 'unsigned timeout']);
+  assert.deepEqual(await g.run(true, { safeStart: false }), []);
+  const marker = JSON.parse(g.snapshots.get('marker:discloseBreakdown')!.raw);
+  assert.equal(marker.sending, 'breakdown');
+  assert.equal(marker.nonces.breakdown, end(g)[3].nonce);
+  assert.equal(end(g)[3].gas, undefined);
+  assert.ok(g.m.breakdownDisclosed);
+});
+test('losing ownership after the report stops the child before broadcast', async () => {
+  const g = game(['report', 'owner lost']);
+  assert.match((await g.run(true))[0]?.error ?? '', /another tab/);
+  assert.deepEqual(end(g).map(w => w.fn), ['report']);
+});
+test('resumed settlement only requests a proof after a failed pair needs a new send', async () => {
+  const g = game(['settle', 'revert']);
+  await g.run(true);
+  g.reload('revert:settle');
+  assert.deepEqual(await g.run(false), []);
+  assert.deepEqual(g.trace.slice(0, 3), ['wait:discloseBreakdown', 'proof', 'send:settle']);
+});
+test('chain: fixed gas never doubles fees, balance must cover both caps; only replacements pay twice', () => {
+  const fees = { maxFeePerGas: 10n, maxPriorityFeePerGas: 2n };
+  const child = { gas: 100n, nonce: 4 };
+  assert.throws(() => chain.transactionLimits(1n, fees, child, { balance: 1199n, parentCost: 200n }), /balance/);
+  assert.deepEqual(chain.transactionLimits(1n, fees, child, { balance: 1200n, parentCost: 200n }), { gas: 100n, ...fees });
+  assert.deepEqual(chain.transactionLimits(100n, fees, { nonce: 4 }), { gas: 50125n, maxFeePerGas: 20n, maxPriorityFeePerGas: 4n });
+  assert.deepEqual(chain.transactionLimits(100n, fees), { gas: 50125n, ...fees });
 });
 for (const missing of ['report6', 'finalize']) test(`a torn ${missing} journal cannot trigger a blind send`, async () => {
   const g = game();
