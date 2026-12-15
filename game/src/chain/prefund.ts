@@ -35,12 +35,23 @@ export interface PrefundDeps {
 
 export type PrefundResult = 'skipped' | 'funded-already' | 'requested' | 'failed';
 
-async function rpc<T>(f: typeof fetch, url: string, method: string, params: unknown[]): Promise<T> {
-  const res = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(8000) });
-  const body = (await res.json()) as { result?: T; error?: unknown };
-  if (!res.ok || body.result === undefined) throw new Error('rpc ' + method);
-  return body.result;
+// Safari 15 can provide Web Locks without AbortSignal.timeout.
+async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (typeof AbortSignal.timeout === 'function') return run(AbortSignal.timeout(ms));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try { return await run(controller.signal); }
+  finally { clearTimeout(timer); }
+}
+
+function rpc<T>(f: typeof fetch, url: string, method: string, params: unknown[]): Promise<T> {
+  return withTimeout(8000, async signal => {
+    const res = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal });
+    const body = (await res.json()) as { result?: T; error?: unknown };
+    if (!res.ok || body.result === undefined) throw new Error('rpc ' + method);
+    return body.result;
+  });
 }
 
 /** viem estimateFeesPerGas (EIP-1559, default multiplier 1.2): ceil(baseFee × 1.2) + maxPriorityFeePerGas. */
@@ -90,15 +101,20 @@ let inflight: Promise<unknown> | null = null;
  * PLAY calls this before it opens the SDK session: no new visit request starts after this call, and a running
  * one is awaited (at most SETTLE_MS) so the SDK sees its result instead of asking again.
  */
-export function settlePrefund(): Promise<void> {
+export async function settlePrefund(): Promise<void> {
   cancelled = true;
   // PLAY may have opened a new tab while the landing is still funding. Queue behind
   // that same Web Lock, not just this page's promise. Never block the SDK indefinitely.
-  if (typeof navigator !== 'undefined' && navigator.locks) {
-    return navigator.locks.request(LOCK, { signal: AbortSignal.timeout(SETTLE_MS) }, () => {}).catch(() => undefined);
+  try {
+    const locks = typeof navigator !== 'undefined' && navigator.locks;
+    if (locks) {
+      await withTimeout(SETTLE_MS, signal => locks.request(LOCK, { signal }, () => {}));
+    } else if (inflight) {
+      await Promise.race([inflight, new Promise(r => setTimeout(r, SETTLE_MS))]);
+    }
+  } catch {
+    // Even accessing Web Locks can throw. PLAY still runs the SDK's funding check.
   }
-  if (!inflight) return Promise.resolve();
-  return Promise.race([inflight, new Promise(r => setTimeout(r, SETTLE_MS))]).then(() => undefined, () => undefined);
 }
 
 const INPUTS = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'] as const;

@@ -5,7 +5,7 @@
 //  4. Visit prefund: asks the sponsor only when needed, never with a saved start, never in a second tab.
 // Run: npx tsx scripts/fast-start-test.ts   (part of npm run test:chain)
 import { ChainLedger, type LedgerClient } from '../src/chain/chain-ledger';
-import { maxFeePerGas, prefund, PREFUND_MATCH_GAS, type PrefundDeps } from '../src/chain/prefund';
+import { maxFeePerGas, prefund, PREFUND_MATCH_GAS, settlePrefund, type PrefundDeps } from '../src/chain/prefund';
 import { createPublicClient, custom } from 'viem';
 import { sepolia } from 'viem/chains';
 import type { CardRef, EventMap, EventName } from '../src/chain/sdk/sdk';
@@ -214,6 +214,33 @@ async function main() {
     const t = deps({ balance: 0n });
     const r = await prefund(CFG, t.d);
     check('no sponsor configured: nothing', r === 'skipped' && t.posts.length === 0 && t.rpcs.length === 0, r);
+  }
+
+  // Safari 15 has Web Locks but may lack AbortSignal.timeout. PLAY must still wait for the lock.
+  {
+    const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const timeout = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout')!;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const locks = { request: () => held };
+    try {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks } });
+      Object.defineProperty(AbortSignal, 'timeout', { value: undefined });
+      const waiting = settlePrefund();
+      check('PLAY waits for landing without AbortSignal.timeout', !(await settledWithin(waiting)));
+      release();
+      await waiting;
+      const t = deps({ balance: 0n });
+      check('visit RPC works without AbortSignal.timeout', (await prefund(SPONSOR, t.d)) === 'requested');
+      locks.request = () => { throw new Error('lock unavailable'); };
+      check('PLAY continues after a synchronous lock error', await settlePrefund() === undefined);
+      locks.request = () => Promise.reject(new Error('lock denied'));
+      check('PLAY continues after a rejected lock request', await settlePrefund() === undefined);
+    } finally {
+      Object.defineProperty(AbortSignal, 'timeout', timeout);
+      if (nav) Object.defineProperty(globalThis, 'navigator', nav);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+    }
   }
 
   console.log(failed ? `\n${failed} check(s) FAILED` : '\nALL CHECKS PASSED');

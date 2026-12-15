@@ -103,6 +103,19 @@ try {
   await play.evaluate(a => a.setAttribute('href', '/play/'));
   await play.hover();
   await passive();
+  // A scroll starting on PLAY fires both primary pointerdown and touchstart, but no click.
+  const touch = await ctx.newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const box = (await play.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 100 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await page.waitForTimeout(1200);
+  assert.equal(posts.length, 0, 'scroll starting on PLAY: no POST');
+  assert.equal(await burner(page), false, 'scroll starting on PLAY: no identity');
+  await play.hover();
   let release!: () => void;
   hold = new Promise(resolve => { release = resolve; });
   mark('pointerdown');
@@ -125,6 +138,8 @@ try {
   if (app) {
     await game.evaluate(async path => {
       const { settlePrefund } = await import(path);
+      // Keep real Web Locks, but model Safari 15's missing timeout helper until reload.
+      Object.defineProperty(AbortSignal, 'timeout', { value: undefined });
       void settlePrefund().then(() => { document.body.dataset.settled = 'yes'; });
     }, '/src/chain/prefund.ts');
     await game.waitForFunction(async () => (await navigator.locks.query()).pending?.some(l => l.name === 'blind-fight-prefund'), null, { timeout: 3000 });
